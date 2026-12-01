@@ -141,6 +141,7 @@ import {
 } from "@solar-icons/react/linear";
 import {
   BoltIcon as BoltBoldIcon,
+  CompassIcon as CompassBoldIcon,
   FolderWithFilesIcon as FolderWithFilesBoldIcon,
   HomeIcon as HomeBoldIcon,
   MenuDotsIcon as MenuDotsBoldIcon,
@@ -388,6 +389,7 @@ export const WindowFrame = icon(WindowFrameIcon);
 export const X = icon(CloseIcon);
 
 /** Filled versions for the sidebar page that is open. */
+export const CompassBold = icon(CompassBoldIcon);
 export const HouseBold = icon(HomeBoldIcon);
 export const FolderWithFilesBold = icon(FolderWithFilesBoldIcon);
 export const UsersGroupRoundedBold = icon(UsersGroupRoundedBoldIcon);

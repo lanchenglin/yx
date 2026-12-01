@@ -30,6 +30,7 @@ import { NewGameHost } from "./new-game.js";
 const CommunityProfilePage = lazy(() => import("./community-profile.js").then((module) => ({ default: module.CommunityProfilePage })));
 const GamesPage = lazy(() => import("./games.js").then((module) => ({ default: module.GamesPage })));
 const GamePlayer = lazy(() => import("./games.js").then((module) => ({ default: module.GamePlayer })));
+const InspirationPage = lazy(() => import("./inspiration-page.js"));
 const ProjectsPage = lazy(() => import("./projects.js").then((module) => ({ default: module.ProjectsPage })));
 const ProjectShell = lazy(() => import("./project-shell.js").then((module) => ({ default: module.ProjectShell })));
 const SettingsPage = lazy(() => import("./settings-page.js").then((module) => ({ default: module.SettingsPage })));
@@ -95,6 +96,9 @@ function AppRoute({ navigation }: { navigation: ReturnType<typeof useAppNavigati
   if (route.page === "home") {
     return <><Home inert={welcoming} start={start} onStartHandled={() => setStart(undefined)} onNavigate={navigateToSidebarPage} onOpen={openProject} />{welcoming ? <OnboardingArrival onComplete={() => setWelcoming(false)} /> : null}</>;
   }
+  if (route.page === "inspiration") return <SidebarPageLayout active="inspiration" onNavigate={navigateToSidebarPage}>
+    <Suspense fallback={<p role="status">{t("common.loading")}</p>}><InspirationPage /></Suspense>
+  </SidebarPageLayout>;
   if (route.page === "community") {
     return <Suspense fallback={sidebarFallback("community")}><GamesPage onNavigate={navigateToSidebarPage} onOhMyGame={ohMyGame} /></Suspense>;
   }

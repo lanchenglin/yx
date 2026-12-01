@@ -5,7 +5,8 @@ export type SidebarPage =
   | "home"
   | "projects"
   | "plugins"
-  | "community";
+  | "community"
+  | "inspiration";
 
 export type SettingsSection = "general" | "account" | "billing" | "appearance" | "providers" | "agents" | "web-search" | "network" | "connections" | "mcp-server" | "usage" | "about";
 export type AppNavigationTarget = SidebarPage | "settings";
@@ -19,7 +20,7 @@ type SidebarRoutePage = Exclude<SidebarPage, "community" | "projects" | "plugins
 
 export const DEFAULT_SETTINGS_SECTION: SettingsSection = "general";
 
-const SIDEBAR_PAGES = new Set<SidebarRoutePage>(["home"]);
+const SIDEBAR_PAGES = new Set<SidebarRoutePage>(["home", "inspiration"]);
 
 export type AppRoute =
   | { page: SidebarRoutePage }

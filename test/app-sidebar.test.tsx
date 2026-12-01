@@ -117,11 +117,13 @@ it("lists the sections without the studios and marks the current one", async () 
   const sections = () => [
     ...sidebar().querySelectorAll(":scope > .sidebar-group")[1]!.children,
   ].map((item) => item.textContent);
-  expect(sections()).toEqual(["Home", "Projects", "Community", "Plugins"]);
+  expect(sections()).toEqual(["Home", "Projects", "Inspiration", "Community", "Plugins"]);
   expect(sidebar().querySelector('[aria-current="page"]')?.textContent).toBe(
     "Home",
   );
   expect(sidebar().textContent).not.toContain("Web Game");
+  button("Inspiration")!.click();
+  expect(onNavigate).toHaveBeenCalledWith("inspiration");
   button("Projects")!.click();
   expect(onNavigate).toHaveBeenCalledWith("projects");
   expect(container.querySelector(".page-sheet")?.textContent).toBe("Page");

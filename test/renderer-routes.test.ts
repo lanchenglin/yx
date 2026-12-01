@@ -13,6 +13,8 @@ describe("renderer routes", () => {
       expect(parseAppRoute(`#/${page}`)).toEqual({ page: "home" });
     }
     expect(sidebarHash("home")).toBe("#/");
+    expect(sidebarHash("inspiration")).toBe("#/inspiration");
+    expect(parseAppRoute(sidebarHash("inspiration"))).toEqual({ page: "inspiration" });
     expect(sidebarHash("community")).toBe("#/community/games");
     expect(parseAppRoute("#/community")).toEqual({ page: "community" });
     expect(parseAppRoute("#/community/games")).toEqual({ page: "community" });

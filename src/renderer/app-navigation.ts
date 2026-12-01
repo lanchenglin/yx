@@ -130,6 +130,8 @@ function returnPageLabel(hash: string): string {
   switch (route.page) {
     case "home":
       return t("sidebar.home");
+    case "inspiration":
+      return t("sidebar.inspiration");
     case "community":
       return t("sidebar.community");
     case "game":

@@ -6,6 +6,8 @@ import {
   ChevronRight,
   ChevronUp,
   CirclePlus,
+  Compass,
+  CompassBold,
   DangerCircle,
   FolderWithFiles,
   FolderWithFilesBold,
@@ -317,6 +319,7 @@ function SidebarResizer({ width }: { width: number }) {
 const SECTIONS: { page: SidebarPage; label: () => string; icon: IconComponent; activeIcon: IconComponent }[] = [
   { page: "home", label: () => t("sidebar.home"), icon: House, activeIcon: HouseBold },
   { page: "projects", label: () => t("sidebar.projects"), icon: FolderWithFiles, activeIcon: FolderWithFilesBold },
+  { page: "inspiration", label: () => t("sidebar.inspiration"), icon: Compass, activeIcon: CompassBold },
   { page: "community", label: () => t("sidebar.community"), icon: UsersGroupRounded, activeIcon: UsersGroupRoundedBold },
   { page: "plugins", label: () => t("sidebar.plugins"), icon: Plug, activeIcon: PlugBold },
 ];
