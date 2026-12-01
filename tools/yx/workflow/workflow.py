@@ -25,7 +25,6 @@ if sys.flags.isolated:
     sys.path.insert(0, str(HERE))
 from protocol import Client, Failure, ID, MODEL, ZIP_LIMIT, check, parse_json, resource_id
 
-ROOT = HERE.parents[2]
 CHECKS = ("first-frame", "input", "score-outcome", "restart", "console-clean")
 HINTS = {
     "baseline": "",
@@ -43,7 +42,7 @@ def sha(data):
 
 def git_revision():
     try:
-        result = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--verify", "HEAD"],
+        result = subprocess.run(["git", "-C", str(HERE), "rev-parse", "--verify", "HEAD"],
                                 capture_output=True, timeout=3, check=True).stdout.decode().strip()
         return result if re.fullmatch("[0-9a-f]{40,64}", result) else None
     except (OSError, subprocess.SubprocessError, UnicodeError):
