@@ -30,15 +30,15 @@ export function createGamePlatform(namespace, host = globalThis) {
     }
   }
 
-  function onVisibility(listener) {
+  function subscribeVisibility(listener) {
     let active = true;
     const cleanups = [];
-    const watch = (api, on, off, callback) => {
+    const watch = (api, on, off, ...args) => {
       if (typeof api?.[on] !== "function" || typeof api?.[off] !== "function")
         return;
       try {
-        api[on](callback);
-        cleanups.push(() => api[off](callback));
+        api[on](...args);
+        cleanups.push(() => api[off](...args));
       } catch {
         /* Lifecycle is optional. */
       }
@@ -52,18 +52,133 @@ export function createGamePlatform(namespace, host = globalThis) {
     } else if (host.document) {
       const doc = host.document;
       const changed = () => notify(!doc.hidden);
-      doc.addEventListener("visibilitychange", changed);
-      cleanups.push(() => doc.removeEventListener("visibilitychange", changed));
+      watch(
+        doc,
+        "addEventListener",
+        "removeEventListener",
+        "visibilitychange",
+        changed,
+      );
     }
-    return () => {
-      active = false;
-      for (const remove of cleanups.splice(0)) {
+    return {
+      complete: cleanups.length === (tt ? 2 : 1),
+      off() {
+        active = false;
+        for (const remove of cleanups.splice(0)) {
+          try {
+            remove();
+          } catch {
+            /* Already inactive. */
+          }
+        }
+      },
+    };
+  }
+
+  function onVisibility(listener) {
+    return subscribeVisibility(listener).off;
+  }
+
+  // One scene, one packaged sound, at most one voice. Never play on show/unmute.
+  function createSound({ webData, packagePath }) {
+    const source = tt ? packagePath : webData;
+    const local = tt
+      ? /^(?:[\w-]+\/)*[\w-]+\.wav$/
+      : /^data:audio\/wav;base64,[A-Za-z0-9+/]+={0,2}$/;
+    if (typeof source !== "string" || !local.test(source))
+      throw new TypeError(
+        tt
+          ? "Use a package-relative WAV path on tt"
+          : "Use an inline WAV on Web",
+      );
+
+    let visible = tt ? true : !host.document?.hidden;
+    let muted = false,
+      disposed = false,
+      voice = null;
+    function stop() {
+      const previous = voice;
+      voice = null; // Invalidate late callbacks before touching the native player.
+      for (const release of previous ?? []) {
         try {
-          remove();
+          release();
         } catch {
-          /* Already inactive. */
+          /* Still release the remaining resources. */
         }
       }
+    }
+    const lifecycle = subscribeVisibility((next) => {
+      visible = next;
+      if (!next) stop();
+    });
+
+    // Call synchronously from a real tap/click/key handler, not after an await.
+    async function playFromGesture() {
+      if (disposed || muted || !visible || !lifecycle.complete) return false;
+      if (
+        !tt &&
+        (host.document?.hidden ||
+          host.navigator?.userActivation?.isActive === false)
+      )
+        return false;
+      stop();
+      let current;
+      try {
+        const player = tt ? tt.createInnerAudioContext() : new host.Audio();
+        const done = () => {
+          if (voice === current) stop();
+        };
+        current = voice = tt
+          ? [
+              () => player.offEnded(done),
+              () => player.offError(done),
+              () => player.stop(),
+              () => player.destroy(),
+            ]
+          : [
+              () => player.removeEventListener("ended", done),
+              () => player.removeEventListener("error", done),
+              () => player.pause(),
+              () => player.removeAttribute("src"),
+              () => player.load(),
+            ];
+        if (tt) {
+          if (
+            typeof player.destroy !== "function" ||
+            typeof player.stop !== "function"
+          ) {
+            stop();
+            return false;
+          }
+          player.autoplay = false;
+          player.onEnded(done);
+          player.onError(done);
+        } else {
+          player.addEventListener("ended", done);
+          player.addEventListener("error", done);
+        }
+        player.src = source;
+        if (voice !== current) return false;
+        await player.play(); // tt normally returns void; Web may reject autoplay/decode.
+        return voice === current; // Accepted request, NOT proof of audible output.
+      } catch {
+        // A rejected old Web play() must not stop a newer sound.
+        if (voice === current) stop();
+        return false;
+      }
+    }
+    return {
+      playFromGesture,
+      setMuted(value) {
+        muted = Boolean(value);
+        if (muted) stop();
+      },
+      dispose() {
+        if (disposed) return;
+        disposed = true;
+        lifecycle.off();
+        stop();
+      },
     };
   }
 
@@ -103,5 +218,5 @@ export function createGamePlatform(namespace, host = globalThis) {
     return { result, cancel };
   }
 
-  return { read, write, onVisibility, login };
+  return { read, write, onVisibility, login, createSound };
 }
