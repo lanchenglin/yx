@@ -1,6 +1,6 @@
 # OhMyGame 源码审查：YX 应复用什么，先验证什么
 
-**建议：先跑通“浏览器工作台 → New API → 一款可独立打开的原创 2D Web 游戏”，再把一个最小 Cocos 工程导出到抖音真机。** 两次实验回答不同问题：前者验证生成链，后者验证平台工具链。不能用一次 Web 预览同时勾选两项。
+**建议：先跑通“浏览器工作台 → 自定义提供方 → 一款可独立打开的原创 2D Web 游戏”，再把一个最小 Cocos 工程导出到抖音真机。** 两次实验回答不同问题：前者验证生成链，后者验证平台工具链。不能用一次 Web 预览同时勾选两项。
 
 审查基线：[WhiteTowerAI/ohmygame@ae465347](https://github.com/WhiteTowerAI/ohmygame/tree/ae465347b11e4c15b2e4aefdcf9113cfd4dbaf9b)，包版本 `0.0.0-beta.5.12`。在 YX 的集成提交 `ab5268c3` 中，Git 树与上游相同（`a985bea2477396f192c06bc0e161feeca86a187e`），并保留双方历史与 Apache-2.0 许可证。以下是源码及两个锁定插件发布包的静态核查；没有启动服务、调用模型、执行测试、上传小游戏或获得审核结果。阶段状态和验收标准见[20 项清单](roadmap.zh-CN.md)。
 
@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 新建项目 / 套模板 | [项目工作区](../../src/daemon/projects.ts)、[示例复制与下载](../../src/daemon/examples.ts#L90-L145)、[示例目录](../../resources/examples/catalog.json) | 已有项目、工作区和 Remix 入口。仓内目录锁定外部示例仓库版本，含封面，不等于每个示例的完整源码都已离线可用。首次 Play/Remix 可能联网。 |
 | 工作台 / Daemon | [Renderer API](../../src/renderer/api.ts)、[服务入口](../../src/daemon/server.ts)、[路由与服务组装](../../src/daemon/app.ts)、[共享契约](../../src/shared/) | React 工作台通过 HTTP/SSE 与 Fastify Daemon 通信；Daemon 持有工程、对话、资产和预览。Electron 的[桌面层](../../src/desktop/)负责原生窗口、进程和桌面试玩，不重写编辑器或素材画布。 |
-| 发送需求 / 执行工具 | [对话路由](../../src/daemon/app.ts#L5235-L5271)、[会话工厂](../../src/daemon/app.ts#L1421-L1464)、[项目指令](../../src/daemon/agent-prompts.ts#L39-L99)、[工具选择](../../src/daemon/agent-tools.ts#L49-L71) | 输入进入 `AgentManager.prompt`，返回 `202` 仅表示受理。按选中的模型进入内置 Pi 或外部 CLI 会话；New API 供模型，工具仍由宿主执行。项目类型、启用的插件和全局指令可增量约束生成；Pi 计划模式会限制写入类工具。 |
+| 发送需求 / 执行工具 | [对话路由](../../src/daemon/app.ts#L5235-L5271)、[会话工厂](../../src/daemon/app.ts#L1421-L1464)、[项目指令](../../src/daemon/agent-prompts.ts#L39-L99)、[工具选择](../../src/daemon/agent-tools.ts#L49-L71) | 输入进入 `AgentManager.prompt`，返回 `202` 仅表示受理。按选中的模型进入内置 Pi 或外部 CLI 会话；自定义提供方只提供模型，工具仍由宿主执行。项目类型、启用的插件和全局指令可增量约束生成；Pi 计划模式会限制写入类工具。 |
 | 项目类型 / 插件 | [清单校验](../../src/shared/plugin-manifest.ts)、[插件服务](../../src/daemon/plugin-services.ts)、[项目类型与构建钩子](../../src/daemon/project-types.ts#L311-L429)、[扩展契约](../plugins.md) | 插件可声明 Skills、工具、命令或项目类型；`web`、需插件构建的 `web-build` 与 `native` 不走同一条预览路径。先写模板或插件，再决定是否改内核。插件的权限确认不是 Agent 的系统级沙箱。 |
 | 修改后预览 / 验证 | [预览](../../src/daemon/preview.ts)、[预览代理](../../src/daemon/preview-proxy.ts)、[桌面试玩驱动](../../src/desktop/playtest-driver.ts)、[预览约定](../preview-runtime.md) | Web 游戏可由静态文件或开发服务提供；桌面环境另有 `game_use`。P1 应定义玩法断言与修复上限，不把“编译通过”当作游戏可玩。 |
 | 导出游戏 / 交付 | [`ArtifactBuilder`](../../src/daemon/publish/archive.ts#L306-L343)、[项目归档](../../src/daemon/project-archive.ts) | 对普通 Web 工作区，有 `package.json` 时要求 `scripts.build` 产出带 `index.html` 的 `dist`、`build` 或 `out`；纯静态游戏可直接使用入口 HTML。Web 可玩包、可继续编辑的工程归档、抖音小游戏包是三个不同产物。 |
@@ -26,7 +26,7 @@
 
 基线中未找到可直接启动整套工作台的 Dockerfile/Compose。建议本阶段新增部署文件和冒烟测试，不改会话编排。验收应包含：空卷冷启动、重建保留项目/会话、直接访问 Daemon 被拒、前端实时收到事件、生成游戏能从**目标浏览器**打开并交互；每项独立记录。
 
-## P0：New API 首先是配置验证，不是重写适配器
+## P0：自定义提供方首先是配置验证，不是重写适配器
 
 在 **设置 → Providers → Custom** 新建提供方，填实际网关 Base URL（例如 `https://gateway.example/v1`）、专用限额令牌、网关接受的模型 ID。先选 **OpenAI Chat Completions**；若网关明确支持 Responses 再换协议。Connect 会尝试 `GET <base>/models`，列表不可用时可手填模型。最后在对话模型选择器中显式选择该提供方和模型。见[自定义提供方说明](../custom-models.md)、[模型发现](../../src/daemon/provider-model-discovery.ts#L24-L53)与[相关回归用例](../../test/custom-providers.test.ts)。
 
