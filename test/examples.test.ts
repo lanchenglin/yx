@@ -57,10 +57,11 @@ async function writeExamples(): Promise<string> {
   return directory;
 }
 
-async function startApp(examplesDirectory?: string, dataDirectory?: string) {
+async function startApp(examplesDirectory?: string, dataDirectory?: string, preparedExamplesDirectory?: string) {
   const app = createApp({
     dataDirectory: dataDirectory ?? await mkdtemp(path.join(tmpdir(), "ohmygame-examples-data-")),
     examplesDirectory,
+    preparedExamplesDirectory,
   });
   apps.push(app);
   await app.ready();
@@ -200,6 +201,82 @@ describe("examples", () => {
     expect(cover.headers["content-type"]).toBe("image/webp");
     expect(cover.body).toBe("RIFF-cover");
     expect((await app.inject({ method: "GET", url: "/examples/missing/cover" })).statusCode).toBe(404);
+  });
+
+  it("plays the bundled Foldpost offline and remixes two independent, runnable workspaces", async () => {
+    const root = path.resolve(import.meta.dirname, "../resources/examples");
+    const local = path.join(root, "yx-templates", "foldpost");
+    const id = "yx-foldpost-v1";
+    const upstream = JSON.parse(await readFile(path.join(root, "catalog.json"), "utf8")) as PreparedExampleCatalog;
+    expect(upstream.version).toBe(2);
+    expect(upstream.examples.some((entry) => entry.id === id)).toBe(false);
+    const delegate = globalThis.fetch;
+    const attempted: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = new URL(String(input));
+      if (url.hostname === "127.0.0.1") return delegate(input, init);
+      attempted.push(url.origin);
+      throw new Error("offline");
+    });
+    const app = await startApp(root);
+    const listed = (await app.inject({ method: "GET", url: "/examples" })).json();
+    expect(listed.map((entry: { id: string }) => entry.id)).toEqual([id, ...upstream.examples.map((entry) => entry.id)]);
+    const image = await readFile(path.join(local, "cover.webp"));
+    expect(image.toString("ascii", 8, 12)).toBe("WEBP");
+    expect((await app.inject({ method: "GET", url: `/examples/${id}/cover` })).rawPayload).toEqual(image);
+    const play = await app.inject({ method: "POST", url: `/examples/${id}/play` });
+    expect(play.statusCode).toBe(200);
+    const files = path.join(local, "files");
+    const names = ["index.html", "paper.css", "post.js", "LICENSE"];
+    expect((await readdir(files)).sort()).toEqual(names.toSorted());
+    const original = await Promise.all(names.map((name) => readFile(path.join(files, name), "utf8")));
+    for (const [index, name] of names.entries()) {
+      expect(await (await fetch(new URL(name, play.json().url))).text()).toBe(original[index]);
+    }
+    const remix = async (name: string) => {
+      const result = await app.inject({ method: "POST", url: "/projects", payload: { type: "web-game", exampleId: id, name } });
+      expect(result.statusCode).toBe(201);
+      const project = result.json();
+      expect(project).toMatchObject({ name, type: "web-game", preview: { status: "stopped" } });
+      expect((await app.inject({ method: "GET", url: `/projects/${project.id}/cover` })).rawPayload).toEqual(image);
+      expect(await Promise.all(names.map((file) => readFile(path.join(project.workspacePath, file), "utf8")))).toEqual(original);
+      return project.workspacePath as string;
+    };
+    const a = await remix("Shift A");
+    const b = await remix("Shift B");
+    expect(a).not.toBe(b);
+    const code = original[names.indexOf("post.js")];
+    await writeFile(path.join(a, "post.js"), "// A only");
+    expect(await readFile(path.join(b, "post.js"), "utf8")).toBe(code);
+    expect(await readFile(path.join(files, "post.js"), "utf8")).toBe(code);
+    expect(await (await fetch(new URL("post.js", play.json().url))).text()).toBe(code);
+    expect(attempted).toEqual([]);
+  });
+
+  it("does not let a local ID shadow an external pin, and only reuses matching prepared files", async () => {
+    const directory = await writeDownloadCatalog();
+    const prepared = await writeExamples();
+    const overlay = path.join(directory, "yx-templates");
+    await mkdir(overlay);
+    const catalog = JSON.parse(await readFile(path.join(prepared, "catalog.json"), "utf8")) as PreparedExampleCatalog;
+    await writeFile(path.join(overlay, "catalog.local.json"), JSON.stringify({ ...catalog, examples: [
+      { ...catalog.examples[0], name: "Shadow", directory: "not-the-game" },
+    ] }));
+    const { calls } = mockExampleDownloads({});
+    const app = await startApp(directory, undefined, prepared);
+    expect((await app.inject({ method: "GET", url: "/examples" })).json()[0].name).toBe("Pond");
+    const play = await app.inject({ method: "POST", url: "/examples/pond/play" });
+    expect(await (await fetch(play.json().url)).text()).toBe("<title>Pond</title>");
+    const payload = { exampleId: "pond" };
+    expect((await app.inject({ method: "POST", url: "/projects", payload })).statusCode).toBe(201);
+    expect(calls).toEqual([]);
+    for (const source of [{ ...catalog.source, commit: "1".repeat(40) }, { ...catalog.source, repository: "other/examples" }]) {
+      await writeFile(path.join(prepared, "catalog.json"), JSON.stringify({ ...catalog, source }));
+      const rejected = await app.inject({ method: "POST", url: "/projects", payload });
+      expect(rejected.statusCode).toBe(502);
+      expect(rejected.json().code).toBe(EXAMPLE_DOWNLOAD_UNAVAILABLE);
+    }
+    expect(calls).toEqual(["manifest.json", "manifest.json"]);
   });
 
   it("loads covers offline and downloads only the requested action, once per cached archive", async () => {
