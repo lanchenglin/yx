@@ -13,6 +13,8 @@ YX 在 OhMyGame 上增加单用户 Linux 工作台、离线 2D 模板、生成�
 | 比较版本 / 核对账单 / 查看任务指标 | [提示词 A/B](prompt-eval.zh-CN.md) · [账单核对](billing.zh-CN.md) · [运营指标](operations.zh-CN.md) |
 | 运维多个隔离实例 / 操作本地任务队列 | [实例](instances.zh-CN.md) · [队列](queue.zh-CN.md) |
 | 游戏侧存储、音频与激励视频 | [平台 SDK](platform-sdk.zh-CN.md) · [激励视频](rewarded-video.zh-CN.md) |
+| 选择可复用的开源组件，查看许可证与接入代价 | [GitHub 调研与复用决策](open-source-reuse.zh-CN.md) |
+| 准备抖音小游戏首次发布、安排材料和交接人 | [发布流程与项目方材料清单](douyin-release.zh-CN.md) |
 | 看全部 20 项、依赖关系与未完成项目 | [开发清单](roadmap.zh-CN.md) · [源码审查](architecture.zh-CN.md) |
 
 ## 2026-12-01 验收记录
