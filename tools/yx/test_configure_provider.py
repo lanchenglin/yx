@@ -25,6 +25,7 @@ class ProviderTests(unittest.TestCase):
     def test_loopback_can_register_once_then_reuse_without_overwriting_key(self):
         posts = []
         auth_headers = []
+        added = []
 
         class Handler(BaseHTTPRequestHandler):
             def send_json(self, status, obj):
@@ -46,6 +47,11 @@ class ProviderTests(unittest.TestCase):
 
             def do_POST(self):
                 auth_headers.append(self.headers['Authorization'])
+                if self.path == '/api/settings/models/providers/custom-test/models/custom':
+                    data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                    added.append(data)
+                    posts[0]['models'].append(data)
+                    return self.send_json(201, {'models': posts[0]['models']})
                 if self.path != '/api/settings/models/providers/custom':
                     return self.send_error(404)
                 posts.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
@@ -64,7 +70,15 @@ class ProviderTests(unittest.TestCase):
                 with patch.dict(os.environ, env, clear=True), patch.object(sys, 'argv', ['cli', '--base', base]), contextlib.redirect_stdout(out):
                     cli.main()
                     cli.main()
-                self.assertEqual(out.getvalue(), 'custom-test\n' * 2)
+                    with patch.object(sys, 'argv', ['cli', '--base', base, '--model', 'gpt-6.2-astra']):
+                        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                            cli.main()
+                        sys.argv.append('--add-model')
+                        cli.main()
+                        cli.main()
+                self.assertEqual(out.getvalue(), 'custom-test\n' * 4)
+                self.assertEqual([m['id'] for m in added], ['gpt-6.2-astra'])
+                self.assertNotIn('apiKey', added[0])
                 self.assertEqual(len(posts), 1)
                 self.assertEqual(posts[0]['apiKey'], 'model-fixture')
                 self.assertEqual(posts[0]['models'][0]['id'], 'gpt-6.2-sol')

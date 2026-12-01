@@ -22,7 +22,7 @@ python3 -B -m unittest discover -s tools/yx/workflow -p 'test_*.py' -v
 ## 2. 真实模型：配置一次，显式提交
 
 1. 启动**可信、单用户**工作台。模型工具和 `/build` 可以运行工程中的程序。用新工程、隔离数据卷、有限额的凭据；不要挂入无关数据，确认回环端口属于自己的进程。不要用工作流去探测公网、provider 地址或别人提供的服务。
-2. **设置 → Providers → Custom（自定义提供方）**：填服务实际 Base URL（若要求 `/v1`，只留一个，不填 `/chat/completions`）；授权令牌仅进运行环境/宿主设置。选择服务支持的语言协议，如 OpenAI Chat Completions；启用并显示一个支持流式工具调用的语言模型，例如 `gpt-6.2-sol`。连接列表不可用时可手填。或按[已有环境配置入口](acceptance.zh-CN.md#配置模型)由有权操作的人注册。CLI 不读取任何模型密钥，也不改全局默认模型。显示名不等于 provider ID。
+2. **设置 → Providers → Custom（自定义提供方）**：填服务实际 Base URL（若要求 `/v1`，只留一个，不填 `/chat/completions`）；授权令牌仅进运行环境/宿主设置。选择服务支持的语言协议，如 OpenAI Chat Completions；启用并显示一个支持流式工具调用的语言模型，例如 `gpt-6.2-astra`。连接列表不可用时可手填。或按[已有环境配置入口](acceptance.zh-CN.md#配置模型)由有权操作的人注册。CLI 不读取任何模型密钥，也不改全局默认模型。显示名不等于 provider ID。
 3. 工作台反代与模型 Base URL **不是同一个地址**。直连生产 Daemon 默认 `http://127.0.0.1:43110`，无 `/api`；[Compose](../../compose.yaml)只发工作台回环端口，走 `/api`。CLI 仅接受数字回环 IP，不使用系统代理、不跟随跳转。
 
 ```bash
@@ -41,7 +41,7 @@ RUN="$(mktemp -d)/echo"  # 必须为尚不存在的目录，不覆盖旧结果
 以下命令由愿意承担费用的操作者执行。`--allow-model-call` 不是沙箱或金额上限：宿主一次 turn 内可能多次请求模型和工具。除 CLI 外不要同时操作这个项目。若已核对实际镜像所用源码，追加 `--daemon-revision <Git提交>`；不确定就留空，勿拿客户端 HEAD 冒充运行镜像版本。
 
 ```bash
-python3 -B "$WF" generate --base "$BASE" --provider "$PROVIDER" --model gpt-6.2-sol \
+python3 -B "$WF" generate --base "$BASE" --provider "$PROVIDER" --model gpt-6.2-astra \
   --out "$RUN" --timeout 600 --allow-model-call
 ```
 
@@ -56,7 +56,7 @@ python3 -B "$WF" generate --base "$BASE" --provider "$PROVIDER" --model gpt-6.2-
 | 阶段 | 请求及成功条件 |
 | --- | --- |
 | 选择模型、新建项目 | `GET /models` 同时匹配 `models[].provider` 与 `id`；`POST /projects` 发送 `name`、`type: web-game`、可选 `exampleId`，只收 `201`。不传已有 workspacePath。 |
-| 建立独立会话 | `POST /projects/P/conversations` 发送 `{"model":{"provider":"custom-…","id":"gpt-6.2-sol"}}`，应返回 `201` 和 `id`；之后 `GET /projects/P/conversations/C`，核对 `settings.model`、空闲状态、待处理队列，保存 `cursor`、`eventEpoch` 和工作区版本。模型不是 `/turns` 参数。 |
+| 建立独立会话 | `POST /projects/P/conversations` 发送 `{"model":{"provider":"custom-…","id":"gpt-6.2-astra"}}`，应返回 `201` 和 `id`；之后 `GET /projects/P/conversations/C`，核对 `settings.model`、空闲状态、待处理队列，保存 `cursor`、`eventEpoch` 和工作区版本。模型不是 `/turns` 参数。 |
 | 发送、等本轮结束 | `POST /projects/P/conversations/C/turns` 发送 `prompt`、`mode:normal`；`202` 带 `turnId`，不是成功。`GET /projects/P/events?cursor=…&epoch=…` 从**发送前**的位置重放并订阅；核对 SSE `id/event/data` 及 JSON 中的项目、会话、turn ID。只认本轮 `agent.completed`；`agent.error`、`agent.cancelled`、移除、断流/过期均不进入导出。`item.completed` 中的 dynamic/mcp 工具按 status 分开计数，不保存工具参数/输出。 |
 | 导出 | `POST /projects/P/build` 是可玩的 Web ZIP；有 `package.json` 时要有 `scripts.build`，在 `dist/build/out` 生成 `index.html`，否则可直接导出纯静态项目。`POST /projects/P/export` 是能重新导入的工程 ZIP，**不是**可玩包。均须 `200 application/zip`。不执行 publish。 |
 

@@ -8,10 +8,10 @@
 
 ```bash
 export YX_WORKBENCH_PASSWORD="$(docker compose exec -T gateway cat /run/yx-access/password)"
-PROVIDER=$(python3 -I tools/yx/configure-provider.py --base "$WORKBENCH" --model gpt-6.2-sol)
+PROVIDER=$(python3 -I tools/yx/configure-provider.py --base "$WORKBENCH" --model gpt-6.2-astra --add-model)
 ```
 
-输出仅包含自定义提供方 ID。同名且配置兼容时复用，不覆盖原有模型，也**不会轮换已保存的 key**。需要更新密钥请用设置界面。此脚本配置的上下文/输出上限为本地策略（128000/4096），不是对提供方标价或能力的推断。若直接连接开启鉴权的 Daemon，还需从运行环境提供 `OHMYGAME_DAEMON_TOKEN`；通过 Compose 网关只设置 `YX_WORKBENCH_PASSWORD`，不同时设置 Daemon token。
+输出仅包含自定义提供方 ID。同名且配置兼容时复用；`--add-model` 只追加缺失的模型，不改变工作台全局默认值，不覆盖原有模型，也**不会轮换已保存的 key**。需要更新密钥请用设置界面。此脚本配置的上下文/输出上限为本地策略（128000/4096），不是对提供方标价或能力的推断。若直接连接开启鉴权的 Daemon，还需从运行环境提供 `OHMYGAME_DAEMON_TOKEN`；通过 Compose 网关只设置 `YX_WORKBENCH_PASSWORD`，不同时设置 Daemon token。
 
 ## 从导出目录做独立试玩
 
