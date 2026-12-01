@@ -55,3 +55,7 @@ python3 -I deploy/yx/smoke.py > /tmp/yx-compose-evidence.json
 Docker Engine 29.1.3、Compose 2.40.3：实际运行 `config`、`build`、`up --wait`；冻结依赖和 19 个锁定预装插件均获取并通过上游准备流程，没有跳过或替换包。独立脚本从零项目列表开始，收到 SSE 后删除并重建容器。工程 `3c40568e-f236-4ea5-849d-efdafaa75978`、`persistence-marker.txt` 与 `skipped/connect` 设置读回一致；工程归档 815 字节，SHA-256 `6d2773bb45bcf40d07cfbd3dcfbd334db3c4ab5667979053b72436ef156e6c6e`（单次证据，不是固定期望值）。网关未授权 401、带凭据但异源/缺 Origin 的写入 403、直接从 bridge 不带 token 请求 Daemon 401。核对了回环端口映射，未另用第二台局域网主机探测。
 
 在另一独立实例上，用带 sandbox 的 Chrome 155.0.8059.39 和全新浏览器配置实际打开欢迎页，跳过模型连接，点击 Web Game → Blank project，观察到创建请求 201 并进入带有 New conversation、Game 和 Canvas 的项目编辑页。空工程无封面，封面 GET 为 404。没有调用模型，也没有把预览空态算作可玩的游戏。
+
+## 单独试玩已验收的《回声闸门》
+
+可选 `showcase` profile 只展示仓内固化的 Astra 生成结果（不是每个工程的动态预览）。从仓库根运行 `docker compose --profile showcase up -d --no-deps --wait echo-gates`，打开 `http://127.0.0.1:43121/`；可通过 `YX_SHOWCASE_PORT` 更换端口。该服务在单独的 Docker 网络，只读挂入一个已审核的 HTML 和固定静态服务脚本，没有工作台凭据、项目卷、网关路由或其他游戏文件。只处理该页的 GET/HEAD，不接受上传或 API。停止试玩用 `docker compose --profile showcase stop echo-gates`，不会停编辑器。

@@ -1,14 +1,18 @@
 # YX 工作台：运行入口与验收记录
 
-YX 在 OhMyGame 上增加单用户 Linux 工作台、离线 2D 模板、生成与试玩验收工具。目标是先证明一款游戏能生成并独立运行，再开始平台广告、批量任务或多用户服务。
+YX 在 OhMyGame 上增加单用户 Linux 工作台、离线 2D 模板、生成与试玩验收工具。已验证从空工程生成一款游戏并独立运行。平台接口、双实例隔离和本地任务工具另行验收，不把 Web 的结果算作真机通过。
 
 | 想做什么 | 入口 |
 | --- | --- |
 | 启动 Linux 工作台，检查端口、密码与持久卷 | [Compose 操作说明](compose.zh-CN.md) |
 | 玩原创「折光邮局」，从同一模板创建两个独立工程 | [模板及 Chrome 试玩](template.zh-CN.md) |
 | 使用自己的自定义提供方，验证游戏与用量 | [配置、试玩、成本](acceptance.zh-CN.md) |
+| 在本机直接试玩此次 Astra 生成的《回声闸门》 | [打开独立试玩入口](http://127.0.0.1:43121/)（先启动 [showcase 服务](compose.zh-CN.md#单独试玩已验收的回声闸门)） |
 | 从新工程发起真实生成，追踪同一个会话、导出和有限修复 | [生成工作流](generation.zh-CN.md) |
 | 有了匹配版本的 Creator 和既有 Cocos 工程后，验证抖音导出 | [构建入口、模拟器与真机的区别](douyin.zh-CN.md) |
+| 比较版本 / 核对账单 / 查看任务指标 | [提示词 A/B](prompt-eval.zh-CN.md) · [账单核对](billing.zh-CN.md) · [运营指标](operations.zh-CN.md) |
+| 运维多个隔离实例 / 操作本地任务队列 | [实例](instances.zh-CN.md) · [队列](queue.zh-CN.md) |
+| 游戏侧存储、音频与激励视频 | [平台 SDK](platform-sdk.zh-CN.md) · [激励视频](rewarded-video.zh-CN.md) |
 | 看全部 20 项、依赖关系与未完成项目 | [开发清单](roadmap.zh-CN.md) · [源码审查](architecture.zh-CN.md) |
 
 ## 2026-12-01 验收记录
@@ -16,8 +20,9 @@ YX 在 OhMyGame 上增加单用户 Linux 工作台、离线 2D 模板、生成�
 | 验证对象 | 实际观察 |
 | --- | --- |
 | Linux 工作台 | 在 WSL2 Linux 的 Docker Compose 上实际构建并启动。浏览器经回环网关登录，能进入编辑页、创建空白项目。空卷验收还验证了实时 SSE、重建容器后按原 ID 读回工程、文件和设置；没有发过消息的草稿会话未保留。Daemon 不向宿主发布端口。通过网关创建了一个离线模板工程，导出的文件与下述试玩包哈希一致。 |
-| 自定义模型 | 使用现有配置的 `/v1` 与 `gpt-6.2-sol`，没有独立品牌适配。直连流式请求返回期望的工具和参数；工作台注册、显式会话模型选择及默认模型的读回均通过。Git 和验收报告未收录密钥、内部地址或账单；本机凭据按工作台原有方式存储。 |
-| 从空项目生成 | **未通过。** 真实 Daemon 接受原创 Echo Gates 需求，实际执行 12 个成功工具调用、1 个失败工具调用，随后提供方返回 `Concurrency limit exceeded for user`。工作流记录 `agent.error`，没有将它误判成成功；独立请求 Web 导出返回 `409`（尚无构建脚本或 `index.html`）。有限后续尝试仍受限，未自动持续重试、未换模型。该项目会话快照记录输入 46,445、输出 563、缓存读 37,632、缓存写 0；这些数值是宿主报告的 token，不代表货币金额。下一次可在并发释放后用生成工作流重新验收。 |
+| 自定义模型 | 复用现有配置与单个 `/v1`，同一提供方保留 `gpt-6.2-sol`，本轮 P0 会话显式选择 `gpt-6.2-astra`。直连流式请求返回期望的工具和参数；工作台注册、显式会话模型选择及默认模型的读回均通过。Git 和验收报告未收录密钥、内部地址或账单；本机凭据按工作台原有方式存储。 |
+| 从空项目生成：Astra | **通过。** 无模板。66.123 秒，工具调用 1 次成功、0 次失败、正常终态，Web ZIP 和可编辑工程 ZIP 都已导出。真实 Daemon 预览（临时纯游戏回环转发）和独立静态导出各通过 15 步 Chrome 触摸测试，均不是编辑器 iframe。见[需求](evidence/echo-gates-astra/brief.txt)、[可玩 HTML](evidence/echo-gates-astra/web/index.html)、[截图](evidence/echo-gates-astra/preview.png)及[脱敏计数、哈希和实测环境](evidence/echo-gates-astra/acceptance.json)。 |
+| 之前的 Sol 对照记录 | **当时未通过，保留首个失败。** 真实 Daemon 接受原创 Echo Gates 需求，实际执行 12 个成功工具调用、1 个失败工具调用，随后提供方返回 `Concurrency limit exceeded for user`。工作流记录 `agent.error`，没有将它误判成成功；独立请求 Web 导出返回 `409`（尚无构建脚本或 `index.html`）。有限后续尝试仍受限，未自动持续重试、未换模型。该项目会话快照记录输入 46,445、输出 563、缓存读 37,632、缓存写 0；这些数值是宿主报告的 token，不代表货币金额。本记录与上行使用不同模型，不能据此归因提示词效果。 |
 | 离线模板与导出试玩 | 独立 Daemon 的 Play 和导出包在 Chrome 155 均通过 14 项输入/计分/重开等检查。两个 Remix 互不影响。四文件 Web ZIP 的 SHA-256 为 `2a83a15ff1997768e6830aa43bffdcd00eec7d87088cdd0d87a991788b55ccfc`。这是已知模板的真实产物，**不是**上述 AI 会话的产物；Compose 不把动态游戏页嵌入编辑器同源。 |
 | 抖音 | Creator 导出 CLI 及平台契约在 fixture 上验证；没有用真实 Creator、AppID、广告位或真机执行，不是可提审的小游戏包。 |
 
