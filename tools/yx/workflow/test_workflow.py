@@ -150,8 +150,8 @@ class WorkflowTest(unittest.TestCase):
 
     def cmd(self, *args, path=None):
         # No real keys, proxy variables or local auth settings inherited by CLI.
-        result = subprocess.run([sys.executable, "-B", str(CLI), *map(str, args)], capture_output=True, timeout=8,
-                                env={"PATH": os.defpath, "YX_WORKBENCH_PASSWORD": SECRET, "FAKE_DAEMON_TOKEN": "fake-bearer"})
+        result = subprocess.run([sys.executable, "-I", "-B", str(CLI), *map(str, args)], capture_output=True, timeout=8,
+                                env={"PATH": path or os.defpath, "YX_WORKBENCH_PASSWORD": SECRET, "FAKE_DAEMON_TOKEN": "fake-bearer"})
         self.assertNotIn(SECRET.encode(), result.stdout + result.stderr)
         self.assertNotIn(BASIC.encode(), result.stdout + result.stderr)
         return result
@@ -243,6 +243,23 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual((a["stage"], a["error"]), ("web-build", "unsafe-zip"))
         self.assertFalse((self.out / "attempt-0" / "web").exists())
         self.assertEqual(a["artifacts"], {})
+
+    def test_synthetic_browser_driver_failure_can_authorize_repair(self):
+        self.assertEqual(self.gen().returncode, 0)
+        # Test the wrapper contract only. This fixture is NOT a real browser.
+        binaries = self.out.parent / "bin"
+        binaries.mkdir()
+        driver = binaries / "node"
+        driver.write_text("#!/bin/sh\n[ -z \"$YX_WORKBENCH_PASSWORD\" ] || exit 99\necho 'Step 2 failed: tap #gate-mid' >&2\nexit 1\n")
+        driver.chmod(0o700)
+        case = self.out.parent / "case.json"
+        case.write_text("[]")
+        r = self.cmd("browser", "--out", self.out, "--case", case, path=str(binaries))
+        self.assertEqual(r.returncode, 1)
+        b = self.run_data()["attempts"][0]["browser"]
+        self.assertEqual((b["result"], b["caseSha256"], b["code"]), ("fail", hashlib.sha256(b"[]").hexdigest(), "browser-step-2"))
+        self.assertEqual(self.server.turns, 1)
+        self.assertEqual(self.repair().returncode, 0)
 
     def test_browser_checks_export_integrity_before_execution(self):
         self.assertEqual(self.gen().returncode, 0)
