@@ -1,0 +1,58 @@
+# Local, single operator. The project name scopes both the bridge and volumes.
+x-restricted: &restricted
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  credentials:
+    <<: *restricted
+    build: {context: ., target: gateway}
+    network_mode: none
+    command: [node, credentials.mjs]
+    volumes: [access:/run/yx-access]
+
+  daemon:
+    <<: *restricted
+    build: {context: ., target: daemon}
+    depends_on:
+      credentials: {condition: service_completed_successfully}
+    # Group 0 can OPEN the token. Drop both IDs/groups before executing Node;
+    # no app or game process retains permission to reopen the access volume.
+    user: '0:0'
+    cap_add: [SETUID, SETGID]
+    command: [bash, -ec, 'umask 077; exec setpriv --reuid=node --regid=node --clear-groups node dist/daemon/server.js < <(cat /run/yx-access/daemon)']
+    environment:
+      DAEMON_HOST: 0.0.0.0
+      OHMYGAME_DAEMON_TOKEN_STDIN: '1'
+      OHMYGAME_DATA_DIR: /var/lib/yx/profile
+      HOME: /var/lib/yx
+    volumes:
+      - data:/var/lib/yx
+      - access:/run/yx-access:ro
+    tmpfs: ['/tmp:rw,nosuid,nodev,mode=1777']
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:43110/health').then(r => process.exit(r.status === 401 ? 0 : 1))"]
+      interval: 10s
+      start_period: 60s
+      timeout: 5s
+      retries: 5
+
+  gateway:
+    <<: *restricted
+    build: {context: ., target: gateway}
+    depends_on:
+      daemon: {condition: service_healthy}
+    environment:
+      YX_PORT: '${YX_PORT:-43120}'
+    ports: ['127.0.0.1:${YX_PORT:-43120}:8080']
+    volumes: [access:/run/yx-access:ro]
+    healthcheck:
+      test: [CMD, node, gateway.mjs, --check]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  data:
+  access:
