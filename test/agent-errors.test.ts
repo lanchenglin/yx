@@ -63,6 +63,13 @@ describe("agent error diagnostics", () => {
     expect(result.diagnostics?.causes).toContainEqual({ name: "Error", message: "transport failure", code });
   });
 
+  it("recognizes a provider concurrency rejection without HTTP metadata", () => {
+    const message = "Concurrency limit exceeded for user, please retry later";
+    expect(assistantMessageError({ errorMessage: message }).code).toBe("rate_limited");
+    expect(normalizeAgentError(message, { statusCode: 401 }).code).toBe("authentication_failed");
+    expect(normalizeAgentError("Concurrency limit is 2").code).toBeUndefined();
+  });
+
   it.each<[number, string, ThreadItemErrorCode]>([
     [400, "invalid_request_error", "invalid_request"], [401, "authentication_error", "authentication_failed"],
     [402, "insufficient_balance", "quota_exceeded"], [403, "permission_denied", "access_denied"],

@@ -102,7 +102,7 @@ function classifyAgentError(message: string, diagnostics: AgentErrorDiagnostics)
   if (status >= 500 && status <= 599) return "provider_unavailable";
   // Coding agents say so in words when their account is signed out.
   if (/invalid[_ ]api[_ ]key|authentication[_ ]error|credentials.*expired|not (?:logged|signed) in|please run \/login|(?<!proxy[ -])authentication required/i.test(text)) return "authentication_failed";
-  if (/rate.?limit|too many requests/i.test(text)) return "rate_limited";
+  if (/rate.?limit|too many requests|\bconcurrency[ _-]limit[ _-]exceeded\b/i.test(text)) return "rate_limited";
   if (/CERT|TLS|SSL|UNABLE_TO_VERIFY|SELF_SIGNED|ERR_TLS/.test(codes) || /certificate|TLS handshake/i.test(transportText)) return "tls_error";
   if (/ENOTFOUND|EAI_AGAIN/.test(codes) || /getaddrinfo|ENOTFOUND|EAI_AGAIN/i.test(transportText)) return "dns_error";
   if (/ECONNREFUSED/.test(codes) || /connection refused/i.test(transportText)) return "connection_refused";
