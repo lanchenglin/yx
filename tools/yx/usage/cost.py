@@ -8,7 +8,7 @@ from pathlib import Path
 KINDS = ('input', 'output', 'cacheRead', 'cacheWrite')
 
 
-def index(snapshot, project):
+def index(snapshot, project, kinds=KINDS):
     if not isinstance(snapshot, dict) or not isinstance(snapshot.get('rows'), list):
         raise ValueError('Expected a /usage snapshot with rows')
     totals = {}
@@ -16,8 +16,8 @@ def index(snapshot, project):
         if row['projectId'] != project:
             continue
         key = (row['provider'], row['model'])
-        counts = totals.setdefault(key, dict.fromkeys(KINDS, 0))
-        for kind in KINDS:
+        counts = totals.setdefault(key, dict.fromkeys(kinds, 0))
+        for kind in kinds:
             count = row[kind]
             if type(count) is not int or count < 0:
                 raise ValueError('Usage counters must be nonnegative integers')
@@ -25,18 +25,21 @@ def index(snapshot, project):
     return totals
 
 
+def deltas(before, after, project, kinds=KINDS):
+    start, end = index(before, project, kinds), index(after, project, kinds)
+    for key in sorted(start.keys() | end.keys()):
+        change = {f: end.get(key, {}).get(f, 0) - start.get(key, {}).get(f, 0) for f in kinds}
+        if min(change.values()) < 0:
+            raise ValueError('Usage went backwards; do not compare different or reset profiles')
+        if any(change.values()):
+            yield key, change
+
+
 def estimate(before, after, project, prices=None):
-    start, end = index(before, project), index(after, project)
     if prices is not None and (not isinstance(prices.get('currency'), str) or not prices['currency'] or not prices.get('version') or not isinstance(prices.get('ratesPerMillion'), dict)):
         raise ValueError('Provide one currency, price version and ratesPerMillion object')
     rows, subtotal = [], Decimal(0)
-    for provider, model in sorted(start.keys() | end.keys()):
-        k = (provider, model)
-        change = {f: end.get(k, {}).get(f, 0) - start.get(k, {}).get(f, 0) for f in KINDS}
-        if min(change.values()) < 0:
-            raise ValueError('Usage went backwards; do not compare different or reset profiles')
-        if not any(change.values()):
-            continue
+    for (provider, model), change in deltas(before, after, project):
         rates = (prices or {}).get('ratesPerMillion', {}).get(provider, {}).get(model, {})
         value, known = Decimal(0), True
         for kind, count in change.items():
