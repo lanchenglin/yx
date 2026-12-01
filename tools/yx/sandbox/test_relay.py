@@ -338,6 +338,15 @@ class RelayTests(unittest.TestCase):
                 self.assertEqual(job.requests_used, 1)
                 self.assertFalse(self.path.exists())
 
+    def test_background_failure_revokes_socket_and_fails_receipt_without_leaking_raw_error(self):
+        async def broken(_):
+            raise RuntimeError('private fixture text')
+        with mock.patch.object(relay.JobRelay, '_serve', broken):
+            with self.assertRaisesRegex(RuntimeError, '^relay shutdown unconfirmed$'):
+                with self.job() as job:
+                    job._thread.join(2)
+        self.assertFalse(self.path.exists())
+
     def test_upstream_read_timeout(self):
         closed = threading.Event()
 

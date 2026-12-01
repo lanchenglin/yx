@@ -462,6 +462,7 @@ class JobRelay:
             self._listener.listen(1)
             self._listener.setblocking(False)
             self._loop = asyncio.new_event_loop()
+            self._stop = asyncio.Event()
             self._thread = threading.Thread(target=self._run, name='yx-job-relay', daemon=True)
             self._thread.start()
         except BaseException:
@@ -479,22 +480,27 @@ class JobRelay:
 
     def __exit__(self, *_):
         try:
-            self._loop.call_soon_threadsafe(lambda: self._stop.set())
+            self._loop.call_soon_threadsafe(self._stop.set)
         except RuntimeError:  # Already expired and closed.
             pass
-        self._thread.join()
-        if self._failed:
+        self._thread.join(timeout=3)
+        if self._thread.is_alive() or self._failed:
             raise RuntimeError('relay shutdown unconfirmed')
 
     def _run(self):
         try:
-            asyncio.set_event_loop(self._loop)
-            self._stop = asyncio.Event()
-            self._loop.run_until_complete(self._serve())
-            self._loop.run_until_complete(self._loop.shutdown_asyncgens())
-        finally:
-            self._cleanup()
-            self._loop.close()
+            try:
+                asyncio.set_event_loop(self._loop)
+                self._loop.run_until_complete(self._serve())
+                self._loop.run_until_complete(self._loop.shutdown_asyncgens())
+            finally:
+                try:
+                    self._cleanup()
+                finally:
+                    self._loop.close()
+        except BaseException:
+            # Fail closed on worker/cleanup exceptions; do not log upstream text.
+            self._failed = True
 
     async def _serve(self):
         active = None
