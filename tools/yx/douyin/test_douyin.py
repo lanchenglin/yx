@@ -1,0 +1,220 @@
+"""CLI integration tests. Every project, editor and export below is a temporary fixture."""
+
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+CLI = Path(__file__).with_name('douyin.py')
+TARGET = 'bytedance-mini-game'
+APPID = 'ttFixtureOnly'
+SCENE = 'db://assets/scenes/Tap.scene'
+
+
+def put(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not isinstance(data, str):
+        data = json.dumps(data)
+    path.write_text(data, encoding='utf-8')
+
+
+class CliTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        self.project = self.base / 'source'
+        put(self.project / 'package.json', {'creator': {'version': '3.8.7'}})
+        put(self.project / 'assets/tap.scene', 'fixture, not an engine scene')
+        self.output = self.base / 'run-1'
+        self.profile = self.base / 'profile.json'
+        self.config = {'platform': TARGET, 'packages': {TARGET: {'appid': APPID, 'orientation': 'portrait'}},
+                       'buildPath': str(self.project), 'outputName': '..', 'dest': str(self.project),
+                       'logDest': str(self.project / 'package.json')}
+        put(self.profile, self.config)
+        self.artifact = self.base / 'fixture-export'
+        self.settings = {'CocosEngine': '3.8.7', 'engine': {'platform': TARGET}, 'launch': {'launchScene': SCENE},
+                         'assets': {'remoteBundles': []}}
+        put(self.artifact / 'project.config.json', {'appid': APPID, 'compileType': 'game'})
+        put(self.artifact / 'game.json', {'deviceOrientation': 'portrait'})
+        put(self.artifact / 'game.js', 'require("./web-adapter");')
+        put(self.artifact / 'web-adapter.js', 'tt.getSystemInfoSync(); // fixture only')
+        put(self.artifact / 'src/settings.af123.json', self.settings)
+        put(self.artifact / 'assets/main/config.aaa.json', {'scenes': {SCENE: 0}})
+        put(self.artifact / 'assets/main/import/aa/aa.json', '["fixture-only"]')
+        self.editor = self.base / 'editor/CocosCreator'
+        put(self.editor.parent / 'resources/app/package.json', {'version': '3.8.7'})
+        put(self.base / 'fixture-exit-code', '36')
+        # Minimal engine substitute: only accepts the intended Creator invocation. Even on a
+        # failure exit it emits a plausible tree, so stale/partial files cannot hide a failure.
+        put(self.editor, f'''#!{sys.executable}
+from pathlib import Path
+import json, shutil, sys
+base = Path(__file__).parent.parent
+project, build = sys.argv[1:3], sys.argv[3:]
+assert project == ['--project', str(base / 'source')]
+assert build[0] == '--build' and len(build) == 2 and build[1].startswith('configPath=')
+config = json.loads(Path(build[1].split('=', 1)[1]).read_text())
+assert config['platform'] == config['outputName'] == {TARGET!r}
+assert config['packages'][{TARGET!r}]['appid'] == {APPID!r}
+assert 'dest' not in config and 'logDest' not in config
+print('fixture editor: emitted non-runnable test data')
+shutil.copytree(base / 'fixture-export', Path(config['buildPath']) / config['outputName'])
+sys.exit(int((base / 'fixture-exit-code').read_text()))
+''')
+        self.editor.chmod(0o700)
+
+    def cli(self, *args, ok=True, contains=None):
+        result = subprocess.run([sys.executable, '-I', str(CLI), *map(str, args)], capture_output=True, text=True)
+        self.assertEqual(result.returncode == 0, ok, result.stderr + result.stdout)
+        if contains:
+            self.assertIn(contains, result.stderr)
+        return result
+
+    def build(self, out=None, **kwargs):
+        return self.cli('build', '--project', self.project, '--creator', self.editor,
+                        '--profile', self.profile, '--out', out or self.output, **kwargs)
+
+    def verify(self, *args, **kwargs):
+        return self.cli('verify', self.artifact, *args, **kwargs)
+
+    def test_build_and_read_only_reverify(self):
+        self.build()
+        report = json.loads((self.output / 'report.json').read_text())
+        self.assertEqual(report['creatorExit'], 36)
+        self.assertEqual(report['device'], report['simulator'])
+        self.assertEqual(report['device'], 'not_run')
+        self.assertEqual(report['appidCheck'], 'matched')
+        again = json.loads(self.cli('verify', report['importDirectory'], '--expect-appid', APPID).stdout)
+        self.assertEqual(report['files'], again['files'])
+        self.assertEqual(report['bytes'], sum(f['bytes'] for f in again['files']))
+        self.assertIn('fixture editor', (self.output / 'creator.log').read_text())
+        self.assertEqual(json.loads(self.profile.read_text()), self.config)
+        self.assertEqual(json.loads((self.project / 'package.json').read_text()), {'creator': {'version': '3.8.7'}})
+        root = Path(report['importDirectory'])
+        self.assertFalse((root / 'report.json').exists())
+        self.build(ok=False, contains='already exists')
+
+    def test_non_success_exit_even_with_complete_fixture_files(self):
+        for rc in [0, 1, 32, 34]:
+            with self.subTest(rc=rc):
+                put(self.base / 'fixture-exit-code', str(rc))
+                out = self.base / f'failed{rc}'
+                self.build(out, ok=False, contains=f'Creator exited {rc} ')
+                self.assertTrue((out / 'creator.log').is_file())
+                self.assertFalse((out / 'report.json').exists())
+
+    def test_success_exit_cannot_hide_partial_package(self):
+        (self.artifact / 'web-adapter.js').unlink()
+        self.build(ok=False, contains='missing bootstrap module')
+        self.assertTrue((self.output / 'creator.log').is_file())
+        self.assertFalse((self.output / 'report.json').exists())
+
+    def test_refuse_mismatch_or_missing_editor_before_build(self):
+        put(self.editor.parent / 'resources/app/package.json', {'version': '3.8.6'})
+        self.build(ok=False, contains='version mismatch')
+        self.editor.unlink()
+        self.build(ok=False)
+        self.verify()  # Read-only verification does not need the editor.
+        self.assertFalse(self.output.exists())
+
+    def test_reject_web_profile(self):
+        put(self.profile, {**self.config, 'platform': 'web-mobile'})
+        self.build(ok=False, contains='Build panel profile')
+        self.assertFalse(self.output.exists())
+
+    def test_no_destructive_or_redirected_outputs(self):
+        sentinel = self.base / 'keep' / 'marker'
+        put(sentinel, 'do not touch')
+        empty = self.base / 'empty'
+        empty.mkdir()
+        alias = self.base / 'alias'
+        alias.symlink_to(sentinel.parent, target_is_directory=True)
+        dangling = self.base / 'dangling'
+        dangling.symlink_to(self.output)
+        for out in (self.project, self.project / 'uncreated', self.base, sentinel.parent, sentinel,
+                    self.base.anchor, Path.home(), self.editor.parent / 'new', self.artifact / 'new', empty, dangling,
+                    alias / 'new', self.base / 'bad;option=value', self.base / 'keep/../run'):
+            with self.subTest(out=out):
+                self.build(out, ok=False)
+        self.assertEqual(sentinel.read_text(), 'do not touch')
+        self.assertEqual(list(empty.iterdir()), [])
+        self.assertFalse((sentinel.parent / 'new').exists())
+        self.assertFalse((self.project / 'uncreated').exists())
+        self.assertFalse(self.output.exists())
+
+    def test_web_wechat_and_spoofed_config_not_accepted(self):
+        put(self.artifact / 'index.html', 'web')
+        self.verify(ok=False, contains='Web entry')
+        (self.artifact / 'index.html').unlink()
+        put(self.artifact / 'project.config.json', {'appid': 'wxFixture'})
+        self.verify(ok=False, contains='AppID')
+        put(self.artifact / 'project.config.json', {'appid': APPID})
+        for target in ['wechatgame', 'web-mobile']:
+            put(self.artifact / 'src/settings.af123.json', {**self.settings, 'engine': {'platform': target}})
+            self.verify(ok=False, contains='settings.engine.platform')
+        put(self.artifact / 'src/settings.af123.json', self.settings)
+        put(self.artifact / 'web-adapter.js', 'wx.getSystemInfoSync();')
+        self.verify(ok=False, contains='no tt API marker')
+
+    def test_appid_and_manifest_roles(self):
+        self.verify('--expect-appid', 'ttOtherFixture', ok=False, contains='AppID mismatch')
+        put(self.artifact / 'game.json', {'appid': APPID})
+        put(self.artifact / 'project.config.json', {})
+        self.verify(ok=False, contains='AppID')
+        put(self.artifact / 'project.config.json', {'appid': APPID, 'compileType': 'miniprogram'})
+        self.verify(ok=False, contains='compileType')
+        put(self.artifact / 'project.config.json', {'appid': APPID})
+        put(self.artifact / 'game.json', '{')
+        self.verify(ok=False, contains='game.json')
+
+    def test_nested_tool_root_and_subpackages(self):
+        game = self.artifact / 'runtime'
+        game.mkdir()
+        for p in list(self.artifact.iterdir()):
+            if p != game and p.name != 'project.config.json':
+                shutil.move(p, game / p.name)
+        put(self.artifact / 'project.config.json', {'appid': APPID, 'miniprogramRoot': './runtime/'})
+        put(game / 'game.json', {'subpackages': [{'name': 'extras', 'root': 'sub/extras/'}]})
+        self.verify(ok=False, contains='missing/empty subpackage')
+        put(game / 'sub/extras/game.js', '// fixture')
+        self.assertEqual(json.loads(self.verify().stdout)['runtimeRoot'], 'runtime')
+        put(game / 'game.json', {'subPackages': [{'root': '../external'}]})
+        self.verify(ok=False, contains='package-local')
+        put(self.artifact / 'project.config.json', {'appid': APPID, 'srcRoot': '/tmp'})
+        self.verify(ok=False, contains='package-local')
+
+    def test_referenced_plugin_script_must_exist_inside_src(self):
+        self.settings['plugins'] = {'jsList': ['chunks/plugin.js']}
+        put(self.artifact / 'src/settings.af123.json', self.settings)
+        self.verify(ok=False, contains='plugin.js')
+        put(self.artifact / 'src/chunks/plugin.js', '// fixture plugin')
+        self.verify()
+        self.settings['plugins']['jsList'] = ['../outside.js']
+        put(self.artifact / 'src/settings.af123.json', self.settings)
+        self.verify(ok=False, contains='package-local')
+
+    def test_require_concrete_local_scene_bundle_and_resource_data(self):
+        put(self.artifact / 'src/settings.af123.json', {**self.settings, 'assets': {'remoteBundles': ['main']}})
+        self.verify(ok=False, contains='remote bundles')
+        put(self.artifact / 'src/settings.af123.json', self.settings)
+        put(self.artifact / 'assets/main/config.aaa.json', {'scenes': {'other': 0}})
+        self.verify(ok=False, contains='launch scene not found')
+        put(self.artifact / 'assets/main/config.aaa.json', {'scenes': {SCENE: 0}})
+        (self.artifact / 'assets/main/import/aa/aa.json').unlink()
+        self.verify(ok=False, contains='no imported asset data')
+
+    def test_missing_and_escaped_bootstrap_and_external_package_link(self):
+        put(self.artifact / 'game.js', 'require("../creator");')
+        self.verify(ok=False, contains='package-local')
+        (self.artifact / 'game.js').unlink()
+        self.verify(ok=False, contains='game.js')
+        (self.artifact / 'outside').symlink_to(self.project, target_is_directory=True)
+        self.verify(ok=False, contains='linked/reparse-point')
+
+
+if __name__ == '__main__':
+    unittest.main()
