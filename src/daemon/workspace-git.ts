@@ -33,7 +33,9 @@ function git(
       [
         "--no-optional-locks",
         "-c",
-        "core.fsmonitor=false",
+        // Git <= 2.35.1 treats a literal "false" as an fsmonitor hook path;
+        // an empty value disables hooks there and is also false on newer Git.
+        "core.fsmonitor=",
         "-C",
         workspace,
         ...args,
