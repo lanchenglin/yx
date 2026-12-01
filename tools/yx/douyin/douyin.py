@@ -2,12 +2,14 @@
 """Local Cocos Creator 3.8 ByteDance build and read-only artifact checks."""
 
 import argparse
+from contextlib import suppress
 import hashlib
 import json
 import os
 from pathlib import Path
 import plistlib
 import re
+import signal
 import stat
 import subprocess
 import sys
@@ -186,7 +188,23 @@ def installed_version(editor):
     return versions[0]
 
 
-def build(project, editor, profile, output):
+def run_creator(editor, project, config_path, log, timeout):
+    argv = [str(editor), '--project', str(project), '--build', f'configPath={config_path}']
+    with subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, start_new_session=os.name == 'posix') as proc:
+        try:
+            return proc.wait(timeout=timeout)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt):
+            # Never kill by executable name: other projects may have an editor open.
+            if os.name == 'posix':
+                with suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+            else:
+                proc.kill()  # Direct child only on Windows.
+            raise
+
+
+def build(project, editor, profile, output, timeout):
+    require(1 <= timeout <= 86400, '--timeout-seconds must be between 1 and 86400')
     project = project.resolve(strict=True)
     editor = editor.resolve(strict=True)
     version = obj(read_json(project / 'package.json').get('creator'), 'package.json creator').get('version')
@@ -223,14 +241,26 @@ def build(project, editor, profile, output):
                           k: platform[k] for k in ('appid', 'orientation') if k in platform}}})
     config_path = output / 'config.json'
     write_json(config_path, effective)
-    with (output / 'creator.log').open('xb') as log:
-        proc = subprocess.run([str(editor), '--project', str(project), '--build', f'configPath={config_path}'],
-                              stdout=log, stderr=subprocess.STDOUT)
-    require(proc.returncode == 36, f'Creator exited {proc.returncode} (only 36 is success); see {output / "creator.log"}')
+    stage, exit_code = 'creator', None
     root = output / 'build' / TARGET
-    require(root.resolve() == root, 'linked build output')
-    report = verify(root, appid, version)
-    report.update({'creatorExit': proc.returncode, 'creatorExecutable': str(editor), 'project': str(project)})
+    try:
+        with (output / 'creator.log').open('xb') as log:
+            exit_code = run_creator(editor, project, config_path, log, timeout)
+        require(exit_code == 36, f'Creator exited {exit_code} (only 36 is success)')
+        stage = 'verify'
+        require(root.resolve() == root, 'linked build output')
+        report = verify(root, appid, version)
+    except (OSError, ValueError, subprocess.TimeoutExpired, KeyboardInterrupt) as exc:
+        if isinstance(exc, subprocess.TimeoutExpired):
+            reason = f'Creator timed out after {timeout}s'
+        elif isinstance(exc, KeyboardInterrupt):
+            reason = 'interrupted by operator'
+        else:
+            reason = str(exc)
+        write_json(output / 'failure.json', {'stage': stage, 'error': reason, 'creatorExit': exit_code,
+                                             'timeoutSeconds': timeout, 'simulator': 'not_run', 'device': 'not_run'})
+        raise ValueError(f'{reason}; see {output} (failure.json, creator.log); retry with a new --out') from exc
+    report.update({'creatorExit': exit_code, 'creatorExecutable': str(editor), 'project': str(project)})
     write_json(output / 'report.json', report)
     print(f'Static checks passed. Import: {root}\nEvidence: {output / "report.json"}\nSimulator/device: NOT RUN')
 
@@ -242,6 +272,8 @@ def main():
     for flag, help_text in [('project', 'existing Cocos source directory'), ('creator', 'installed editor executable'),
                             ('profile', 'exported ByteDance Build panel JSON'), ('out', 'new, non-existing run directory')]:
         b.add_argument('--' + flag, type=Path, required=True, help=help_text)
+    b.add_argument('--timeout-seconds', type=int, default=1800,
+                   help='maximum wait for Creator --build in seconds (1-86400; default: %(default)s)')
     v = sub.add_parser('verify', help='read-only checks; print JSON file inventory to stdout')
     v.add_argument('directory', type=Path, help='export directory containing project.config.json')
     v.add_argument('--expect-appid', help='compare existing project AppID (not account authorization)')
@@ -252,7 +284,7 @@ def main():
                 require_appid(args.expect_appid)
             print(json.dumps(verify(args.directory.absolute(), args.expect_appid), ensure_ascii=False, indent=2))
         else:
-            build(args.project, args.creator, args.profile, args.out)
+            build(args.project, args.creator, args.profile, args.out, args.timeout_seconds)
     except (OSError, ValueError, subprocess.SubprocessError, plistlib.InvalidFileException) as exc:
         parser.exit(1, f'ERROR: {exc}\n')
 

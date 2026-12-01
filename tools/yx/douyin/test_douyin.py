@@ -61,22 +61,30 @@ config = json.loads(Path(build[1].split('=', 1)[1]).read_text())
 assert config['platform'] == config['outputName'] == {TARGET!r}
 assert config['packages'][{TARGET!r}]['appid'] == {APPID!r}
 assert 'dest' not in config and 'logDest' not in config
-print('fixture editor: emitted non-runnable test data')
+print('fixture editor: emitted non-runnable test data', flush=True)
 shutil.copytree(base / 'fixture-export', Path(config['buildPath']) / config['outputName'])
+if (base / 'simulate-hang').exists():
+    import fcntl, subprocess, time
+    # A surviving build worker would keep the log locked after the timeout.
+    fcntl.flock(sys.stdout, fcntl.LOCK_EX)
+    subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
+    print('fixture stderr before hang', file=sys.stderr, flush=True)
+    time.sleep(30)
 sys.exit(int((base / 'fixture-exit-code').read_text()))
 ''')
         self.editor.chmod(0o700)
 
     def cli(self, *args, ok=True, contains=None):
-        result = subprocess.run([sys.executable, '-I', str(CLI), *map(str, args)], capture_output=True, text=True)
+        result = subprocess.run([sys.executable, '-I', str(CLI), *map(str, args)], capture_output=True, text=True,
+                                timeout=10)
         self.assertEqual(result.returncode == 0, ok, result.stderr + result.stdout)
         if contains:
             self.assertIn(contains, result.stderr)
         return result
 
-    def build(self, out=None, **kwargs):
+    def build(self, out=None, *args, **kwargs):
         return self.cli('build', '--project', self.project, '--creator', self.editor,
-                        '--profile', self.profile, '--out', out or self.output, **kwargs)
+                        '--profile', self.profile, '--out', out or self.output, *args, **kwargs)
 
     def verify(self, *args, **kwargs):
         return self.cli('verify', self.artifact, *args, **kwargs)
@@ -106,12 +114,48 @@ sys.exit(int((base / 'fixture-exit-code').read_text()))
                 self.build(out, ok=False, contains=f'Creator exited {rc} ')
                 self.assertTrue((out / 'creator.log').is_file())
                 self.assertFalse((out / 'report.json').exists())
+                failure = json.loads((out / 'failure.json').read_text())
+                self.assertEqual((failure['stage'], failure['creatorExit']), ('creator', rc))
+
+    def test_build_timeout_keeps_evidence_and_allows_only_fresh_retry(self):
+        hang = self.base / 'simulate-hang'
+        hang.touch()
+        self.build(self.output, '--timeout-seconds', '1', ok=False, contains='timed out after 1s')
+        failure = self.output / 'failure.json'
+        evidence = failure.read_bytes()
+        record = json.loads(evidence)
+        self.assertEqual((record['stage'], record['creatorExit'], record['timeoutSeconds']), ('creator', None, 1))
+        self.assertIn('timed out', record['error'])
+        log = (self.output / 'creator.log').read_text()
+        self.assertIn('fixture editor', log)
+        self.assertIn('fixture stderr before hang', log)
+        self.assertTrue((self.output / 'build' / TARGET / 'project.config.json').is_file())
+        self.assertFalse((self.output / 'report.json').exists())
+        hang.unlink()
+        self.build(ok=False, contains='already exists')
+        retry = self.base / 'run-2'
+        self.build(retry)
+        self.assertTrue((retry / 'report.json').is_file())
+        self.assertFalse((retry / 'failure.json').exists())
+        self.assertEqual(evidence, failure.read_bytes())
+        import fcntl
+        with (self.output / 'creator.log').open('rb') as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)  # No surviving fixture worker holds the log.
+
+    def test_invalid_timeout_does_not_create_output(self):
+        for value in ('0', '-1', '86401', 'nan'):
+            with self.subTest(value=value):
+                self.build(self.output, '--timeout-seconds', value, ok=False, contains='--timeout-seconds')
+                self.assertFalse(self.output.exists())
 
     def test_success_exit_cannot_hide_partial_package(self):
         (self.artifact / 'web-adapter.js').unlink()
         self.build(ok=False, contains='missing bootstrap module')
         self.assertTrue((self.output / 'creator.log').is_file())
         self.assertFalse((self.output / 'report.json').exists())
+        failure = json.loads((self.output / 'failure.json').read_text())
+        self.assertEqual((failure['stage'], failure['creatorExit']), ('verify', 36))
+        self.assertIn('missing bootstrap module', failure['error'])
 
     def test_refuse_mismatch_or_missing_editor_before_build(self):
         put(self.editor.parent / 'resources/app/package.json', {'version': '3.8.6'})

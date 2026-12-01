@@ -2,6 +2,8 @@
 
 **此入口只回答两个问题：是否由匹配版本的 Creator 成功构建，以及生成目录是否符合本样板的抖音结构。** 它不把 HTML 游戏转换成 Cocos 工程，不安装编辑器，也不启动开发者工具。没有真实 Creator、项目方 AppID、授权设备的一次 fixture 测试，在 P2-11/15 的模拟器、真机和引擎选型栏均应记为 **未测**。按[技术审查](architecture.zh-CN.md)和[停线条件](roadmap.zh-CN.md#开工顺序与停线条件)，此处不开发平台广告、批量打包或上传，不替代 P0-05。
 
+真正上架前另见[发布流程、材料交接表与脱敏填写模板](douyin-release.zh-CN.md)。本页只验构建和静态目录，不操作控制台。
+
 ## 构建一个本地测试目录
 
 1. 在**构建机本机**准备 Python 3.9+、已安装且可正常运行的 Creator **3.8.x**（含抖音小游戏构建模块）、已保存场景的可信工程副本。工程 `package.json` 的 `creator.version` 必须精确到补丁号。先关闭该工程的编辑器实例；Creator 打开工程可能更新 `library/` 等缓存，不能把它当只读操作，也不应执行未知工程的扩展。不要在带工作台密钥的环境里运行游戏构建。
@@ -17,7 +19,10 @@ python3 -I tools/yx/douyin/douyin.py build \
 
 工具不转发原配置的 `dest`、`buildPath`、`logDest`、任意插件或 CLI 字符串；按最小离线样板复制 `scenes`、`startScene`、`debug`、`md5Cache`、`startSceneAssetBundle`、平台 `appid` 和 `orientation`，生成独立的 `config.json`。原配置保留不动。**这不是任意 Build 配置的无损重放器**：远程 Bundle、自定义导出布局、独立引擎包等需另行适配，不能改生成物凑通过。使用本地场景/资源、默认导出模板和内置引擎；关闭对于本样板不必要的项目级构建扩展。
 
-工具调用 `CocosCreator --project <源码> --build configPath=<本次配置>`，只接受官方成功码 **36**。`0`（包括只启动了编辑器）、`32`（参数错）、`34`（构建错误）和其他退出码都失败，即使目录内已有文件。CLI 自己只有在**构建及静态检查都通过**时才返回 `0`。失败保留本次 `creator.log`（原始 stdout/stderr，请先脱敏再分享）及可能存在的部分产物；没有成功报告，不回退查找旧包。修复后使用**新的 `OUT`**。
+工具调用 `CocosCreator --project <源码> --build configPath=<本次配置>`，只接受官方成功码 **36**。`0`（包括只启动了编辑器）、`32`（参数错）、`34`（构建错误）和其他退出码都失败，即使目录内已有文件。CLI 自己只有在**构建及静态检查都通过**时才返回 `0`。
+
+- **构建卡住时**：从终端提示的本次目录查看 `creator.log`（原始 stdout/stderr）。`build` 默认最多等待 Creator 构建进程 1800 秒；首次导入资源较慢时可在上面的命令末尾加 `--timeout-seconds 3600`（整数 1–86400，不含版本探测和构建后的静态检查）。超时或中断等待时，POSIX 终止本次构建进程组；Windows 仅终止直接启动的进程。重试前确认没有遗留的编辑器或后台进程仍占用工程，尤其是在 Windows 上。
+- **失败后**：已进入构建阶段的失败会在 `OUT/failure.json` 留下失败阶段 `creator` 或 `verify`、首个错误和 Creator 退出码（未取得为 `null`）。保留 `creator.log`、本次配置和可能不完整的 `build/`；即使有 `game.js`，也不要当作成功包。修复后选择**新的同级 `OUT`**，不要清空、覆盖或导入旧目录。前置检查失败不会新建运行目录，此时看终端错误即可。日志、配置和报告可能含 AppID、本机路径等，分享前先脱敏。
 
 没有 `--force`、清理或递归删除。已有目录（即便是空目录）、文件、链接、带链接的父目录、源码及其上下级、根目录、家目录、编辑器可执行文件所在目录树、含 `..` 或 `;`/`=` 分隔符的输出路径均拒绝。新建目录为独占创建；仅对可信、无其他进程并发改写的项目/路径使用，不是运行不可信插件的沙箱。
 
@@ -41,6 +46,8 @@ python3 -I tools/yx/douyin/douyin.py verify "$OUT/build/bytedance-mini-game" --e
 - **授权真机**：由项目方按当前平台允许的预览方式操作，记录机型、系统、抖音/基础库版本，重做上一步并验证存储恢复。若需要额外授权或传输而尚未获准，停在导入目录，不代为执行。模拟器通过不等于真机通过。
 - **记录**：分别记 `Creator 构建 / 静态结构 / 模拟器 / 真机` 的 `通过 / 失败（首个错误） / 未测（缺少条件）`；另存工程版本、工具版本、许可证和脱敏日志。不运行 `tmg` 上传，不触发提审、发布或广告回调。
 
+**下一步最少需要什么**：仅做 P2-11/14 的真实构建，提供上述 Creator 路径、可信单场景工程副本、带既有 AppID 的同版本平台配置即可，不需要平台账号密码。继续 P2-13/15 时，才需要项目方可用的官方开发者工具、授权测试设备及该游戏的测试激励视频位；按[激励视频真机验证清单](rewarded-video.zh-CN.md#验证边界)记录结果。体验版反馈、隐私材料和审核回执由项目方另行留存；没有回执就不能记为审核通过。
+
 ## 游戏模板可共用的小接口（可选）
 
 [platform.js](../../tools/yx/douyin/platform.js) 是可复制到**游戏工程**的 ES 模块示例，绝非需要发布的新 SDK。建议模板把 `createGamePlatform("游戏名.v1")` 的结果注入玩法控制器，禁止业务代码直接用 `tt.*`；Web 替身走相同接口，fixture 可显式注入第二个参数 `host`。不要把 DOM 事件绑定或平台登录写进计分逻辑。
@@ -56,6 +63,6 @@ python3 -I -B tools/yx/douyin/test_douyin.py -v   # Python stdlib，POSIX 假编
 node --test tools/yx/douyin/platform.test.mjs    # Node 22，Web / tt 替身，无平台调用
 ```
 
-临时 fixture 故意让假编辑器在失败码时也写出完整外观的目录，以覆盖误报；测试还覆盖版本不匹配、Web/微信目标、缺少启动资源/分包、路径与输出防覆盖、存储失败和取消/迟到的登录回调。这些文件不是可运行的生产游戏，不入库为示例包。
+临时 fixture 故意让假编辑器写出外观完整的目录后挂起或返回失败码，以验证不会误报成功；检查超时后保留日志与失败原因、POSIX 同组子进程不能继续写入，以及换新目录可重跑。其他用例覆盖版本不匹配、Web/微信目标、缺少启动资源/分包、路径与输出防覆盖、存储失败和取消/迟到的登录回调。这些文件不是可运行的生产游戏，不入库为示例包。
 
 依据：[预装锁定清单](../../config/preinstalled-plugins.json)中的 `cocos-creator` 0.1.1 和 `douyin-minigame` 0.1.2；已比对发布包 SHA-256 并阅读其 Skill。它们是用法说明，不是导出器。另见 Creator 3.8 官方[命令行发布](https://docs.cocos.com/creator/3.8/manual/zh/editor/publish/publish-in-command-line.html)、[发布到抖音小游戏](https://docs.cocos.com/creator/3.8/manual/zh/editor/publish/publish-bytedance-mini-game.html)和[新版 settings 结构](https://docs.cocos.com/creator/3.8/manual/en/release-notes/build-template-settings-upgrade-guide-v3.6.html)。
