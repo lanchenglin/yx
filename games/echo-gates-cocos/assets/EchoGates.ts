@@ -1,13 +1,15 @@
-import { _decorator, Color, Component, EventTouch, Graphics, Label, Node, ResolutionPolicy, UITransform, view } from 'cc';
+import { _decorator, Color, Component, EventTouch, Game, game, Graphics, Label, Node, ResolutionPolicy, UITransform, sys, view } from 'cc';
+import { localProgress, ROUTES } from './RelayProgress';
+import { createSidebarVisit } from './SidebarVisit';
 
 const { ccclass } = _decorator;
 const WIDTH = 390;
 const HEIGHT = 844;
 const GATES = ['gate-left', 'gate-mid', 'gate-right'] as const;
 const NAMES = ['LEFT', 'MIDDLE', 'RIGHT'] as const;
-const RELAY = [1, 0, 2] as const;
+const ZH_NAMES = ['左', '中', '右'] as const;
 type Phase = 'playing' | 'won' | 'lost';
-type Snapshot = Readonly<{ state: Phase; score: number; activeGate: typeof GATES[number] | null }>;
+type Snapshot = Readonly<{ state: Phase; score: number; station: number; cleared: number; activeGate: typeof GATES[number] | null }>;
 
 // Field-instrument enamel, engraved metal and a single phosphor light.
 const ink = new Color('#101b19');
@@ -107,7 +109,10 @@ function drawGate(g: Graphics, lit: boolean): void {
 export class EchoGates extends Component {
     private board: Node | null = null;
     private finger: number | null = null;
-    private snapshot: Snapshot = Object.freeze({ state: 'playing', score: 0, activeGate: 'gate-mid' });
+    private hidden = false;
+    private recheckSidebar?: () => void;
+    private readonly sidebar = createSidebarVisit();
+    private snapshot: Snapshot = Object.freeze({ state: 'playing', score: 0, station: 1, cleared: 0, activeGate: 'gate-mid' });
 
     /** Optional probe on the Canvas component. Only frozen primitive values leave the game. */
     public getSnapshot(): Snapshot { return this.snapshot; }
@@ -117,12 +122,15 @@ export class EchoGates extends Component {
         const board = element(this.node, 'EchoField', 0, 0, WIDTH, HEIGHT);
         this.board = board;
         drawInstrument(board.addComponent(Graphics));
+        const zh = /^zh(?:-|_|$)/i.test(sys.languageCode || sys.language);
+        const words = (en: string, cn: string) => zh ? cn : en;
+        const progress = localProgress({ getItem: k => sys.localStorage.getItem(k), setItem: (k, v) => sys.localStorage.setItem(k, v) });
         text(board, 'maker', 'SIGNAL WORKS   /   FIELD INSTRUMENT', -37, 337, 221, 11, mint, true, true);
         text(board, 'serial', 'Nº  03', 146, 337, 56, 13, muted, true);
-        text(board, 'title', 'Echo Gates', 0, 264, 350, 52, paper, true, true);
-        text(board, 'subtitle', 'BEACON RELAY SYSTEM', -65, 211, 218, 14, muted, true, true);
-        text(board, 'field-id', 'FIG. 01    /    RELAY ARRAY', -66, 130, 211, 12, muted, true, true);
-        text(board, 'channel', '3 CHANNELS', 125, 130, 96, 11, muted);
+        text(board, 'title', words('Echo Gates', '回声闸门'), 0, 264, 350, 52, paper, true, true);
+        text(board, 'subtitle', words('BEACON RELAY SYSTEM', '信标接力系统'), -65, 211, 218, 14, muted, true, true);
+        const stationLabel = text(board, 'station', '', -66, 130, 211, 12, muted, true, true);
+        text(board, 'channel', words('3 CHANNELS', '三座闸门'), 125, 130, 96, 11, muted);
 
         let score = 0;
         let state: Phase = 'playing';
@@ -130,13 +138,13 @@ export class EchoGates extends Component {
         // Claim one finger at a time across both the gates and restart control.
         const bindTap = (target: Node, tap: () => void): void => {
             target.on(Node.EventType.TOUCH_START, (ev: EventTouch) => {
-                if (this.finger === null) this.finger = ev.getID();
+                if (!this.hidden && this.finger === null) this.finger = ev.getID();
             });
             target.on(Node.EventType.TOUCH_CANCEL, (ev: EventTouch) => {
                 if (ev.getID() === this.finger) this.finger = null;
             });
             target.on(Node.EventType.TOUCH_END, (ev: EventTouch) => {
-                if (this.finger === null || ev.getID() !== this.finger) return;
+                if (this.hidden || this.finger === null || ev.getID() !== this.finger) return;
                 this.finger = null;
                 tap();
             });
@@ -145,53 +153,86 @@ export class EchoGates extends Component {
         const gates = GATES.map((name, index) => {
             const n = element(board, name, (index - 1) * 115, 0, 108, 180);
             const art = n.addComponent(Graphics);
-            const caption = text(n, 'name', NAMES[index], 0, -75, 82, 15, paper, true);
+            const caption = text(n, 'name', zh ? ZH_NAMES[index] : NAMES[index], 0, -75, 82, 15, paper, true);
             bindTap(n, () => {
                 if (state !== 'playing') return;
-                if (index !== RELAY[score]) state = 'lost';
-                else if (++score === RELAY.length) state = 'won';
+                const route = ROUTES[progress.station];
+                if (index !== route[score]) state = 'lost';
+                else if (++score === route.length) { state = 'won'; progress.clearStation(); }
                 render();
             });
             return { art, caption };
         });
 
-        text(board, 'score-caption', 'SCORE', -141, -134, 64, 12, muted, true);
+        text(board, 'score-caption', words('SCORE','得分'), -141, -134, 64, 12, muted, true);
         const scoreLabel = text(board, 'score', '', -90, -134, 36, 25, paper, true);
         const pips = element(board, 'relay-steps', 0, -134, 64, 16).addComponent(Graphics);
-        text(board, 'state-caption', 'STATE', 65, -134, 49, 12, muted, true);
+        text(board, 'state-caption', words('STATE','状态'), 65, -134, 49, 12, muted, true);
         const stateLabel = text(board, 'state', '', 131, -134, 91, 20, paper, true);
         const message = text(board, 'message', '', 0, -190, 354, 17);
         const restart = element(board, 'restart', 0, -235, 184, 56);
         const buttonArt = restart.addComponent(Graphics);
         rect(buttonArt, -92, -28, 184, 56, muted);
         rect(buttonArt, -90, -26, 180, 52, field);
-        text(restart, 'caption', 'Restart relay', 0, 0, 178, 18, paper, true);
+        text(restart, 'caption', words('Restart relay', '本关重开'), 0, 0, 178, 18, paper, true);
         text(board, 'imprint', 'SW   /   SERIES 03', 115, -338, 118, 11, muted, true);
 
+        // The two optional actions share a row but never overlap. Web has no sidebar entry.
+        const next = element(board, 'next-station', -90, -290, 150, 46);
+        rect(next.addComponent(Graphics), -75, -23, 150, 46, reflected);
+        const nextLabel = text(next, 'caption', '', 0, 0, 145, 16, paper, true);
+        const side = element(board, 'sidebar-visit', 90, -290, 150, 46);
+        rect(side.addComponent(Graphics), -75, -23, 150, 46, rail);
+        text(side, 'caption', words('Sidebar', '去侧边栏'), 0, 0, 145, 16, paper, true);
+        side.active = false;
+        this.recheckSidebar = () => {
+            side.active = false;
+            void this.sidebar.check().then(available => { if (side.isValid && !this.hidden) side.active = available; });
+        };
+        bindTap(side, () => {
+            void this.sidebar.open().then(result => {
+                if (side.isValid && (result === 'failed' || result === 'unavailable')) side.active = false;
+            });
+        });
+
         const render = (): void => {
-            const active = state === 'playing' ? RELAY[score] : -1;
+            const route = ROUTES[progress.station];
+            const active = state === 'playing' ? route[score] : -1;
+            stationLabel.string = `${words('STATION', '站点')} ${progress.station + 1} / ${ROUTES.length}`;
+            next.active = progress.cleared > progress.station;
+            nextLabel.string = progress.station + 1 === ROUTES.length ? words('First station', '返回首站') : words('Next station', '前往下一站');
             gates.forEach(({ art, caption }, index) => {
                 drawGate(art, active === index);
                 caption.color = active === index ? ink : paper;
             });
             scoreLabel.string = String(score);
-            stateLabel.string = state;
+            stateLabel.string = zh ? {playing:'接力中',won:'完成',lost:'中断'}[state] : state;
             stateLabel.color = state === 'lost' ? fault : state === 'won' ? mint : paper;
-            message.string = state === 'won' ? 'Relay complete. All three gates received.'
-                : state === 'lost' ? 'Signal lost. Restart to reconnect.'
-                : `Tap the lit gate: ${NAMES[RELAY[score]]}.`;
+            message.string = state === 'won' ? words('Signal delivered. Station cleared!', '信号已送达，本站完成！')
+                : state === 'lost' ? words('Signal lost. Restart to reconnect.', '信号中断，重开后再试一次。')
+                : words(`Tap the lit gate: ${NAMES[active]}.`, `点击亮起的${ZH_NAMES[active]}门。`);
             pips.clear();
-            for (let i = 0; i < RELAY.length; i++) rect(pips, -29 + i * 21, -3, 16, 6, i < score ? mint : rail);
-            this.snapshot = Object.freeze({ state, score, activeGate: state === 'playing' ? GATES[RELAY[score]] : null });
+            for (let i = 0; i < route.length; i++) rect(pips, (i - (route.length - 1) / 2) * 11 - 4, -3, 8, 6, i < score ? mint : rail);
+            this.snapshot = Object.freeze({ state, score, station:progress.station + 1, cleared:progress.cleared, activeGate: state === 'playing' ? GATES[active] : null });
         };
+        bindTap(next, () => { if (progress.advance()) { score = 0; state = 'playing'; render(); } });
         bindTap(restart, () => { score = 0; state = 'playing'; render(); });
         render();
     }
 
-    protected onEnable(): void { if (this.board) this.board.active = true; }
+    private onHide(): void { this.hidden = true; this.finger = null; }
+    private onShow(): void { this.hidden = false; this.finger = null; this.recheckSidebar?.(); }
+    protected onEnable(): void {
+        this.onShow();
+        game.on(Game.EVENT_HIDE, this.onHide, this);
+        game.on(Game.EVENT_SHOW, this.onShow, this);
+        if (this.board) this.board.active = true;
+    }
     protected onDisable(): void {
-        this.finger = null;
+        game.off(Game.EVENT_HIDE, this.onHide, this);
+        game.off(Game.EVENT_SHOW, this.onShow, this);
+        this.onHide();
         if (this.board) this.board.active = false;
     }
-    protected onDestroy(): void { this.board?.destroy(); }
+    protected onDestroy(): void { this.sidebar.dispose(); this.board?.destroy(); }
 }
