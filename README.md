@@ -25,6 +25,8 @@
 
 </div>
 
+**YX development setup:** Edit and build games with Cocos Creator on Windows; run the AI workbench in WSL. See the [Windows/WSL guide (Chinese)](docs/yx/windows-wsl.zh-CN.md) and the [editable Echo Gates sample](games/echo-gates-cocos/).
+
 Describe a game, and the agent designs it, makes the art, writes the code,
 plays it to check it works, and publishes it to a link anyone can open.
 Design docs, images, video, 3D, and audio live on one canvas next to the code,

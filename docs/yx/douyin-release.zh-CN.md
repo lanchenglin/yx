@@ -82,7 +82,7 @@ Creator 版本、候选包与指纹   |      |                |
 
 以[项目路线图](roadmap.zh-CN.md)勾选及对应证据为准：**P0-05 是 Web 生成、导出、独立试玩已验；不是抖音包。P2-12 是 SDK 契约已验，不是抖音真机签收。** [导出指南](douyin.zh-CN.md)提供匹配 Creator 与静态验证办法；[平台 SDK](platform-sdk.zh-CN.md)有 Web 和 `tt` 替身，真机音频可闻性、前后台、存储和实际登录仍需验；[激励视频](rewarded-video.zh-CN.md)有本地判奖／去重测试，不含真实点位、计费或结算证明。
 
-**尚未验收：P2-11** 真实工程的引擎导出、可重建与真机启动；**P2-13** 授权广告位真机；**P2-14** 真实构建链与可导入包（不是 fixture）；**P2-15** 授权设备、体验版反馈与审核回执。取得对应材料后由项目方分别复验；不因本清单写成而改勾路线图，不把未测记为失败或通过。
+已建立[真实 Cocos 样板及其 Windows 构建流程](windows-wsl.zh-CN.md)，当前已验收的是 Web Mobile。**尚未验收：P2-11** 抖音目标的引擎导出、可重建与真机启动；**P2-13** 授权广告位真机；**P2-14** 真实构建链与可导入包（不是 fixture）；**P2-15** 授权设备、体验版反馈与审核回执。取得对应材料后由项目方分别复验；不因本清单写成而改勾路线图，不把未测记为失败或通过。
 
 [register]: https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/guide/minigame/register
 [join]: https://developer.open-douyin.com/docs/resource/zh-CN/developer/join/issues
