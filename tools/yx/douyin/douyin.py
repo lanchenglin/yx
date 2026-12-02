@@ -164,11 +164,45 @@ def verify(root, expected_appid=None, editor_version=None):
             'runtimeRoot': game.relative_to(root).as_posix(), 'bytes': sum(files.values()), 'files': entries}
 
 
-def installed_version(editor):
+class NoStaticVersion(Exception):
+    """No supported read-only probe for this installation."""
+
+
+def pe_version(editor):
+    # Support the standard system installation only. Never search PATH for PowerShell,
+    # load a shell profile, interpolate the editor path into code, or execute the PE.
+    shell_path = 'WindowsPowerShell/v1.0/powershell.exe'
+    if os.name == 'nt':
+        from ctypes import create_unicode_buffer, windll
+        directory = create_unicode_buffer(32768)
+        if not 0 < windll.kernel32.GetSystemDirectoryW(directory, len(directory)) < len(directory):
+            raise NoStaticVersion
+        shell = Path(directory.value) / shell_path
+        win_path = str(editor)
+    else:
+        shell = Path('/mnt/c/Windows/System32') / shell_path
+        if not shell.is_file() or not Path('/usr/bin/wslpath').is_file():
+            raise NoStaticVersion
+        win_path = subprocess.run(['/usr/bin/wslpath', '-w', str(editor)], capture_output=True,
+                                  encoding='utf-8', check=True, timeout=10).stdout.rstrip('\r\n')
+    if not re.match(r'^[A-Za-z]:\\', win_path) or not shell.is_file():
+        raise NoStaticVersion
+    script = ('$ErrorActionPreference="Stop"; [Console]::InputEncoding=[Text.UTF8Encoding]::new($false); '
+              '$v=[Diagnostics.FileVersionInfo]::GetVersionInfo([Console]::In.ReadToEnd()); '
+              'if ($v.ProductName -cne "CocosCreator") { exit 1 }; $v.ProductVersion')
+    return subprocess.run([str(shell), '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
+                          cwd=shell.parent, input=win_path, capture_output=True, encoding='utf-8',
+                          check=True, timeout=30).stdout.strip()
+
+
+def installed_version(editor, *, static_only=False):
     require(editor.is_file() and os.access(editor, os.X_OK) and
             editor.name.lower() in ('cocoscreator', 'cocoscreator.exe', 'cocoscreator.appimage'),
             'supply the installed CocosCreator executable (not Dashboard or cocos-cli)')
     # Read metadata belonging to this binary, not a user-supplied version or a directory name.
+    if static_only and (os.name == 'nt' or editor.suffix.lower() == '.exe'):
+        require(editor.suffix.lower() == '.exe', 'expected CocosCreator.exe on Windows')
+        return pe_version(editor)
     info = editor.parent.parent / 'Info.plist'
     if editor.parent.name == 'MacOS' and info.is_file():
         with info.open('rb') as f:
@@ -182,6 +216,8 @@ def installed_version(editor):
     package = editor.parent / 'resources/app/package.json'
     if package.is_file():
         return read_json(package).get('version')
+    if static_only:
+        raise NoStaticVersion
     probe = subprocess.run([str(editor), '--version'], capture_output=True, text=True, timeout=30, check=True)
     versions = re.findall(r'^(?:Cocos\s*Creator\s+)?v?(3\.8\.\d+)\s*$', probe.stdout, re.I | re.M)
     require(len(versions) == 1, 'cannot verify installed Creator version; use a supported editor installation')
@@ -203,16 +239,78 @@ def run_creator(editor, project, config_path, log, timeout):
             raise
 
 
+def project_version(project):
+    version = obj(read_json(project / 'package.json').get('creator'), 'package.json creator').get('version')
+    require(isinstance(version, str) and re.fullmatch(VERSION, version), 'project must pin creator.version to 3.8.x')
+    require(any(p.is_file() for p in (project / 'assets').rglob('*.scene')), 'no saved assets/*.scene in project')
+    return version
+
+
+def read_profile(profile):
+    cfg = read_json(profile)
+    require(cfg.get('platform') == TARGET, f'expected Build panel profile for {TARGET}')
+    return cfg, obj(obj(cfg.get('packages'), 'profile.packages').get(TARGET), TARGET)
+
+
+def preflight(project, editor, profile):
+    # Report only fixed states and a validated project version, never input paths, JSON or exceptions.
+    report = {'status': 'invalid', 'project': 'invalid', 'creator': 'not_checked', 'profile': 'not_checked',
+              'build': 'not_run', 'verify': 'not_run', 'simulator': 'not_run', 'device': 'not_run'}
+    try:
+        version = project_version(project)
+    except (ValueError, OSError, RecursionError):
+        report['next'] = 'Check project package.json (creator.version 3.8.x) and saved assets/*.scene.'
+        return report, 1
+    report.update(project='checked', projectVersion=version)
+
+    if editor is not None:
+        try:
+            actual = installed_version(editor.resolve(strict=True), static_only=True)
+            require(isinstance(actual, str) and re.fullmatch(r'[0-9]+(?:\.[0-9]+){2}', actual),
+                    'invalid Creator version metadata')
+            report['creator'] = 'matched' if actual == version else 'mismatch'
+        except NoStaticVersion:
+            report['creator'] = 'unverified'
+        except Exception:
+            # Keep all metadata parser/probe failures private (including malformed plists).
+            report['creator'] = 'invalid'
+
+    report['profile'] = 'not_provided'
+    if profile is not None:
+        try:
+            _, platform = read_profile(profile)
+            appid = platform.get('appid')
+            if appid is None or appid == '':
+                report['profile'] = 'missing_appid'
+            else:
+                require_appid(appid)
+                report['profile'] = 'tt_format_only'
+        except (ValueError, OSError, RecursionError):
+            report['profile'] = 'invalid'
+
+    if report['creator'] in ('invalid', 'mismatch'):
+        report['next'] = 'Check the installed Creator executable and its exact project patch version.'
+        return report, 1
+    if report['profile'] == 'invalid':
+        report['next'] = 'Check the exported ByteDance Build panel JSON, platform package and AppID format.'
+        return report, 1
+    report['status'] = 'incomplete'
+    if report['profile'] != 'tt_format_only':
+        report['next'] = 'Have the project owner export the ByteDance profile with the assigned game AppID.'
+    elif report['creator'] != 'matched':
+        report['next'] = 'Confirm the exact installed Creator version on the build host.'
+    else:
+        report.update(status='inputs_checked', next='Run build separately on the build host with a fresh output directory.')
+        return report, 0
+    return report, 3
+
+
 def build(project, editor, profile, output, timeout):
     require(1 <= timeout <= 86400, '--timeout-seconds must be between 1 and 86400')
     project = project.resolve(strict=True)
     editor = editor.resolve(strict=True)
-    version = obj(read_json(project / 'package.json').get('creator'), 'package.json creator').get('version')
-    require(isinstance(version, str) and re.fullmatch(VERSION, version), 'project must pin creator.version to 3.8.x')
-    require(any(p.is_file() for p in (project / 'assets').rglob('*.scene')), 'no saved assets/*.scene in project')
-    cfg = read_json(profile)
-    require(cfg.get('platform') == TARGET, f'expected Build panel profile for {TARGET}')
-    platform = obj(obj(cfg.get('packages'), 'profile.packages').get(TARGET), TARGET)
+    version = project_version(project)
+    cfg, platform = read_profile(profile)
     appid = require_appid(platform.get('appid'))
 
     # Do not resolve away a dangling symlink. Reject linked ancestors and reserve a new
@@ -277,7 +375,20 @@ def main():
     v = sub.add_parser('verify', help='read-only checks; print JSON file inventory to stdout')
     v.add_argument('directory', type=Path, help='export directory containing project.config.json')
     v.add_argument('--expect-appid', help='compare existing project AppID (not account authorization)')
-    args = parser.parse_args()
+    p = sub.add_parser('preflight', allow_abbrev=False, help='check local build inputs without launching Creator; print JSON')
+    p.add_argument('--project', type=Path, required=True, help='existing Cocos source directory')
+    p.add_argument('--creator', type=Path, help='installed editor executable (static metadata only)')
+    p.add_argument('--profile', type=Path, help='existing ByteDance Build panel JSON, if available')
+    args, extra = parser.parse_known_args()
+    if extra:
+        # argparse normally echoes unknown values (possibly an AppID or private path).
+        if args.command == 'preflight':
+            p.error('unexpected preflight arguments; see preflight --help')
+        parser.error('unrecognized arguments: ' + ' '.join(extra))
+    if args.command == 'preflight':
+        report, code = preflight(args.project, args.creator, args.profile)
+        print(json.dumps(report))
+        parser.exit(code)
     try:
         if args.command == 'verify':
             if args.expect_appid is not None:

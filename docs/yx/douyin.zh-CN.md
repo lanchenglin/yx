@@ -1,10 +1,29 @@
 # P2 离线准备：从既有 Cocos 工程到抖音小游戏导入目录
 
-**此入口只回答两个问题：是否由匹配版本的 Creator 成功构建，以及生成目录是否符合本样板的抖音结构。** 它不把 HTML 游戏转换成 Cocos 工程，不安装编辑器，也不启动开发者工具。没有真实 Creator、项目方 AppID、授权设备的一次 fixture 测试，在 P2-11/15 的模拟器、真机和引擎选型栏均应记为 **未测**。按[技术审查](architecture.zh-CN.md)和[停线条件](roadmap.zh-CN.md#开工顺序与停线条件)，此处不开发平台广告、批量打包或上传，不替代 P0-05。
+**`preflight` 只检查本地输入；`build` 和 `verify` 分别验证匹配版本的 Creator 构建和导出目录的抖音结构。** 它不把 HTML 游戏转换成 Cocos 工程，不安装编辑器，也不启动开发者工具。没有真实 Creator、项目方 AppID、授权设备的一次 fixture 测试，在 P2-11/15 的模拟器、真机和引擎选型栏均应记为 **未测**。按[技术审查](architecture.zh-CN.md)和[停线条件](roadmap.zh-CN.md#开工顺序与停线条件)，此处不开发平台广告、批量打包或上传，不替代 P0-05。
 
 真正上架前另见[发布流程、材料交接表与脱敏填写模板](douyin-release.zh-CN.md)。本页只验构建和静态目录，不操作控制台。
 
 开发机分工、Windows 工作副本和 WSL 路径说明见[Windows 编辑构建 / WSL 工作台](windows-wsl.zh-CN.md)。
+
+## 还在等 AppID：先做只读预检
+
+在仓库根目录运行，`--project` 指向要交付的实际工程副本。`--creator` 和 `--profile` 均可省略；只传已有的本地文件，不要填占位 AppID。
+
+```bash
+python3 -I -B tools/yx/douyin/douyin.py preflight --project "$COCOS_PROJECT" --creator "$CREATOR"
+# 已有构建面板导出的配置时追加：--profile "$BYTE_PROFILE"
+```
+
+预检只看工程的 `creator.version` 是否锁定到 3.8.x 补丁号、`assets/` 下是否有保存的 `.scene`、指定编辑器的静态版本以及 profile 的目标、平台配置和 AppID **格式**。不执行工程代码，不启动 Creator（包括 `--version`），不写文件、不联网、不读取账号。WSL 可用 Linux Python 和 `/mnt/d/...` 本地路径：对 Windows `.exe` 只用系统 `wslpath` 和默认 C 盘的系统 PowerShell 读取 PE 产品名及版本，不用安装 Windows Python。没有受支持的静态探测时记 `unverified`；也可省略 `--creator`，明确记为 `not_checked`。
+
+stdout 只给一行 JSON，按各项状态和 `next` 行动，不回显 AppID、路径或配置原文：
+
+| `status` / 退出码 | 含义及下一步 |
+| --- | --- |
+| `incomplete` / `3` | 材料未齐。`profile: not_provided` 表示未传配置，`missing_appid` 表示平台配置存在但 AppID 未填；等项目方取得 AppID 后导出 profile。未核验编辑器时，在构建机确认精确版本。 |
+| `invalid` / `1` | 实际错误，如工程缺少场景、编辑器版本不符、显式传入的文件不存在、profile 目标或 AppID 格式错误。先修复，不按「等 AppID」处理。 |
+| `inputs_checked` / `0` | 本地输入检查通过，可以另行尝试 `build`；不证明 AppID 归属或构建模块可用。构建、产物验证、模拟器、真机仍全部 `not_run`，不代表可发布。 |
 
 ## 构建一个本地测试目录
 

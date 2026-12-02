@@ -89,6 +89,80 @@ sys.exit(int((base / 'fixture-exit-code').read_text()))
     def verify(self, *args, **kwargs):
         return self.cli('verify', self.artifact, *args, **kwargs)
 
+    def preflight(self, *args, code):
+        result = self.cli('preflight', '--project', self.project, *args, ok=code == 0)
+        self.assertEqual(result.returncode, code)
+        self.assertEqual(result.stderr, '')
+        for private in (str(self.base), APPID, 'fixture-secret'):
+            self.assertNotIn(private, result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual([report[k] for k in ('build', 'verify', 'simulator', 'device')], ['not_run'] * 4)
+        self.assertTrue(report['next'])
+        return report
+
+    def test_preflight_only_checks_static_inputs(self):
+        # A --version fallback would even report a match, but leave evidence of execution.
+        put(self.editor, '#!/bin/sh\ntouch "$(dirname "$0")/launched"\necho 3.8.7\n')
+        self.config['secret'] = 'fixture-secret'
+        put(self.profile, self.config)
+
+        def snapshot():
+            return {p: (p.stat().st_mtime_ns, p.read_bytes()) if p.is_file() else None
+                    for p in self.base.rglob('*')}
+
+        before = snapshot()
+        report = self.preflight(code=3)
+        self.assertEqual((report['status'], report['project'], report['creator'], report['profile']),
+                         ('incomplete', 'checked', 'not_checked', 'not_provided'))
+        report = self.preflight('--creator', self.editor, '--profile', self.profile, code=0)
+        self.assertEqual((report['status'], report['projectVersion'], report['creator'], report['profile']),
+                         ('inputs_checked', '3.8.7', 'matched', 'tt_format_only'))
+        self.assertEqual(before, snapshot())
+        metadata = self.editor.parent / 'resources/app/package.json'
+        metadata.unlink()
+        report = self.preflight('--creator', self.editor, '--profile', self.profile, code=3)
+        self.assertEqual((report['status'], report['creator']), ('incomplete', 'unverified'))
+        self.assertFalse((self.editor.parent / 'launched').exists())
+
+    def test_preflight_separates_waiting_from_invalid(self):
+        args = ('--creator', self.editor, '--profile', self.profile)
+        platform = self.config['packages'][TARGET]
+        del platform['appid']
+        for blank in ({}, {'appid': ''}, {'appid': None}):
+            with self.subTest(blank=blank):
+                platform.update(blank)
+                put(self.profile, self.config)
+                report = self.preflight(*args, code=3)
+                self.assertEqual((report['creator'], report['profile']), ('matched', 'missing_appid'))
+        for data in ('{', {'platform': TARGET}, {**self.config, 'platform': 'web-mobile'},
+                     {**self.config, 'packages': {TARGET: {'appid': 'wx-fixture-secret'}}}):
+            with self.subTest(data=data):
+                put(self.profile, data)
+                report = self.preflight(*args, code=1)
+                self.assertEqual((report['status'], report['profile']), ('invalid', 'invalid'))
+        self.profile.unlink()  # Omitted profile is expected; a supplied, unreadable path is not.
+        self.assertEqual(self.preflight(*args, code=1)['profile'], 'invalid')
+
+    def test_preflight_does_not_echo_unexpected_arguments(self):
+        result = self.cli('preflight', '--project', self.project, '--out', self.base, '--appid', APPID, ok=False)
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn(APPID, result.stderr)
+        self.assertNotIn(str(self.base), result.stderr)
+
+    def test_preflight_rejects_editor_and_source_errors_even_without_profile(self):
+        metadata = self.editor.parent / 'resources/app/package.json'
+        for version, state in [('3.8.8', 'mismatch'), ('3.8.fixture-secret', 'invalid')]:
+            put(metadata, {'version': version})
+            report = self.preflight('--creator', self.editor, code=1)
+            self.assertEqual((report['creator'], report['profile']), (state, 'not_provided'))
+        self.editor.unlink()
+        self.assertEqual(self.preflight('--creator', self.editor, code=1)['creator'], 'invalid')
+        (self.project / 'assets/tap.scene').unlink()
+        self.assertEqual(self.preflight(code=1)['project'], 'invalid')
+        put(self.project / 'assets/new.scene', 'fixture')
+        put(self.project / 'package.json', {'creator': {'version': 'fixture-secret'}})
+        self.assertEqual(self.preflight(code=1)['status'], 'invalid')
+
     def test_build_and_read_only_reverify(self):
         self.build()
         report = json.loads((self.output / 'report.json').read_text())
