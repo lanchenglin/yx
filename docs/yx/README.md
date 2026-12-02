@@ -12,6 +12,7 @@ YX 在 OhMyGame 上增加单用户 Linux 工作台、离线 2D 模板、生成�
 | 在本机直接试玩此次 Astra 生成的《回声闸门》 | [打开独立试玩入口](http://127.0.0.1:43121/)（先启动 [showcase 服务](compose.zh-CN.md#单独试玩已验收的回声闸门)） |
 | 从新工程发起真实生成，追踪同一个会话、导出和有限修复 | [生成工作流](generation.zh-CN.md) |
 | 打开原生 Cocos 样板 / 真实 Windows Web 构建 | [工程](../../games/echo-gates-cocos/) · [本机 Cocos 试玩](http://127.0.0.1:43122/) · [Windows 复建](windows-wsl.zh-CN.md) |
+| 在 Windows 安装抖音开发者工具 / 小游戏 CLI | [安装、验签、验证与卸载](douyin-tools-windows.zh-CN.md) |
 | 取得真实小游戏 AppID 后，验证抖音导出 | [构建入口、模拟器与真机的区别](douyin.zh-CN.md) |
 | 比较提示词版本 / 查看生成任务指标 | [提示词 A/B](prompt-eval.zh-CN.md) · [运营指标](operations.zh-CN.md)。模型由上游计费，不是本期交付项。 |
 | 运维隔离实例 / 单项排队 / 有限额的小批量 | [实例](instances.zh-CN.md) · [队列](queue.zh-CN.md) · [逐作业沙箱](sandbox.zh-CN.md) · [批次](batch.zh-CN.md) |

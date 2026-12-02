@@ -42,6 +42,8 @@ python3 -IB scripts/yx/cocos-echo-smoke.py --web "$WEB" --out "$(mktemp -d)/brow
 
 **当前三站版：** 中文 390×844、英文 360×640 各通过 25 项检查，含失败/重开、关卡解锁、刷新恢复、取消触摸和模拟浏览器前后台。Chrome 对 Creator 3.8.8 在不可取消 `touchcancel` 上调用 `preventDefault` 有一条已知提示，保留在结果中，未忽略其他控制台错误。没有实测抖音真机前后台。见[完整记录](evidence/cocos-three-stations/acceptance.json)。
 
+配套图形 IDE 和小游戏 `tmg` 也安装在 Windows，WSL 不再重复安装。详见[抖音小游戏 Windows 工具安装记录](douyin-tools-windows.zh-CN.md)。
+
 ## 账号与交付边界
 
 - **没有抖音小游戏 AppID 也可做：** 创建场景、编辑玩法、构建 Web Mobile、测试真实浏览器触摸、保存脱敏构建结果。
