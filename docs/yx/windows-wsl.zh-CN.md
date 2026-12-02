@@ -38,7 +38,9 @@ python3 -IB scripts/yx/cocos-echo-smoke.py --web "$WEB" --out "$(mktemp -d)/brow
 
 [Windows 原生构建入口](../../tools/yx/cocos/build-web-mobile.cjs) · [浏览器验收驱动](../../scripts/yx/cocos-echo-smoke.py)。当前开发机的 [43122 Cocos 构建试玩](http://127.0.0.1:43122/)只服务已验收的静态构建；[43121](http://127.0.0.1:43121/) 是原单文件 Web 样板，二者不是同一个包。新机器克隆仓库不会自动开启 43122；可在 WSL 执行 `python3 -I -m http.server 43122 --bind 127.0.0.1 --directory "$WEB"`，只提供已核实的静态产物，不要提供整个上级目录。
 
-**实测：** 原生 Windows 构建和全新 Git 源码副本构建都通过，随后分别在 Chrome 390×844 触摸视口完成 9 项检查。查看[回执与构建指纹](evidence/cocos-echo-gates/acceptance.json)和[实际结算截图](evidence/cocos-echo-gates/won.png)。
+**首版实测（单站）：** 原生 Windows 构建和全新 Git 源码副本构建都通过，随后分别在 Chrome 390×844 触摸视口完成 9 项检查。查看[回执与构建指纹](evidence/cocos-echo-gates/acceptance.json)和[实际结算截图](evidence/cocos-echo-gates/won.png)。
+
+**当前三站版：** 中文 390×844、英文 360×640 各通过 25 项检查，含失败/重开、关卡解锁、刷新恢复、取消触摸和模拟浏览器前后台。Chrome 对 Creator 3.8.8 在不可取消 `touchcancel` 上调用 `preventDefault` 有一条已知提示，保留在结果中，未忽略其他控制台错误。没有实测抖音真机前后台。见[完整记录](evidence/cocos-three-stations/acceptance.json)。
 
 ## 账号与交付边界
 
