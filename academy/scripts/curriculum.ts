@@ -1,7 +1,7 @@
 // Run with Bun from any directory. Only this file owns the generated Markdown index.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { courses } from '../../src/renderer/ops-academy/catalog.js';
-import { kubectlReference } from '../../src/renderer/ops-academy/kubectl-reference.js';
+import { handbooks, effectLabels, type Handbook } from '../../src/renderer/ops-academy/references/index.js';
 const dest = new URL('../../docs/ops-academy/curriculum.md', import.meta.url);
 const rows = courses.flatMap(c => c.lessons);
 const output = ['# 运维学堂 · 课程手册', '',
@@ -13,15 +13,18 @@ const output = ['# 运维学堂 · 课程手册', '',
     '参考：'+l.sources.map(s=>`[${s.label}](${s.url})`).join(' · '), '',
   ])]),
 ].join('\n');
-const effectLabels = {read:'只读观察',preview:'变更预演',change:'写入变更'} as const;
-const commands = ['# kubectl 命令速查', '',
-  `共 ${kubectlReference.length} 张卡片。命令仅用于教学和人工核对，不在学堂内执行。`, '',
-  '第一次学回滚，建议先读[恢复到 revision 12 的完整步骤](rollout.md)。也可以打开[本机可搜索手册](http://127.0.0.1:43123/?view=kubectl)。', '',
-  ...[...new Set(kubectlReference.map(c => c.group))].flatMap(group=>[`## ${group}`, '', ...kubectlReference.filter(c=>c.group===group).flatMap(c=>[
-    `### ${c.task} · ${effectLabels[c.effect]}`, '', '```bash', c.command, '```', '', c.detail, '', `[官方参考](${c.source})`, '',
-  ])]),
-].join('\n');
-for (const [file, text] of [[dest,output], [new URL('../../docs/ops-academy/kubectl.md', import.meta.url), commands]] as const) {
+function commandPage(book: Handbook) {
+  const groups = [...new Set(book.cards.map(c => c.group))];
+  return [`# ${book.title} 命令速查`, '', `共 ${book.cards.length} 张卡片。${book.context}`, '',
+    `仅用于教学和人工核对，学堂不执行命令。[打开网页手册](http://127.0.0.1:43123/?view=commands&tool=${book.id})。`, '',
+    ...(book.id === 'kubectl' ? ['第一次学回滚，建议先读[恢复到 revision 12 的完整步骤](rollout.md)。', ''] : []),
+    ...groups.flatMap(group => [`## ${group}`, '', ...book.cards.filter(c => c.group === group).flatMap(c => [
+      `### ${c.task} · ${effectLabels[c.effect]}`, '', '```text', c.command, '```', '', c.detail, '', `[官方参考](${c.source})`, '',
+    ])]),
+  ].join('\n');
+}
+const manuals: [URL, string][] = handbooks.map(b => [new URL(`../../docs/ops-academy/${b.id}.md`, import.meta.url), commandPage(b)]);
+for (const [file, text] of [[dest, output] as const, ...manuals]) {
   if (process.argv.includes('--check')) {
     if (readFileSync(file,'utf8') !== text) { console.error('手册落后于课程或命令卡：运行 bun run academy:catalog'); process.exitCode=1; }
   } else writeFileSync(file,text);

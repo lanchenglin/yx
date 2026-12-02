@@ -1,14 +1,16 @@
 # kubectl 命令速查
 
-共 43 张卡片。命令仅用于教学和人工核对，不在学堂内执行。
+共 58 张卡片。以虚构教学集群为例；先核对 context、命名空间、对象和发布审批。
 
-第一次学回滚，建议先读[恢复到 revision 12 的完整步骤](rollout.md)。也可以打开[本机可搜索手册](http://127.0.0.1:43123/?view=kubectl)。
+仅用于教学和人工核对，学堂不执行命令。[打开网页手册](http://127.0.0.1:43123/?view=commands&tool=kubectl)。
+
+第一次学回滚，建议先读[恢复到 revision 12 的完整步骤](rollout.md)。
 
 ## 工作范围与权限
 
 ### 我现在指向哪个上下文？ · 只读观察
 
-```bash
+```text
 kubectl config current-context
 ```
 
@@ -18,7 +20,7 @@ kubectl config current-context
 
 ### 核对上下文里的集群、身份和默认命名空间 · 只读观察
 
-```bash
+```text
 kubectl config get-contexts
 ```
 
@@ -28,7 +30,7 @@ kubectl config get-contexts
 
 ### 单独读出当前上下文配置的命名空间 · 只读观察
 
-```bash
+```text
 kubectl config view --minify -o jsonpath='{.contexts[0].context.namespace}'
 ```
 
@@ -38,7 +40,7 @@ kubectl config view --minify -o jsonpath='{.contexts[0].context.namespace}'
 
 ### 只给这一次查询指定上下文和命名空间 · 只读观察
 
-```bash
+```text
 kubectl get deployment/catalog-api --context=training-context -n training
 ```
 
@@ -48,7 +50,7 @@ kubectl get deployment/catalog-api --context=training-context -n training
 
 ### 确认当前身份能否修改这个 Deployment · 只读观察
 
-```bash
+```text
 kubectl auth can-i patch deployments.apps/catalog-api -n training
 ```
 
@@ -58,7 +60,7 @@ kubectl auth can-i patch deployments.apps/catalog-api -n training
 
 ### 区分全局选项和子命令自己的参数 · 只读观察
 
-```bash
+```text
 kubectl options
 ```
 
@@ -70,7 +72,7 @@ kubectl options
 
 ### 找到 Pod 的完整名称和所在节点 · 只读观察
 
-```bash
+```text
 kubectl get pods -n training -o wide
 ```
 
@@ -80,7 +82,7 @@ kubectl get pods -n training -o wide
 
 ### 先确认 Pod 上实际使用的标签键值 · 只读观察
 
-```bash
+```text
 kubectl get pods -n training --show-labels
 ```
 
@@ -90,7 +92,7 @@ kubectl get pods -n training --show-labels
 
 ### 按应用标签选 Pod，并排查看模板哈希 · 只读观察
 
-```bash
+```text
 kubectl get pods -n training -l app=catalog-api -L pod-template-hash
 ```
 
@@ -100,7 +102,7 @@ kubectl get pods -n training -l app=catalog-api -L pod-template-hash
 
 ### 找出应用中仍处于 Pending 的 Pod · 只读观察
 
-```bash
+```text
 kubectl get pods -n training -l app=catalog-api --field-selector=status.phase=Pending
 ```
 
@@ -110,7 +112,7 @@ kubectl get pods -n training -l app=catalog-api --field-selector=status.phase=Pe
 
 ### 持续观察新旧 Pod 的就绪变化 · 只读观察
 
-```bash
+```text
 kubectl get pods -n training -l app=catalog-api --watch
 ```
 
@@ -120,7 +122,7 @@ kubectl get pods -n training -l app=catalog-api --watch
 
 ### 逐行取出模板里的容器名和镜像 · 只读观察
 
-```bash
+```text
 kubectl get deployment/catalog-api -n training -o jsonpath='{range .spec.template.spec.containers[*]}{.name}{"="}{.image}{"\n"}{end}'
 ```
 
@@ -130,7 +132,7 @@ range 遍历常规容器，每行输出 名称=镜像，可用来确认 set imag
 
 ### 对照发布时间，找到刚创建的 Pod · 只读观察
 
-```bash
+```text
 kubectl get pods -n training -l app=catalog-api --sort-by=.metadata.creationTimestamp
 ```
 
@@ -140,7 +142,7 @@ kubectl get pods -n training -l app=catalog-api --sort-by=.metadata.creationTime
 
 ### 预演只给 Deployment 本身添加排查标签 · 变更预演
 
-```bash
+```text
 kubectl label deployment/catalog-api -n training review=training --dry-run=server -o yaml
 ```
 
@@ -152,7 +154,7 @@ kubectl label deployment/catalog-api -n training review=training --dry-run=serve
 
 ### 副本没有就绪时，先看 Deployment 的总体情况 · 只读观察
 
-```bash
+```text
 kubectl describe deployment/catalog-api -n training
 ```
 
@@ -162,7 +164,7 @@ kubectl describe deployment/catalog-api -n training
 
 ### 区分调度、拉镜像和就绪探针问题 · 只读观察
 
-```bash
+```text
 kubectl describe pod/catalog-api-6c8b7dbdc9-7qj2m -n training
 ```
 
@@ -172,7 +174,7 @@ kubectl describe pod/catalog-api-6c8b7dbdc9-7qj2m -n training
 
 ### 只看一个 Pod 近期的警告事件 · 只读观察
 
-```bash
+```text
 kubectl events -n training --for pod/catalog-api-6c8b7dbdc9-7qj2m --types=Warning
 ```
 
@@ -182,7 +184,7 @@ kubectl events -n training --for pod/catalog-api-6c8b7dbdc9-7qj2m --types=Warnin
 
 ### 把应用日志和告警时间对齐 · 只读观察
 
-```bash
+```text
 kubectl logs catalog-api-6c8b7dbdc9-7qj2m -n training -c api --since=15m --tail=100 --timestamps
 ```
 
@@ -192,7 +194,7 @@ kubectl logs catalog-api-6c8b7dbdc9-7qj2m -n training -c api --since=15m --tail=
 
 ### 容器重启后查看上一次退出前的输出 · 只读观察
 
-```bash
+```text
 kubectl logs catalog-api-6c8b7dbdc9-7qj2m -n training -c api --previous --tail=80
 ```
 
@@ -202,7 +204,7 @@ kubectl logs catalog-api-6c8b7dbdc9-7qj2m -n training -c api --previous --tail=8
 
 ### 观察一个请求到来时新写入的日志 · 只读观察
 
-```bash
+```text
 kubectl logs catalog-api-6c8b7dbdc9-7qj2m -n training -c api --tail=20 --follow
 ```
 
@@ -212,7 +214,7 @@ kubectl logs catalog-api-6c8b7dbdc9-7qj2m -n training -c api --tail=20 --follow
 
 ### 判断最近的错误来自哪个副本 · 只读观察
 
-```bash
+```text
 kubectl logs -n training -l app=catalog-api -c api --tail=10 --prefix
 ```
 
@@ -220,11 +222,31 @@ kubectl logs -n training -l app=catalog-api -c api --tail=10 --prefix
 
 [官方参考](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/)
 
+### 慢启动的 web 容器配置了怎样的启动探针？ · 只读观察
+
+```text
+kubectl get pod/proof-web-79d6bbf975-4rt7d -n orders -o jsonpath='{range .spec.containers[?(@.name=="web")]}{.startupProbe.httpGet.path}{"\t"}{.startupProbe.periodSeconds}{"\t"}{.startupProbe.failureThreshold}{"\n"}{end}'
+```
+
+核实 Pod 和容器名，依次读 HTTP 路径、周期（秒）和连续失败阈值。路径空白也可能是其他探针类型。这些是探针配置，不是失败记录；启动探针成功前，存活和就绪探针不会接手。
+
+[官方参考](https://kubernetes.io/docs/concepts/workloads/pods/probes/)
+
+### 把这次重启退避与最近一次退出的线索分开 · 只读观察
+
+```text
+kubectl get pod/proof-web-79d6bbf975-4rt7d -n orders -o jsonpath='{range .status.containerStatuses[*]}{.name}{"\t"}{.state.waiting.reason}{"\t"}{.lastState.terminated.reason}{"\t"}{.lastState.terminated.exitCode}{"\n"}{end}'
+```
+
+左侧 waiting.reason 是当前等待原因；右侧是同一容器前一次终止的原因和退出码，可能为空。CrashLoopBackOff 说明正在重启退避，不等于上次退出的具体原因。
+
+[官方参考](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/)
+
 ## 资源与服务观察
 
 ### 找出近期 CPU 用量最高的应用副本 · 只读观察
 
-```bash
+```text
 kubectl top pod -n training -l app=catalog-api --sort-by=cpu
 ```
 
@@ -234,7 +256,7 @@ kubectl top pod -n training -l app=catalog-api --sort-by=cpu
 
 ### 区分 CPU、内存是应用还是边车在用 · 只读观察
 
-```bash
+```text
 kubectl top pod catalog-api-6c8b7dbdc9-7qj2m -n training --containers
 ```
 
@@ -244,7 +266,7 @@ kubectl top pod catalog-api-6c8b7dbdc9-7qj2m -n training --containers
 
 ### 查看卷声明是否已绑定 · 只读观察
 
-```bash
+```text
 kubectl get pvc -n training
 ```
 
@@ -254,7 +276,7 @@ PVC 是持久卷声明。查看 STATUS、VOLUME 和 STORAGECLASS；Bound 表示�
 
 ### 跟进一直 Pending 的卷声明 · 只读观察
 
-```bash
+```text
 kubectl describe pvc/catalog-data -n training
 ```
 
@@ -264,7 +286,7 @@ kubectl describe pvc/catalog-data -n training
 
 ### 核对 Service 选了谁、转发到哪个端口 · 只读观察
 
-```bash
+```text
 kubectl describe service/catalog-api -n training
 ```
 
@@ -274,7 +296,7 @@ kubectl describe service/catalog-api -n training
 
 ### 找齐一个 Service 的 EndpointSlice · 只读观察
 
-```bash
+```text
 kubectl get endpointslices.discovery.k8s.io -n training -l kubernetes.io/service-name=catalog-api
 ```
 
@@ -284,7 +306,7 @@ kubectl get endpointslices.discovery.k8s.io -n training -l kubernetes.io/service
 
 ### 逐个核对切片中的后端地址和就绪标记 · 只读观察
 
-```bash
+```text
 kubectl get endpointslices -n training -l kubernetes.io/service-name=catalog-api -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{"\t"}{.conditions.ready}{"\n"}{end}'
 ```
 
@@ -294,7 +316,7 @@ range 遍历所有匹配切片的端点；每行显示该端点的首个地址�
 
 ### 手动扩容前判断是否已有自动伸缩器 · 只读观察
 
-```bash
+```text
 kubectl get hpa -n training
 ```
 
@@ -306,7 +328,7 @@ kubectl get hpa -n training
 
 ### 回退前列出仍保留的修订号 · 只读观察
 
-```bash
+```text
 kubectl rollout history deployment/catalog-api -n training
 ```
 
@@ -316,7 +338,7 @@ REVISION 是 Deployment 的修订号，不是镜像标签。历史受保留策�
 
 ### 确认修订 12 到底用了哪个镜像 · 只读观察
 
-```bash
+```text
 kubectl rollout history deployment/catalog-api -n training --revision=12
 ```
 
@@ -326,7 +348,7 @@ kubectl rollout history deployment/catalog-api -n training --revision=12
 
 ### 让 API 服务器预演回退到修订 12 · 变更预演
 
-```bash
+```text
 kubectl rollout undo deployment/catalog-api -n training --to-revision=12 --dry-run=server
 ```
 
@@ -336,7 +358,7 @@ kubectl rollout undo deployment/catalog-api -n training --to-revision=12 --dry-r
 
 ### 将 Pod 模板实际回退到已核准的修订 12 · 写入变更
 
-```bash
+```text
 kubectl rollout undo deployment/catalog-api -n training --to-revision=12
 ```
 
@@ -346,7 +368,7 @@ kubectl rollout undo deployment/catalog-api -n training --to-revision=12
 
 ### 退回上一条保留的修订，而非指定编号 · 写入变更
 
-```bash
+```text
 kubectl rollout undo deployment/catalog-api -n training
 ```
 
@@ -356,7 +378,7 @@ kubectl rollout undo deployment/catalog-api -n training
 
 ### 最多用五分钟等待最新发布完成 · 只读观察
 
-```bash
+```text
 kubectl rollout status deployment/catalog-api -n training --timeout=5m
 ```
 
@@ -366,7 +388,7 @@ kubectl rollout status deployment/catalog-api -n training --timeout=5m
 
 ### 只验收指定修订，防止误报下一次发布成功 · 只读观察
 
-```bash
+```text
 kubectl rollout status deployment/catalog-api -n training --revision=16 --timeout=5m
 ```
 
@@ -376,7 +398,7 @@ kubectl rollout status deployment/catalog-api -n training --revision=16 --timeou
 
 ### 保持镜像配置不变，按部署策略重建副本 · 写入变更
 
-```bash
+```text
 kubectl rollout restart deployment/catalog-api -n training
 ```
 
@@ -386,7 +408,7 @@ kubectl rollout restart deployment/catalog-api -n training
 
 ### 暂停 Deployment 推进模板变更 · 写入变更
 
-```bash
+```text
 kubectl rollout pause deployment/catalog-api -n training
 ```
 
@@ -396,7 +418,7 @@ kubectl rollout pause deployment/catalog-api -n training
 
 ### 核对暂停期间的变更后，恢复发布 · 写入变更
 
-```bash
+```text
 kubectl rollout resume deployment/catalog-api -n training
 ```
 
@@ -404,11 +426,21 @@ kubectl rollout resume deployment/catalog-api -n training
 
 [官方参考](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_resume/)
 
+### 把可用条件和发布进度条件分行交接 · 只读观察
+
+```text
+kubectl get deployment/proof-web -n orders -o jsonpath='{range .status.conditions[*]}{.type}{"="}{.status}{"\t"}{.reason}{"\n"}{end}'
+```
+
+Available=True 表示达到策略要求的最低可用性，不表示所有新副本都可用。Progressing 的 True 既可能是推进中，也可能是已完成，须结合 reason、当前模板和副本数判读。
+
+[官方参考](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)
+
 ## 发布预演与变更
 
 ### 对照清单将产生的差异，正确解释退出码 · 变更预演
 
-```bash
+```text
 kubectl diff -n training -f ./catalog-api.yaml
 ```
 
@@ -418,7 +450,7 @@ kubectl diff -n training -f ./catalog-api.yaml
 
 ### 在提交清单前检查服务器会接受什么 · 变更预演
 
-```bash
+```text
 kubectl apply -n training -f ./catalog-api.yaml --dry-run=server -o yaml
 ```
 
@@ -428,7 +460,7 @@ kubectl apply -n training -f ./catalog-api.yaml --dry-run=server -o yaml
 
 ### 只更新模板中 api 容器的镜像 · 写入变更
 
-```bash
+```text
 kubectl set image deployment/catalog-api -n training api="${CATALOG_IMAGE:?请先设置已核准的镜像引用}"
 ```
 
@@ -438,10 +470,136 @@ kubectl set image deployment/catalog-api -n training api="${CATALOG_IMAGE:?请�
 
 ### 仅在期望副本仍为 2 时扩至 3 · 写入变更
 
-```bash
+```text
 kubectl scale deployment/catalog-api -n training --current-replicas=2 --replicas=3
 ```
 
 --current-replicas 校验当前期望值，不是 Ready 数；不符则拒绝写入。--replicas 指定新期望值。先确认容量，并与 HPA、GitOps 管理方协调，避免被自动改回。
 
 [官方参考](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_scale/)
+
+## 资源请求与配额
+
+### 逐个核对这个 Pod 的 CPU 请求和内存上限 · 只读观察
+
+```text
+kubectl get pod/proof-web-79d6bbf975-4rt7d -n orders -o jsonpath='{range .spec.containers[*]}{.name}{"\t"}{.resources.requests.cpu}{"\t"}{.resources.limits.memory}{"\n"}{end}'
+```
+
+把 Pod 名换成工单中已核实的名字。每行是一个常规容器、它的 CPU request 和内存 limit；空字段表示此处未设置，不是用量为零。不能把这些列直接当作整个 Pod 的有效预算。
+
+[官方参考](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/)
+
+### 新建副本前，查看命名空间配额已经记了多少 · 只读观察
+
+```text
+kubectl describe resourcequota/team-budget -n orders
+```
+
+在已知的配额对象中对照同一资源行的 Used 与 Hard。例如 requests.cpu 统计的是计入配额的请求量，不是 CPU 实测用量；其他配额或策略仍可能约束新副本。
+
+[官方参考](https://kubernetes.io/docs/concepts/policy/resource-quotas/)
+
+### 查未显式声明资源时可能套用的默认值 · 只读观察
+
+```text
+kubectl describe limitrange/container-defaults -n orders
+```
+
+查看 Container 行的 Default Request、Default Limit 和 Min/Max。这是准入时的默认值或约束，不是回溯修改所有现存容器；要知道某个 Pod 实际拿到什么，仍需读它的 spec。
+
+[官方参考](https://kubernetes.io/docs/concepts/policy/limit-range/)
+
+### 经授权预演修改 web 容器的 CPU、内存预算 · 变更预演
+
+```text
+kubectl set resources deployment/proof-web -n orders -c web --requests=cpu=150m,memory=96Mi --limits=cpu=500m,memory=192Mi --dry-run=server -o yaml
+```
+
+仅在练习上下文、预演审批及相应写权限均已确认时使用。返回拟议 Deployment，可在模板中核对 web 的 requests/limits，不保存或替换副本；不代表后续创建 Pod 一定通过配额或调度。
+
+[官方参考](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_set/kubectl_set_resources/)
+
+## 定时任务与归属
+
+### 定时任务按什么时间表运行，是否暂停了后续调度？ · 只读观察
+
+```text
+kubectl get cronjob/proof-export -n orders -o custom-columns=CRON:.spec.schedule,TZ:.spec.timeZone,SUSPEND:.spec.suspend,LAST_SCHEDULE:.status.lastScheduleTime
+```
+
+schedule 是计划，lastScheduleTime 是上次成功调度的时间，不是工作成功完成的时间。未指定 timeZone 时使用控制器的本地时区；suspend 不会中止已启动的 Job。
+
+[官方参考](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/)
+
+### 从指定 Job 的条件判断有没有最终结果 · 只读观察
+
+```text
+kubectl get job/proof-export-28935000 -n orders -o jsonpath='{range .status.conditions[*]}{.type}{"="}{.status}{"\t"}{.reason}{"\n"}{end}'
+```
+
+用实际 Job 名查询。找 Complete=True 或 Failed=True 这类终态；没有这两项时，不要把等待中的任务报成成功。Job 本次的结果不是整个 CronJob 的永久状态。
+
+[官方参考](https://kubernetes.io/docs/concepts/workloads/controllers/job/)
+
+### 找出同一次 Job 执行留下的 Pod · 只读观察
+
+```text
+kubectl get pods -n orders -l batch.kubernetes.io/job-name=proof-export-28935000 -o name
+```
+
+用 Job 名而非 CronJob 名匹配标准标签。重试或并行执行可留下多个 Pod；若同名 Job 曾重建，还应核对 Pod 的控制者 UID，不能仅凭标签断定归属。
+
+[官方参考](https://kubernetes.io/docs/concepts/workloads/controllers/job/)
+
+### 这个 Job 是由哪个 CronJob 控制的？ · 只读观察
+
+```text
+kubectl get job/proof-export-28935000 -n orders -o jsonpath='{range .metadata.ownerReferences[*]}{.controller}{"\t"}{.kind}{"/"}{.name}{"\t"}{.uid}{"\n"}{end}'
+```
+
+看 controller 为 true 的引用，核对 kind、name 和 UID。如果没有指向 CronJob 的控制者引用，就不能用名字里的时间后缀补出一层归属。
+
+[官方参考](https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/)
+
+## 配置与挂载
+
+### 不打印配置值，记录 ConfigMap 的身份和版本 · 只读观察
+
+```text
+kubectl get configmap/proof-settings -n orders -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,RV:.metadata.resourceVersion
+```
+
+只在输出中保留三个元数据字段。相同 UID 下 RV 改变说明对象版本变了，不证明特定键值改变，更不证明应用已加载；不要把 RV 当时间戳或自行做减法。
+
+[官方参考](https://kubernetes.io/docs/reference/using-api/api-concepts/)
+
+### 从 Pod 卷名追到直接引用的 ConfigMap · 只读观察
+
+```text
+kubectl get pod/proof-web-79d6bbf975-4rt7d -n orders -o jsonpath='{range .spec.volumes[*]}{.name}{"\t"}{.configMap.name}{"\n"}{end}'
+```
+
+第一列是 Pod 卷名，第二列是直接 configMap 卷源的对象名。第二列为空并不能排除使用配置：projected 卷或环境变量的引用不在这个字段。
+
+[官方参考](https://kubernetes.io/docs/concepts/configuration/configmap/)
+
+### 区分 web 容器挂的是整个配置卷还是一个子路径 · 只读观察
+
+```text
+kubectl get pod/proof-web-79d6bbf975-4rt7d -n orders -o jsonpath='{range .spec.containers[?(@.name=="web")].volumeMounts[*]}{.name}{"\t"}{.mountPath}{"\t"}{.subPath}{"\n"}{end}'
+```
+
+把挂载名与 spec.volumes 对上。直接挂载 ConfigMap 卷时，显式使用 subPath 的已有挂载不会收到后续更新；完整卷的文件则会最终更新，应用是否重新读取仍要另证。
+
+[官方参考](https://kubernetes.io/docs/concepts/configuration/configmap/)
+
+### 沿 PVC 的类名确认供应器和绑定时机 · 只读观察
+
+```text
+kubectl get storageclass/lab-disks -o custom-columns=NAME:.metadata.name,PROVISIONER:.provisioner,BINDING:.volumeBindingMode
+```
+
+先核对 PVC 的 storageClassName，并确认有权读取该集群级对象，不加 -n。WaitForFirstConsumer 表示等待使用该声明的 Pod 出现后才进行绑定或供应，不是卷损坏的消息。
+
+[官方参考](https://kubernetes.io/docs/concepts/storage/storage-classes/)

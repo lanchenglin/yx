@@ -4,18 +4,33 @@
 
 ## 这次可以学什么
 
-| 大关 | 小关 / 题 | 建议用法 |
+目前有 **11 门大关、90 个小关、258 道四选一练习**；每个选项都有解析。命令手册另有 **171 张**任务卡，不计入题量。
+
+| 大关 | 小关 / 题 | 打开后先学什么 |
 | --- | ---: | --- |
-| Linux 基础 | 6 / 18 | 从目标路径、文本管道、账号权限、进程、磁盘与 inode，到 systemd 与 journal。 |
-| 网络基础 | 6 / 18 | 分开判断地址、路由、DNS、监听、TLS 和 HTTP，避免把一个层面的成功当整条链路健康。 |
-| Docker | 6 / 18 | 分清镜像与实例；读配置、日志、资源、挂载和网络；最后切换到 Compose 项目与服务的视角。 |
-| Kubernetes 日常操作 | 7 / 21 | context 与 namespace、Pod 状态和事件、前一容器实例日志、滚动更新、EndpointSlice、PVC/PV、Pending 与 requests。 |
-| **Kubernetes 相关组件说明** | **13 / 34** | **不是仅讲控制面**；先看每个组件负责什么、与谁配合、不负责什么，再读模拟记录。 |
-| 基础排障 | 6 / 18 | 用同一时间窗串起日志、容量、任务压力、HTTP 分段计时、容器退出和服务无后端。 |
+| Linux 基础 | 6 / 18 | 路径与管道、账号权限、进程、空间与 inode、systemd 与日志。 |
+| 网络基础 | 6 / 18 | 从地址、路由、DNS、监听查到 TLS/HTTP，分清每层证据。 |
+| [Docker](http://127.0.0.1:43123/?course=docker) | 8 / 24 | 镜像与容器、日志与资源、命名卷与退出实例、Compose 配置和运行实例的差别。 |
+| [Kubernetes 日常操作](http://127.0.0.1:43123/?course=kubernetes) | 17 / 51 | context、事件、rollout、条件等待、ConfigMap 更新方式、启动探针与 CrashLoopBackOff。 |
+| K8s 相关组件 | 13 / 34 | 从 API Server、etcd 和调度器到 kubelet、CRI、CNI、CSI、CoreDNS 和可选组件。 |
+| [MySQL 基础与主从复制](http://127.0.0.1:43123/?course=mysql) | 10 / 30 | 先学库表、查询聚合、索引、计划、事务和锁，再读 binlog/relay log、GTID 与复制延迟。以 MySQL 8.4 为准，不把旧语法当别名。 |
+| [Nginx](http://127.0.0.1:43123/?course=nginx) | 4 / 12 | 配置测试与展开、Host/location 与代理路径、拆分客户端和上游状态、获批 reload。 |
+| [Redis](http://127.0.0.1:43123/?course=redis) | 5 / 15 | 键类型与 TTL、SCAN 游标、INFO、慢日志、复制与持久化；以 Redis Open Source 7.2 为教学前提。 |
+| [Kafka](http://127.0.0.1:43123/?course=kafka) | 4 / 12 | Kafka 4.2/KRaft：分区 leader 与元数据 leader、ISR、消费组 offset/lag、topic 配置覆盖。 |
+| [ZooKeeper](http://127.0.0.1:43123/?course=zookeeper) | 4 / 12 | zkCli 3.9：znode、版本与 zxid、临时节点与会话、watch 与投票多数。与 Kafka 4.x 课程独立。 |
+| [基础排障](http://127.0.0.1:43123/?course=troubleshooting) | 13 / 32 | 时间线、磁盘/内存/CPU 与网络分层；另有七个原创故障场景（描述符、定时任务、Swap、节流、OOM、网关、Pod 启动）。 |
+
+### 产品命令手册
+
+[打开可搜索的命令手册](http://127.0.0.1:43123/?view=commands&tool=docker)，用“选择产品手册”切换，再按任务、关键词和操作性质筛选。卡片包含完整示例、参数、适用边界及官方参考。SQL 在 mysql 客户端、ZooKeeper 指令在 zkCli 中使用；不是把所有卡片都粘到 Shell 执行。学堂本身不会执行任何命令。
+
+**离线阅读：**[Docker（30）](docker.md) · [kubectl（58）](kubectl.md) · [MySQL（27）](mysql.md) · [Nginx（12）](nginx.md) · [Redis（16）](redis.md) · [Kafka（14）](kafka.md) · [ZooKeeper（14）](zookeeper.md)。
+
+**例题是怎样选的：**[本地台账选题与改编说明](case-intake.md)列明采用的主题、重写的证据与剔除原则，不把镜像当成浏览器运行时依赖。
 
 ### 发布值班：先看模板，再回滚，再确认
 
-[revision 12 完整交接示例](rollout.md) · [43 张 kubectl 命令卡（Markdown）](kubectl.md) · [打开网页手册，直接筛选 rollout](http://127.0.0.1:43123/?view=kubectl&q=rollout)。按工作范围与权限、查询筛选与输出、事件与日志、资源与服务、Deployment 发布控制、发布预演与变更分类；网页可同时按关键词、类别和操作性质过滤。只读题目仍只读，预演和实际写入有独立标识。不要把客户端等待上限当作自动回滚策略。
+[revision 12 完整交接示例](rollout.md) · [58 张 kubectl 命令卡（Markdown）](kubectl.md) · [打开网页手册，直接筛选 rollout](http://127.0.0.1:43123/?view=kubectl&q=rollout)。按工作范围与权限、查询筛选与输出、事件与日志、资源与服务、Deployment 发布控制、发布预演与变更分类；网页可同时按关键词、类别和操作性质过滤。只读题目仍只读，预演和实际写入有独立标识。不要把客户端等待上限当作自动回滚策略。
 
 ### 从一条链路认识 13 个 K8s 组件/接口
 

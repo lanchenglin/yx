@@ -206,7 +206,7 @@ it("allows practice in memory and warns instead of overwriting unreadable saved 
 });
 
 it('browses practical rollback cards and distinguishes server preview from a real write', async () => {
-  await render(); await press('kubectl 手册');
+  await render(); await press('命令手册');
   const input=host.querySelector<HTMLInputElement>('#oa-kubectl-query')!;
   const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!;
   await act(async()=>{set.call(input,'--to-revision=12');input.dispatchEvent(new Event('input',{bubbles:true}));});
@@ -218,4 +218,18 @@ it('browses practical rollback cards and distinguishes server preview from a rea
   expect(host.querySelector('.oa-command-card code')?.textContent).not.toContain('--dry-run');
   await select('read'); expect(host.querySelectorAll('.oa-command-card')).toHaveLength(0);
   await press('清除筛选'); expect(host.querySelectorAll('.oa-command-card').length).toBeGreaterThan(40);
+});
+
+it('opens a selected product handbook and resets incompatible filters when changing products', async()=>{
+  const old=window.location.href;
+  try {
+    history.replaceState(null,'','?view=commands&tool=mysql&q=SHOW%20REPLICA%20STATUS');
+    await render(); expect(heading()).toBe('MySQL 命令手册');
+    expect(host.querySelector('#oa-kubectl-query')).toHaveProperty('value','SHOW REPLICA STATUS');
+    expect(host.querySelectorAll('.oa-command-card code').length).toBeGreaterThan(0);
+    const select=host.querySelector<HTMLSelectElement>('#oa-product')!;
+    await act(async()=>{ select.value='kafka';select.dispatchEvent(new Event('change',{bubbles:true})); });
+    expect(heading()).toBe('Kafka 命令手册'); expect(host.querySelector('#oa-kubectl-query')).toHaveProperty('value','');
+    expect(host.querySelector('.oa-command-card code')?.textContent).toMatch(/kafka/);
+  } finally { history.replaceState(null,'',old); }
 });

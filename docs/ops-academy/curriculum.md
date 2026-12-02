@@ -1,6 +1,6 @@
 # 运维学堂 · 课程手册
 
-共 6 门大关、52 个小关、151 道单选题。每道都有四个选项及逐项解释。
+共 11 门大关、90 个小关、258 道单选题。每道都有四个选项及逐项解释。
 
 本页从当前题库生成，可直接当成学习笔记。不需要登录学堂，也不用接触生产环境；章节末的链接用于核对文档和版本差异。
 
@@ -268,6 +268,36 @@
 
 参考：[Docker Compose：config --services](https://docs.docker.com/reference/cli/docker/compose/config/) · [Docker Compose：ps 的实例与服务列](https://docs.docker.com/reference/cli/docker/compose/ps/) · [Docker Compose：按服务取日志](https://docs.docker.com/reference/cli/docker/compose/logs/)
 
+### 3.7 导出容器已退出，校样文件也消失了吗？
+
+从一次性导出任务的记录中，区分进程退出、容器可写层大小、命名卷是否存在和文件是否交付。
+
+- 这是隔离开发机的模拟交接。proof-export 已退出，容器对象仍在；工单只允许读引擎元数据，不启动任务，也不打开卷里的文件。
+- 先用容器 Mounts 找到输出目录对应的卷，再按卷名核对卷对象。命名卷的生命周期独立于容器进程；容器退出不会使卷跟着消失。
+- SizeRw 只计容器可写层，不计挂载卷。确认某个文件交付，需要对应批次的交付回执或受权的文件核验记录，不能用退出码或卷的存在代替。
+
+**练什么（3 题）：**
+- 校样批次 P24 的挂载记录已经找到。现在只差一项：在同一引擎中按确切的卷名查这个卷是否仍存在，只打印卷名。该读哪一项？
+- 输出目录就是命名卷的挂载点。有人看到 512 就把“本批文件总量”填为 512 字节。哪条更正有依据？
+- 你只能根据现有回执写交班结论，不能重跑任务。哪一条既保留了有用线索，又没有替 P24 签收？
+
+参考：[Docker：卷的生命周期与挂载](https://docs.docker.com/engine/storage/volumes/) · [Docker inspect：SizeRw 和格式化查询](https://docs.docker.com/reference/cli/docker/inspect/) · [Docker volume inspect：按名读取卷对象](https://docs.docker.com/reference/cli/docker/volume/inspect/)
+
+### 3.8 配置改成 v4，为什么预览还是 v3？
+
+分别读取 Compose 配置与已创建容器所用镜像，并识别“重启旧容器”和“采用新配置”的差别。
+
+- 独立模拟：Compose v2 的本机端点、项目 proof 和配置文件已核对。web 只有一个运行实例。本关只读已脱敏的配置与交班记录。
+- config --images 报告配置解析出的镜像引用；compose images web 查看已创建的 web 容器使用的镜像。回答“配置拟用什么”和“现在用了什么”要分别取证。
+- docker restart 是有中断的写操作，重启原容器，不按修改后的 Compose 文件重建。采用新镜像需另走获批的发布流程；比较引用本身不证明镜像内容不同。
+
+**练什么（3 题）：**
+- 同事已经查过配置。还需要一张只针对本项目 web 服务、由它已创建的容器生成的镜像表，不要本机其他镜像。哪条合适？
+- 这份快照足以让交接单确认哪项差异？
+- 另一份记录里，维护者已在批准的窗口对 proof-web-1 完成了一次普通容器重启；容器 ID 未变。工单要确认 v4 已发布，你没有进一步变更权限。怎么填？
+
+参考：[Docker Compose：列配置中的镜像引用](https://docs.docker.com/reference/cli/docker/compose/config/) · [Docker Compose：列已创建容器使用的镜像](https://docs.docker.com/reference/cli/docker/compose/images/) · [Docker：restart 重启现有容器](https://docs.docker.com/reference/cli/docker/container/restart/)
+
 ## 4. Kubernetes：用 kubectl 交接应用现场
 
 日常交接使用虚构 local-lab 集群的 training context、orders 命名空间，只读查看本课的应用对象。发布专项另用 training 命名空间和 catalog-api Deployment，明确区分只读、服务端预演和需审批的写入。各关场景独立，学堂不连接集群或执行命令。
@@ -488,6 +518,36 @@
 
 参考：[Kubernetes API：服务端 dry-run 及其授权](https://kubernetes.io/docs/reference/using-api/api-concepts/#dry-run) · [Kubernetes：Server-Side Apply 的合并语义](https://kubernetes.io/docs/reference/using-api/server-side-apply/) · [kubectl apply：dry-run 策略与输出](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_apply/) · [kubectl diff：比较内容与退出码](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_diff/)
 
+### 4.16 同一份 ConfigMap，为什么三个读者看到不同值？
+
+从 API 对象、卷的挂载方式和应用读取行为三个层次核对一次配置更新。
+
+- 独立模拟：已确认练习上下文与 orders 命名空间；使用可变的普通 ConfigMap。工单只需记录其身份、引用与加载方式，不要打印配置内容。
+- UID 用来识别对象；同一 UID 的 resourceVersion 改变，说明对象版本变了，但不单独证明哪个键改了。它也不是 Pod 已经收到或应用已经加载新值的回执。
+- 普通 ConfigMap 整卷挂载的文件最终会更新，进程还要再读文件才可能用到新值。subPath 挂载不接收后续更新；由 ConfigMap 注入的环境变量不会随对象变更而在已有进程中刷新。
+
+**练什么（3 题）：**
+- 只交接 orders/proof-settings 这个 ConfigMap 的 UID 和 resourceVersion。哪条命令恰好输出这两列，不打印配置值？
+- 已知管理员刚更新了同一 ConfigMap 中的 layout.cfg。一段时间后 A、B 都按路径重新打开文件（不是沿用旧句柄）。只看投射机制，谁能等到这次更新？
+- 第三个读者 C 没有挂卷，进程从更新前一直运行。应用负责人问“等一会再读环境变量，能否自动切换？”如何答复？
+
+参考：[Kubernetes：ConfigMap 的卷、subPath 和环境变量](https://kubernetes.io/docs/concepts/configuration/configmap/) · [Kubernetes API：resourceVersion](https://kubernetes.io/docs/reference/using-api/api-concepts/) · [kubectl get：限定输出列](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_get/)
+
+### 4.17 把 CrashLoopBackOff 对到一次启动探针失败
+
+区分当前重启退避与上一次终止，利用同一 Pod 的探针配置和事件判断本次重启由谁触发。
+
+- 独立模拟：orders 中校样服务的 web 容器有启动、存活和就绪探针，restartPolicy 为 Always。启动探针首次成功前，同一容器的存活、就绪探针尚不执行。
+- CrashLoopBackOff 表示此刻在等待下一次重启，不是退出原因的名称。spec 描述怎么检查，status 描述状态，事件可以把一次失败与触发重启的动作对起来。
+- 探针的 failureThreshold 是连续失败次数，不是累计重启次数。达到启动探针失败阈值能触发容器重启，但不能仅凭探针超时定位应用为什么慢。
+
+**练什么（3 题）：**
+- orders/proof-reader 有 web 和 audit 两个容器。工单要读实际 Pod 上 web 的启动探针连续失败阈值，不是控制器模板或重启次数。选哪条？
+- 下列摘录来自同一 UID 的 Pod，事件均指向 web 的同一次启动。能确认哪条因果关系？
+- 下一次启动时，web 在第 2 次启动探针检查就成功，随后出现就绪探针失败。现在能交接哪项结论？
+
+参考：[Kubernetes：启动、存活和就绪探针](https://kubernetes.io/docs/concepts/workloads/pods/probes/) · [Kubernetes：探针阈值与动作](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/) · [Kubernetes：容器状态与 CrashLoopBackOff](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/)
+
 ## 5. Kubernetes 组件：一个 Pod 从声明到提供服务
 
 沿着一个工作负载的生命周期，分清谁保存意图、谁做决定、谁在节点上执行。题中的对象、命令记录和输出均为合成材料，不连接集群，也不需要执行命令。托管控制面可能不开放 etcd 或组件端点；缺少授权观测时应记录未知，而不是尝试直连。
@@ -670,11 +730,419 @@ cloud-controller-manager（CCM）把云厂商相关控制逻辑与 Kubernetes �
 
 参考：[Kubernetes · Cloud Controller Manager](https://kubernetes.io/docs/concepts/architecture/cloud-controller/)
 
-## 6. 基础排障 · 从现象到证据
+## 6. MySQL：从一张表读到源与副本
+
+以 Oracle MySQL 8.4 LTS、InnoDB 和 mysql 命令行客户端为准。前半程查虚构练习库 lab 的工单表，后半程读一条异步复制通道的状态。所有行、编号、时刻和终端摘录都是模拟材料；不连接实例，不要求任何生产数据、账号或配置变更。
+
+### 6.1 查表之前，分清库、表和列
+
+确认服务端版本与默认库；即使没有默认库，也能用限定名读出练习表的结构。
+
+- 把 lab.tickets 分两段读：lab 是数据库（schema），tickets 是库内的表；列是每行都遵守的字段定义。mysql --version 查本机客户端，SELECT VERSION() 查当前连接的服务端。
+- DATABASE() 返回本连接的默认库名，未选择时是 NULL。USE lab 只改变本连接对未限定表名的解析，不新建库，不更换服务器，也不授予权限。
+- 本课工单号 ticket_id 是主键；queue 是队列，priority 数字越大越紧急，closed_at 为 NULL 表示未关闭。SHOW TABLES FROM lab 查表名，SHOW COLUMNS FROM lab.tickets 查列定义，都不取业务行。
+
+**练什么（3 题）：**
+- 这条查询成功返回一行。仅凭这一行，可以确认什么？
+- 不用切换默认库，只看 lab.tickets 各列的名称、类型和是否允许 NULL。选哪条？
+- 两条独立连接 A、B 原先都没有默认库。A 成功执行 USE lab 后，哪条交接说明准确？
+
+参考：[MySQL 8.4：VERSION() 与 DATABASE()](https://dev.mysql.com/doc/refman/8.4/en/information-functions.html) · [MySQL 8.4：选择默认库](https://dev.mysql.com/doc/refman/8.4/en/use.html) · [MySQL 8.4：列出库中的表](https://dev.mysql.com/doc/refman/8.4/en/show-tables.html) · [MySQL 8.4：读取列定义](https://dev.mysql.com/doc/refman/8.4/en/show-columns.html)
+
+### 6.2 把“最紧急的两张未结单”写成查询
+
+先筛出候选行，再用主键打破同优先级的平局，最后限制结果行数。
+
+- SELECT 后写要显示的列，FROM 指明表，WHERE 按条件筛行。SQL 的 NULL 表示缺值；判断未填写的关闭时间要用 IS NULL，而不是 = NULL。
+- ORDER BY priority DESC, ticket_id DESC 先按优先级从大到小，同级再按唯一工单号从大到小。LIMIT 2 只取这一顺序的前两行；没有完整排序规则时不能靠表格原来的显示顺序破局。
+
+**练什么（3 题）：**
+- 要同时满足“属于 blue 队列”和“未关闭”，WHERE 后应接哪个条件？
+- 在以下全部样本中筛 blue 未结单，按 priority DESC, ticket_id DESC 排序再 LIMIT 2，依次返回哪两个号？
+- 报表只写 ORDER BY priority DESC LIMIT 2。第三张工单也升到相同的最高优先级。要固定选择同级中编号最大的两张，应如何改？
+
+参考：[MySQL 8.4：SELECT 子句](https://dev.mysql.com/doc/refman/8.4/en/select.html) · [MySQL 8.4：NULL 的比较](https://dev.mysql.com/doc/refman/8.4/en/working-with-null.html) · [MySQL 8.4：LIMIT 与并列排序键](https://dev.mysql.com/doc/refman/8.4/en/limit-optimization.html)
+
+### 6.3 从工单明细算出队列小计
+
+区分行过滤与组过滤，读懂 COUNT(*)、COUNT(列) 及其差值。
+
+- WHERE 先筛输入行；GROUP BY queue 把剩下的行分组；COUNT(*) 统计组内所有行，COUNT(closed_at) 只数该列非 NULL 的行。两者之差在这张表中就是未结数。
+- HAVING 在分组后筛选整组，例如 HAVING COUNT(*) >= 2。不要把组的大小误当作某一行的属性。只需要队列和计数时，不必返回单张工单。
+- 如果要让没有工单的队列也出现，从队列清单 lab.queues 出发，按队列名 LEFT JOIN 工单表。未匹配时右表各列补 NULL；COUNT(t.ticket_id) 不数这条补位行，而 COUNT(*) 会数。
+
+**练什么（3 题）：**
+- 按队列分组后得到如下计数。blue 队列的未结工单数是多少？
+- 统计每个队列优先级至少为 3 的工单数，只显示该计数至少为 2 的队列。SELECT queue, COUNT(*) FROM lab.tickets 后接哪段？
+- amber 有两张工单，都已有关闭时间。报表先 WHERE closed_at IS NULL，再 GROUP BY queue，不连接其他表。amber 会怎样显示？
+
+参考：[MySQL 8.4：COUNT 等聚合函数](https://dev.mysql.com/doc/refman/8.4/en/aggregate-functions.html) · [MySQL 8.4：WHERE、GROUP BY 与 HAVING](https://dev.mysql.com/doc/refman/8.4/en/select.html) · [MySQL 8.4：外连接与未匹配行](https://dev.mysql.com/doc/refman/8.4/en/join.html)
+
+### 6.4 索引定义和执行计划是两份证据
+
+按 Seq_in_index 还原联合索引列序，分清候选索引、选用索引和估算行数。
+
+- 索引像按若干键排好的目录。SHOW INDEX 的 Key_name 相同且 Seq_in_index 为 1、2 的行，是同一索引的第一、第二列；不是两个独立索引。联合索引 (queue, priority) 可按最左前缀 queue 定位，再利用同队列内的 priority。
+- 用 EXPLAIN FORMAT=TRADITIONAL SELECT 看计划：possible_keys 是候选，key 是优化器选用的索引，rows 是 InnoDB 行数估计，不是实测耗时或返回数量。索引存在不等于某次查询一定选它。
+- 本课只预览简单 SELECT。EXPLAIN ANALYZE 不同：它会实际执行待分析的查询，才能报告实际行数、时间与循环次数。
+
+**练什么（3 题）：**
+- 这份 SHOW INDEX 摘录直接支持哪条描述？
+- 在数据量较大的另一份模拟表上做普通 EXPLAIN。应如何记录结果？
+- 只想预览简单查询的表格计划，不执行该查询取得工单或实测数据。应选哪条？
+
+参考：[MySQL 8.4：SHOW INDEX 字段](https://dev.mysql.com/doc/refman/8.4/en/show-index.html) · [MySQL 8.4：联合索引的最左前缀](https://dev.mysql.com/doc/refman/8.4/en/multiple-column-indexes.html) · [MySQL 8.4：EXPLAIN 与 EXPLAIN ANALYZE](https://dev.mysql.com/doc/refman/8.4/en/explain.html) · [MySQL 8.4：传统执行计划的列](https://dev.mysql.com/doc/refman/8.4/en/explain-output.html)
+
+### 6.5 两次读数是否属于同一笔事务？
+
+在默认自动提交和显式只读事务之间画出边界；说明 REPEATABLE READ 下一致性读的快照起点。
+
+- InnoDB 中，autocommit=1 且未显式开启事务时，成功的单条语句自行提交。在没有待办事务的练习会话中，START TRANSACTION READ ONLY 可开启一段只读事务；COMMIT 结束当前事务。READ ONLY 不是“已经执行过备份”。
+- 在 REPEATABLE READ、同一只读事务、普通非锁定 SELECT 的前提下，第一次一致性读建立快照，后续一致性读沿用它。单独的 START TRANSACTION READ ONLY 不等于立即取得快照。READ COMMITTED 下每次一致性读则有新快照。
+- 事务不是包住所有 SQL 的外壳：很多针对普通表的 DDL 会隐式提交。不要在已有事务中再发事务开始语句来尝试嵌套；先明确此前事务的结束点。
+
+**练什么（3 题）：**
+- 还没开始练习，先读出本连接的自动提交设置和会话隔离级别，不修改设置。哪条正合适？
+- 练习中没有并发 DDL。A 的两次查询都是对同一 InnoDB 表的普通一致性读。第二次数到几行？
+- 同事想把普通表的结构变更夹在一组业务语句中，理由是“只在最后显式提交，中途就不会有提交边界”。怎样纠正？
+
+参考：[MySQL 8.4：显式事务与 READ ONLY](https://dev.mysql.com/doc/refman/8.4/en/commit.html) · [MySQL 8.4：InnoDB 的自动提交](https://dev.mysql.com/doc/refman/8.4/en/innodb-autocommit-commit-rollback.html) · [MySQL 8.4：一致性非锁定读](https://dev.mysql.com/doc/refman/8.4/en/innodb-consistent-read.html) · [MySQL 8.4：隐式提交边界](https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html)
+
+### 6.6 读懂谁在等谁，不猜是哪条 SQL
+
+区分连接号与 Performance Schema 线程号，依据一条数据锁等待记录判断方向与观察边界。
+
+- CONNECTION_ID() 是本连接的连接号，PS_CURRENT_THREAD_ID() 是本线程的 Performance Schema 编号。做关联时先认清列，不能拿一个命名空间里的数字代替另一个。
+- data_lock_waits 的 REQUESTING_THREAD_ID 是申请锁而等待的一侧，BLOCKING_THREAD_ID 是阻塞它的一侧。等待边可以有多条；一条边不能证明死锁，也不能证明阻塞方此刻正执行哪条 SQL。
+- 两个练习会话先各自登记编号。另一个已获准的观察会话只看这两个练习线程之间的边；无需列出其他人的连接、语句正文或工单内容。空结果只是该时刻、该范围内未见数据锁等待。
+
+**练什么（3 题）：**
+- 要让每个练习会话自行报告一对编号：先是本连接号，再是对应的 Performance Schema 线程号。选哪条？
+- 以下是在隔离练习中同一时刻取得的记录。哪一项准确描述这条等待边？
+- 稍后，观察会话用同样的练习编号和过滤条件再次查询，返回零行。哪条结论没有越过证据？
+
+参考：[MySQL 8.4：连接号函数](https://dev.mysql.com/doc/refman/8.4/en/information-functions.html) · [MySQL 8.4：当前线程号](https://dev.mysql.com/doc/refman/8.4/en/performance-schema-functions.html) · [MySQL 8.4：data_lock_waits 两端的标识](https://dev.mysql.com/doc/refman/8.4/en/performance-schema-data-lock-waits-table.html)
+
+### 6.7 沿一笔提交走过 binlog 和 relay log
+
+画出异步复制的接收、暂存、应用三步，把旧笔记的 MASTER/SLAVE 名称对应到 8.4。
+
+- 本课的“主从”指一个源（source）到一个副本（replica）的普通异步复制。源把可复制的变更记入二进制日志 binlog。源向客户端报告提交成功时，不以副本已收到或已应用为条件。
+- 副本的 receiver（I/O 接收线程）从源取事件并写入本地 relay log（中继日志）；applier（SQL 应用侧）从 relay log 应用事务。并行复制时由协调线程调度 worker 执行。接收快于应用时，已收到但未应用的部分会积压。
+- 在 mysql 客户端，\G 代替分号发送语句并竖排每行的字段，不改变 SQL 的含义。8.4 源端查 SHOW BINARY LOG STATUS，副本端查 SHOW REPLICA STATUS。旧文中的 SHOW MASTER STATUS、SHOW SLAVE STATUS 已在 8.4 移除；不要当作可用别名。
+- 读旧截图时，Slave_IO_Running、Slave_SQL_Running、Seconds_Behind_Master 在 8.4 对应 Replica_IO_Running、Replica_SQL_Running、Seconds_Behind_Source。接收侧异常先看 Last_IO_Errno，应用侧异常先看 Last_SQL_Errno；最近一次错误不一定仍在发生，要对照线程当前状态。
+
+**练什么（3 题）：**
+- 已经连接到练习副本，获准观察唯一的通道。要在 mysql 客户端竖排显示接收和应用状态，应输入什么？
+- 同一通道的两个样本中，源日志文件名未变。哪一段在推进，哪一段需要关注？
+- 应用收到源端成功提交的回执，立刻到普通异步副本做一次全新读取，却没看到刚新增的练习单。哪一种解释符合该模式？
+
+参考：[MySQL 8.4：复制的实现](https://dev.mysql.com/doc/refman/8.4/en/replication-implementation.html) · [MySQL 8.4：接收、协调与应用线程](https://dev.mysql.com/doc/refman/8.4/en/replication-threads.html) · [MySQL 8.4：副本的中继日志](https://dev.mysql.com/doc/refman/8.4/en/replica-logs-relaylog.html) · [MySQL 8.4：线程状态与最近错误字段](https://dev.mysql.com/doc/refman/8.4/en/show-replica-status.html) · [MySQL 8.4：8.4 移除的旧名称](https://dev.mysql.com/doc/refman/8.4/en/mysql-nutshell.html) · [MySQL 8.4：mysql 客户端的竖排终止符](https://dev.mysql.com/doc/refman/8.4/en/mysql-commands.html)
+
+### 6.8 用 GTID 集合区分收到和执行
+
+判断已知源端事务集合是否被副本执行集覆盖，并说清这项判断不能证明什么。
+
+- GTID 是事务标识，不是时间戳。以常见的无标签格式为例，来源 UUID:1-5 表示该来源的 1 至 5 号事务。比较时要连来源、区间和可能的空洞一起看；不是比较字符串，也不是只比最大编号。
+- SHOW REPLICA STATUS 中，Retrieved_Gtid_Set 描述该通道已经接收过的 GTID（看见事务标识不代表已收完整笔事务）；Executed_Gtid_Set 对应本服务器的 @@GLOBAL.gtid_executed，并非只含这个通道。Auto_Position: 1 指使用 GTID 自动定位，不代表已经追平。
+- 取一个明确时刻的源端集合做检查点，GTID_SUBSET(检查点, 副本执行集) 为 1 才表示该集合被覆盖。这不是两端此刻完全相等，更不是逐表逐行的内容校验。
+
+**练什么（3 题）：**
+- 这台并行应用的练习副本未要求按源顺序提交。S 是虚构源 UUID 的简写，不是 SQL 字面值。源端检查点是 S:1-8。副本的摘录说明什么？
+- 把源端 11:00 的非空检查点记为 C，副本当前全局执行集记为 E。只需证明“C 中每个 GTID 都在 E 中”，应要求哪个条件？
+- 11:02 确认 E 已覆盖源端 11:00 的检查点。源端一直可能有新的提交。报告应该写到哪一步为止？
+
+参考：[MySQL 8.4：GTID 格式与集合](https://dev.mysql.com/doc/refman/8.4/en/replication-gtids-concepts.html) · [MySQL 8.4：自动定位](https://dev.mysql.com/doc/refman/8.4/en/replication-gtids-auto-positioning.html) · [MySQL 8.4：状态里的两个 GTID 集合](https://dev.mysql.com/doc/refman/8.4/en/show-replica-status.html) · [MySQL 8.4：GTID_SUBSET 的参数方向](https://dev.mysql.com/doc/refman/8.4/en/gtid-functions.html)
+
+### 6.9 延迟读数为 NULL、0 或正在倒计时
+
+把 Seconds_Behind_Source 与线程、检查点、配置延迟一起读，不把秒数当作一致性检测。
+
+- Seconds_Behind_Source 是应用侧基于事件时间戳的延迟估计，不是对源端的实时逐笔核对。receiver 取数慢时，applier 追上已收到的事件也可能显示 0，源端仍可能有未送达事务。
+- 在 MySQL 8.4，applier 没运行，或 applier 已读尽 relay log 且 receiver 没运行，延迟可为 NULL（未定义）。不可把 NULL 改填成零；反过来，单凭 NULL 也不能判定网络故障。
+- 有意延迟应用的副本仍可接收事件。SQL_Delay 表示配置的最少延迟秒数；SQL_Remaining_Delay 在为指定延迟等待时给出剩余秒数，不处于这种等待时为 NULL。它和 Seconds_Behind_Source 不是同一字段。
+
+**练什么（3 题）：**
+- 监控只摘出了这三项。哪条解释既符合 8.4 又不猜故障原因？
+- 两个线程都显示 Yes，Seconds_Behind_Source 为 0。源端检查点包含事务 T，副本当时的接收集和执行集均不含 T。哪项能同时解释这些证据？
+- 这是故意延迟应用的练习通道。300 和 42 分别说明什么？
+
+参考：[MySQL 8.4：Seconds_Behind_Source 的定义和限制](https://dev.mysql.com/doc/refman/8.4/en/show-replica-status.html) · [MySQL 8.4：延迟复制与等待倒计时](https://dev.mysql.com/doc/refman/8.4/en/replication-delayed.html)
+
+### 6.10 只读副本、热备份和恢复点不是一回事
+
+按“能否分担读、是否留有旧状态、能否接续复制”三个问题评审备份与扩副本计划。
+
+- read_only 和 super_read_only 用来约束来自客户端的持久数据写入，后者约束更严；它们不拦复制应用线程。只读副本依旧会随源变化，因此不是冻结的历史副本。
+- 热备份（在线备份）说的是备份采集时服务仍在运行，不等于“有一台热备副本”。可以从副本采集以减轻源的负担，但产物仍须一致、独立保留，并通过隔离恢复演练验证。
+- 把一致备份作为新副本的起点时，除了基线还要知道与其对应的 GTID 集合或日志坐标，并确认所需后续日志仍可用。要回到历史时刻，则需目标之前的可恢复基线以及从基线到目标连续可用的增量记录；在线副本的当前状态不能补上缺口。
+
+**练什么（3 题）：**
+- 两次查看的是同一台副本。为何开启只读保护，执行集仍在增长？
+- 计划用一次在线备份新增练习副本，不影响现有副本。本题只评审材料，不实施操作。哪份材料最能证明“起点明确且能接续”？
+- 09:15 源上的错误业务变更也传到了副本。13:00 才发现，目标是核验 09:14 的状态。哪种准备真正针对这个目标？
+
+参考：[MySQL 8.4：read_only 与 super_read_only](https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html) · [MySQL 8.4：在线备份与时间点恢复](https://dev.mysql.com/doc/refman/8.4/en/backup-types.html) · [MySQL 8.4：从副本做备份](https://dev.mysql.com/doc/refman/8.4/en/replication-solutions-backups.html) · [MySQL 8.4：源根据 GTID 确定要补发的事务](https://dev.mysql.com/doc/refman/8.4/en/replication-gtids-auto-positioning.html)
+
+## 7. Nginx：跟一条请求走完值班交接
+
+固定教学实例监听 127.0.0.1:18080，站点名为 edge.academy.test。材料均为合成终端回放，不连接站点。先认清二进制和配置，再解释路由与日志，最后判断是否到了获准重载的时机。
+
+### 7.1 这份配置能通过检查吗？
+
+按问题选择 -v、-V、-t 或 -T，分清二进制版本、磁盘配置与正在服务的配置。
+
+- 本课固定用同一 nginx 二进制、前缀 /srv/academy/nginx/ 和入口 conf/nginx.conf。-v 报这个二进制的版本；-V 还列编译器与构建参数。二者都不向运行中的 master 查询版本。
+- -t 检查语法并尝试打开配置引用的文件，不切换 worker。-T 自 1.9.2 起可用：做同样检查，还把配置文件内容（包括 include 的文件）写到标准输出。只需通过与否时用 -t；不要将 -T 全文贴进工单。
+
+**练什么（3 题）：**
+- 交接单只缺「本机准备调用的 nginx 版本号」，不需要配置内容或编译参数。哪条输出最少？
+- 值班记录只包含下面这次调用。此时能签字确认哪一项？
+- 公共工单只问候选配置是否通过检查。配置里还有站点内部细节，交接人该附什么？
+
+参考：[Nginx 命令行选项：前缀、配置检查及版本边界](https://nginx.org/en/docs/switches.html)
+
+### 7.2 从 Host 推到上游实际收到的路径
+
+先按监听地址和 Host 选 server，再按 URI 选 location，最后判断 proxy_pass 是否替换前缀。
+
+- 这里只讨论普通 HTTP、同一监听端口、精确 server_name。没有匹配的名称时使用该地址和端口的默认 server。示例没有正则、嵌套 location、rewrite 或内部跳转：精确匹配优先，否则取最长匹配前缀。
+- 在普通前缀 location 中，proxy_pass 带 URI 时，用这个 URI 替换规范化请求路径中匹配 location 的部分；只写上游地址、不带 URI 时，未改写的原请求 URI 传给上游。斜杠在这里是路径的一部分。
+
+**练什么（3 题）：**
+- 回放中所有 HTTP 请求都发往 127.0.0.1:18080。要验证 edge.academy.test 的精确就绪路由，应选择哪一次请求？
+- 请求已经选中正确的 server。按这份候选配置，上游收到的路径是哪一个？
+- 只在目标 server 新增 location /api/public/，其余仍为 /、/api/ 和 = /ready。无正则或改写。要审核 /api/public/guide 由哪个块处理，应读哪一段？
+
+参考：[Nginx：请求如何选择虚拟主机](https://nginx.org/en/docs/http/request_processing.html) · [HTTP 核心模块：location 匹配规则](https://nginx.org/en/docs/http/ngx_http_core_module.html#location) · [代理模块：proxy_pass 带与不带 URI](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_pass)
+
+### 7.3 一次 502 能说明多少？
+
+用访问日志确认请求结果，用错误日志缩小失败阶段，不凭状态码断言根因。
+
+- 教学代理路由把访问日志格式限定为 $status 和 $upstream_status：前者是发给客户端的状态，后者记录上游阶段状态；重试时可能有多个值，未选出上游时也可能记为 502。两个字段相同不一定表示收到了上游的 HTTP 响应。
+- access_log 适合按时间窗和路由统计结果，error_log 记录达到配置级别的诊断消息。题中只给合成计数或分类，用同一目标、时间窗和请求关联标记对照，不导出原始行。
+
+**练什么（3 题）：**
+- 现在只统计这个站点已完成的代理请求里，最近 20 条有几条返回 502。已有只含两列状态的教学日志，应选哪种取数方式？
+- 哪一项既利用了现有证据，又没有把猜测写成根因？
+- 同一窗口的访问摘要有三条 502，但手头的错误摘要只有连接失败这一类，计数为零。下一步先补哪项证据？
+
+参考：[访问日志：access_log、log_format 与 $status](https://nginx.org/en/docs/http/ngx_http_log_module.html) · [错误日志：位置和严重级别](https://nginx.org/en/docs/ngx_core_module.html#error_log) · [上游变量：$upstream_status 与无法选择上游的情况](https://nginx.org/en/docs/http/ngx_http_upstream_module.html#var_upstream_status) · [代理：连接、响应头等不同失败条件](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_next_upstream)
+
+### 7.4 获得审批后，怎样交接一次重载？
+
+区分检查、重载与重启，能从 master 和两代 worker 的行为判断还缺哪些验收证据。
+
+- 本实例由同一 master 管理，PID 文件固定为前缀下 logs/nginx.pid。只有目标、PID 归属、候选配置、审批窗口及回退方案均核对后，维护者才可请求 reload；它是变更，不是预览。
+- 收到重载信号后，master 检查并尝试应用配置；若无法应用则继续使用旧配置。成功时启动新 worker，旧 worker 不再接新连接，服务完已有客户端后退出。restart 是停止再启动服务，不是这次配置交付的同义词。
+
+**练什么（3 题）：**
+- 目标和 PID 已核对，候选版本已冻结，-t 通过，审批只允许在当前窗口平滑应用这份配置。哪项动作符合这张变更单？
+- 下面是批准重载后的同一实例。哪种解读与进程交接机制一致？
+- 维护者成功发出重载请求，但 master 记录「新监听套接字打开失败，保留旧配置」。旧路由仍可用。怎样填写结果？
+
+参考：[Nginx 控制：HUP、回退和 worker 交接](https://nginx.org/en/docs/control.html) · [命令行：-s reload 与 -t](https://nginx.org/en/docs/switches.html)
+
+## 8. Redis：从一个键查到实例状态
+
+回放固定为 Redis Open Source 7.2 教学主节点、/run/academy/redis.sock、DB 0。题中的命令是 Redis 会话语句，样件、计数和终端输出均为合成材料，不建立连接。单键命令查 DB 0 的键；INFO 和慢日志描述实例，不按当前数据库隔离。
+
+### 8.1 先认类型，再读字段和剩余寿命
+
+在不取整份数据的前提下，分别回答键是否存在、是什么类型、还有多久过期。
+
+- 对一个已知键，EXISTS 返回 0 或 1；TYPE 返回类型，键不存在时为 none。GET 读字符串；HGET 从 hash 取一个指定字段，字段或键不存在都可能返回 nil。
+- TTL 用秒，PTTL 用毫秒。从 Redis 2.8 开始，-1 表示键存在但未设过期，-2 表示键不存在。2.6 及更早版本的 TTL 用 -1 同时表示这两种情况。读取之间状态也可能变化。
+
+**练什么（3 题）：**
+- TYPE academy:catalog 已返回 hash。只需核对公开样件的 edition 字段，应发送哪条？
+- 在这份 7.2 回放中，两次查询各自说明了什么？
+- HGET academy:catalog edition 返回 nil。样件在两次读取间保持不变；只想区分「键不存在」与「hash 存在但没有这个字段」。选哪条最直接？
+
+参考：[EXISTS：按键计存在数](https://redis.io/docs/latest/commands/exists/) · [TYPE：类型与 none](https://redis.io/docs/latest/commands/type/) · [GET：字符串值](https://redis.io/docs/latest/commands/get/) · [HGET：单字段及空回复](https://redis.io/docs/latest/commands/hget/) · [TTL：秒与 2.8 的返回值变化](https://redis.io/docs/latest/commands/ttl/) · [PTTL：毫秒](https://redis.io/docs/latest/commands/pttl/)
+
+### 8.2 读懂 SCAN 回放：空页不是终点
+
+用服务端游标判断一次迭代的起止，解释 COUNT、重复项和非快照边界。
+
+- SCAN 自 2.8.0 可用。这里仅解读专用小型教学 DB 里预先合成的几页，不对任何实例做遍历。一次完整迭代以 0 开始，每次接回上次返回的游标，返回 0 才结束。游标不是页号。
+- MATCH 过滤返回的键，不是权限或资源消耗边界。COUNT 是工作量提示，不保证页长；允许空页、允许重复。整个迭代期间持续存在的匹配键至少会出现一次，期间新增、删除的键不保证。
+
+**练什么（3 题）：**
+- 审核回放记录，只核对下一页的输入游标。记录员应填哪一个？
+- 录制的最后一页返回游标 0，同时带回一个键。清单收尾时应如何处理？
+- 两页之间样件有增删。交接人想把一轮去重后的结果当作「10:00 整 DB 0 的精确快照」。应怎样描述这份材料？
+
+参考：[SCAN：完整迭代、保证、MATCH 与 COUNT](https://redis.io/docs/latest/commands/scan/)
+
+### 8.3 把内存、命中计数和复制状态分开
+
+按问题挑选 INFO 小节，区分当前量与累计量，用两次采样计算指定窗口的命中比例。
+
+- INFO server 的 redis_version 是服务端版本，不是 redis-cli 的版本。INFO memory 的 used_memory 是分配器为 Redis 分配的字节数；used_memory_rss 是操作系统所见的常驻内存，不等于键值有效载荷。
+- INFO stats 的 keyspace_hits / keyspace_misses 是累计查找计数；同一实例、无重置时用增量算窗口比例。INFO replication 用于角色与复制链路。字段随角色和版本而变：未知字段可忽略，缺字段不当作数值零。
+
+**练什么（3 题）：**
+- 要比较分配器字节数和操作系统所见常驻量，不取键值或客户端清单。选哪个小节？
+- 同一实例未重启，计数未重置。10:00 至 10:05 的键查找命中率是多少？
+- 采集模板要求 master_link_status，但教学主节点的 INFO replication 只显示 role:master、connected_slaves:1 等字段。应怎样记录？
+
+参考：[INFO：server、memory、stats、replication 章节与字段兼容性](https://redis.io/docs/latest/commands/info/)
+
+### 8.4 慢日志测量的是哪段时间？
+
+只用条数和合成耗时摘要解释服务端执行时间，避免披露参数或把网络等待归给 Redis 执行。
+
+- SLOWLOG LEN 返回当前保留条数，受慢日志阈值和最大长度影响；不是自启动以来所有慢请求的总数。已达容量时新条目可能替换旧条目。
+- 慢日志耗时单位为微秒，只计命令执行，不计与客户端通信等 I/O。慢日志详情可能含命令参数和客户端信息；此处只读预先合成的条数与耗时摘要，不展示原始条目。
+
+**练什么（3 题）：**
+- 交接单只允许写「当前保留几条慢日志」，不需要命令参数。选什么？
+- 同一个合成请求有两种计时。仅据这些值能写下哪项结论？
+- 已知保留上限为 8，前后两次 SLOWLOG LEN 都为 8，中间没有重启。能否据此报告「这段时间没有新增慢命令」？
+
+参考：[SLOWLOG LEN：当前长度与保留上限](https://redis.io/docs/latest/commands/slowlog-len/) · [SLOWLOG GET：执行耗时、单位与条目字段](https://redis.io/docs/latest/commands/slowlog-get/)
+
+### 8.5 副本在线，不等于有昨天的备份
+
+区分 RDB、AOF、本地持久化状态和异步复制，明确恢复到某时点还缺哪些证据。
+
+- RDB 保存某一时点的数据集；AOF 记录写操作供重放，耐久程度与同步策略有关。INFO persistence 中的最近保存状态属于本机进程视角，不表示另处留有可用历史副本。
+- Redis 默认异步复制；主节点上的逻辑错误也可能传播给副本。INFO replication 的连接、偏移等适合评估复制，不证明备份保留、可读性或实际恢复结果。
+
+**练什么（3 题）：**
+- 只确认教学主节点报告的 AOF 是否启用、上次后台 RDB 保存状态是什么，不触发新的保存。读哪一项？
+- 以下为同一实例的两个小节。根据这份回放，哪项结论有证据？
+- 业务要证明能找回昨天 09:00 的状态，今天的错误写入已同步到副本。应向备份负责人索取什么？
+
+参考：[Redis 持久化：RDB、AOF 与备份](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/) · [Redis 复制：异步传播与边界](https://redis.io/docs/latest/operate/oss_and_stack/management/replication/) · [INFO：persistence 与 replication 各自的观测项](https://redis.io/docs/latest/commands/info/)
+
+## 9. Kafka：从分区副本查到消费进度
+
+交接一套虚构的本机 Kafka 4.2 教学集群。Kafka 4.x 只支持 KRaft，不再支持 ZooKeeper 模式。你获准查看 academy-events、普通消费组 academy-reader 及相关元数据。命令和输出均为纸上练习：不连接集群，不生产或试消费消息，不改组位移。
+
+### 9.1 分清两种 leader
+
+给定一个 broker 入口，分别找出业务分区的 leader 和元数据 quorum 的 leader。
+
+- topic 是一组具名的分区日志；offset 标识分区内的位置，不是整个 topic 的全局序号。broker 承载分区副本，一个分区在有 leader 时由一个 leader 副本负责写入。
+- --bootstrap-server 指定发现集群的起始 broker，不是把所有请求固定到它。KRaft controller 管理集群元数据；controller leader 与某个业务分区的 leader 是不同角色。
+
+**练什么（3 题）：**
+- 工单要填 academy-events 每个分区的编号、leader 和副本 broker。哪条只读命令直接给出这张表？
+- 值班员只截取了以下字段。哪条记录能直接写进交接单？
+- 交接会上有人认为两个 leader 编号不一致就是故障。如何答复？
+
+参考：[Apache Kafka 4.2：查看 topic、分区与副本](https://kafka.apache.org/42/getting-started/quickstart/) · [Apache Kafka：从 4.0 起只支持 KRaft](https://kafka.apache.org/42/getting-started/upgrade/#upgrading-servers-to-401-from-any-version-33x-through-39x) · [Apache Kafka 4.2：元数据 quorum 状态](https://kafka.apache.org/42/operations/kraft/#metadata-quorum-tool)
+
+### 9.2 判断副本不足，不猜故障原因
+
+比较 Replicas、Isr 与 min.insync.replicas，把同步副本不足和没有 leader 区分开。
+
+- Replicas 是分配到该分区的副本所在 broker；Isr 是当前被认定为同步的副本集合，包含正常工作的 leader。它是成员集合，不是落后多少字节或多少秒。
+- 本关没有副本重分配。ISR 少于分配副本数是 under-replicated；这不等同于低于 min.insync.replicas。讨论要求 acks=all 的写入时，要另外对照最小 ISR 门槛。
+
+**练什么（3 题）：**
+- 已固定命令为 kafka-topics.sh 对 academy-events 做 --describe。只想列出同步副本不足的分区，应追加什么？
+- 在这次采样中，哪个 broker 上的副本仍在分配表内，却不在同步集合内？
+- 同事说“少了一个 ISR，所以所有写入都失败了”。按现有证据，怎样答复？
+
+参考：[Apache Kafka 4.2：复制与 ISR](https://kafka.apache.org/42/design/design/) · [Apache Kafka 4.2：min.insync.replicas](https://kafka.apache.org/42/configuration/topic-configs/#min.insync.replicas) · [Apache Kafka 4.2：topic 描述与副本分配](https://kafka.apache.org/42/operations/basic-kafka-operations/)
+
+### 9.3 用位移差交接消费进度
+
+按组、topic 和分区读提交位置与末端位置；区分积压趋势、处理耗时和成员分配。
+
+- 组的 CURRENT-OFFSET 是已提交的恢复位置（下一次从哪里继续），不是应用此刻的内存位置。数值有效时，LAG = LOG-END-OFFSET − CURRENT-OFFSET；缺失值不作零处理。
+- lag 的单位是 offset 差，不是毫秒。压缩或事务等因素会使可见记录的 offset 不连续，位移差也不一定等于可交付消息条数。用只读管理查询比较同一组同一分区，不加入组或重置位移。
+
+**练什么（3 题）：**
+- 现场不能加入 academy-reader，只要这个组各分区的提交位置和 lag。选哪项？
+- 如何准确解释分区 1 这一行？
+- 两次交班采样都记录了同一组、同一分区。下列哪项值得报告？
+
+参考：[Apache Kafka 4.2：消费组与位移列](https://kafka.apache.org/42/operations/basic-kafka-operations/#managing-consumer-groups) · [Apache Kafka 4.2：KafkaConsumer 的当前位置与提交位置](https://kafka.apache.org/42/javadoc/org/apache/kafka/clients/consumer/KafkaConsumer.html)
+
+### 9.4 区分主题覆盖值和继承值
+
+用配置的作用域与来源解释保留策略，不把某一行配置误报成实际删除事件。
+
+- kafka-configs.sh 的 --entity-type topics 与 --entity-name 一起限定主题。--describe 默认查该实体的动态覆盖项；--describe --all 包括默认或继承的配置，按需读对应行及来源。
+- cleanup.policy=delete 时，retention.ms 约束基于时间的日志段保留；清理以段为单位，还可能受大小限制影响。它不是每条记录精确到期的倒计时，也不是消费组的处理超时。
+
+**练什么（3 题）：**
+- 交接单只要 academy-events 自己的动态覆盖项，不要继承的默认值。选哪条？
+- 如何解释这项覆盖？
+- 另一班次核对同一主题时，动态覆盖列表中没有 retention.ms。该怎么查证？
+
+参考：[Apache Kafka 4.2：topic 配置、覆盖与默认值](https://kafka.apache.org/42/configuration/topic-configs/) · [Apache Kafka 4.2：retention.ms 的单位及作用](https://kafka.apache.org/42/configuration/topic-configs/#retention.ms) · [Apache Kafka 4.2：配置读取的授权](https://kafka.apache.org/42/security/authorization-and-acls/)
+
+## 10. ZooKeeper：读懂节点、会话与多数派
+
+这是独立的 ZooKeeper 3.9 教学服务，不是 Kafka 的管理入口。场景全部虚构：已授权的本机会话只观察 /academy 下的无敏感数据样本及成员配置。下文是 zkCli 提示符内的命令与模拟输出，不连接真实服务。
+
+### 10.1 同一路径，三个不同问题
+
+按工单需要，在直接子节点名、节点数据和状态字段三者中选对一种。
+
+- znode 用以 / 开头的绝对路径命名。一个普通持久节点可以既有自己的数据，又有子节点；父节点的数据不是子节点内容的拼接。
+- ls path 列直接子节点名，不递归读值；get path 读该节点自身的数据；stat path 读状态而不显示数据正文。需要值和状态才用 get -s。权限看具体节点的 ACL，不能由父节点的权限推导子节点的权限。
+
+**练什么（3 题）：**
+- 工单只要 /academy/services 下的直接子节点名，不需要后代或节点正文。在本机教学 zkCli 中选哪条？
+- 怎样把这两次读取写成一条不越界的结论？
+- 值班员要记录 reader 的数据长度、版本和孩子数，但不应把正文带到交接单。最合适的是？
+
+参考：[Apache ZooKeeper 3.9.4：zkCli 命令与输出示例](https://zookeeper.apache.org/doc/r3.9.4/zookeeperCLI.html) · [Apache ZooKeeper：数据模型与 znode](https://zookeeper.apache.org/doc/r3.9.4/zookeeperProgrammers.html#ch_zkDataModel)
+
+### 10.2 用版本号和 zxid 还原先后
+
+识别数据、子节点列表和 ACL 的版本；把节点内计数与事务顺序分开。
+
+- dataVersion 是该节点数据的版本，cversion 是直接子节点列表的变更计数，aclVersion 对应 ACL 版本。numChildren 则是当前直接子节点数；增删过孩子后两者未必相等。
+- zxid 是 ZooKeeper 事务标识，用于比较同一 ensemble 历史中的变更顺序。cZxid 记创建，mZxid 记最近的数据变更，pZxid 记最近的直接子节点列表变更。zxid 不表示耗时。
+
+**练什么（3 题）：**
+- 在同一次读取里核对 /academy/mode 的教学标签及对应的数据版本，避免拼接不同时刻的两份样本。选哪条？
+- 这份状态支持以下哪项判断？
+- 同事复盘一次已结束的条件写入。只读值班员应怎样解释冲突？
+
+参考：[Apache ZooKeeper 3.9.4：zkCli 命令与输出示例](https://zookeeper.apache.org/doc/r3.9.4/zookeeperCLI.html) · [Apache ZooKeeper：事务顺序、版本与 Stat 字段](https://zookeeper.apache.org/doc/r3.9.4/zookeeperProgrammers.html#sc_zkStatStructure)
+
+### 10.3 临时节点随会话，普通 watch 只通知一次
+
+区分断线和会话过期，按节点数据或子节点列表选择 watch，收到通知后重读。
+
+- 普通临时节点（ephemeral znode）由一个会话持有，不能有子节点。连接短暂中断不等于会话过期；会话关闭或被服务端判定过期后，它持有的临时节点会被删除。
+- get -w 读数据并登记数据 watch，ls -w 读子节点名并登记子节点 watch。这里讨论普通的一次性 watch，不是持久 watch。事件是重新读取的提示，不含新值，也不能重放每一次中间变化。
+
+**练什么（3 题）：**
+- 要先取得 /academy/workers 的当前成员名，再在本会话登记一次直接子节点列表变化通知。选哪条？
+- 要继续观察名单，收到这条事件后应该怎样读它？
+- 教学调度器有一个普通临时注册节点。根据这段既有记录，怎样解释短暂断线？
+
+参考：[Apache ZooKeeper 3.9.4：zkCli 命令与输出示例](https://zookeeper.apache.org/doc/r3.9.4/zookeeperCLI.html) · [Apache ZooKeeper：会话生命周期](https://zookeeper.apache.org/doc/r3.9.4/zookeeperProgrammers.html#ch_zkSessions) · [Apache ZooKeeper：watch 事件与保证](https://zookeeper.apache.org/doc/r3.9.4/zookeeperProgrammers.html#ch_zkWatches)
+
+### 10.4 把成员配置和在线多数派分开
+
+用成员角色计算普通多数派阈值，并指出单机回应不能证明什么。
+
+- 普通等权多数派中，N 个有投票权的 participant 需要超过一半能相互通信；observer 不投票。config 返回成员配置，不是当前可用成员清单。
+- ruok 是受 4lw.commands.whitelist 限制的服务端四字命令，不能假定环境已启用。即使返回 imok，也只说明目标进程在对应端口响应，不证明已加入 quorum。不要为练习放开白名单；zkCli 的 stat path 是节点元数据查询，不是同名四字命令。
+
+**练什么（3 题）：**
+- 已有获得授权的教学 zkCli 会话。只读 ensemble 的配置成员及其 participant/observer 角色，用哪个命令？
+- 这是普通、等权、无分组的成员配置。仅据角色，提交事务的多数派最少要多少有投票权的成员？
+- 已知一份监控采样来自允许 ruok 的教学节点，另一节点按环境策略未放行。哪条交接结论最可靠？
+
+参考：[Apache ZooKeeper 3.9.4：zkCli 命令与输出示例](https://zookeeper.apache.org/doc/r3.9.4/zookeeperCLI.html) · [Apache ZooKeeper：服务端四字命令及 ruok 的限制](https://zookeeper.apache.org/doc/r3.9.4/zookeeperAdmin.html#sc_4lw) · [Apache ZooKeeper：部署与多数派](https://zookeeper.apache.org/doc/r3.9.4/zookeeperAdmin.html) · [Apache ZooKeeper：不参与投票的 observer](https://zookeeper.apache.org/doc/r3.9.4/zookeeperObservers.html)
+
+## 11. 基础排障 · 从现象到证据
 
 像值班一样练思路：先确认影响范围与时间，再选能区分两种解释的证据。所有输出均为教学样例。
 
-### 6.1 故障从什么时候开始？
+### 11.1 故障从什么时候开始？
 
 把告警时间、进程状态和错误日志放在同一条时间线上。
 
@@ -688,7 +1156,7 @@ cloud-controller-manager（CCM）把云厂商相关控制逻辑与 Kubernetes �
 
 参考：[systemd · journalctl](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html) · [systemd · systemctl](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html)
 
-### 6.2 明明有空间，为什么写不进文件？
+### 11.2 明明有空间，为什么写不进文件？
 
 区分数据块、inode 与目录占用，确认查看的是目标挂载点。
 
@@ -702,7 +1170,7 @@ cloud-controller-manager（CCM）把云厂商相关控制逻辑与 Kubernetes �
 
 参考：[GNU Coreutils · df](https://www.gnu.org/software/coreutils/manual/html_node/df-invocation.html) · [GNU Coreutils · du](https://www.gnu.org/software/coreutils/manual/html_node/du-invocation.html)
 
-### 6.3 负载高，就一定是 CPU 不够吗？
+### 11.3 负载高，就一定是 CPU 不够吗？
 
 把容量、利用率与任务等待区分开，避免单次快照误判。
 
@@ -716,7 +1184,7 @@ cloud-controller-manager（CCM）把云厂商相关控制逻辑与 Kubernetes �
 
 参考：[Linux · proc_loadavg(5)](https://man7.org/linux/man-pages/man5/proc_loadavg.5.html) · [Linux 内核 · PSI](https://docs.kernel.org/accounting/psi.html)
 
-### 6.4 同一个请求，慢在连接还是首字节？
+### 11.4 同一个请求，慢在连接还是首字节？
 
 按 DNS、连接、TLS、HTTP 分层解释已知服务的请求结果。
 
@@ -730,7 +1198,7 @@ cloud-controller-manager（CCM）把云厂商相关控制逻辑与 Kubernetes �
 
 参考：[curl · 手册（write-out / fail）](https://curl.se/docs/manpage.html)
 
-### 6.5 容器是退出了，还是应用仍在报错？
+### 11.5 容器是退出了，还是应用仍在报错？
 
 先辨别观察的对象和时间窗，再看退出状态与标准输出日志。
 
@@ -744,7 +1212,7 @@ cloud-controller-manager（CCM）把云厂商相关控制逻辑与 Kubernetes �
 
 参考：[Docker · container ls](https://docs.docker.com/reference/cli/docker/container/ls/) · [Docker · inspect](https://docs.docker.com/reference/cli/docker/inspect/) · [Docker · logs](https://docs.docker.com/reference/cli/docker/container/logs/)
 
-### 6.6 K8s 服务有名字，为什么仍转不到后端？
+### 11.6 K8s 服务有名字，为什么仍转不到后端？
 
 沿 Service、选择器、后端地址与就绪状态验证，不把 DNS 成功等同业务可用。
 
@@ -757,3 +1225,94 @@ cloud-controller-manager（CCM）把云厂商相关控制逻辑与 Kubernetes �
 - 忽略尚未同步的短暂窗口。下面两条信息最能支持优先核实什么？
 
 参考：[Kubernetes · 调试 Service](https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/) · [Kubernetes · EndpointSlice](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/)
+
+### 11.7 进程还在，为什么打不开文件或新连接？
+
+把目标进程的描述符上限、打开的描述符和系统级指标区分开；先证实耗尽，再调查是否泄漏。
+
+- 文件、套接字和管道都可能占用文件描述符。交互 Shell 的 ulimit 不能证明已运行服务继承了同样的值。
+- 单次计数高不是泄漏证据；同一进程在相近负载下持续增长，才值得按文件类型和生命周期调查。
+
+**练什么（2 题）：**
+- 同一台练习机，下面哪些数据应当配对检查？
+- 高峰时记录到 FD 数从 100 上升到 800。怎样区分正常并发和可能的泄漏？
+
+参考：[Linux · getrlimit(2)，RLIMIT_NOFILE](https://man7.org/linux/man-pages/man2/getrlimit.2.html) · [Linux · proc_pid_fd(5)](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html)
+
+### 11.8 定时任务“没跑”：区分触发、执行和交付
+
+从预期触发时间追踪服务实例与业务结果，避免把没看到文件等同于调度器没触发。
+
+- 本关假设明确采用 systemd timer，非应用内定时器或 CronJob。timer 的最近触发时间与服务的退出状态是两类证据。
+- 统一时区、启动轮次、任务 ID 与观察窗口；任务进程返回 0 也不必然证明目标系统已收到结果。
+
+**练什么（2 题）：**
+- 想区分“计时器尚未触发”和“已触发但服务失败”。先读哪组材料？
+- 这份证据将故障范围缩到了哪里？
+
+参考：[systemd.timer：计时器与被激活的单元](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html) · [systemctl：list-timers 与 show](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html)
+
+### 11.9 Swap 使用量高，是正在频繁换页吗？
+
+区分已占用的交换空间、当前换入换出速率和应用是否真的受阻。
+
+- 静态占用是存量；vmstat 后续间隔行中的 si/so 是这段时间的流量指标，不用第一行的启动以来统计代替间隔采样。
+- 对齐应用延迟、MemAvailable、PSI 和换页变化；只看一个指标不能证明内存瓶颈。
+
+**练什么（2 题）：**
+- 以下是同机同一分钟的节选。哪句话可以写入交接单？
+- 只知道昨晚延迟升高，只有今天早上的 free 快照。下一步最有价值的是？
+
+参考：[procps-ng · vmstat(8)](https://man7.org/linux/man-pages/man8/vmstat.8.html) · [Linux 内核 · PSI](https://docs.kernel.org/accounting/psi.html)
+
+### 11.10 节点 CPU 空闲，容器为何仍在等待 CPU？
+
+将节点平均利用率与 cgroup 的 CPU 配额分开，读懂 throttling 累计计数的区间变化。
+
+- 本关限定 Linux cgroup v2。cpu.max 为 quota period，max 表示没有本层配额上限；还可能受祖先层级约束。
+- nr_throttled 与 throttled_usec 是累计值，单点绝对值不能证明当前变慢。与同容器时段内的增量、请求尾延迟交叉核实。
+
+**练什么（2 题）：**
+- 假设观测为同一 cgroup、无重建。以下读数最有力地支持哪个判断？
+- 刚看到 nr_throttled=80000，但没有上一份采样。对“当前限流很重”如何处理？
+
+参考：[Linux 内核 · cgroup v2 CPU 接口](https://docs.kernel.org/admin-guide/cgroup-v2.html) · [Kubernetes · 容器资源管理](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/)
+
+### 11.11 看到退出码 137，能否断言是 OOM？
+
+用容器的上一次终止原因、进程退出码和资源证据分开判断。
+
+- 137 常见于进程被 SIGKILL 后的退出表示，但仅凭这个数字不能断言由 OOM 触发。
+- 内核/cgroup OOM 终止容器，与 JVM 抛出 Java 堆 OutOfMemoryError 不是同一层结论；语言堆只占进程内存的一部分。
+
+**练什么（2 题）：**
+- 记录 A 只有 exitCode，记录 B 还有 reason。哪句归因最严谨？
+- 进程重启后已恢复，应如何保留证据并制定下一步？
+
+参考：[Kubernetes · 设置容器内存并观察 OOMKilled](https://kubernetes.io/docs/tasks/configure-pod-container/assign-memory-resource/) · [Kubernetes · 容器状态与重启](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/)
+
+### 11.12 发布后 404 或 502，如何区分路由与后端？
+
+比较请求的 Host/path、路由控制器、所选后端与应用记录，不用一个 HTTP 码猜唯一原因。
+
+- 404 可能来自入口默认处理、应用或其他代理；502 描述代理从上游收到无效响应，并不等同于 OOM。
+- 滚动期间需核对新旧 Pod 的 Ready/终止时刻、EndpointSlice 条件、网关请求与连接记录是否属于同一请求和时间窗。
+
+**练什么（2 题）：**
+- 入口记录显示的实际请求和规则如下，仅根据这些字段优先检查什么？
+- 一分钟内只有少量 502，恰逢后端滚动替换。要区分连接交接与应用自身错误，应先收集哪组信息？
+
+参考：[Kubernetes · Ingress 路由](https://kubernetes.io/docs/concepts/services-networking/ingress/) · [Kubernetes · Pod 终止流程](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/) · [NGINX · upstream 响应状态与计时变量](https://nginx.org/en/docs/http/ngx_http_upstream_module.html)
+
+### 11.13 Pod 停在 ContainerCreating：网络还是挂载？
+
+用同一 Pod 的事件区分卷挂载失败和 sandbox 网络建立失败，而不是看到 Waiting 就归因镜像。
+
+- ContainerCreating 是呈现给操作者的等待信息，不是根因。先读目标命名空间、对象 UID、容器与事件的准确时间。
+- Node Ready 不是每个 IP 池、每次卷挂载和每个工作负载都可用的证明。多个并发错误也可能同现。
+
+**练什么（2 题）：**
+- 只根据下列事件，优先把调查落在哪一层？
+- 另一 Pod 的事件明确为 FailedCreatePodSandBox，网络插件报当前 IP 池无可用地址；同节点其他老 Pod 正常。哪项最合适？
+
+参考：[Kubernetes · 调试 Pod](https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/) · [Kubernetes · 持久卷与声明](https://kubernetes.io/docs/concepts/storage/persistent-volumes/)

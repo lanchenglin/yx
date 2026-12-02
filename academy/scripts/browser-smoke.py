@@ -42,6 +42,11 @@ def main():
         page.get_by_role('button',name='课程目录',exact=True).click();page.locator('#oa-course-picker').select_option('kubernetes');page.get_by_role('button',name='练习小关：最多等五分钟：提前成功、超时、进度失败怎么分',exact=True).click()
         page.locator('.oa-choices button').filter(has_text='仍要等满 300 秒').click();assert '答错了' in page.locator('.oa-verdict').inner_text() and page.locator('.oa-explanation').count()==4;page.get_by_role('button',name='下一题').click()
         assert 'timed out' in page.locator('.oa-output').inner_text();page.locator('.oa-choices button').filter(has_text='记录客户端等待超时').click();assert '答对了' in page.locator('.oa-verdict').inner_text();checks.append('mobile rollback lesson: early completion and timeout do not mutate the cluster')
+        # Deep links for every newly supported product. Use the real site; never connect to a service.
+        for tool,title in [('docker','Docker'),('mysql','MySQL'),('nginx','Nginx'),('redis','Redis'),('kafka','Kafka'),('zookeeper','ZooKeeper')]:
+            page.goto(f'{origin}/?view=commands&tool={tool}',wait_until='domcontentloaded'); page.get_by_role('heading',name=title+' 命令手册',exact=True).wait_for(); assert page.locator('.oa-command-card').count()>=12
+        page.locator('#oa-product').select_option('mysql');page.locator('#oa-kubectl-query').fill('SHOW REPLICA STATUS');assert page.locator('.oa-command-card code').first.is_visible();checks.append('all seven product handbooks and MySQL replication lookup')
+        page.goto(origin+'/?course=troubleshooting',wait_until='domcontentloaded');page.get_by_role('button',name='练习小关：看到退出码 137，能否断言是 OOM？').click();page.locator('.oa-choices button').filter(has_text='两例均已证明 Java 堆耗尽').click();assert '答错了' in page.locator('.oa-verdict').inner_text() and page.locator('.oa-explanation').count()==4;checks.append('adapted incident case with four contextual explanations')
         assert not errors and not external,(errors,external);print(json.dumps({'browser':browser.version,'checks':checks,'pageErrors':errors,'offOriginRequests':external},ensure_ascii=False));browser.close()
 
 if __name__=='__main__':main()

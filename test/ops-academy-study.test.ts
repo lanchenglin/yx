@@ -8,7 +8,7 @@ beforeEach(() => localStorage.removeItem(STORAGE_KEY));
 
 describe('real curriculum and local study data', () => {
   it('provides separate everyday Kubernetes and component learning with complete questions and source-backed notes', () => {
-    expect(courses.map(c=>c.id)).toEqual(['linux','network','docker','kubernetes','components','troubleshooting']);
+    expect(courses.map(c=>c.id)).toEqual(['linux','network','docker','kubernetes','components','mysql','nginx','redis','kafka','zookeeper','troubleshooting']);
     expect(courses.find(c=>c.id==='components')?.lessons.map(l=>l.id)).toEqual(expect.arrayContaining(['api-server','etcd','kubelet','container-runtime','service-proxy','cluster-dns','cni','csi','metrics-server','ingress-controller','cloud-controller']));
     const keys=new Set<string>();
     for (const c of courses) {
