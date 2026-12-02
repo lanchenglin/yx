@@ -65,6 +65,9 @@ def main():
         table=row.get_by_role('table');assert table.get_by_role('columnheader',name='IPVS 模式').is_visible() and table.get_by_role('columnheader',name='iptables 模式').is_visible();assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         row.get_by_role('button').click();page.locator('.oa-choices button').first.click();assert page.locator('.oa-explanation').count()==4
         checks.append('mobile proxy comparison table and four feedback explanations')
+        page.goto(origin+'/?course=components#lesson-components-service-node-skew',wait_until='domcontentloaded');row=page.locator('#lesson-components-service-node-skew');row.get_by_role('button').click()
+        page.locator('.oa-choices button').filter(has_text='源节点 B 的访问路径值得优先核对').click();assert '答对了' in page.locator('.oa-verdict').inner_text() and page.locator('.oa-explanation').count()==4
+        page.get_by_role('button',name='下一题').click();assert 'PodIP:8080' in page.locator('.oa-output').inner_text();page.locator('.oa-choices button').filter(has_text='先归因于整个 B 到 C').click();assert '答错了' in page.locator('.oa-verdict').inner_text() and page.locator('.oa-explanation').count()==4;checks.append('single-node Service incident: compare source nodes and distinguish VIP from direct backend evidence')
         assert not errors and not external,(errors,external);print(json.dumps({'browser':browser.version,'checks':checks,'pageErrors':errors,'offOriginRequests':external},ensure_ascii=False));browser.close()
 
 if __name__=='__main__':main()

@@ -10,6 +10,7 @@ import { terminationTriage, terminationTraffic } from './courses/termination-tri
 import { podShutdown } from './courses/pod-shutdown.js';
 import { terminationBlockers } from './courses/termination-blockers.js';
 import { proxyModes } from './courses/proxy-modes.js';
+import { serviceNodeSkew } from './courses/service-node-skew.js';
 import { componentAddons } from './component-addons.js';
 import mysql from './courses/mysql.js';
 import nginx from './courses/nginx.js';
@@ -32,7 +33,7 @@ const practice: Course = {
 };
 const core: Course[] = [
   linux, network, {...docker, lessons:[...docker.lessons,...dockerExtraLessons]}, practice,
-  {...components, lessons:[...components.lessons.flatMap<Lesson>(l => l.id === 'service-proxy' ? [l, ...proxyModes] : [l]), ...componentAddons]},
+  {...components, lessons:[...components.lessons.flatMap<Lesson>(l => l.id === 'service-proxy' ? [l, ...proxyModes, serviceNodeSkew] : [l]), ...componentAddons]},
   { ...mysql, lessons:mysql.lessons.flatMap<Lesson>(lesson => lesson.id === 'replication-path'
     ? [lesson, semisync] : lesson.id === 'backup' ? [lesson, replicationShift] : [lesson]) },
   nginx, redis, kafka, zookeeper,

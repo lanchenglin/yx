@@ -68,8 +68,8 @@ it('teaches depth selectively in every course, without capping full lessons or r
   expect(dailyPractice(refs,loadProgress())).toHaveLength(3);
 });
 
-it('keeps the four termination paths and two Linux Service mode lessons reachable by their published links',()=>{
-  const subjects={kubernetes:['deployment-terminating','pod-shutdown','termination-blockers','terminating-traffic'], components:['proxy-iptables-ipvs','proxy-mode-evidence']};
+it('keeps the four termination paths and Linux Service mode and incident lessons reachable by their published links',()=>{
+  const subjects={kubernetes:['deployment-terminating','pod-shutdown','termination-blockers','terminating-traffic'], components:['proxy-iptables-ipvs','proxy-mode-evidence','service-node-skew']};
   for (const [id,keys] of Object.entries(subjects)) {
     const c=courses.find(c=>c.id===id)!;const lessons=keys.map(k=>c.lessons.find(l=>l.id===k)!);
     expect(lessons.every(l=>l?.questions.length>=5)).toBe(true);

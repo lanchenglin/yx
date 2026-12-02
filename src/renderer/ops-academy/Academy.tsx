@@ -195,6 +195,17 @@ export function Academy() {
     if (previous.current !== location) main.current?.querySelector<HTMLElement>("[data-page-heading]")?.focus();
     previous.current = location;
   }, [location]);
+  // A link to another lesson of the same course changes only the fragment;
+  // the browser does not remount the SPA when the learner is already in a quiz.
+  useEffect(() => {
+    function followLesson() {
+      const fragment = window.location.hash.slice(1);
+      const target = courses.find(c => c.lessons.some(l => fragment === `lesson-${c.id}-${l.id}`));
+      if (target) { setCourse(target); setPage("catalog"); }
+    }
+    window.addEventListener("hashchange", followLesson);
+    return () => window.removeEventListener("hashchange", followLesson);
+  }, []);
   const mistakes = refs.filter(({ key }) => progress.answered[key]?.lastCorrect === false);
   const resume = refs.find(({ key }) => key === progress.resume);
   function update(next: Progress) {

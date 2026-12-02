@@ -1,6 +1,6 @@
 # 运维学堂 · 课程手册
 
-共 11 门大关、98 个小关、403 道单选题。每道都有四个选项及逐项解释。
+共 11 门大关、99 个小关、413 道单选题。每道都有四个选项及逐项解释。
 
 本页从当前题库生成，可直接当成学习笔记。不需要登录学堂，也不用接触生产环境；小关题量随知识点深度变化，「练三题」不限制完整小关。章节末的链接用于核对文档和版本差异。
 
@@ -812,7 +812,31 @@ Service 描述稳定入口，EndpointSlice 描述后端地址与端口。kube-pr
 
 参考：[Kubernetes v1.33 归档：nftables 代理模式为 stable](https://v1-33.docs.kubernetes.io/docs/reference/networking/virtual-ips/#proxy-mode-nftables) · [Kubernetes v1.35 归档：IPVS 代理模式为 deprecated 及其原因](https://v1-35.docs.kubernetes.io/docs/reference/networking/virtual-ips/#proxy-mode-ipvs) · [Kubernetes 当前参考：代理模式、iptables 同步优化与兼容差异](https://kubernetes.io/docs/reference/networking/virtual-ips/) · [Kubernetes KEP-3866：原生 nftables 与 iptables 兼容前端](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3866-nftables-proxy)
 
-### 5.10 用 CoreDNS 的回答区分名称发现与后端连通
+### 5.10 只有一个节点上的 Pod 访问不了新 Service：是规则满了吗？
+
+以正常节点作对照，区分 Service 期望、节点收到更新、内核规则写入和连接转发。能指出现场已证实的故障层，也能说清根因何时仍未知。
+
+- 合成演练以 Kubernetes v1.27.16、Linux、标准 kube-proxy 的 iptables 模式为背景，不代表实际故障就是这一版。上游在 v1.35 弃用的是 IPVS 代理模式，不会反向改变旧集群的模式，也不能据此诊断某次故障。v1.28 起 iptables 模式减少了未变化 Service/端点的重复更新，性能判断应以实际版本为准。
+- 先区分源和目的：出问题的是客户端 Pod 所在节点，还是某个目标后端？以下比较均为已授权的既有脱敏记录：同一客户端配置与权限、相同时间窗、相同地址族与协议，无 hostNetwork、旁车或亲和差异；除单独说明，internalTrafficPolicy=Cluster，只有一个正常后端。比较的是新 TCP 连接而不是连接池里的旧请求。
+- 依次核对：① Service 的 UID、ClusterIP、port/protocol 与全部合格 EndpointSlice；② 每个源节点当时运行的代理实例与 list/watch 是否追上；③ 同机、同网络命名空间、同一 iptables 后端视图中的目标入口、端点映射及最近写入结果；④ 新连接与后端请求结果。API 对象存在不是节点编程成功回执。
+- “规则满”要拆开：规则多可能增加同步耗时；CPU 节流或其他写入者争用 xtables 锁可能延后提交；restore 报错说明该轮失败；conntrack 表满是连接跟踪容量问题，通常妨碍新流而非阻止 Service 对象下发。没有通用的“达到 N 条 iptables 规则就满”的判据。
+- 只比较现有观测，不造流量压测、不刷新防火墙或清空连接跟踪表。采不到日志/指标不记为零；只在同一代理实例与同一计数周期内比较增量，保留首次失败和恢复时刻。
+
+**练什么（10 题）：**
+- 刚新增一个 ClusterIP Service。下面两组调用有什么共同的差异，最值得沿哪条线继续？
+- 同一服务、同一后端、无策略差异时，下面这个对照最能缩小哪段范围？
+- 另一份交接中，同一个 ClusterIP 只在 B 不通，但 internalTrafficPolicy=Local，只有 A 上有就绪端点，B 没有任何本地端点。如何判定？
+- “没加载最新 Service”可能指入口缺失，也可能指后端过时。下面属于哪一种？
+- 根据这条时间线，哪一段已经有失败证据？
+- 如果没有上一题的缓存证据，反而出现下列记录，哪条假设应靠前？
+- 旧版 iptables 节点 B 的同步很慢。现有数据能支持哪句话？
+- B 的脱敏诊断明确指向等待 xtables 锁超时；已确认另一个受管网络组件同窗也在写规则。应怎样交接，而不误改现场？
+- 这是同样“仅 B 不通”的另一个场景。为什么应把连接跟踪压力放在漏同步之前？
+- 故障缓解后要验收修复。哪份交接既能证实 B 已恢复，又不会把未知根因写成定论？
+
+参考：[Kubernetes · 调试 Service：先核对 DNS、端口、后端和代理](https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/) · [Kubernetes v1.27.16 · iptables proxier：本地缓存同步、restore 失败和同步时间](https://github.com/kubernetes/kubernetes/blob/v1.27.16/pkg/proxy/iptables/proxier.go) · [Kubernetes v1.35 · 各代理模式、iptables 同步开销和流量策略](https://v1-35.docs.kubernetes.io/docs/reference/networking/virtual-ips/) · [Kubernetes · Service 内部流量策略](https://kubernetes.io/docs/concepts/services-networking/service-traffic-policy/) · [Linux 内核 · nf_conntrack_count 与 nf_conntrack_max](https://docs.kernel.org/networking/nf_conntrack-sysctl.html) · [iptables(8) · xtables 锁及等待选项的含义](https://man7.org/linux/man-pages/man8/iptables.8.html)
+
+### 5.11 用 CoreDNS 的回答区分名称发现与后端连通
 
 CoreDNS 常作为集群 DNS 运行，通过 Kubernetes 插件按 Service 等对象提供名称解析，也可把集群域外的查询转给上游。它返回地址等 DNS 记录，不负责把业务连接转发到后端。
 
@@ -826,7 +850,7 @@ CoreDNS 常作为集群 DNS 运行，通过 Kubernetes 插件按 Service 等对�
 
 参考：[Kubernetes：Pod 与 Service 的 DNS 记录](https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/) · [Kubernetes：CoreDNS 插件与转发配置](https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/)
 
-### 5.11 辨认 CNI 在 Pod 联网与网络策略中的边界
+### 5.12 辨认 CNI 在 Pod 联网与网络策略中的边界
 
 CNI（容器网络接口）约定运行时如何调用网络插件；典型实现会为普通 Pod 沙箱接入网络、分配或取得地址，并建立所需路径。能否执行 NetworkPolicy 或替代 Service 代理，取决于所选网络实现。
 
@@ -840,7 +864,7 @@ CNI（容器网络接口）约定运行时如何调用网络插件；典型实�
 
 参考：[Kubernetes：运行时与 CNI 网络插件](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/) · [Kubernetes：Pod 的共享网络](https://kubernetes.io/docs/concepts/workloads/pods/) · [Kubernetes：NetworkPolicy 的实现前提](https://kubernetes.io/docs/concepts/services-networking/network-policies/)
 
-### 5.12 按 PVC、PV 和节点事件定位 CSI 的工作阶段
+### 5.13 按 PVC、PV 和节点事件定位 CSI 的工作阶段
 
 CSI（容器存储接口）让 Kubernetes 与存储驱动协作。动态供给时，外部制备器观察 PVC 并调用驱动创建卷；Pod 使用卷时，kubelet 调用节点侧驱动把卷提供给该 Pod。PVC 绑定不等于卷已挂载。
 
@@ -854,7 +878,7 @@ CSI（容器存储接口）让 Kubernetes 与存储驱动协作。动态供给�
 
 参考：[Kubernetes：StorageClass 与绑定模式](https://kubernetes.io/docs/concepts/storage/storage-classes/) · [Kubernetes：PV、PVC 与绑定](https://kubernetes.io/docs/concepts/storage/persistent-volumes/) · [Kubernetes CSI：外部制备器](https://kubernetes-csi.github.io/docs/external-provisioner.html) · [Kubernetes CSI：驱动向 kubelet 注册及节点调用](https://kubernetes-csi.github.io/docs/node-driver-registrar.html)
 
-### 5.13 Ingress 写好了，谁把路由规则变成请求转发？
+### 5.14 Ingress 写好了，谁把路由规则变成请求转发？
 
 Ingress 是描述 HTTP(S) 路由意图的 API 对象；匹配的 Ingress Controller 读取规则并按具体实现协调代理或负载均衡器。创建一个 Ingress 本身不等于已经有代理提供服务。
 
@@ -867,7 +891,7 @@ Ingress 是描述 HTTP(S) 路由意图的 API 对象；匹配的 Ingress Control
 
 参考：[Kubernetes · Ingress Controllers](https://kubernetes.io/docs/concepts/services-networking/ingress-controllers/) · [Kubernetes · Ingress 与路由规则](https://kubernetes.io/docs/concepts/services-networking/ingress/)
 
-### 5.14 kubectl top 的数字从哪里来？
+### 5.15 kubectl top 的数字从哪里来？
 
 Metrics Server 从 kubelet 收集近期 CPU、内存等资源指标，通过聚合 API 对外提供 metrics.k8s.io，供 kubectl top 或资源指标型 HPA 等消费者使用。
 
@@ -880,7 +904,7 @@ Metrics Server 从 kubelet 收集近期 CPU、内存等资源指标，通过聚�
 
 参考：[Kubernetes · Resource metrics pipeline](https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/)
 
-### 5.15 云负载均衡由谁对接，裸机为什么不同？
+### 5.16 云负载均衡由谁对接，裸机为什么不同？
 
 cloud-controller-manager（CCM）把云厂商相关控制逻辑与 Kubernetes 核心控制逻辑分开。根据云实现，它可通过云 API 协调节点、路由、Service 负载均衡器等。它不是每个集群的必装项。
 

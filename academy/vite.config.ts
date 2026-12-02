@@ -12,6 +12,7 @@ export default defineConfig({
     // Keep framework bytes cached when a lesson is edited; no runtime course downloads or external CDN.
     rolldownOptions: {output: {codeSplitting: {groups: [
       {name: 'academy-vendor', test: /[\\/]node_modules[\\/]/},
+      {name: 'academy-k8s-cases', test: /[\\/]ops-academy[\\/]courses[\\/](?:pod-shutdown|termination-blockers|termination-triage|proxy-modes|service-node-skew)\./},
       {name: 'academy-commands', test: /[\\/]ops-academy[\\/](?:references[\\/]|kubectl-reference\.)/},
     ]}}},
   },
