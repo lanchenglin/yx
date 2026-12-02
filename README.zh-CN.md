@@ -1,3 +1,5 @@
+**本分支新增功能仅为「运维学堂」**：见[学习入口与使用说明](docs/ops-academy/README.md)和[完整小关手册](docs/ops-academy/curriculum.md)。学堂独立运行，不连接真实集群。
+
 <div align="center">
 
 <a href="https://ohmygame.ai/zh/"><img src="docs/assets/banner.webp" alt="OhMyGame：用 AI 做游戏的开源工作室" width="100%" /></a>

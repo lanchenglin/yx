@@ -1,3 +1,5 @@
+**このブランチの追加機能は運用学習用の「运维学堂」です。** ゲーム制作環境とは独立して動作します。[利用案内（中国語）](docs/ops-academy/README.md)・[レッスン一覧（中国語）](docs/ops-academy/curriculum.md)。
+
 <div align="center">
 
 <a href="https://ohmygame.ai"><img src="docs/assets/banner.webp" alt="OhMyGame：AI でゲームを作るためのオープンソーススタジオ" width="100%" /></a>

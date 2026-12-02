@@ -1,3 +1,5 @@
+**This branch: Ops Academy (运维学堂).** Start with the [Chinese course guide](docs/ops-academy/README.md) or [full lesson index](docs/ops-academy/curriculum.md). The academy runs independently from the game workbench.
+
 <div align="center">
 
 <a href="https://ohmygame.ai"><img src="docs/assets/banner.webp" alt="OhMyGame — the open-source studio for making games with AI" width="100%" /></a>

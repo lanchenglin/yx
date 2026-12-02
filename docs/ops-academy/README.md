@@ -1,0 +1,37 @@
+# 运维学堂
+
+独立分支 `feat/ops-academy`。这是给值班新人和想随时复习的运维同学的一本中文习题册，不是接入生产的命令控制台。[本机入口](http://127.0.0.1:43123/) · [直接打开 K8s 组件](http://127.0.0.1:43123/?course=components) · [完整课程目录、知识点与出处](curriculum.md)。
+
+## 这次可以学什么
+
+| 大关 | 小关 / 题 | 建议用法 |
+| --- | ---: | --- |
+| Linux 基础 | 6 / 18 | 从目标路径、文本管道、账号权限、进程、磁盘与 inode，到 systemd 与 journal。 |
+| 网络基础 | 6 / 18 | 分开判断地址、路由、DNS、监听、TLS 和 HTTP，避免把一个层面的成功当整条链路健康。 |
+| Docker | 6 / 18 | 分清镜像与实例；读配置、日志、资源、挂载和网络；最后切换到 Compose 项目与服务的视角。 |
+| Kubernetes 日常操作 | 7 / 21 | context 与 namespace、Pod 状态和事件、前一容器实例日志、滚动更新、EndpointSlice、PVC/PV、Pending 与 requests。 |
+| **Kubernetes 相关组件说明** | **13 / 34** | **不是仅讲控制面**；先看每个组件负责什么、与谁配合、不负责什么，再读模拟记录。 |
+| 基础排障 | 6 / 18 | 用同一时间窗串起日志、容量、任务压力、HTTP 分段计时、容器退出和服务无后端。 |
+
+### 从一条链路认识 13 个 K8s 组件/接口
+
+创建 Deployment 时，**API Server** 接受并校验请求，以 **etcd** 持久化集群状态。**kube-controller-manager** 中的控制器分别调谐 Deployment、ReplicaSet 等对象；**scheduler** 为尚未绑定的 Pod 选节点。节点上的 **kubelet** 协调 **CRI/容器运行时** 完成容器生命周期；集群网络依靠 **CNI 插件** 等具体实现，持久卷按部署方式由 **CSI 驱动**配合 Kubernetes 存储组件处理。etcd 不存业务数据卷、调度器不启动容器。
+
+工作负载启动后，**CoreDNS** 提供名称发现；**Service 转发实现**（常见为 kube-proxy，也可由其他数据面提供）根据 Service 与 EndpointSlice 等信息转发请求。**Ingress Controller** 处理匹配的入口规则；**Metrics Server** 为 `kubectl top` 等提供近期 CPU/内存指标；需要对接云资源时可有 **cloud-controller-manager**。后面三者按环境部署，不是每个集群必装，相应职责也不会因为名称相似而互换。
+
+## 建议学习方式
+
+1. 每次选一个小关，先点「先读懂」，用自己的话回答“观察的对象是什么？输出能证明什么、不能证明什么？”
+2. 选一个答案，读**全部四个选项**的解释。选错不会扣血；错题本只收录最近一次答错的题，复练答对后移出。重练会换选项位置，不靠记 A/B/C/D。
+3. 首页「继续上次」保存小关下一题的书签；「练三题」优先最近答错、其次未做，独立于小关书签。可在「搜索与速查」搜 `API Server`、`etcd`、`kubelet`、`docker logs`、`df -i` 等词。
+4. 进度只在当前浏览器、同一个站点地址的 localStorage 保存。换设备/端口不会自动同步。不需要模型、后台账号、集群、Docker daemon、kubeconfig 或终端。访问参考文档才需外网。题中给出的是合成场景和既定权限，不是让学员在生产环境执行操作。
+
+## 运行和维护
+
+在仓库根按 [CONTRIBUTING](../../CONTRIBUTING.md) 准备 Node、Bun 与冻结依赖。开发运行 `bun run academy:dev`；生成发布文件用 `bun run academy:build`，本机预览 `bun run academy:preview`（回环端口 43123，两者不要同时启动）。也可将 `dist/ops-academy/` 单独托管到静态服务，无需复制旧工作台、项目目录或服务配置。
+
+[课程数据](../../src/renderer/ops-academy/courses/)与[类型定义](../../src/renderer/ops-academy/types.ts)独立于答题界面。每题一个稳定 ID、一个最佳答案、四个不同选项及其适用条件；模拟输出写在 `evidence`，参考链接写在小关的 `sources`。增删内容后运行 `bun run academy:catalog` 重建手册，`bun run academy:catalog --check` 检查是否同步。此版是**已编写与校对的内置题库**，不是自动导入 PDF 或自动编答案的文档生成器。
+
+## 已验证的体验
+
+[etcd 四项解析截图](evidence/etcd-feedback.png) · [浏览器实测记录](evidence/browser.json)。Chrome 中已验证读组件说明 → 故意选错 → 四项都展开 → 刷新后继续下一题 → 回错题本复习 → 答对移出 → 查询命令 → 手机宽度练三题。当前服务只监听本机回环地址，原工作台无需切换分支或停机；纯静态文件不含账号或命令执行接口。清理该站点的浏览器数据会清除个人进度。
