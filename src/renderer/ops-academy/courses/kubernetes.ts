@@ -3,7 +3,7 @@ import type { Course } from '../types.js';
 export default {
   id: 'kubernetes',
   title: 'Kubernetes：用 kubectl 交接应用现场',
-  intro: '你负责本地练习集群 local-lab 的 orders 命名空间，预期的 context 名是 training。只读授权限于该空间的练习 Pod、事件、脱敏容器日志、Deployment、ReplicaSet、Service、EndpointSlice 和 PVC；可读本地 context 名及其默认命名空间。第一关先确认 context，后续均已确认是 training。各关为独立的模拟现场，不运行命令，不需要节点或控制面权限。',
+  intro: '日常交接使用虚构 local-lab 集群的 training context、orders 命名空间，只读查看本课的应用对象。发布专项另用 training 命名空间和 catalog-api Deployment，明确区分只读、服务端预演和需审批的写入。各关场景独立，学堂不连接集群或执行命令。',
   lessons: [
     {
       id: 'scope',

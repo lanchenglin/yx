@@ -204,3 +204,18 @@ it("allows practice in memory and warns instead of overwriting unreadable saved 
   expect(heading()).toBe("哪一处挂载最接近用满？");
   expect(localStorage.getItem(STORAGE_KEY)).toBe('{"version":99}');
 });
+
+it('browses practical rollback cards and distinguishes server preview from a real write', async () => {
+  await render(); await press('kubectl 手册');
+  const input=host.querySelector<HTMLInputElement>('#oa-kubectl-query')!;
+  const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!;
+  await act(async()=>{set.call(input,'--to-revision=12');input.dispatchEvent(new Event('input',{bubbles:true}));});
+  const effect=host.querySelectorAll<HTMLSelectElement>('.oa-command-filters select')[1];
+  const select=async(value:string)=>act(async()=>{effect.value=value;effect.dispatchEvent(new Event('change',{bubbles:true}));});
+  await select('preview'); expect(host.querySelectorAll('.oa-command-card')).toHaveLength(1);
+  expect(host.querySelector('.oa-command-card code')?.textContent).toContain('--dry-run=server');
+  await select('change'); expect(host.querySelectorAll('.oa-command-card')).toHaveLength(1);
+  expect(host.querySelector('.oa-command-card code')?.textContent).not.toContain('--dry-run');
+  await select('read'); expect(host.querySelectorAll('.oa-command-card')).toHaveLength(0);
+  await press('清除筛选'); expect(host.querySelectorAll('.oa-command-card').length).toBeGreaterThan(40);
+});

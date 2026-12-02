@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { KubectlDesk } from "./KubectlDesk.js";
 import { courses } from "./catalog.js";
 import {
   allQuestions, dailyPractice, loadProgress, orderedChoices, recordAnswer, saveProgress,
@@ -12,7 +13,7 @@ const number = (n: number) => String(n).padStart(2, "0");
 const letter = (n: number) => String.fromCharCode(65 + n);
 type Mode = "lesson" | "daily" | "review";
 type Run = { mode: Mode; queue: QuestionRef[]; index: number; count: number; correct: number };
-type Page = "catalog" | "review" | "search" | "quiz" | "summary";
+type Page = "catalog" | "review" | "search" | "quiz" | "summary" | "kubectl";
 
 function Sources({ lesson }: { lesson: Lesson }) {
   if (!lesson.sources.length) return null;
@@ -173,7 +174,7 @@ function Quiz({ run, progress, onAnswer, onNext, back }: { run: Run; progress: P
 export function Academy() {
   const [refs] = useState(() => allQuestions(courses));
   const [progress, setProgress] = useState(loadProgress);
-  const [page, setPage] = useState<Page>("catalog");
+  const [page, setPage] = useState<Page>(() => new URLSearchParams(window.location.search).get("view") === "kubectl" ? "kubectl" : "catalog");
   const [course, setCourse] = useState<Course | undefined>(() => courses.find((c) => c.id === new URLSearchParams(window.location.search).get("course")) ?? refs.find((r) => r.key === progress.resume)?.course ?? courses[0]);
   const [run, setRun] = useState<Run | null>(null);
   const [saved, setSaved] = useState(true);
@@ -216,13 +217,14 @@ export function Academy() {
     <a className="oa-skip" href="#oa-main">跳到学习内容</a>
     <header className="oa-bar"><div className="oa-shell oa-bar-inner">
       <span className="oa-brand"><span className="oa-mark" aria-hidden="true">学</span>运维学堂</span>
-      <nav aria-label="学堂导航">{([["catalog", "课程目录"], ["review", "错题复习"], ["search", "搜索与速查"]] as const).map(([dest, title]) =>
+      <nav aria-label="学堂导航">{([["catalog", "课程目录"], ["review", "错题复习"], ["search", "搜索与速查"], ["kubectl", "kubectl 手册"]] as const).map(([dest, title]) =>
         <button type="button" key={dest} aria-current={dest === page ? "page" : undefined} onClick={() => setPage(dest)}>{title}</button>)}
       </nav>
     </div></header>
     <main className="oa-shell" id="oa-main" ref={main} tabIndex={-1}>
       {!saved && <p role="alert" className="oa-storage">浏览器未能保存进度。本页仍可练习，关闭后可能无法恢复。</p>}
       {page === "catalog" && <Catalog course={course} selectCourse={setCourse} progress={progress} resume={resume} startLesson={startLesson} startDaily={() => start("daily", dailyPractice(refs, progress))} hasQuestions={!!refs.length} />}
+      {page === "kubectl" && <KubectlDesk />}
       {page === "search" && <Search refs={refs} startLesson={startLesson} />}
       {page === "review" && <section className="oa-reading"><p className="oa-eyebrow">个人练习册</p><h1 data-page-heading tabIndex={-1}>错题复习</h1>
         <p>只收录最近一次答错的题。再次答对后，就会移出错题本。复习不会移动你的课程书签。</p>

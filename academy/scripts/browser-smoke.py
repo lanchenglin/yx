@@ -35,6 +35,13 @@ def main():
         for i in range(3):
             page.locator('.oa-choices button').first.click();page.get_by_role('button',name='下一题' if i<2 else '查看结算',exact=True).click()
         assert page.get_by_role('heading',name='练三题结算').is_visible();assert page.evaluate('document.documentElement.scrollWidth<=innerWidth');checks.append('mobile course picker and three-question round')
+        page.goto(origin+'/?view=kubectl&q=rollout',wait_until='networkidle');page.get_by_role('heading',name='kubectl 命令手册',exact=True).wait_for();assert page.locator('#oa-kubectl-query').input_value()=='rollout'
+        page.locator('#oa-kubectl-query').fill('--to-revision=12');page.get_by_label('操作性质').select_option('preview');assert page.locator('.oa-command-card').count()==1 and '--dry-run=server' in page.locator('.oa-command-card code').inner_text()
+        page.get_by_label('操作性质').select_option('change');assert page.locator('.oa-command-card').count()==1 and '--dry-run' not in page.locator('.oa-command-card code').inner_text();assert page.locator('.oa-command-card strong').inner_text()=='写入变更'; checks.append('rollout deep link and preview/write distinction')
+        page.get_by_label('操作性质').select_option('read');page.get_by_role('button',name='清除筛选',exact=True).click();assert page.locator('.oa-command-card').count()>=43
+        page.get_by_role('button',name='课程目录',exact=True).click();page.locator('#oa-course-picker').select_option('kubernetes');page.get_by_role('button',name='练习小关：最多等五分钟：提前成功、超时、进度失败怎么分',exact=True).click()
+        page.locator('.oa-choices button').filter(has_text='仍要等满 300 秒').click();assert '答错了' in page.locator('.oa-verdict').inner_text() and page.locator('.oa-explanation').count()==4;page.get_by_role('button',name='下一题').click()
+        assert 'timed out' in page.locator('.oa-output').inner_text();page.locator('.oa-choices button').filter(has_text='记录客户端等待超时').click();assert '答对了' in page.locator('.oa-verdict').inner_text();checks.append('mobile rollback lesson: early completion and timeout do not mutate the cluster')
         assert not errors and not external,(errors,external);print(json.dumps({'browser':browser.version,'checks':checks,'pageErrors':errors,'offOriginRequests':external},ensure_ascii=False));browser.close()
 
 if __name__=='__main__':main()

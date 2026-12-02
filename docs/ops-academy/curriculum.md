@@ -1,6 +1,6 @@
 # 运维学堂 · 课程手册
 
-共 6 门大关、44 个小关、127 道单选题。每道都有四个选项及逐项解释。
+共 6 门大关、52 个小关、151 道单选题。每道都有四个选项及逐项解释。
 
 本页从当前题库生成，可直接当成学习笔记。不需要登录学堂，也不用接触生产环境；章节末的链接用于核对文档和版本差异。
 
@@ -270,7 +270,7 @@
 
 ## 4. Kubernetes：用 kubectl 交接应用现场
 
-你负责本地练习集群 local-lab 的 orders 命名空间，预期的 context 名是 training。只读授权限于该空间的练习 Pod、事件、脱敏容器日志、Deployment、ReplicaSet、Service、EndpointSlice 和 PVC；可读本地 context 名及其默认命名空间。第一关先确认 context，后续均已确认是 training。各关为独立的模拟现场，不运行命令，不需要节点或控制面权限。
+日常交接使用虚构 local-lab 集群的 training context、orders 命名空间，只读查看本课的应用对象。发布专项另用 training 命名空间和 catalog-api Deployment，明确区分只读、服务端预演和需审批的写入。各关场景独立，学堂不连接集群或执行命令。
 
 ### 4.1 先确认这次查询会落在哪里
 
@@ -328,7 +328,67 @@
 
 参考：[Kubernetes：读取 Deployment 与滚动进度](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/) · [Kubernetes：ReplicaSet 与 Pod 的所有者引用](https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/) · [kubectl rollout status：状态与 watch 选项](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_status/)
 
-### 4.5 把 Service 的端口和后端对上
+### 4.5 回滚第一步：查 revision 12 究竟是什么
+
+认清目标集群、命名空间和 Deployment，再从保留的历史中核对指定版本的 Pod 模板。
+
+- 只读：先看 kubectl config current-context，再用 kubectl -n training rollout history deployment/catalog-api 列出保留的修订。revision 是这个 Deployment 的修订号，不是镜像标签、Git commit 或 Helm release 的版本号。
+- 只读：kubectl -n training rollout history deployment/catalog-api --revision=12 展示第 12 版 Pod 模板的细节。核对容器名称、镜像与关键模板差异；仅按 CHANGE-CAUSE 或“上一个”猜版本不可靠。
+- 只有修改 .spec.template 才会触发新的 Deployment rollout；单独调整副本数不是一次 Pod 模板修订。旧 ReplicaSet 会按 revisionHistoryLimit 等条件清理，历史可能不完整。
+
+**练什么（3 题）：**
+- 工单写明要评估回到 revision 12。目标 context 已核准，当前只允许只读检查。哪条能直接看到这一版的模板细节？
+- 确认查询的是同一个 Deployment。现在只看到以下记录，但工单要求恢复 revision 12。下一步怎么做？
+- 先把期望副本数从 3 调整为 4，稍后才发布含新镜像的 Pod 模板。哪一步本身应触发新模板的滚动更新？
+
+参考：[kubectl rollout history 官方参考](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_history/) · [Kubernetes · Deployment 的修订、完成条件与进度期限](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)
+
+### 4.6 回到指定模板：预演、审批与执行
+
+区别 history 的 --revision 和 undo 的 --to-revision；能说清回滚影响哪些内容、不会替你恢复什么。
+
+- 服务端预演：kubectl -n training rollout undo deployment/catalog-api --to-revision=12 --dry-run=server。它仍访问 API、需要相应权限，但不持久化这次变更，更不会验证新 Pod 的真实启动。
+- 经授权后才写入：kubectl -n training rollout undo deployment/catalog-api --to-revision=12。不带 --to-revision 默认回到上一可回退的修订，不代表一定是 12。已暂停的 Deployment 不能直接回滚，应先按变更流程处理暂停状态。
+- 回到旧 Pod 模板不是还原整个命名空间。数据库、PVC 内容、独立 ConfigMap 的当前内容以及 Deployment 副本数不会随之恢复。GitOps 管理时还要与声明源协调，防止控制器再把模板改回去。
+
+**练什么（3 题）：**
+- 当前为 revision 15，上一修订为 14。发布人已核准恢复 12，且 history 确认保留了 12 的模板。现在要提交这次变更，选哪条？
+- 看到这条返回时，最准确的交接描述是什么？
+- 发布前最新修订是 15，目标模板来自 12。没有并发发布，控制器已完成这次回滚并将当前修订记为 16。接下来要盯住这一次回滚，应固定哪个号？
+
+参考：[kubectl rollout undo 官方参考](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_undo/) · [kubectl rollout history 官方参考](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_history/) · [Kubernetes · Deployment 的修订、完成条件与进度期限](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)
+
+### 4.7 最多等五分钟：提前成功、超时、进度失败怎么分
+
+把客户端等待上限、控制器进度期限和业务验收分成三件事。
+
+- kubectl -n training rollout status deployment/catalog-api --timeout=5m 的五分钟是 watch 的上限。模板已被控制器观测、期望副本都已更新且可用、旧副本不再运行时即报告成功，不会等满五分钟。
+- Ready 不总等于 Available：如设置 minReadySeconds，新 Pod 就绪后必须持续满足就绪条件才会计入可用。控制器报告完成也不能代替业务路径的冒烟验证。
+- 客户端等待超时：以非零码结束，本身不会取消更新或自动回滚。控制器的 ProgressDeadlineExceeded 是另一种失败信号；看 describe、条件、RS/Pod 和事件再决定下一步。
+- status 默认跟随最新 rollout；若并发发布需要盯住某次，用 --revision=<实际新号>。被更新的修订替代时，固定版本的等待不会悄悄把另一版的成功算成本次成功。
+
+**练什么（3 题）：**
+- --timeout=5m 已开始观察。第 20 秒这个 Deployment 已符合全部完成条件，且没有另一发布介入，命令会怎样？
+- 工单只记录了这两行，没有控制器条件或业务探测。此时最合适的下一步？
+- 第 20 秒只看到三条新 Pod 均为 Ready，Deployment 状态如下；现在能签收发布成功吗？
+
+参考：[kubectl rollout status 官方参考](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_status/) · [Kubernetes · Deployment 的修订、完成条件与进度期限](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)
+
+### 4.8 区别重启、暂停、继续和回滚
+
+能根据发布意图选对 restart、pause、resume 或 undo，知道哪些动作会改变集群。
+
+- rollout restart 触发受管理 Pod 滚动替换，不选择历史模板，也不保证所有 Pod 一起重启。pause/resume 在本课指 Deployment，不是暂停容器进程。
+- 暂停后可由发布人先核对/积累模板变更，再经授权 resume；resume 是恢复 rollout，不是回到旧修订。若有 GitOps、HPA 或另一发布系统，先明确谁负责模板和规模。
+
+**练什么（3 题）：**
+- 镜像及模板的应用配置不需恢复；维护窗口内已获批准，希望未暂停的 Deployment 逐步重建 Pod。哪条命令匹配？
+- 维护者已经核准暂停期间积累的两项模板改动，要求让控制器继续发布这些改动，而不是撤销它们。该选哪项？
+- 生产由 GitOps 自动对齐。同事在应急窗口有权临时回滚，但声明仓库仍指向故障镜像。除了核对回滚结果，还应协调什么？
+
+参考：[kubectl rollout restart 官方参考](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_restart/) · [kubectl rollout pause 官方参考](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_pause/) · [kubectl rollout resume 官方参考](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_resume/) · [Kubernetes · Deployment 的修订、完成条件与进度期限](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)
+
+### 4.9 把 Service 的端口和后端对上
 
 按 Service 名找到关联的 EndpointSlice，辨别服务端口、后端端口及当前就绪的端点。
 
@@ -342,7 +402,7 @@
 
 参考：[Kubernetes：Service 选择器与端口](https://kubernetes.io/docs/concepts/services-networking/service/) · [Kubernetes：EndpointSlice 关联标签和端点条件](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/) · [kubectl get：使用标签选择器](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_get/)
 
-### 4.6 沿 Pod 挂载找到对应的存储声明
+### 4.10 沿 Pod 挂载找到对应的存储声明
 
 从容器内路径追到 Pod 的卷名和同命名空间 PVC，区别声明绑定与容器实际挂载。
 
@@ -356,7 +416,7 @@
 
 参考：[Kubernetes：Pod 卷与容器挂载点](https://kubernetes.io/docs/concepts/storage/volumes/) · [Kubernetes：PVC 的绑定与使用](https://kubernetes.io/docs/concepts/storage/persistent-volumes/) · [kubectl describe：查看对象详情和相关事件](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_describe/)
 
-### 4.7 把 Pending 与资源请求对起来
+### 4.11 把 Pending 与资源请求对起来
 
 结合 Pod 自身的请求量、调度条件与事件说明一次未调度的原因，不把 limits 或实时利用率当成调度余量。
 
@@ -369,6 +429,64 @@
 - 另一个同空间的 Pod 也 Pending，但证据如下。交接时应优先给哪条排查线索？
 
 参考：[Kubernetes：CPU 单位、requests 与 limits](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/) · [Kubernetes：在 Pod 详情中读调度事件](https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/) · [Kubernetes：Pod 的 Pending 阶段](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/) · [Kubernetes：存储声明和绑定](https://kubernetes.io/docs/concepts/storage/persistent-volumes/)
+
+### 4.12 先查集群支持什么，再查字段怎么填
+
+用 api-resources 找资源类型，用 explain 查指定版本的字段定义，把 API 能力与当前身份的授权分开。
+
+- 本组命令按 kubectl v1.37.1 的帮助核对。假定已确认练习 context 为 training，允许读取 API 发现信息和 OpenAPI 定义；资源类型与字段以目标集群实际提供的版本为准。
+- api-resources 列出资源类型而非对象实例。--namespaced=true 筛出按命名空间管理的类型，不是查询某个命名空间；--verbs=list,watch 要求类型同时支持两个动作。
+- explain 读字段说明，get 读对象当前值。要核对当前身份的某项权限，可用 auth can-i 指明动作、资源和命名空间，不需要尝试修改对象。
+
+**练什么（3 题）：**
+- 要做一份资源类型清单：只收 apps 组中按命名空间管理、同时支持 list 和 watch 的类型，并显示 VERBS 列。选哪条？
+- 同一练习身份得到下面两段结果。对 orders/cart 这个 Deployment，哪项权限结论有证据？
+- 还没有创建练习 Deployment。你要查 apps/v1 中 spec.minReadySeconds 的含义和类型，而不是某个实例配置了几秒。选哪条？
+
+参考：[kubectl api-resources：作用域、API 组和动作过滤](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_api-resources/) · [kubectl explain：字段路径与 API 版本](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_explain/) · [kubectl auth can-i：核对一项授权](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_can-i/)
+
+### 4.13 从 Pod 清单筛出对象，再只打印需要的列
+
+组合标签和字段选择器筛选 Pod，并按交接需要选择 name、JSONPath 或完整 JSON 输出。
+
+- -l 按标签过滤，--field-selector 按资源支持的字段过滤；两者同时使用时必须都满足。Pod 支持 status.phase，但不能把任意 JSONPath 路径当作字段选择器。
+- 选择器决定哪些对象返回，-o 决定怎么打印。JSONPath 处理列表时从 .items 开始；按名字 get 单个对象时直接从 .metadata、.spec 等字段开始。本关模板采用 POSIX shell 引号。
+
+**练什么（3 题）：**
+- orders 中有多个练习应用。只列出带 app=cart 标签且阶段为 Pending 的 Pod，结果每行形如 pod/cart-3。哪条命令满足要求？
+- 按所示 items 顺序，下面的 JSONPath 模板会打印什么？
+- 另一个脚本只接收单个 Pod 的 JSON 对象（根上就有 metadata、spec、status），不接收列表或文本摘要。输入固定为 orders/cart-3。该传哪条命令的输出？
+
+参考：[kubectl get：选择器与输出格式](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_get/) · [Kubernetes：各类资源支持的字段选择器](https://kubernetes.io/docs/concepts/overview/working-with-objects/field-selectors/) · [kubectl JSONPath：range、分隔符与引号](https://kubernetes.io/docs/reference/kubectl/jsonpath/)
+
+### 4.14 给就绪条件设一个等待期限
+
+对已存在的练习 Pod 有界等待 Ready，区分条件、阶段和 wait 超时各自能证明什么。
+
+- kubectl wait 观察对象，不会把对象改成就绪。--for=condition=Ready 默认等 Ready=True；--timeout=45s 最多等 45 秒，--timeout=0s 只检查一次。
+- Pod 的 status.phase 是一个值，而 status.conditions 是一组按 type 区分的条件。容器都就绪后，额外配置的 readinessGates 仍可能让整个 Pod 的 Ready 为 False。
+
+**练什么（3 题）：**
+- orders/cart-3 已存在且尚未就绪。要在这个 Pod 的 Ready 条件变为 True 时立即结束，最多等 45 秒。选哪条？
+- 同一 Pod 的观察者正在等 condition=Ready。根据当前快照，为什么还不能把它记成“等待成功”？
+- 等 45 秒得到下面的结果。交班时还想知道这一个 Pod 此刻的条件和近期事件，下一步怎么做？
+
+参考：[kubectl wait：条件值与超时](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_wait/) · [Kubernetes：Pod 阶段、条件和就绪门控](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/)
+
+### 4.15 提交清单前，先看服务端预演和差异
+
+用 server dry-run 看拟议对象，用 diff 核对现状与拟议状态，区分发现差异、无法比较与变更已生效。
+
+- 独立模拟：已确认 training；cart-service.yaml 只含 orders/cart 这个练习 Service，不含敏感数据。本关工单仅准预演，不准持久化；假定前两题的练习身份具备所需 API 权限。
+- 服务端 dry-run（Kubernetes v1.19 起稳定）和 Server-Side Apply（v1.22 起稳定）是两件事：--server-side 选择合并方式，--dry-run=server 才要求服务端处理后不保存。diff 也要访问 API，比较现状与预演结果，不会持久化拟议变更。
+- 服务端预演仍须通过相应的授权与准入检查；只有 get 权限不一定够。没有明确的预演许可就只看现有材料。预演不是锁，之后对象或策略改变，结果也可能改变。
+
+**练什么（3 题）：**
+- 审核人要看 API 服务器按 Server-Side Apply 合并清单后的拟议对象 YAML，不要差异片段，也不能保存。选哪条？
+- 比较使用默认 diff 工具。仅凭下面的预演可以在审核单上写什么？
+- 另一份交接材料只给你本地清单和下列预演记录，你没有新的 API 操作许可。审核单的“有无差异”该怎样填？
+
+参考：[Kubernetes API：服务端 dry-run 及其授权](https://kubernetes.io/docs/reference/using-api/api-concepts/#dry-run) · [Kubernetes：Server-Side Apply 的合并语义](https://kubernetes.io/docs/reference/using-api/server-side-apply/) · [kubectl apply：dry-run 策略与输出](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_apply/) · [kubectl diff：比较内容与退出码](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_diff/)
 
 ## 5. Kubernetes 组件：一个 Pod 从声明到提供服务
 
