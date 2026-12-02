@@ -41,7 +41,7 @@ export const rolloutLessons: Lesson[] = [
     ],answer:0},
   ]},
   {id:'rollout-wait',title:'最多等五分钟：提前成功、超时、进度失败怎么分',goal:'把客户端等待上限、控制器进度期限和业务验收分成三件事。',notes:[
-    'kubectl -n training rollout status deployment/catalog-api --timeout=5m 的五分钟是 watch 的上限。模板已被控制器观测、期望副本都已更新且可用、旧副本不再运行时即报告成功，不会等满五分钟。',
+    'kubectl -n training rollout status deployment/catalog-api --timeout=5m 的五分钟是 watch 的上限。当前代数已被观测，更新/可用副本计数达到要求、状态计数无待替换旧副本时即报告成功；这不是逐个终止 Pod 的进程退出回执，不会等满五分钟。',
     'Ready 不总等于 Available：如设置 minReadySeconds，新 Pod 就绪后必须持续满足就绪条件才会计入可用。控制器报告完成也不能代替业务路径的冒烟验证。',
     '客户端等待超时：以非零码结束，本身不会取消更新或自动回滚。控制器的 ProgressDeadlineExceeded 是另一种失败信号；看 describe、条件、RS/Pod 和事件再决定下一步。',
     'status 默认跟随最新 rollout；若并发发布需要盯住某次，用 --revision=<实际新号>。被更新的修订替代时，固定版本的等待不会悄悄把另一版的成功算成本次成功。',
@@ -52,8 +52,8 @@ export const rolloutLessons: Lesson[] = [
     {id:'client-timeout',kind:'output',stem:'工单只记录了这两行，没有控制器条件或业务探测。此时最合适的下一步？',evidence:'$ kubectl -n training rollout status deployment/catalog-api --timeout=5m\nerror: timed out waiting for the condition',choices:[
       ['记录客户端等待超时，重新只读核对 Deployment、RS、Pod 与事件','超时不等于滚动更新已停止；先确认当前状态、版本与阻塞点。'],['判定集群已自动撤销回滚','客户端等待不会撤销之前的 undo 写入。'],['立刻重复提交同一个 undo','第一次写入可能仍在收敛；未经核实不应再发变更。'],['断言控制器已经报 ProgressDeadlineExceeded','命令自己的 5m 和控制器的 progressDeadlineSeconds 独立，需读取条件验证。'],
     ],answer:0},
-    {id:'ready-not-available',kind:'output',stem:'第 20 秒只看到三条新 Pod 均为 Ready，Deployment 状态如下；现在能签收发布成功吗？',evidence:'期望副本=3；updatedReplicas=3；availableReplicas=2\nminReadySeconds=30；另有一条旧副本仍在运行',choices:[
-      ['能，只要 kubectl get pods 的 READY 数都是 1/1','还需检查可用副本数和旧副本的收敛情况。'],['不能。等待新副本达到可用条件、旧副本退出，再核对业务','Ready 只是一个条件，题中有新副本尚不可用且还有旧副本。'],['不能，必须人为把 --timeout 再改长一次','只要原 watch 还在就可继续观察；改超时不是就绪条件。'],['能，updatedReplicas=3 就说明所有请求都是成功的','模板版本、可用性和业务请求成功率不能划等号。'],
+    {id:'ready-not-available',kind:'output',stem:'第 20 秒只看到三条新 Pod 均为 Ready，Deployment 状态如下；现在能签收发布成功吗？',evidence:'期望副本=3；updatedReplicas=3；availableReplicas=2\nminReadySeconds=30；另有旧 RS 的一个非终止副本仍计入 status.replicas',choices:[
+      ['能，只要 kubectl get pods 的 READY 数都是 1/1','还需检查可用副本数和旧副本的收敛情况。'],['不能。等待新副本达到可用条件、旧副本计数收敛，再核对业务','Ready 只是一个条件，题中有新副本尚不可用且还有旧副本。'],['不能，必须人为把 --timeout 再改长一次','只要原 watch 还在就可继续观察；改超时不是就绪条件。'],['能，updatedReplicas=3 就说明所有请求都是成功的','模板版本、可用性和业务请求成功率不能划等号。'],
     ],answer:1},
   ]},
   {id:'rollout-controls', title:'区别重启、暂停、继续和回滚', goal:'能根据发布意图选对 restart、pause、resume 或 undo，知道哪些动作会改变集群。',notes:[

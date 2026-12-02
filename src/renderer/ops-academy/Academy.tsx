@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { K8sFieldNotes } from "./K8sFieldNotes.js";
 import { CommandDesk } from "./CommandDesk.js";
 import { courses } from "./catalog.js";
 import {
@@ -28,6 +29,7 @@ function LessonReading({ lesson }: { lesson: Lesson }) {
   return <details className="oa-reading-notes">
     <summary>先读懂：{lesson.title}</summary>
     {lesson.notes?.length ? <ul>{lesson.notes.map((note) => <li key={note}>{note}</li>)}</ul> : null}
+    <K8sFieldNotes lessonId={lesson.id} />
     <Sources lesson={lesson} />
   </details>;
 }

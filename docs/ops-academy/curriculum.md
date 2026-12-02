@@ -1,6 +1,6 @@
 # 运维学堂 · 课程手册
 
-共 11 门大关、92 个小关、354 道单选题。每道都有四个选项及逐项解释。
+共 11 门大关、98 个小关、403 道单选题。每道都有四个选项及逐项解释。
 
 本页从当前题库生成，可直接当成学习笔记。不需要登录学堂，也不用接触生产环境；小关题量随知识点深度变化，「练三题」不限制完整小关。章节末的链接用于核对文档和版本差异。
 
@@ -420,7 +420,7 @@
 
 把客户端等待上限、控制器进度期限和业务验收分成三件事。
 
-- kubectl -n training rollout status deployment/catalog-api --timeout=5m 的五分钟是 watch 的上限。模板已被控制器观测、期望副本都已更新且可用、旧副本不再运行时即报告成功，不会等满五分钟。
+- kubectl -n training rollout status deployment/catalog-api --timeout=5m 的五分钟是 watch 的上限。当前代数已被观测，更新/可用副本计数达到要求、状态计数无待替换旧副本时即报告成功；这不是逐个终止 Pod 的进程退出回执，不会等满五分钟。
 - Ready 不总等于 Available：如设置 minReadySeconds，新 Pod 就绪后必须持续满足就绪条件才会计入可用。控制器报告完成也不能代替业务路径的冒烟验证。
 - 客户端等待超时：以非零码结束，本身不会取消更新或自动回滚。控制器的 ProgressDeadlineExceeded 是另一种失败信号；看 describe、条件、RS/Pod 和事件再决定下一步。
 - status 默认跟随最新 rollout；若并发发布需要盯住某次，用 --revision=<实际新号>。被更新的修订替代时，固定版本的等待不会悄悄把另一版的成功算成本次成功。
@@ -446,7 +446,91 @@
 
 参考：[kubectl rollout restart 官方参考](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_restart/) · [kubectl rollout pause 官方参考](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_pause/) · [kubectl rollout resume 官方参考](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_resume/) · [Kubernetes · Deployment 的修订、完成条件与进度期限](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)
 
-### 4.9 把 Service 的端口和后端对上
+### 4.9 看到 Terminating：先找对象，再决定查哪一层
+
+区分 Deployment 删除、旧 Pod 退出、容器曾经终止，以及实际上尚未开始的删除。先把名字绑定到 UID、owner 和同一时间线。
+
+- 以下是普通 Deployment 管理的 ReplicaSet 和 Pod。kubectl get pods 的 STATUS=Terminating 是客户端显示，不是 Pod 的 status.phase；Deployment 也没有名为 Terminating 的 phase。检查每个对象自己的 metadata.deletionTimestamp、finalizers 和 ownerReferences。
+- 同样是少一个旧副本，原因可以是模板滚动更新、人工/HPA 缩容、单个 Pod 被删除或经 eviction 驱逐、父对象被级联删除。区分触发原因和清理为什么慢：单看终止中的一行不能同时回答两者。
+- 用工单、审计或已知采样记录确定发起时间。优雅删除的 deletionTimestamp 表示预期删除时间，并不总是请求发起时刻；kubectl get 的 AGE 是对象年龄，不是卡住时长。
+
+**练什么（9 题）：**
+- 交班消息只说“Deployment 在 Terminating”。从摘录能定位到哪一个对象？
+- 要判断是否“卡了 9 天”，应怎样解读这些时间？
+- 模板更新与纯缩容都会看到旧 Pod 退出。哪份证据最支持这次是单纯缩容？
+- 维护记录显示单个 Pod 经批准驱逐。随后出现同一个 RS 拥有的新 UID，模板、期望副本数均未变化。应该怎样解释？
+- 节点维护同事说“Pod 被 PDB 卡在 Terminating”。下面的证据是否支持这个说法？
+- RollingUpdate 期望 3，maxUnavailable=0、maxSurge=1。新 RS 的 1 个 Pod Pending，3 个旧 Pod 都可用且其 deletionTimestamp 均为空。先查哪一条链？
+- 单凭这行 rollout status 文本，能否报“已有两个具体容器在等 SIGTERM”？
+- 为何实际列出的 Pod 总条数可以暂时多于 replicas + maxSurge？
+- Recreate 策略下进行一次模板升级：旧 RS 已缩到 0，节点仍在回报旧 Pod 退出中，新版本暂未启动。这跟普通 RollingUpdate 有什么不同？
+
+参考：[Kubernetes · Pod 生命周期与显示状态](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/) · [Kubernetes · Deployment 策略和终止副本](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/) · [Kubernetes · 自愿中断与 PDB 的边界](https://kubernetes.io/docs/concepts/workloads/pods/disruptions/) · [Kubernetes · API 驱逐和 429](https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/) · [kubectl · Deployment rollout status 判断（v1.34 源码）](https://github.com/kubernetes/kubernetes/blob/v1.34.0/staging/src/k8s.io/kubectl/pkg/polymorphichelpers/rollout_status.go)
+
+### 4.10 Pod 优雅终止：从 preStop 到最后一笔写入
+
+用同一 Pod 的节点、容器和业务记录，算清退出还剩多久，查明停止信号到了谁，区分进程已退出和业务已收尾。
+
+- 以下均为合成摘录：Linux Pod 未共享进程命名空间，容器原在运行，kubelet 已看到正常优雅删除。除特别说明外，删除未覆盖 Pod 宽限，kubelet 和运行时没有重启；时间已对齐。
+- Pod 未指定 terminationGracePeriodSeconds 时默认 30 秒，是宽限而非必须等满的时长。API 的 deletionTimestamp 在优雅删除时可表示预期删除时间，不是请求发起、节点收到通知或进程退出的实测时间。
+- 单次终止尝试里，先执行该容器的 preStop，再请求运行时停止容器；两段共用预算。到期时钩子还在运行，kubelet 会请求一次 2 秒的短延长，不应把它计入常规容量。
+- 先查实际停止信号，再查容器 PID 1 是否处理或转发它。镜像可声明 STOPSIGNAL；Kubernetes v1.33 引入的 lifecycle.stopSignal 为 Alpha，默认关闭，需开启 ContainerStopSignals 并指定 spec.os.name，才可覆盖镜像信号。Windows 仅支持 SIGTERM 和 SIGKILL，不套用本课的 Linux 示例。
+- 原生 sidecar（initContainers 项带容器级 restartPolicy: Always）自 v1.33 稳定。普通 containers 里的辅助进程即便也叫 sidecar，也没有同样的停止顺序保证。
+
+**练什么（10 题）：**
+- 默认宽限，没有 preStop。交接单要填节点实际用了多久让容器退出。应取哪两个时刻？
+- 发布前复核：应用收到停止信号后，正常刷完缓冲区需要 12 秒。按本次观测，当前配置够吗？
+- 另一个容器的 preStop 正在等本地队列清空。到期时钩子仍未返回，该按什么预期交接？
+- 钩子本应先暂停本地接单再返回。事件出现后，哪项值得写入故障记录？
+- 应用就是容器 PID 1，值班面板只统计 TERM 回调。计数为零，先补查哪条记录？
+- 同一应用换了启动脚本后，worker 不再打印“开始收尾”。哪项最直接解释这次差异？
+- 旧进程停止接新连接后，能否签收“最后一批请求已完整交付”？
+- 旧容器最后只有半条交付记录。这些证据足以支持哪条事故结论？
+- 主程序最后要经 relay 交付日志。比较以下两份清单：所有进程都能在宽限内退出，没有自定义停机协调，哪种次序可依赖？
+- 首轮宽限 30 秒，40 秒后容器还在退出。哪种解释同时符合关停记录和钩子语义？
+
+参考：[Kubernetes · Pod 终止流程、停止信号、宽限与重试](https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/) · [Kubernetes API · ObjectMeta：deletionTimestamp 与删除宽限](https://kubernetes.io/docs/reference/kubernetes-api/definitions/object-meta-v1-meta/) · [Kubernetes · 容器生命周期钩子的执行、投递与失败事件](https://kubernetes.io/docs/concepts/containers/container-lifecycle-hooks/) · [Kubernetes · 原生 sidecar 的定义和停止次序](https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/)
+
+### 4.11 删除卡在哪一层：从 Pod、卷追到控制器
+
+看到 Terminating 时，能指出哪个 API 对象还在、哪个组件最后报告了什么，以及还缺谁的确认。
+
+- 各题相互独立，摘录均为模拟记录；同题时刻为同日 UTC，UID 用短代号表示。只在已授权范围内读取对象、事件和对应时段的日志；没有节点或存储侧权限时，把对象 UID、节点、卷标识和时间窗交给负责团队核对。
+- Pod 列表的 STATUS 是给人看的摘要，Terminating 不是 Pod phase。metadata.deletionTimestamp 已设置表示对象已进入删除流程；它不是进程退出时间。网络分区时，即使旧 UID 在 API 中消失或出现同名新 UID，也不能据此确认旧节点上的进程已停。
+- 节点上的停止容器、卸载卷，与存储控制器从节点解除卷附加，是不同操作。读卷错误先看它属于哪个 Pod UID、节点和操作，再看有没有更新的结果；不能凭一条旧告警判定 Pod 一直留在 API 的原因，更不能据此判定可以接管写入。
+- 读 finalizer 先认对象：Pod 上的自定义键、PVC/PV 各自的保护键和前台删除属主上的 foregroundDeletion 等待的条件不同。Namespace 删除则要看它的 status.conditions：还有已知内容，与还没能发现全部资源，是两种不同的交接。
+
+**练什么（10 题）：**
+- 09:06 时，哪条交班记录同时尊重了控制面的观测和节点侧的未知状态？
+- 归档中先有旧 Pod，后有同名新 Pod。要回答“旧实例最后何时停止写入”，这份记录能支持哪一步？
+- 不是每次 Terminating 都遇到了失联节点。根据这个窗口，应把哪组材料先交给谁？
+- 监控把告警归为 FailedUnmount。要核实具体是哪一步失败，怎样解读下面已经取得的材料？
+- 新 Pod 的告警提到旧节点。这条告警直接解释的是哪一侧的问题？
+- 容器退出与 Pod API 对象消失之间出现空档。哪个团队可以核实这道删除条件？
+- 两个存储对象都收到删除请求。哪一对只读核查分别对应它们自己的使用保护？
+- Deployment D1 采用前台级联删除。按 12:02 的快照，哪个直接从属对象会阻挡 D1 完成删除？
+- 命名空间里已经没有 Pod。根据 Namespace 自己的删除条件，下一步应读哪个对象？
+- 另一命名空间也在 Terminating，这次没有报告剩余对象数。值班员该把哪个未知项交给平台团队？
+
+参考：[Kubernetes：Pod 生命周期、UID 与 phase](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/) · [Kubernetes：节点心跳、Lease 与 Ready Unknown](https://kubernetes.io/docs/concepts/architecture/nodes/#node-heartbeats) · [Kubernetes：网络分区时，被标记删除的 Pod 仍可能运行](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/#taint-based-evictions) · [Kubernetes：kubelet 和容器运行时之间的 CRI](https://kubernetes.io/docs/concepts/containers/cri/) · [Kubernetes：节点侧卸载与控制器侧解除附加的顺序及数据风险](https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/#storage-force-detach-on-timeout) · [Kubernetes API：VolumeAttachment 的目标节点、附加状态和最近一次错误](https://kubernetes.io/docs/reference/kubernetes-api/config-and-storage-resources/volume-attachment-v1/) · [Kubernetes 上游 v1.34.0：附加控制器向请求用卷的 Pod 报告 Multi-Attach](https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/controller/volume/attachdetach/reconciler/reconciler.go#L376-L437) · [Kubernetes：finalizer 键与负责清理的控制器](https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/#how-finalizers-work) · [Kubernetes：使用中的 PVC 与已绑定的 PV 如何受保护](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#storage-object-in-use-protection) · [Kubernetes：前台、后台级联删除与垃圾收集器缓存](https://kubernetes.io/docs/concepts/architecture/garbage-collection/#cascading-deletion) · [Kubernetes：Namespace 删除是异步操作](https://kubernetes.io/docs/tasks/administer-cluster/namespaces/#deleting-a-namespace) · [Kubernetes 上游 v1.34.0 API 定义：Namespace 删除条件分别描述什么](https://github.com/kubernetes/kubernetes/blob/v1.34.0/staging/src/k8s.io/api/core/v1/types.go#L6984-L6993) · [Kubernetes：API 聚合层、APIService 和扩展 API 的发现请求](https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/apiserver-aggregation/)
+
+### 4.12 旧 Pod 还在收流量：区分端点摘除、长连接和发布完成
+
+用 EndpointSlice、应用和入口的独立时间线，判断哪些流量还能进入，以及哪些结论尚不可签收。
+
+- 以下均为普通 selector Service、publishNotReadyAddresses=false。EndpointSlice 可保留 terminating 端点；ready 和 serving 回答不同问题。摘除不是等待某个 preStop 完成后才串行执行。
+- 用目标 Pod UID、端点的 targetRef、端口和协议对齐采样。不要把 L4 连接与每个 HTTP 请求当成同一个负载均衡单位，也不保证所有数据面同一毫秒更新。
+
+**练什么（5 题）：**
+- 普通 Service 的旧端点如下。哪项准确区分了“退出中”和“还能排空”？
+- 旧端点已不再被正常选作新连接的目的地。网关仍通过删除请求前建立的 HTTP/1.1 keep-alive 连接向旧 Pod 写了一次请求，能说明什么？
+- 同一 UID 的应用停止接新连接与端点变化到达网关的时刻不完全相同。最有价值的后续核查是什么？
+- 在支持 ProxyTerminatingEndpoints 的 kube-proxy 版本中，externalTrafficPolicy=Local；收到外部流量的节点没有正常就绪的本地端点，所有本地端点都在终止，其中仍有 serving 的端点。这时哪句话稳妥？
+- 新模板已可用，rollout status 返回成功。维护方还要证明旧写入者已经安全退出，才允许转交独占资源。哪份交接正确？
+
+参考：[Kubernetes · EndpointSlice conditions](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/) · [Kubernetes · Pod 与端点终止过程示例](https://kubernetes.io/docs/tutorials/services/pods-and-endpoint-termination-flow/) · [Kubernetes · Service 流量策略与终止端点](https://kubernetes.io/docs/reference/networking/virtual-ips/)
+
+### 4.13 把 Service 的端口和后端对上
 
 按 Service 名找到关联的 EndpointSlice，辨别服务端口、后端端口及当前就绪的端点。
 
@@ -460,7 +544,7 @@
 
 参考：[Kubernetes：Service 选择器与端口](https://kubernetes.io/docs/concepts/services-networking/service/) · [Kubernetes：EndpointSlice 关联标签和端点条件](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/) · [kubectl get：使用标签选择器](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_get/)
 
-### 4.10 沿 Pod 挂载找到对应的存储声明
+### 4.14 沿 Pod 挂载找到对应的存储声明
 
 从容器内路径追到 Pod 的卷名和同命名空间 PVC，区别声明绑定与容器实际挂载。
 
@@ -474,7 +558,7 @@
 
 参考：[Kubernetes：Pod 卷与容器挂载点](https://kubernetes.io/docs/concepts/storage/volumes/) · [Kubernetes：PVC 的绑定与使用](https://kubernetes.io/docs/concepts/storage/persistent-volumes/) · [kubectl describe：查看对象详情和相关事件](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_describe/)
 
-### 4.11 把 Pending 与资源请求对起来
+### 4.15 把 Pending 与资源请求对起来
 
 结合 Pod 自身的请求量、调度条件与事件说明一次未调度的原因，不把 limits 或实时利用率当成调度余量。
 
@@ -488,7 +572,7 @@
 
 参考：[Kubernetes：CPU 单位、requests 与 limits](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/) · [Kubernetes：在 Pod 详情中读调度事件](https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/) · [Kubernetes：Pod 的 Pending 阶段](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/) · [Kubernetes：存储声明和绑定](https://kubernetes.io/docs/concepts/storage/persistent-volumes/)
 
-### 4.12 先查集群支持什么，再查字段怎么填
+### 4.16 先查集群支持什么，再查字段怎么填
 
 用 api-resources 找资源类型，用 explain 查指定版本的字段定义，把 API 能力与当前身份的授权分开。
 
@@ -503,7 +587,7 @@
 
 参考：[kubectl api-resources：作用域、API 组和动作过滤](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_api-resources/) · [kubectl explain：字段路径与 API 版本](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_explain/) · [kubectl auth can-i：核对一项授权](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_can-i/)
 
-### 4.13 从 Pod 清单筛出对象，再只打印需要的列
+### 4.17 从 Pod 清单筛出对象，再只打印需要的列
 
 组合标签和字段选择器筛选 Pod，并按交接需要选择 name、JSONPath 或完整 JSON 输出。
 
@@ -517,7 +601,7 @@
 
 参考：[kubectl get：选择器与输出格式](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_get/) · [Kubernetes：各类资源支持的字段选择器](https://kubernetes.io/docs/concepts/overview/working-with-objects/field-selectors/) · [kubectl JSONPath：range、分隔符与引号](https://kubernetes.io/docs/reference/kubectl/jsonpath/)
 
-### 4.14 给就绪条件设一个等待期限
+### 4.18 给就绪条件设一个等待期限
 
 对已存在的练习 Pod 有界等待 Ready，区分条件、阶段和 wait 超时各自能证明什么。
 
@@ -531,7 +615,7 @@
 
 参考：[kubectl wait：条件值与超时](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_wait/) · [Kubernetes：Pod 阶段、条件和就绪门控](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/)
 
-### 4.15 提交清单前，先看服务端预演和差异
+### 4.19 提交清单前，先看服务端预演和差异
 
 用 server dry-run 看拟议对象，用 diff 核对现状与拟议状态，区分发现差异、无法比较与变更已生效。
 
@@ -546,7 +630,7 @@
 
 参考：[Kubernetes API：服务端 dry-run 及其授权](https://kubernetes.io/docs/reference/using-api/api-concepts/#dry-run) · [Kubernetes：Server-Side Apply 的合并语义](https://kubernetes.io/docs/reference/using-api/server-side-apply/) · [kubectl apply：dry-run 策略与输出](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_apply/) · [kubectl diff：比较内容与退出码](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_diff/)
 
-### 4.16 同一份 ConfigMap，为什么三个读者看到不同值？
+### 4.20 同一份 ConfigMap，为什么三个读者看到不同值？
 
 从 API 对象、卷的挂载方式和应用读取行为三个层次核对一次配置更新。
 
@@ -561,7 +645,7 @@
 
 参考：[Kubernetes：ConfigMap 的卷、subPath 和环境变量](https://kubernetes.io/docs/concepts/configuration/configmap/) · [Kubernetes API：resourceVersion](https://kubernetes.io/docs/reference/using-api/api-concepts/) · [kubectl get：限定输出列](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_get/)
 
-### 4.17 把 CrashLoopBackOff 对到一次启动探针失败
+### 4.21 把 CrashLoopBackOff 对到一次启动探针失败
 
 区分当前重启退避与上一次终止，利用同一 Pod 的探针配置和事件判断本次重启由谁触发。
 
@@ -684,7 +768,51 @@ Service 描述稳定入口，EndpointSlice 描述后端地址与端口。kube-pr
 
 参考：[Kubernetes：Service、选择器与端口](https://kubernetes.io/docs/concepts/services-networking/service/) · [Kubernetes：虚拟 IP 和 Service 代理](https://kubernetes.io/docs/reference/networking/virtual-ips/) · [Kubernetes：可替代的 Service 代理实现](https://kubernetes.io/docs/concepts/services-networking/)
 
-### 5.8 用 CoreDNS 的回答区分名称发现与后端连通
+### 5.8 iptables 与 IPVS：一条新连接怎样选中后端
+
+给出同一个 ClusterIP:port，能从两种 Linux 数据面的节选找到后端，并说明谁有资格被选、何时才会重新选择。
+
+- 两种模式的输入相同：kube-proxy 监听 API 中的 Service 和 EndpointSlice，在本节点同步转发状态。Service 给出稳定的 ClusterIP、协议和服务端口；对应 EndpointSlice 给出后端地址、端口和条件。选好后端的是内核，不是 kube-proxy 在用户态逐包中转。
+- iptables 模式使用 Linux Netfilter 的 NAT 链。新连接的首包按目的地址、协议和端口匹配 Service，再沿该服务的链选端点，最后由端点链做 DNAT（目的地址转换）。不启用亲和性时，典型实现按顺序做概率匹配，最后一个兜底，不是严格轮询。
+- IPVS 同样在 Linux 内核工作，但以哈希表查找虚拟服务（virtual service），在其 real servers（实际后端）之间调度新连接。rr 是轮询，lc 考虑连接负载；它们不解析 HTTP，也不衡量应用响应时间。
+- 模式名指的是如何实现 Service 转发，不表示节点上只能出现一种设施。IPVS 负责四层选端；需要按条件做源地址转换（SNAT / masquerade）或过滤时，kube-proxy 仍可用 iptables 配合 ipset 匹配地址、协议和端口等集合成员。
+- 先分清入口，再谈均衡：集群内访问 ClusterIP 看 internalTrafficPolicy，外部客户端经 NodePort 等入口看 externalTrafficPolicy。Local 限定为当前节点，不是优先本地、没有就跨节点。ClientIP 亲和性和连接复用都会影响后端分布，但前者可跨多条新连接，后者仍是同一条连接。
+- 区分新旧连接：iptables NAT 通常由 conntrack 记住已建连接的映射；IPVS 也维护自身的连接与后端对应状态。后端列表同步不是 TCP 迁移：旧连接可能继续，也可能因后端退出而断开。以下均为指定 Service 的模拟只读节选，无需连接节点。
+
+**练什么（8 题）：**
+- 两份交接单分别标注 iptables、IPVS。按这份 API 快照同步完成后，哪一条入口和后端的对应关系在两份单上都应该成立？
+- 节点上这份 NAT 表摘要只保留了 catalog 的路径。一个新 TCP 连接命中这条路径，最后实际改写的是什么？
+- 三个端点均可用、无亲和性。每条规则的概率是以“已经走到这一行”为条件。大量独立新连接中，预计有多少会选到乙？
+- 交接单想解释为什么两台后端的每秒 HTTP 请求数不等。下面这个 IPVS 节选实际能说明什么？
+- 一名后端 Pod 经 Service 访问时，可能恰好被选回自身（hairpin）。同一节点的两份状态看似来自两种模式，应该怎样解释？
+- node-a 上的普通客户端 Pod 发起到 ClusterIP 的新连接。已知该 Service 在 node-a 没有任何端点，快照已同步。按哪条策略解释？
+- 以下是不同源端口的三条新连接，不是连接复用。它们都到了甲，哪一项与配置最吻合？
+- 在已完成同步的节点上，新连接只剩乙可选。业务却看到旧连接还在与甲交换数据。怎样写交接结论？
+
+参考：[Kubernetes v1.35：虚拟 IP、代理模式、流量策略及亲和性](https://v1-35.docs.kubernetes.io/docs/reference/networking/virtual-ips/) · [Kubernetes v1.35.0 源码：iptables 端点链的条件概率与最后一项](https://github.com/kubernetes/kubernetes/blob/v1.35.0/pkg/proxy/iptables/proxier.go) · [Kubernetes 官方历史技术文章（v1.11）：IPVS 虚拟服务、iptables 与 ipset](https://kubernetes.io/blog/2018/07/09/ipvs-based-in-cluster-load-balancing-deep-dive/)
+
+### 5.9 值班交接：怎样证明运行模式与影响范围
+
+能把配置意图、当前实例日志、目标 Service 的内核状态分开核对，并用版本和实测指标审查迁移建议。
+
+- 先写清节点、实例启动批次、kube-proxy 版本和采样时间。配置中的 mode 是意图，当前实例的 proxier 日志说明它选择了什么；再找同一时窗、同一 ClusterIP / 协议 / 端口的 NAT 路径或 IPVS 虚拟服务与 real servers。配置、运行模式和转发是否成功是三个不同问题。
+- 用同命名空间且带目标 Service 名称标签的所有 EndpointSlice 建立期望清单；对齐地址族、端口名、协议、就绪条件与流量策略。再与受影响节点的表项比较。单个切片、另一节点的日志或未注明时间的空表不足以证明端点丢失。
+- 区分三种口径：规则同步耗时是 kube-proxy 写入节点状态的耗时；新连接首包延迟才含此次选端成本；复用连接上的请求延迟还受后端应用影响。规则多是观察线索，不是瓶颈证明。自 v1.28 起，上游 iptables 模式减少了未变化 Service / EndpointSlice 的重复更新。
+- 版本线：历史上 IPVS 模式在 v1.11 达到 GA；上游原生 nftables 模式在 v1.33 达到 GA；v1.35 将 kube-proxy 的 IPVS 模式标为 deprecated，并非当版移除 Linux IPVS 或强制切换。上游指出 IPVS 与 Service API 的某些边缘语义不匹配，建议评估 nftables；仍要按实际集群版本、内核和网络插件的支持范围判断。
+- iptables-nft 是保留 iptables 接口、使用 nf_tables 内核后端的兼容前端，不是 kube-proxy 的原生 nftables 模式。工具的版本行不能给 kube-proxy 定模式；GA 也不等于升级后现有节点自动改用它。以下仅使用已授权的模拟配置、日志和目标 Service 的状态节选。
+
+**练什么（7 题）：**
+- 交接时有人说“配置已经改了，这台节点现在肯定是 iptables”。仅凭给定材料，最有把握的记录是哪条？
+- 两个节点的软件包清单完全相同。要给它们分别填写 kube-proxy 的运行模式，应该怎样读这三行？
+- 有人认为 .29 是 IPVS 中残留的第三方地址，理由是第一个切片里只有 .17。以下哪条交接结论经得起这份快照核对？
+- 业务有 300 笔成功请求，值班人却没看到目标端点 DNAT 规则的计数增长。哪项解释能同时容纳这两条记录？
+- 告警只出现在 node-b 上。能否从这份材料区分“节点没同步该 Service”和“这个节点没有运行 IPVS 模式”？
+- 历史手册把 IPVS 标作 GA，新文档却写 deprecated。用下列上游时间线给存量节点做注释，哪条准确？
+- 周报据此建议“规则多就必须迁到 IPVS，它总更快”。要判断是否真是代理造成超时，哪项证据最有区分度？
+
+参考：[Kubernetes v1.33 归档：nftables 代理模式为 stable](https://v1-33.docs.kubernetes.io/docs/reference/networking/virtual-ips/#proxy-mode-nftables) · [Kubernetes v1.35 归档：IPVS 代理模式为 deprecated 及其原因](https://v1-35.docs.kubernetes.io/docs/reference/networking/virtual-ips/#proxy-mode-ipvs) · [Kubernetes 当前参考：代理模式、iptables 同步优化与兼容差异](https://kubernetes.io/docs/reference/networking/virtual-ips/) · [Kubernetes KEP-3866：原生 nftables 与 iptables 兼容前端](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3866-nftables-proxy)
+
+### 5.10 用 CoreDNS 的回答区分名称发现与后端连通
 
 CoreDNS 常作为集群 DNS 运行，通过 Kubernetes 插件按 Service 等对象提供名称解析，也可把集群域外的查询转给上游。它返回地址等 DNS 记录，不负责把业务连接转发到后端。
 
@@ -698,7 +826,7 @@ CoreDNS 常作为集群 DNS 运行，通过 Kubernetes 插件按 Service 等对�
 
 参考：[Kubernetes：Pod 与 Service 的 DNS 记录](https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/) · [Kubernetes：CoreDNS 插件与转发配置](https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/)
 
-### 5.9 辨认 CNI 在 Pod 联网与网络策略中的边界
+### 5.11 辨认 CNI 在 Pod 联网与网络策略中的边界
 
 CNI（容器网络接口）约定运行时如何调用网络插件；典型实现会为普通 Pod 沙箱接入网络、分配或取得地址，并建立所需路径。能否执行 NetworkPolicy 或替代 Service 代理，取决于所选网络实现。
 
@@ -712,7 +840,7 @@ CNI（容器网络接口）约定运行时如何调用网络插件；典型实�
 
 参考：[Kubernetes：运行时与 CNI 网络插件](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/) · [Kubernetes：Pod 的共享网络](https://kubernetes.io/docs/concepts/workloads/pods/) · [Kubernetes：NetworkPolicy 的实现前提](https://kubernetes.io/docs/concepts/services-networking/network-policies/)
 
-### 5.10 按 PVC、PV 和节点事件定位 CSI 的工作阶段
+### 5.12 按 PVC、PV 和节点事件定位 CSI 的工作阶段
 
 CSI（容器存储接口）让 Kubernetes 与存储驱动协作。动态供给时，外部制备器观察 PVC 并调用驱动创建卷；Pod 使用卷时，kubelet 调用节点侧驱动把卷提供给该 Pod。PVC 绑定不等于卷已挂载。
 
@@ -726,7 +854,7 @@ CSI（容器存储接口）让 Kubernetes 与存储驱动协作。动态供给�
 
 参考：[Kubernetes：StorageClass 与绑定模式](https://kubernetes.io/docs/concepts/storage/storage-classes/) · [Kubernetes：PV、PVC 与绑定](https://kubernetes.io/docs/concepts/storage/persistent-volumes/) · [Kubernetes CSI：外部制备器](https://kubernetes-csi.github.io/docs/external-provisioner.html) · [Kubernetes CSI：驱动向 kubelet 注册及节点调用](https://kubernetes-csi.github.io/docs/node-driver-registrar.html)
 
-### 5.11 Ingress 写好了，谁把路由规则变成请求转发？
+### 5.13 Ingress 写好了，谁把路由规则变成请求转发？
 
 Ingress 是描述 HTTP(S) 路由意图的 API 对象；匹配的 Ingress Controller 读取规则并按具体实现协调代理或负载均衡器。创建一个 Ingress 本身不等于已经有代理提供服务。
 
@@ -739,7 +867,7 @@ Ingress 是描述 HTTP(S) 路由意图的 API 对象；匹配的 Ingress Control
 
 参考：[Kubernetes · Ingress Controllers](https://kubernetes.io/docs/concepts/services-networking/ingress-controllers/) · [Kubernetes · Ingress 与路由规则](https://kubernetes.io/docs/concepts/services-networking/ingress/)
 
-### 5.12 kubectl top 的数字从哪里来？
+### 5.14 kubectl top 的数字从哪里来？
 
 Metrics Server 从 kubelet 收集近期 CPU、内存等资源指标，通过聚合 API 对外提供 metrics.k8s.io，供 kubectl top 或资源指标型 HPA 等消费者使用。
 
@@ -752,7 +880,7 @@ Metrics Server 从 kubelet 收集近期 CPU、内存等资源指标，通过聚�
 
 参考：[Kubernetes · Resource metrics pipeline](https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/)
 
-### 5.13 云负载均衡由谁对接，裸机为什么不同？
+### 5.15 云负载均衡由谁对接，裸机为什么不同？
 
 cloud-controller-manager（CCM）把云厂商相关控制逻辑与 Kubernetes 核心控制逻辑分开。根据云实现，它可通过云 API 协调节点、路由、Service 负载均衡器等。它不是每个集群的必装项。
 

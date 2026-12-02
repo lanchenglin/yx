@@ -14,7 +14,7 @@
 
 **三个时钟不要混：**
 
-- **20 秒完成：** 即使指定 5 分钟，只要 kubectl 观察到本次 Deployment 完成，就以成功返回，不会等满。仅看新 Pod 全部 Ready 还不够：例如 `minReadySeconds` 尚未满足、旧副本未退出，仍不能签收 rollout 完成。
+- **20 秒完成：** 即使指定 5 分钟，只要 kubectl 观察到本次 Deployment 完成，就以成功返回，不会等满。仅看新 Pod 全部 Ready 还不够：例如 `minReadySeconds` 尚未满足，或仍有旧副本计入非终止的副本数，尚不能签收。反过来，`rollout status` 成功也不是逐节点确认每个旧进程退出；见[Terminating 排障分流](deployment-terminating.md)。
 - **5 分钟仍未完成：** 本地 watch 超时并非零退出，**不暂停、不取消、不自动再回滚**。先只读复查；控制器可能稍后成功，也可能仍受阻。
 - **控制器报告 `ProgressDeadlineExceeded`：** 这是 Deployment 自身的进度条件，不是 `kubectl --timeout` 设置。控制器不会仅因报告这个条件就自动回到上一个版本。
 

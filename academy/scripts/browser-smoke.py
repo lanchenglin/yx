@@ -56,6 +56,15 @@ def main():
         for i in range(4,9):
             page.locator('.oa-choices button').first.click();page.get_by_role('button',name='下一题' if i<8 else '查看结算',exact=True).click()
         assert page.get_by_role('heading',name='小关结算',exact=True).is_visible();checks.append('full eight-question MySQL lesson resumes at question four after reload and reaches final summary')
+        # Protection against treating a Deployment, a Pod's printable STATUS, and the OS process as one thing.
+        page.goto(origin+'/?course=kubernetes#lesson-kubernetes-deployment-terminating',wait_until='domcontentloaded')
+        row=page.locator('#lesson-kubernetes-deployment-terminating');row.locator('.oa-reading-notes > summary').click();assert '现场三问' in row.inner_text()
+        row.get_by_role('button').click();page.locator('.oa-choices button').filter(has_text='P1 的删除已被记录').click();assert '答对了' in page.locator('.oa-verdict').inner_text();assert page.locator('.oa-explanation').count()==4
+        checks.append('Terminating triage: distinguish parent object from the deleting Pod')
+        page.goto(origin+'/?course=components#lesson-components-proxy-iptables-ipvs',wait_until='domcontentloaded');row=page.locator('#lesson-components-proxy-iptables-ipvs');row.locator('.oa-reading-notes > summary').click()
+        table=row.get_by_role('table');assert table.get_by_role('columnheader',name='IPVS 模式').is_visible() and table.get_by_role('columnheader',name='iptables 模式').is_visible();assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        row.get_by_role('button').click();page.locator('.oa-choices button').first.click();assert page.locator('.oa-explanation').count()==4
+        checks.append('mobile proxy comparison table and four feedback explanations')
         assert not errors and not external,(errors,external);print(json.dumps({'browser':browser.version,'checks':checks,'pageErrors':errors,'offOriginRequests':external},ensure_ascii=False));browser.close()
 
 if __name__=='__main__':main()

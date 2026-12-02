@@ -4,15 +4,15 @@
 
 ## 这次可以学什么
 
-目前有 **11 门大关、92 个小关、354 道四选一练习**；每个选项都有解析。命令手册另有 **171 张**任务卡，不计入题量。
+目前有 **11 门大关、98 个小关、403 道四选一练习**；每个选项都有解析。命令手册另有 **171 张**任务卡，不计入题量。
 
 | 大关 | 小关 / 题 | 打开后先学什么 |
 | --- | ---: | --- |
 | Linux 基础 | 6 / 27 | 路径与管道、账号权限、进程、空间与 inode、systemd 与日志。 |
 | 网络基础 | 6 / 25 | 从地址、路由、DNS、监听查到 TLS/HTTP，分清每层证据。 |
 | [Docker](http://127.0.0.1:43123/?course=docker) | 8 / 30 | 镜像与容器、日志与资源、命名卷与退出实例、Compose 配置和运行实例的差别。 |
-| [Kubernetes 日常操作](http://127.0.0.1:43123/?course=kubernetes) | 17 / 57 | context、事件、rollout、条件等待、ConfigMap 更新方式、启动探针与 CrashLoopBackOff。 |
-| K8s 相关组件 | 13 / 41 | 从 API Server、etcd 和调度器到 kubelet、CRI、CNI、CSI、CoreDNS 和可选组件。 |
+| [Kubernetes 日常操作](http://127.0.0.1:43123/?course=kubernetes) | 21 / 91 | context、事件、rollout、条件等待、ConfigMap 更新方式、启动探针与 CrashLoopBackOff。 |
+| K8s 相关组件 | 15 / 56 | 从 API Server、etcd 和调度器到 kubelet、CRI、CNI、CSI、CoreDNS 和可选组件。 |
 | [MySQL 基础与主从复制](http://127.0.0.1:43123/?course=mysql) | 12 / 62 | 先学库表、查询聚合、索引、计划、事务和锁，再读 binlog/relay log、GTID 与复制延迟。以 MySQL 8.4 为准，不把旧语法当别名。 |
 | [Nginx](http://127.0.0.1:43123/?course=nginx) | 4 / 17 | 配置测试与展开、Host/location 与代理路径、拆分客户端和上游状态、获批 reload。 |
 | [Redis](http://127.0.0.1:43123/?course=redis) | 5 / 20 | 键类型与 TTL、SCAN 游标、INFO、慢日志、复制与持久化；以 Redis Open Source 7.2 为教学前提。 |
@@ -47,7 +47,12 @@
 
 [revision 12 完整交接示例](rollout.md) · [58 张 kubectl 命令卡（Markdown）](kubectl.md) · [打开网页手册，直接筛选 rollout](http://127.0.0.1:43123/?view=kubectl&q=rollout)。按工作范围与权限、查询筛选与输出、事件与日志、资源与服务、Deployment 发布控制、发布预演与变更分类；网页可同时按关键词、类别和操作性质过滤。只读题目仍只读，预演和实际写入有独立标识。不要把客户端等待上限当作自动回滚策略。
 
-### 从一条链路认识 13 个 K8s 组件/接口
+### 两个 K8s 值班专题
+
+- **[Deployment / Pod Terminating](deployment-terminating.md)**：4 个小关、34 道题。先看是谁在删除，再区分 Pod 的本机优雅退出、清理控制器/节点/卷阻塞，以及旧连接排空。PDB 拒绝驱逐、策略等待新副本等只是外观相似，并非已进入删除流程。[进入分流题](http://127.0.0.1:43123/?course=kubernetes#lesson-kubernetes-deployment-terminating)。
+- **[iptables 与 IPVS 对照表](kube-proxy-modes.md)**：2 个小关、15 道题。共同的 Service/EndpointSlice 输入、规则链与内核虚拟服务表、后端选择、连接跟踪、运行模式取证，以及 nftables 与 IPVS 的版本边界。[进入代理模式题](http://127.0.0.1:43123/?course=components#lesson-components-proxy-iptables-ipvs)。
+
+### 从一条链路认识 K8s 组件、接口与节点转发模式
 
 创建 Deployment 时，**API Server** 接受并校验请求，以 **etcd** 持久化集群状态。**kube-controller-manager** 中的控制器分别调谐 Deployment、ReplicaSet 等对象；**scheduler** 为尚未绑定的 Pod 选节点。节点上的 **kubelet** 协调 **CRI/容器运行时** 完成容器生命周期；集群网络依靠 **CNI 插件** 等具体实现，持久卷按部署方式由 **CSI 驱动**配合 Kubernetes 存储组件处理。etcd 不存业务数据卷、调度器不启动容器。
 

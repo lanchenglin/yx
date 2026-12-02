@@ -6,6 +6,10 @@ import components from './courses/components.js';
 import troubleshooting from './courses/troubleshooting.js';
 import { rolloutLessons } from './courses/rollout.js';
 import { kubectlDailyLessons } from './courses/kubectl-daily.js';
+import { terminationTriage, terminationTraffic } from './courses/termination-triage.js';
+import { podShutdown } from './courses/pod-shutdown.js';
+import { terminationBlockers } from './courses/termination-blockers.js';
+import { proxyModes } from './courses/proxy-modes.js';
 import { componentAddons } from './component-addons.js';
 import mysql from './courses/mysql.js';
 import nginx from './courses/nginx.js';
@@ -24,11 +28,11 @@ import type { Course, Lesson, Question } from './types.js';
 
 const practice: Course = {
   ...kubernetes,
-  lessons: [...kubernetes.lessons.flatMap<Lesson>(lesson => lesson.id === 'rollout' ? [lesson, ...rolloutLessons] : [lesson]), ...kubectlDailyLessons, ...kubernetesExtraLessons],
+  lessons: [...kubernetes.lessons.flatMap<Lesson>(lesson => lesson.id === 'rollout' ? [lesson, ...rolloutLessons, terminationTriage, podShutdown, terminationBlockers, terminationTraffic] : [lesson]), ...kubectlDailyLessons, ...kubernetesExtraLessons],
 };
 const core: Course[] = [
   linux, network, {...docker, lessons:[...docker.lessons,...dockerExtraLessons]}, practice,
-  {...components, lessons:[...components.lessons,...componentAddons]},
+  {...components, lessons:[...components.lessons.flatMap<Lesson>(l => l.id === 'service-proxy' ? [l, ...proxyModes] : [l]), ...componentAddons]},
   { ...mysql, lessons:mysql.lessons.flatMap<Lesson>(lesson => lesson.id === 'replication-path'
     ? [lesson, semisync] : lesson.id === 'backup' ? [lesson, replicationShift] : [lesson]) },
   nginx, redis, kafka, zookeeper,
