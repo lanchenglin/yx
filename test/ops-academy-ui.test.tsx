@@ -233,3 +233,13 @@ it('opens a selected product handbook and resets incompatible filters when chang
     expect(host.querySelector('.oa-command-card code')?.textContent).toMatch(/kafka/);
   } finally { history.replaceState(null,'',old); }
 });
+
+
+it('continues the first unpractised question in a partly completed lesson even after a different bookmark', async()=>{
+  let p=recordAnswer(loadProgress(),key1,false);
+  p={...p,resume:'k8s/node/agent'}; saveProgress(p);
+  await render(); await click([...host.querySelectorAll<HTMLButtonElement>('[aria-label="选择大关"] button')].find(b=>b.textContent?.includes('Linux 入门'))!);
+  expect(button('练习小关：文件系统').textContent).toBe('从第 2 题续练');
+  await press('练习小关：文件系统');expect(heading()).toBe('哪一处挂载最接近用满？');
+  expect(loadProgress().answered[key1].attempts).toBe(1);
+});

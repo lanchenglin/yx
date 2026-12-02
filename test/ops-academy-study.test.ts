@@ -49,3 +49,21 @@ describe('real curriculum and local study data', () => {
     }
   });
 });
+
+it('teaches depth selectively in every course, without capping full lessons or retiring old MySQL bookmarks',()=>{
+  for(const course of courses) expect(Math.max(...course.lessons.map(l=>l.questions.length)),course.id).toBeGreaterThanOrEqual(6);
+  const mysql=courses.find(c=>c.id==='mysql')!;
+  for(const [id,old] of Object.entries({
+    'replication-path':['vertical-status','apply-stall','async-read'], gtid:['gtid-gap','subset-order','checkpoint-limit'],
+    lag:['lag-null','lag-zero','delayed'], backup:['readonly','seed-evidence','past-state'],
+  })) {
+    const lesson=mysql.lessons.find(l=>l.id===id)!;
+    expect(lesson.questions.map(q=>q.id).slice(0,3)).toEqual(old);
+    expect(lesson.questions.length).toBeGreaterThan(5);
+  }
+  const steps=refs.filter(r=>r.course.id==='mysql' && r.lesson.id==='replication-path');
+  let p=loadProgress();for(const r of steps.slice(0,3)) p=recordAnswer(p,r.key,true);
+  p={...p,resume:steps[3].key};expect(saveProgress(p)).toBe(true);
+  expect(loadProgress().resume).toBe(steps[3].key);
+  expect(dailyPractice(refs,loadProgress())).toHaveLength(3);
+});

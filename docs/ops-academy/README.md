@@ -4,21 +4,36 @@
 
 ## 这次可以学什么
 
-目前有 **11 门大关、90 个小关、258 道四选一练习**；每个选项都有解析。命令手册另有 **171 张**任务卡，不计入题量。
+目前有 **11 门大关、92 个小关、354 道四选一练习**；每个选项都有解析。命令手册另有 **171 张**任务卡，不计入题量。
 
 | 大关 | 小关 / 题 | 打开后先学什么 |
 | --- | ---: | --- |
-| Linux 基础 | 6 / 18 | 路径与管道、账号权限、进程、空间与 inode、systemd 与日志。 |
-| 网络基础 | 6 / 18 | 从地址、路由、DNS、监听查到 TLS/HTTP，分清每层证据。 |
-| [Docker](http://127.0.0.1:43123/?course=docker) | 8 / 24 | 镜像与容器、日志与资源、命名卷与退出实例、Compose 配置和运行实例的差别。 |
-| [Kubernetes 日常操作](http://127.0.0.1:43123/?course=kubernetes) | 17 / 51 | context、事件、rollout、条件等待、ConfigMap 更新方式、启动探针与 CrashLoopBackOff。 |
-| K8s 相关组件 | 13 / 34 | 从 API Server、etcd 和调度器到 kubelet、CRI、CNI、CSI、CoreDNS 和可选组件。 |
-| [MySQL 基础与主从复制](http://127.0.0.1:43123/?course=mysql) | 10 / 30 | 先学库表、查询聚合、索引、计划、事务和锁，再读 binlog/relay log、GTID 与复制延迟。以 MySQL 8.4 为准，不把旧语法当别名。 |
-| [Nginx](http://127.0.0.1:43123/?course=nginx) | 4 / 12 | 配置测试与展开、Host/location 与代理路径、拆分客户端和上游状态、获批 reload。 |
-| [Redis](http://127.0.0.1:43123/?course=redis) | 5 / 15 | 键类型与 TTL、SCAN 游标、INFO、慢日志、复制与持久化；以 Redis Open Source 7.2 为教学前提。 |
-| [Kafka](http://127.0.0.1:43123/?course=kafka) | 4 / 12 | Kafka 4.2/KRaft：分区 leader 与元数据 leader、ISR、消费组 offset/lag、topic 配置覆盖。 |
-| [ZooKeeper](http://127.0.0.1:43123/?course=zookeeper) | 4 / 12 | zkCli 3.9：znode、版本与 zxid、临时节点与会话、watch 与投票多数。与 Kafka 4.x 课程独立。 |
-| [基础排障](http://127.0.0.1:43123/?course=troubleshooting) | 13 / 32 | 时间线、磁盘/内存/CPU 与网络分层；另有七个原创故障场景（描述符、定时任务、Swap、节流、OOM、网关、Pod 启动）。 |
+| Linux 基础 | 6 / 27 | 路径与管道、账号权限、进程、空间与 inode、systemd 与日志。 |
+| 网络基础 | 6 / 25 | 从地址、路由、DNS、监听查到 TLS/HTTP，分清每层证据。 |
+| [Docker](http://127.0.0.1:43123/?course=docker) | 8 / 30 | 镜像与容器、日志与资源、命名卷与退出实例、Compose 配置和运行实例的差别。 |
+| [Kubernetes 日常操作](http://127.0.0.1:43123/?course=kubernetes) | 17 / 57 | context、事件、rollout、条件等待、ConfigMap 更新方式、启动探针与 CrashLoopBackOff。 |
+| K8s 相关组件 | 13 / 41 | 从 API Server、etcd 和调度器到 kubelet、CRI、CNI、CSI、CoreDNS 和可选组件。 |
+| [MySQL 基础与主从复制](http://127.0.0.1:43123/?course=mysql) | 12 / 62 | 先学库表、查询聚合、索引、计划、事务和锁，再读 binlog/relay log、GTID 与复制延迟。以 MySQL 8.4 为准，不把旧语法当别名。 |
+| [Nginx](http://127.0.0.1:43123/?course=nginx) | 4 / 17 | 配置测试与展开、Host/location 与代理路径、拆分客户端和上游状态、获批 reload。 |
+| [Redis](http://127.0.0.1:43123/?course=redis) | 5 / 20 | 键类型与 TTL、SCAN 游标、INFO、慢日志、复制与持久化；以 Redis Open Source 7.2 为教学前提。 |
+| [Kafka](http://127.0.0.1:43123/?course=kafka) | 4 / 17 | Kafka 4.2/KRaft：分区 leader 与元数据 leader、ISR、消费组 offset/lag、topic 配置覆盖。 |
+| [ZooKeeper](http://127.0.0.1:43123/?course=zookeeper) | 4 / 17 | zkCli 3.9：znode、版本与 zxid、临时节点与会话、watch 与投票多数。与 Kafka 4.x 课程独立。 |
+| [基础排障](http://127.0.0.1:43123/?course=troubleshooting) | 13 / 41 | 时间线、磁盘/内存/CPU 与网络分层；另有七个原创故障场景（描述符、定时任务、Swap、节流、OOM、网关、Pod 启动）。 |
+
+### MySQL 主从复制怎么练
+
+以 MySQL 8.4 的术语「源（source）/副本（replica）」讲主从。建议先读前六个基础小关中与事务和锁有关的笔记，再按这条线路走。点击链接打开 MySQL 大关并定位到相应的小关；不是随机抽题。
+
+| 小关 | 题数 | 本关要解决的问题 |
+| --- | ---: | --- |
+| [复制链路与线程](http://127.0.0.1:43123/?course=mysql#lesson-mysql-replication-path) | 8 | 一笔提交先经过谁？源 binlog、relay log 和 worker 的坐标分别能证明什么？ |
+| [半同步确认](http://127.0.0.1:43123/?course=mysql#lesson-mysql-semisync) | 6 | ACK 确认的是收到并刷入 relay log，还是已经应用？超时降级后，成功回执说明什么？ |
+| [GTID 检查点](http://127.0.0.1:43123/?course=mysql#lesson-mysql-gtid) | 8 | 多来源、集合空洞、purged 历史与自动定位，如何分清“已收到”和“已执行”？ |
+| [延迟判断](http://127.0.0.1:43123/?course=mysql#lesson-mysql-lag) | 7 | 两次位置采样怎样比？秒数为 0、NULL 或配置延迟时，还需要什么证据？ |
+| [副本、备份与恢复点](http://127.0.0.1:43123/?course=mysql#lesson-mysql-backup) | 7 | 基线与日志能否接续？副本是否能代替历史备份？RPO 和 RTO 如何分别验收？ |
+| [综合值班：结算批次为何仍是待结](http://127.0.0.1:43123/?course=mysql#lesson-mysql-replication-shift) | 8 | 同一个事件，从读池路由、worker 锁等待和事务重试，一直跟进到复制已执行但报表仍保留旧读视图。 |
+
+以上六关共 **44 题**。题目按证据难度逐步增加，每题四项解析，不把修改生产参数当成答题任务。其他技术大关也保留简单的入门关，把复杂现场扩成较长的小关。既有题目的 ID 不变，原先在三题版练过的记录依然有效，新题另计。
 
 ### 产品命令手册
 
@@ -42,7 +57,7 @@
 
 1. 每次选一个小关，先点「先读懂」，用自己的话回答“观察的对象是什么？输出能证明什么、不能证明什么？”
 2. 选一个答案，读**全部四个选项**的解释。选错不会扣血；错题本只收录最近一次答错的题，复练答对后移出。重练会换选项位置，不靠记 A/B/C/D。
-3. 首页「继续上次」保存小关下一题的书签；「练三题」优先最近答错、其次未做，独立于小关书签。可在「搜索与速查」搜 `API Server`、`etcd`、`kubelet`、`docker logs`、`df -i` 等词。
+3. 小关不限制三题：目录按关显示「已练 / 总数」，可从第一道未练题继续；首页「继续上次」保存最近小关下一题的书签；「练三题」优先最近答错、其次未做，独立于小关书签。可在「搜索与速查」搜 `API Server`、`etcd`、`kubelet`、`docker logs`、`df -i` 等词。
 4. 进度只在当前浏览器、同一个站点地址的 localStorage 保存。换设备/端口不会自动同步。不需要模型、后台账号、集群、Docker daemon、kubeconfig 或终端。访问参考文档才需外网。题中给出的是合成场景和既定权限，不是让学员在生产环境执行操作。
 
 ## 运行和维护

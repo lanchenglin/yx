@@ -10,7 +10,10 @@ export default defineConfig({
   build: {
     outDir: fileURLToPath(new URL('../dist/ops-academy', import.meta.url)), emptyOutDir: true,
     // Keep framework bytes cached when a lesson is edited; no runtime course downloads or external CDN.
-    rolldownOptions: {output: {codeSplitting: {groups: [{name: 'academy-vendor', test: /[\\/]node_modules[\\/]/}]}}},
+    rolldownOptions: {output: {codeSplitting: {groups: [
+      {name: 'academy-vendor', test: /[\\/]node_modules[\\/]/},
+      {name: 'academy-commands', test: /[\\/]ops-academy[\\/](?:references[\\/]|kubectl-reference\.)/},
+    ]}}},
   },
   server: { host: '127.0.0.1', port: 43123, strictPort: true },
   preview: { host: '127.0.0.1', port: 43123, strictPort: true },

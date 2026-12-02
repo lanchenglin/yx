@@ -37,13 +37,18 @@ function Catalog({ course, selectCourse, progress, resume, startLesson, startDai
   startLesson: (course: Course, lesson: Lesson, key?: string) => void; startDaily: () => void; hasQuestions: boolean;
 }) {
   const index = courses.findIndex((item) => item.id === course?.id);
+  useEffect(() => {
+    if (!course) return;
+    const id = window.location.hash.slice(1);
+    if (course.lessons.some(l => id === `lesson-${course.id}-${l.id}`)) document.getElementById(id)?.scrollIntoView?.();
+  }, [course]);
   return <>
     <header className="oa-intro">
       <div><p className="oa-eyebrow">运维自学手册</p><h1 data-page-heading tabIndex={-1}>从现场线索，学会排查问题。</h1>
-        <p>选一小关，先读组件与命令的要点，再用现场材料做判断。每个选项都有解析；不限时，不执行真实命令。</p>
+        <p>选一小关，先读组件与命令的要点，再用现场材料做判断。每关按知识点设置题量，可以分几次做；「练三题」只是快速抽练。不限时，不执行真实命令。</p>
       </div>
       <div className="oa-quick">
-        <p className="oa-eyebrow">随手练习</p>
+        <p className="oa-eyebrow">随手练习 · 跨课程抽题</p>
         <button type="button" className="oa-primary" disabled={!hasQuestions} onClick={startDaily}>练三题</button>
         {resume ? <><button type="button" className="oa-secondary" onClick={() => startLesson(resume.course, resume.lesson, resume.key)}>继续上次</button>
           <p>课程书签：{resume.course.title} · {resume.lesson.title}，第 {resume.lesson.questions.findIndex((q) => q.id === resume.question.id) + 1} 题</p></>
@@ -68,9 +73,12 @@ function Catalog({ course, selectCourse, progress, resume, startLesson, startDai
           {!course.lessons.length && <p className="oa-empty">这个大关暂时没有小关，可选择其他大关。</p>}
           <ol className="oa-lessons">{course.lessons.map((lesson, i) => {
             const done = lesson.questions.filter((q) => progress.answered[`${course.id}/${lesson.id}/${q.id}`]?.attempts > 0).length;
-            return <li key={lesson.id}><div><p className="oa-meta">小关 {number(i + 1)} · {lesson.questions.length ? `已练 ${done} / ${lesson.questions.length} 题` : "暂无题目"}</p>
+            const firstNew = done > 0 && done < lesson.questions.length
+              ? lesson.questions.find(q => !progress.answered[`${course.id}/${lesson.id}/${q.id}`]) : undefined;
+            const entryKey = firstNew ? `${course.id}/${lesson.id}/${firstNew.id}` : undefined;
+            return <li key={lesson.id} id={`lesson-${course.id}-${lesson.id}`}><div><p className="oa-meta">小关 {number(i + 1)} · {lesson.questions.length ? `已练 ${done} / ${lesson.questions.length} 题` : "暂无题目"}</p>
               <h4>{lesson.title}</h4><p>{lesson.goal}</p><LessonReading lesson={lesson} /></div>
-              <button type="button" className="oa-secondary" disabled={!lesson.questions.length} aria-label={`练习小关：${lesson.title}`} onClick={() => startLesson(course, lesson)}>进入小关</button>
+              <button type="button" className="oa-secondary" disabled={!lesson.questions.length} aria-label={`练习小关：${lesson.title}`} onClick={() => startLesson(course, lesson, entryKey)}>{firstNew ? `从第 ${lesson.questions.indexOf(firstNew) + 1} 题续练` : done && done === lesson.questions.length ? "重练本关" : "进入小关"}</button>
             </li>;
           })}</ol>
         </section>

@@ -47,6 +47,15 @@ def main():
             page.goto(f'{origin}/?view=commands&tool={tool}',wait_until='domcontentloaded'); page.get_by_role('heading',name=title+' 命令手册',exact=True).wait_for(); assert page.locator('.oa-command-card').count()>=12
         page.locator('#oa-product').select_option('mysql');page.locator('#oa-kubectl-query').fill('SHOW REPLICA STATUS');assert page.locator('.oa-command-card code').first.is_visible();checks.append('all seven product handbooks and MySQL replication lookup')
         page.goto(origin+'/?course=troubleshooting',wait_until='domcontentloaded');page.get_by_role('button',name='练习小关：看到退出码 137，能否断言是 OOM？').click();page.locator('.oa-choices button').filter(has_text='两例均已证明 Java 堆耗尽').click();assert '答错了' in page.locator('.oa-verdict').inner_text() and page.locator('.oa-explanation').count()==4;checks.append('adapted incident case with four contextual explanations')
+        # The daily sampler has just three questions; a real replication lesson carries on beyond it.
+        page.goto(origin+'/?course=mysql#lesson-mysql-replication-path',wait_until='domcontentloaded');entry=page.locator('#lesson-mysql-replication-path');entry.get_by_role('button').click()
+        for i in range(3):
+            page.locator('.oa-choices button').first.click();assert page.locator('.oa-explanation').count()==4;page.get_by_role('button',name='下一题',exact=True).click()
+        assert '第 4 / 8 题' in page.locator('.oa-reading > .oa-eyebrow').inner_text();fourth=page.locator('#oa-question').inner_text()
+        page.reload(wait_until='domcontentloaded');assert '第 4 题续练' in entry.get_by_role('button').inner_text();entry.get_by_role('button').click();assert page.locator('#oa-question').inner_text()==fourth
+        for i in range(4,9):
+            page.locator('.oa-choices button').first.click();page.get_by_role('button',name='下一题' if i<8 else '查看结算',exact=True).click()
+        assert page.get_by_role('heading',name='小关结算',exact=True).is_visible();checks.append('full eight-question MySQL lesson resumes at question four after reload and reaches final summary')
         assert not errors and not external,(errors,external);print(json.dumps({'browser':browser.version,'checks':checks,'pageErrors':errors,'offOriginRequests':external},ensure_ascii=False));browser.close()
 
 if __name__=='__main__':main()
