@@ -14,6 +14,7 @@ import {
   Vec3,
   view,
 } from "cc";
+import { DouyinSidebar } from "./DouyinSidebar";
 import {
   BOTTOM,
   CORE_Y,
@@ -78,6 +79,7 @@ const dutyBox = (i: number): Box => ({
   w: 170,
   h: 55,
 });
+const sidebarKey: Box = { x: 258, y: 150, w: 110, h: 45 };
 const dutyColors = [lime, blue, orange, paper];
 const levelMenu: Box = { x: 22, y: 681, w: 346, h: 43 };
 const digits = (n: number) => String(n).padStart(2, "0");
@@ -400,6 +402,7 @@ class Ink {
 }
 
 type Action =
+  | "sidebar"
   | "duty"
   | "difficulty"
   | "menu"
@@ -414,6 +417,12 @@ type Press = Key & { id: number; x: number; y: number; cancelled: boolean };
 @ccclass("MagnetYard")
 export class MagnetYard extends Component {
   private shift = new Shift();
+  private readonly sidebar = new DouyinSidebar();
+  private refreshSidebar() {
+    void this.sidebar.check().then(() => {
+      if (this.isValid && !this.hidden && this.board) this.draw();
+    });
+  }
   private board!: Node;
   private floor!: Node;
   private ui!: UITransform;
@@ -437,11 +446,13 @@ export class MagnetYard extends Component {
   private angle = -Math.PI / 2;
   private hide = () => {
     this.hidden = true;
+    this.sidebar.reset();
     this.clearInput();
     if (this.shift.mode === "run") this.paused = true;
   };
   private show = () => {
     this.hidden = false;
+    this.refreshSidebar();
     this.paintAt = 0;
     this.draw();
   };
@@ -466,9 +477,11 @@ export class MagnetYard extends Component {
     this.board.on(Node.EventType.TOUCH_CANCEL, this.cancel, this);
     game.on(Game.EVENT_HIDE, this.hide);
     game.on(Game.EVENT_SHOW, this.show);
+    this.refreshSidebar();
     this.draw();
   }
   protected onDestroy() {
+    this.sidebar.reset();
     game.off(Game.EVENT_HIDE, this.hide);
     game.off(Game.EVENT_SHOW, this.show);
     this.board?.targetOff(this);
@@ -503,6 +516,8 @@ export class MagnetYard extends Component {
         ? { action: "resume", box: resumeKey }
         : null;
     if (s.mode === "ready") {
+      if (this.sidebar.available && inside(sidebarKey, x, y))
+        return { action: "sidebar", box: sidebarKey };
       for (let i = 0; i < DUTIES.length; i++) {
         const b = dutyBox(i);
         if (inside(b, x, y)) return { action: "duty", option: i, box: b };
@@ -605,6 +620,11 @@ export class MagnetYard extends Component {
       Math.hypot(p.x - k.x, p.y - k.y) <= 24
     ) {
       switch (k.action) {
+        case "sidebar":
+          void this.sidebar.open().then(() => {
+            if (this.isValid && !this.hidden) this.draw();
+          });
+          break;
         case "duty":
           this.shift = new Shift(s.difficulty, DUTIES[k.option!]);
           this.readBest();
@@ -991,17 +1011,33 @@ export class MagnetYard extends Component {
       selectedIdx = DUTIES.indexOf(s.duty),
       accent = dutyColors[selectedIdx];
     this.text("roster-title", "今日排班", 22, 173, 150, 22, paper, true);
-    this.text(
-      "roster-index",
-      "选一班值守   /   01—04",
-      191,
-      174,
-      177,
-      12,
-      muted,
-      true,
-      true,
-    );
+    if (this.sidebar.available) {
+      const b = sidebarKey;
+      a.plate(b.x, b.y, b.w, b.h, this.pressed("sidebar") ? edge : steel, 7);
+      this.text(
+        "sidebar-go",
+        "去侧边栏",
+        b.x,
+        b.y + b.h / 2,
+        b.w,
+        16,
+        paper,
+        true,
+        true,
+      );
+    } else {
+      this.text(
+        "roster-index",
+        "选一班值守   /   01—04",
+        191,
+        174,
+        177,
+        12,
+        muted,
+        true,
+        true,
+      );
+    }
     DUTIES.forEach((id, i) => {
       const b = dutyBox(i),
         on = s.duty === id,
