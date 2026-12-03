@@ -26,7 +26,7 @@ import {
 } from "./CutTable";
 import type { Piece, Point, Rect, Seam } from "./CutTable";
 import { PATTERNS, PER_TIER, TIERS } from "./Orders";
-import { BYTEDANCE } from "cc/env";
+import { BYTEDANCE, DEBUG } from "cc/env";
 import { bookProgress } from "./BookProgress";
 import { readFrame } from "./SafeFrame";
 import type { FrameHost } from "./SafeFrame";
@@ -108,6 +108,22 @@ export class Sunpatch extends Component {
   private gesture: Gesture | null = null;
   private seam: Seam | null = null;
   private note = "";
+  private debugSequence = 0;
+  private traceState() {
+    // The official IDE's execute-js context is outside the Cocos game runtime.
+    // Log only local gameplay state in debug builds; no account or launch data.
+    if (DEBUG && BYTEDANCE) {
+      const size = view.getFrameSize();
+      console.info(
+        "[SUNPATCH_STATE] " +
+          JSON.stringify({
+            sequence: ++this.debugSequence,
+            screen: { width: size.width, height: size.height },
+            ...this.getSnapshot(),
+          }),
+      );
+    }
+  }
   private layer(name: string) {
     const n = new Node(name);
     n.layer = this.node.layer;
@@ -603,6 +619,7 @@ export class Sunpatch extends Component {
       this.drawBook();
       for (const [k, label] of this.labels)
         if (!this.used.has(k)) label.node.active = false;
+      this.traceState();
       return;
     }
     for (let i = 0; i < 3; i++) this.window(i);
@@ -697,6 +714,7 @@ export class Sunpatch extends Component {
     );
     for (const [k, label] of this.labels)
       if (!this.used.has(k)) label.node.active = false;
+    this.traceState();
   }
   private point(e: EventTouch): Point {
     const p = e.getUILocation(),
@@ -777,6 +795,18 @@ export class Sunpatch extends Component {
       pt = this.point(e),
       h = g.hit,
       seam = this.candidate(g, pt);
+    if (DEBUG && BYTEDANCE)
+      console.info(
+        "[SUNPATCH_INPUT] " +
+          JSON.stringify({
+            id: g.id,
+            start: g.start,
+            end: pt,
+            hit: h,
+            moved: g.moved,
+            seam,
+          }),
+      );
     this.gesture = null;
     this.seam = null;
     const moved =

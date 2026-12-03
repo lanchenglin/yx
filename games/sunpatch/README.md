@@ -25,14 +25,34 @@ python3 -I -m http.server 43129 --bind 127.0.0.1 --directory /path/to/build/web-
 - **前后台：** 隐藏、恢复或窗口尺寸变化都会清掉未完成手势，后台拒绝新触摸，返回后必须重新起笔。
 - 不引入登录、联网、广告、支付、分享奖励或个人资料权限。
 
-[douyin-build.example.json](douyin-build.example.json) 固定了本游戏场景与竖屏抖音目标，AppID 刻意留空，不借用其他游戏身份。先在本机复制为 `douyin-build.local.json`（已忽略），填写**本游戏获配的 AppID**；在 Creator 构建面板确认并导出配置，按[现有抖音构建步骤](../../docs/yx/douyin.zh-CN.md#构建一个本地测试目录)执行。输出使用全新目录。官方工具导入的是含 `project.config.json` 的抖音构建目录，不是源码或 Web 包。
+[douyin-build.example.json](douyin-build.example.json) 固定了本游戏场景与竖屏抖音目标，AppID 刻意留空。正式交付前在本机复制为 `douyin-build.local.json`（已忽略），填写**本游戏获配的 AppID**；在 Creator 构建面板确认并导出配置，按[现有抖音构建步骤](../../docs/yx/douyin.zh-CN.md#构建一个本地测试目录)执行。输出使用全新目录。官方工具导入的是含 `project.config.json` 的抖音构建目录，不是源码或 Web 包。经用户明确授权，本次本地验证使用已有游戏 AppID；该值和实际构建配置只在仓库外保存，不代表本游戏拥有正式发布身份。
 
 ```sh
 python3 -IB tools/yx/douyin/douyin.py preflight \
   --project games/sunpatch --profile games/sunpatch/douyin-build.example.json
 ```
 
-模板预检应返回 `incomplete / missing_appid`（退出码 3），不是可发布包。见[本轮适配与构建回执](../../docs/yx/evidence/sunpatch-platform/acceptance.json)、[触屏回归](../../docs/yx/evidence/sunpatch-platform/phone.json)及[鼠标回归](../../docs/yx/evidence/sunpatch-platform/small.json)。当前没有 Sunpatch 专用 AppID：**抖音导出、静态产物验证、官方模拟器、真机均未测**。接入后还需验证刘海屏／小屏胶囊遮挡、首次保存重进、十二题、落日拒收及前后台；Web 与接口替身测试不能替代这些。未上传、未提审。
+空 AppID 模板预检仍返回 `incomplete / missing_appid`（退出码 3），不是可发布包。[初次适配回执](../../docs/yx/evidence/sunpatch-platform/acceptance.json)保留当时“未构建”的历史状态；后续借用 AppID 的正式与调试目标均真实构建成功（Creator 36），并通过抖音静态结构检查。正式发布仍需本游戏专用 AppID；未进行真机、远程预览、上传或提审。
+
+**官方模拟器取证：** 使用 `debug: true` 的独立构建，组件会打印 `[SUNPATCH_STATE]` 状态和 `[SUNPATCH_INPUT]` 起止坐标；正式构建不输出这些调试日志。官方 `miniapp-execute-js` 位于外层模拟器，不能用读不到 `cc` 判断游戏未启动。测试驱动 [sunpatch-douyin-smoke.py](../../scripts/yx/sunpatch-douyin-smoke.py) 配对同窗口 console、截图与坐标输入。IDE 4.5.7 的滑动分发实测可能额外套用窗口变换，与点击不同；驱动在委托簿非交互背景测量，再核对每次实际 DOM 触点误差小于 2 CSS 像素。校准只作用于测试输入，不改游戏坐标和裁布规则。
+
+### 本次官方模拟器结果
+
+**通过四个代表关卡的本地验证**：普通第 1、2 关，高级第 1、4 关。IDE 4.5.7、运行库 4.33.0.1，393×852 视口；32 次已配对截图与状态的坐标操作，包含横竖裁布、裁错比窗、重铺、同尺寸错图案拒收、四边留日及通关。重新加载后，四枚通关章按位图 `2307` 恢复，已采集日志没有 error 级消息。
+
+这不是一次不中断的测试：两次官方截图请求超时后保留失败记录，在同窗口重新核实状态再续测；未重放游戏动作掩盖失败。借用 AppID 的 **debug 包**用于本轮模拟器取证，不能把结果扩大为真机、完整十二关抖音回归、前后台实机验收或正式发布包验收。
+
+[脱敏回执](../../docs/yx/evidence/sunpatch-douyin/acceptance.json) · [32 次状态变化](../../docs/yx/evidence/sunpatch-douyin/actions.json) · [胶囊避让首屏](../../docs/yx/evidence/sunpatch-douyin/first.png) · [落日拒收](../../docs/yx/evidence/sunpatch-douyin/wrong-motif.png) · [通关](../../docs/yx/evidence/sunpatch-douyin/complete.png) · [重载恢复](../../docs/yx/evidence/sunpatch-douyin/reloaded.png)
+
+复验时先通过官方 CLI `get-project-windows-info` 按工程路径取得真实窗口 ID。Windows Node 与 CLI 路径、窗口 ID 和新的证据目录都显式传入（WSL 示例，变量替换为本机路径；运行中的包须开启 `debug`）：
+
+```sh
+python3 -IB scripts/yx/sunpatch-douyin-smoke.py \
+  --node "$WINDOWS_NODE" --cli "$WINDOWS_DOUYINIDE_JS" \
+  --cwd "$TRUSTED_WINDOWS_MOUNT" --window "$WINDOW_ID" --out "$NEW_EVIDENCE_DIR"
+```
+
+脚本只操作指定窗口，不启动上传或远程预览。测试时不要移动、缩放或关闭该窗口；窗口变化后需重新定位并校准，不能复用旧触点坐标。运行中断则保留原证据，不把重新开始的一次输出伪装成完整连续通过。
 
 ## 验证
 
@@ -46,7 +66,7 @@ python3 -IB scripts/yx/sunpatch-smoke.py --port 43129 --small --out /tmp/sunpatc
 
 本次十二关版 Creator Web Mobile 构建返回成功码 36。Chrome 155 在 390×844 触摸与 360×640 鼠标视口均完成十二题、同尺寸错图案拒收、自由选册、翻册返回保留裁片、第二题裁错后重铺和刷新后读回十二枚通关章。另验证直接只玩第四题不会误报整册完成。十三项测试检查全部固定解法、太阳边缘包含、非法操作、格子覆盖、空存档、异常存储、安全区与胶囊替身；游戏源码通过 Creator 公共 API 类型检查。适配后再次 Web 构建成功并完成两种尺寸的十二题回归，额外通过 Cocos 隐藏／恢复事件模拟验证中断划裁不会落刀（不是抖音真机事件验证）。
 
-首轮测试预览服务停止响应，导致首屏等待超时；改用稳定的独立后台服务后，两种输入均通过，并对最终构建复测。没有构建抖音包，未进行真机、外部玩家或宿主全量回归测试。自动通关证明有解，不代表三档难度已经过玩家体验校准。
+首轮 Web 测试预览服务停止响应，导致首屏等待超时；改用稳定的独立后台服务后，两种输入均通过，并对最终构建复测。抖音初次模拟器验证曾因官方工具编译缓存缺失和加载阻塞失败；依赖缓存从本机原始安装包恢复后，新 debug 窗口正常进入游戏。未进行真机、外部玩家或宿主全量回归测试。自动通关证明有解，不代表三档难度已经过玩家体验校准。
 
 [选册实拍](../../docs/yx/evidence/sunpatch-tiers/book.png) · [同尺寸错图案](../../docs/yx/evidence/sunpatch-tiers/wrong-motif.png) · [高级收工](../../docs/yx/evidence/sunpatch-tiers/advanced-complete.png) · [触屏回执](../../docs/yx/evidence/sunpatch-tiers/phone.json) · [鼠标回执](../../docs/yx/evidence/sunpatch-tiers/small.json)
 
