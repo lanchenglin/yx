@@ -8,6 +8,7 @@ YX 在 OhMyGame 上增加单用户 Linux 工作台、离线 2D 模板、生成�
 | 启动 Linux 工作台，检查端口、密码与持久卷 | [Compose 操作说明](compose.zh-CN.md) |
 | 玩原创「折光邮局」，从同一模板创建两个独立工程 | [模板及 Chrome 试玩](template.zh-CN.md) |
 | 搜索 Steam 热门作品并整理成原创设计素材 | [热门游戏灵感库](http://127.0.0.1:43120/#/inspiration) · [素材卡使用说明](inspiration.zh-CN.md) |
+| 玩四班三档的《磁暴回收站：守住熔炉》 | [四班排班表](http://127.0.0.1:43126/) · [旧版对照](http://127.0.0.1:43125/) · [首版吸料对照](http://127.0.0.1:43124/) · [玩法与 Creator 工程](../../games/magnet-yard/) · [班次实测](evidence/magnet-yard/roster/acceptance.json) |
 | 使用自己的自定义提供方，验证游戏与用量 | [配置、试玩、成本](acceptance.zh-CN.md) |
 | 在本机直接试玩此次 Astra 生成的《回声闸门》 | [打开独立试玩入口](http://127.0.0.1:43121/)（先启动 [showcase 服务](compose.zh-CN.md#单独试玩已验收的回声闸门)） |
 | 从新工程发起真实生成，追踪同一个会话、导出和有限修复 | [生成工作流](generation.zh-CN.md) |
