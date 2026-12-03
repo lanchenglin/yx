@@ -15,6 +15,25 @@ their code, documentation, and tests.
 - Windows runs Creator 3.8.8; WSL owns source, rule tests and browser testing.
   Do not stop unrelated previews, alter production Docker volumes, copy credentials,
   reuse another game's AppID or publish without explicit authorization.
+- New games include Douyin readiness by default unless the user explicitly scopes
+  them to Web only: local storage (including empty-key behavior), safe areas and
+  menu capsule, touch cancellation, audio, hide/show pause, and capability-gated
+  optional sidebar access. Run offline adapter tests and real Web touch tests.
+- The user has durably designated the AppID in
+  [config/douyin-local-test.json](config/douyin-local-test.json) for local Creator
+  ByteDance builds, static package validation and the official local simulator.
+  Use this shared test identity for new games without borrowing a production ID.
+  The user explicitly authorized committing this identifier (not AppSecret,
+  cookies, login state or credentials). Read the file; do not duplicate the ID
+  in code. This manifest is documentation/configuration, not enforced tooling.
+- Keep each local test's source copy, generated build configuration and output in
+  separate directories outside Git. Do not alter an older game's files or clear
+  shared test storage to force a pass. Give each game's saves a unique namespace;
+  re-anchor simulator actions to the actual project path, window and session.
+  Release candidates must use that game's separately assigned production AppID.
+  Missing IDE permissions or runtime failures remain pending/blocked, not passed.
+- Remote preview, upload, review and publication are never automatic. They need
+  separate authorization even after a local simulator test passes.
 - The upstream `dev`/release policy below applies only when contributing upstream,
   not to game branches in this fork. Commit and push are separate permissions.
 
