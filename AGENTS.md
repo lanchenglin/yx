@@ -32,6 +32,13 @@ their code, documentation, and tests.
   re-anchor simulator actions to the actual project path, window and session.
   Release candidates must use that game's separately assigned production AppID.
   Missing IDE permissions or runtime failures remain pending/blocked, not passed.
+- Before native simulator actions, follow the [local IDE evidence and recovery
+  procedure](docs/yx/douyin-tools-windows.zh-CN.md#四官方本地模拟器窗口隔离与证据链).
+  Coordinate shared IDE use; stop on project/session mismatch. Capture timeouts
+  may be visibility-related, and missing `globalThis.cc` alone does not prove
+  an engine failure. Reopening/refreshing invalidates prior state evidence.
+  Keep basic-smoke, full-mode and phone acceptance separate; per-game receipts
+  and screenshots belong only on the game's feature branch.
 - Remote preview, upload, review and publication are never automatic. They need
   separate authorization even after a local simulator test passes.
 - The upstream `dev`/release policy below applies only when contributing upstream,

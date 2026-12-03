@@ -80,6 +80,63 @@ $exe = Join-Path $dest '抖音开发者工具.exe'
 - **远程预览：**官方明确 `tmg preview` 会**先传包到平台**再生成手机预览二维码。它不是纯本机检查，也不是登录码。每次以明确授权的 AppID、候选包和用途为准。
 - **上传版本、提审、发布**是后续不同动作；本页未执行。见[发布流程和角色分工](douyin-release.zh-CN.md)。
 
+## 四、官方本地模拟器：窗口隔离与证据链
+
+以下是 Windows IDE 4.5.7 本地测试中实际遇到问题后整理的通用流程；不是新游戏自动验收通过的证明。继续使用[专用测试 ID](../../config/douyin-local-test.json)，不调用远程预览、上传、提审或发布。`douyinide` 与早期 `tmg` 是不同命令入口，先检查已安装版本的帮助，不猜参数。
+
+### 先固定项目，再操作窗口
+
+1. **先协调占用。** 多个游戏/会话可能同时使用同一个官方 IDE 和测试身份。测试前查看窗口列表；发现其他人在操作模拟器、路径或运行时不一致，先停本次输入并协调，不关闭别人的窗口、重启整个 IDE 或清共享缓存。
+2. `check-ide-status` 只核对在线/登录是否有效，不打印账号信息。`get-project-windows-info` 按规范化后的完整项目路径匹配，不凭窗口焦点或相同 AppID 猜项目。此版本返回路径在 `codeWindows[].project.uri.fsPath`，窗口号为 `id`。
+3. 没有匹配窗口时才用 `open-project-window --path <含 project.config.json 的目录> --type microgame` 导入。返回 `ok:true` 后重新查询真实窗口号；**不要硬编码上次的窗口号或会话 ID**。
+4. 后续截图、探针、点击和本地编译始终传同一窗口号。若探针会话与窗口元数据不符，停止点击；不要把其他窗口的正常画面或失败记给本项目。
+
+在 Windows PowerShell 中（项目路径与窗口号替换为本次查询结果；命令在 WSL 调用 PowerShell 时先切到 Windows 可信目录）：
+
+```powershell
+Set-Location $env:SystemRoot
+$cli = (Get-Command douyinide.cmd -ErrorAction Stop).Source
+# 先在本机核对状态与路径，不把原始返回整份公开。
+& $cli check-ide-status -c ClaudeCode
+& $cli get-project-windows-info -c ClaudeCode
+# 无匹配窗口才导入，之后再次查询窗口号。
+& $cli open-project-window -c ClaudeCode --path 'D:\YXBuilds\MyGame-local\build\bytedance-mini-game' --type microgame
+```
+
+`-c` 使用当前客户端产品名，同一任务保持不变；授权弹窗被拒绝后停止，不能改名绕过。
+
+### 截图超时与引擎探针的两个边界
+
+- **截图超时不必然是游戏卡死。** 曾观察到模拟器 `document.hidden === true` 时截图连续超时，而存储探针仍能响应。先用只读表达式确认可见状态，再由操作者恢复窗口；必要时通过官方 `open-project-window` 重新打开**同一项目**。这可能重新启动游戏，不能假定旧状态还在。
+- 恢复后重新确认路径/窗口，等实际游戏首帧出现，再取新的截图和状态基线。白屏、加载动画、Cocos 启动画面都不算游戏首帧。不要无限重试截图，也不要写 `document.hidden`、切换运行时或禁用平台检查来伪装恢复。
+- **`globalThis.cc` 为 undefined 不等于游戏未加载。** 官方 QA 表达式可能运行在外层 Webview，而 Cocos 在内部运行上下文。若画面已正常且有场景加载日志，优先读取项目明确提供的只读状态；取不到时，可结合**当前游戏自己的存档键**、相关 console 增量与截图验证可观察结果。不得遍历所有游戏存储，或调用内部加分/通关/写存档函数。
+- 存档只能证明已持久化的字段，不能独自证明飞行、暂停或实时计分正确。证据不覆盖的行为就记未测/未确认，不用一份旧存档代替实时状态。
+
+可见性诊断示例（先将查询并核对过的真实窗口号赋给 `$windowId`，不使用固定示例号）：
+
+```powershell
+if ($null -eq $windowId) { throw '先查询并核对目标项目的窗口号' }
+$probe = 'JSON.stringify({hidden:document.hidden,cc:typeof globalThis.cc,tt:typeof tt})'
+& $cli miniapp-execute-js -c ClaudeCode --window-id $windowId --js $probe
+& $cli miniapp-image-screenshot -c ClaudeCode --window-id $windowId
+```
+
+只记录白名单结果，**不要输出完整 `location.href`、启动参数、账号资料或原始全局对象**：其中可能带身份和会话字段。出现 CLI 超时或窗口重建时重新定位，不把命令返回 0 当作业务成功。
+
+### 每次点击都要有前后证据
+
+1. 保存操作前截图及 `imageSize`、`layoutViewport`、`screenshotScale`，读同项目状态基线。小游戏不用小程序的 Page/selector/`backendId` 流程。
+2. 按 `cssX = imageX / screenshotScale.x`、`cssY = imageY / screenshotScale.y` 换算截图上的按钮坐标，使用 `miniapp-tap --x ... --y ...`。不要把 Web 390×844 中的旧按钮坐标直接用于原生安全区缩放后的画面。
+3. action 后**立即截图**，再读同类探针或日志增量。记录操作和结果，检查截图可见内容。短暂过场或截图未及时更新时再确认稳定帧；不把单次旧截图当最新状态。
+4. 暂停可对照间隔截图与状态，重开要核对箱数/分数等重置，`simulator-refresh` 后等真实首页再核对持久化。刷新、重新打开、重新编译都会使旧画面基线失效。
+5. 共享测试 ID 下不清全局缓存、不删除其他游戏存档；使用每款游戏独立命名的存储键。测试完成可将自己的游戏暂停，不退出整个 IDE。
+
+### 报告范围，不夸大通过
+
+- 分开记录：**构建 / 静态包 / 模拟器基础流程 / 模拟器全模式 / 手机真机**。基础流程一般应覆盖首帧、真实输入、一个完整结算、重开与重载存档；是否测过成功/失败、不同班型、连续关卡、侧边栏往返和听感都单列。
+- 可见安全区只证明本次模拟设备，不覆盖其他刘海屏或真机。侧边栏按钮可见不等于跳转和回访通过。
+- 保存首次失败与后续恢复原因，不覆盖旧失败回执。console 的历史警告也保留；后一次读取为空不能倒推此前没有警告。每款游戏的截图、回执只提交到游戏分支，main 只保留本节通用流程。
+
 ## 卸载与排障
 
 - 只移除 CLI：在 Windows 运行 `npm.cmd uninstall -g tt-minigame-ide-cli`，再用 `Get-Command tmg.cmd -ErrorAction SilentlyContinue` 核对。不要同时删除 npm 全局目录、Node、游戏工程或 WSL 工作台。
