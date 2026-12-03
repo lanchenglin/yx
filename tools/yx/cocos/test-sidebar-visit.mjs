@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
 
-// Only replace Creator's build-time constant. Both imports run the real game asset.
+// Only replace Creator's build-time constant. Both imports run the shared adapter.
 registerHooks({
   resolve(name, context, next) {
     if (name !== "cc/env") return next(name, context);
@@ -13,7 +13,7 @@ registerHooks({
     };
   },
 });
-const asset = "../../../games/echo-gates-cocos/assets/SidebarVisit.ts";
+const asset = process.env.YX_SIDEBAR_ASSET || "./adapters/SidebarVisit.ts";
 const { createSidebarVisit: create } = await import(`${asset}?target=tt`);
 const { createSidebarVisit: web } = await import(`${asset}?target=web`);
 

@@ -4,7 +4,21 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, verification, formatting, and
 the contribution workflow. [docs/README.md](docs/README.md) maps modules to
 their code, documentation, and tests.
 
-## Git
+## YX game-development baseline (this fork)
+
+- Read [new-game-workflow](docs/yx/new-game-workflow.zh-CN.md) before creating a game.
+- In this private fork, `main` is the reusable tooling baseline. Start each new game
+  from local `main` on its own `feat/<slug>` worktree. Do not merge a whole game's
+  source, exported build or per-game evidence into `main`.
+- Keep generic adapters, platform fixtures and intentional offline templates;
+  these are workbench dependencies, not individual generated games.
+- Windows runs Creator 3.8.8; WSL owns source, rule tests and browser testing.
+  Do not stop unrelated previews, alter production Docker volumes, copy credentials,
+  reuse another game's AppID or publish without explicit authorization.
+- The upstream `dev`/release policy below applies only when contributing upstream,
+  not to game branches in this fork. Commit and push are separate permissions.
+
+## Git (upstream contributions)
 
 - Keep PRs focused on one feature, bug fix, documentation change, chore, or refactor.
 - Start contribution branches from `dev` and target ordinary PRs at `dev`.

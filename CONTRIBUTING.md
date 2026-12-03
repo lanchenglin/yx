@@ -1,5 +1,10 @@
 # Contributing to OhMyGame
 
+> **YX fork:** local game development starts from `main` on a separate feature
+> worktree. Keep individual games off the baseline. Follow
+> [the new-game runbook](docs/yx/new-game-workflow.zh-CN.md); the upstream `dev`
+> policy below applies to upstream contribution PRs, not this fork's game branches.
+
 OhMyGame is in beta. Bug reports, documentation improvements, small fixes,
 plugins, and feedback from making real games are welcome.
 

@@ -56,6 +56,6 @@ Docker Engine 29.1.3、Compose 2.40.3：实际运行 `config`、`build`、`up --
 
 在另一独立实例上，用带 sandbox 的 Chrome 155.0.8059.39 和全新浏览器配置实际打开欢迎页，跳过模型连接，点击 Web Game → Blank project，观察到创建请求 201 并进入带有 New conversation、Game 和 Canvas 的项目编辑页。空工程无封面，封面 GET 为 404。没有调用模型，也没有把预览空态算作可玩的游戏。
 
-## 单独试玩已验收的《回声闸门》
+## 独立游戏试玩
 
-可选 `showcase` profile 只展示仓内固化的 Astra 生成结果（不是每个工程的动态预览）。从仓库根运行 `docker compose --profile showcase up -d --no-deps --wait echo-gates`，打开 `http://127.0.0.1:43121/`；可通过 `YX_SHOWCASE_PORT` 更换端口。该服务在单独的 Docker 网络，只读挂入一个已审核的 HTML 和固定静态服务脚本，没有工作台凭据、项目卷、网关路由或其他游戏文件。只处理该页的 GET/HEAD，不接受上传或 API。停止试玩用 `docker compose --profile showcase stop echo-gates`，不会停编辑器。
+main 不再携带某款游戏的可玩导出或 showcase service。将新游戏的构建产物放在独立回环端口，步骤见[新游戏开发手册](new-game-workflow.zh-CN.md)。已有旧试玩服务属于旧游戏分支，不需要为整理 main 停止它们。

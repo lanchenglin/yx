@@ -16,4 +16,4 @@ python3 -IB tools/yx/ops/test_report.py -v
 
 可选 `device-check.json` 放在 run.json 旁边，仅接受以下键：`source: "operator-device-review"`、`runSha256`（run.json 原始文件）、`webSha256`（该任务最终 Web 构建）、`devicePackageSha256`（与该工程对应且不同于 Web ZIP 的原生包/确定性包清单摘要）、`result: "pass" | "fail"`。由具备设备及构建材料的操作者独立确认二者来源后填写，保留原始实机记录；报表校验字段绑定，不能代为鉴定或伪造审查凭证。未测试请不要创建文件。
 
-本轮两个 Astra 验收工程的[只含聚合值的实测报表](evidence/echo-gates-astra/ops.json)：导出 2/2、首次静态可玩 2/2；2 项均无已核对货币费用、均未真机测试。两份项目都是同一个需求，不能解释为所有游戏成功率为 100%。
+本轮两个 Astra 验收工程的[只含聚合值的实测报表（历史分支）](game-archives.zh-CN.md)：导出 2/2、首次静态可玩 2/2；2 项均无已核对货币费用、均未真机测试。两份项目都是同一个需求，不能解释为所有游戏成功率为 100%。
