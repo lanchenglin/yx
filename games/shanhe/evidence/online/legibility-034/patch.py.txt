@@ -1,0 +1,95 @@
+"""Legibility pass: no text is shrunk by its box, the home card explains a blocked
+upgrade once at full size, and the smallest labels grow where their boxes have room.
+
+Applies exact, single-match replacements to a copy of ShanheGame.ts given on the command
+line. Any anchor that is missing or ambiguous stops here.
+"""
+import sys
+from pathlib import Path
+
+target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path('/tmp/shanhe-legibility-034/stage/game/assets/ShanheGame.ts')
+text = target.read_text(encoding='utf-8')
+edits = []
+
+
+def replace(old, new):
+    edits.append((old, new))
+
+
+def replace_line(start, new):
+    """Replace (or drop, when new is empty) the one line that starts with the given text."""
+    lines = text.split('\n')
+    found = [index for index, line in enumerate(lines) if line.startswith(start)]
+    assert len(found) == 1, (start, len(found))
+    line = lines[found[0]]
+    replace(line + '\n' if not new else line, new + ('' if not new else ''))
+
+
+# 1. A box a little shorter than a natural line must not make the engine shrink the font.
+replace("  private text(str: string, x: number, y: number, size = 24,",
+        "  // The engine shrinks a label whose lines do not fit its box. Boxes in these screens are\n"
+        "  // often a few pixels shorter than a natural line, so one line takes the box height and a\n"
+        "  // taller box is divided into whole lines; only text that needs more lines than the box\n"
+        "  // holds is still shrunk.\n"
+        "  private lineHeight(size: number, h: number) {\n"
+        "    const natural = Math.ceil(size * 1.4);\n"
+        "    let lines = Math.max(1, Math.round(h / natural));\n"
+        "    while (lines > 1 && h / lines < size * 1.15) lines--; // two lines never crowd the glyphs\n"
+        "    return Math.min(natural, Math.floor(h / lines));\n"
+        "  }\n"
+        "  private text(str: string, x: number, y: number, size = 24,")
+replace("l.lineHeight = Math.ceil(size * 1.4);", "l.lineHeight = this.lineHeight(size, h);")
+
+# 2. The home card says why the upgrade is grey once, below the button, at full size.
+replace_line("    const warning = budgetWarning(this.state, buildingCost(this.state, b.id));",
+             "    const cost = buildingCost(this.state, b.id), reason = buildReason(this.state, b.id), budget = budgetWarning(this.state, cost);\n"
+             "    // The shortage message repeats its checkpoint hint after every resource; the card says it once.\n"
+             "    const hint = '未占领储备不计入，可回退检查点', parts = budget.replace(/。$/, '').split('；');\n"
+             "    const shortage = budget ? [...new Set(parts.filter(part => part !== hint)), ...(parts.includes(hint) ? [hint] : [])].join('；') + '。' : '';\n"
+             "    const work = this.state.construction, done = this.state.won || level >= b.maxLevel, verb = level ? '升级' : '修建';\n"
+             "    // Why the button is grey is said once, below it, where four lines fit at full size: the\n"
+             "    // shortage and any other blocking reason before it. Work in progress is named beside the title.\n"
+             "    const note = work ? shortage || `施工期间不开新工程 · 竣工后可${verb}${b.name}`\n"
+             "      : done ? reason : [reason === budget ? '' : reason, shortage].join('') || '工匠待命 · 资源充足，可开工';\n"
+             "    this.rect(24, 932, 732, 380, C.paper, 16);")
+replace_line("    this.text(`${b.name}  Lv.${level}`, 48, 946, 31, C.ink, 680, 'left', 44, true);",
+             "    this.text(`${b.name}  Lv.${level}`, 48, 944, 31, C.ink, 300, 'left', 40, true);\n"
+             "    if (work) this.text(`施工中：${BUILDINGS.find(item => item.id === work.id)?.name} · 剩余 ${work.remaining} 日`, 352, 944, 22, C.muted, 376, 'right', 40);")
+replace_line("    this.text(b.description, 48, 992, 22, C.muted, 680, 'left', 36);",
+             "    this.text(b.description, 48, 986, 22, C.muted, 680, 'left', 34);")
+replace_line("    this.text(level >= b.maxLevel ? '已达当前最高等级' : this.costs(buildingCost(this.state, b.id)), 48, 1032,",
+             "    this.text(level >= b.maxLevel ? '已达当前最高等级' : this.costs(cost), 48, 1024, 23, C.ink, 680, 'left', 32);")
+replace_line("    this.rect(24, 932, 732, warning ? 380 : 318, C.paper, 16);", "")
+replace_line("    const reason = buildReason(this.state, b.id);", "")
+replace_line("    this.text(this.state.construction ? `施工中：",
+             "    this.button('build', level ? `升级${b.name}` : `修建${b.name}`, 48, 1062, 684, 120, () => this.doAction(() => build(this.state, b.id), true, { type: 'campaign', action: 'build', id: b.id }), 'primary', !reason && !this.paused && !this.state.won, 30);\n"
+             "    this.text(note, 48, 1190, 22, shortage && !done ? C.red : C.muted, 684, 'left', 114);")
+replace_line("    this.button('build', level ? `升级${b.name}` : `修建${b.name}`, 48, 1118, 684, 120,", "")
+replace_line("    if (warning) this.text(warning, 48, 1256, 20, C.red, 684, 'left', 56);", "")
+
+# 3. The smallest labels grow where their boxes have room.
+replace("this.text(this.saveMode(), 110, 122, 20, '#c5d2bd', 640, 'left', 28);", "this.text(this.saveMode(), 110, 122, 21, '#c5d2bd', 640, 'left', 28);")
+replace("x + 5, 256, 18, C.muted, 130, 'center', 25);", "x + 5, 255, 20, C.muted, 130, 'center', 26);")
+replace("x - 64, y + 37, 19, C.ink, 128, 'center', 29);", "x - 64, y + 36, 21, C.ink, 130, 'center', 30);")
+replace("this.text('点选建筑 · 安排建设', 46, 420, 19, C.deep, 300);", "this.text('点选建筑 · 安排建设', 46, 418, 21, C.deep, 300, 'left', 30);")
+replace("46, 1058, 21, C.muted, 688, 'left', 36);", "46, 1057, 22, C.muted, 688, 'left', 34);")
+replace("this.text(REGIONS[this.region].description, 44, 552, 18, C.deep, 262, 'left', 84);", "this.text(REGIONS[this.region].description, 44, 550, 20, C.deep, 266, 'left', 86);")
+replace("x - 70, y + 53, 17, C.muted, 140, 'center', 24);", "x - 70, y + 52, 19, C.muted, 144, 'center', 26);")
+replace("42, 914, 18, C.ink, 700, 'center', 27);", "42, 912, 20, C.ink, 708, 'center', 28);")
+replace("36, 534, 20, C.muted, 710, 'left', 34);", "36, 533, 22, C.muted, 710, 'left', 34);")
+replace("this.text(unit.description, x + 20, y + 102, 20, C.muted, 318, 'left', 58);", "this.text(unit.description, x + 20, y + 100, 22, C.muted, 318, 'left', 62);")
+replace("x + 20, y + 164, 18, C.muted, 318, 'left', 52);", "x + 20, y + 164, 20, C.muted, 318, 'left', 54);")
+replace("this.text(RESOURCE_NAMES[key], x + 37, 722, 20, C.muted, 95);", "this.text(RESOURCE_NAMES[key], x + 37, 721, 22, C.muted, 95, 'left', 30);")
+replace("上限为调试参数，非正式匹配标准`, 44, 598, 18, '#c5d2bd', 690, 'left', 30);", "上限为调试参数，非正式匹配标准`, 42, 598, 19, '#c5d2bd', 700, 'left', 30);")
+replace("this.text(`拥有 ${owned}`, x + 12, y + 88, 17, C.muted, 102, 'left', 26);", "this.text(`拥有 ${owned}`, x + 12, y + 87, 20, C.muted, 104, 'left', 28);")
+replace("412, 1034, 20, C.muted, 330, 'left', 96);", "412, 1032, 22, C.muted, 332, 'left', 100);")
+replace("40, 1030, 20, C.muted, 700, 'left', 104);", "40, 1028, 22, C.muted, 704, 'left', 108);")
+replace("508, 1300, 19, C.muted, 248, 'center', 104);", "506, 1298, 20, C.muted, 252, 'center', 104);")
+replace("80, y + 996, 20, C.muted, 620, 'left', 100);", "80, y + 994, 22, C.muted, 620, 'left', 104);")
+
+for old, new in edits:
+    count = text.count(old)
+    assert count == 1, (count, old[:100])
+    text = text.replace(old, new)
+target.write_text(text, encoding='utf-8')
+print(f'{len(edits)} edits applied to {target}')

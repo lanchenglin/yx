@@ -1,0 +1,277 @@
+"""Apply the 031 campaign touch-target layout to a copy of the game script."""
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+s = path.read_text(encoding='utf-8')
+
+def method(start, end):
+    a = s.index(start); b = s.index(end, a)
+    return a, b
+
+def replace_method(start, end, new):
+    global s
+    a, b = method(start, end)
+    s = s[:a] + new + s[b:]
+
+def edit(start, end, pairs):
+    global s
+    a, b = method(start, end)
+    body = s[a:b]
+    for old, new in pairs:
+        assert body.count(old) == 1, (start.strip(), old[:70], body.count(old))
+        body = body.replace(old, new)
+    s = s[:a] + body + s[b:]
+
+# ---- header: the save mode moves here from the footer line
+edit('  private header() {', '  private resourceIcon(', [
+    ("    this.text('有限物资 · 四十二城起家', 110, 91, 21, '#c5d2bd', 380);\n",
+     "    this.text('有限物资 · 四十二城起家', 110, 88, 21, '#c5d2bd', 380, 'left', 28);\n"
+     "    this.text(this.saveMode(), 110, 122, 17, '#c5d2bd', 640, 'left', 28);\n"),
+])
+edit('  private section(', '  private objective()', [
+    ("private section(title: string, subtitle: string) { this.text(title, 30, 306, 34, C.ink, 390, 'left', 48, true); this.text(subtitle, 30, 358, 22, C.muted, 720); }",
+     "private section(title: string, subtitle: string, width = 720) { this.text(title, 30, 306, 34, C.ink, 390, 'left', 48, true); this.text(subtitle, 30, 358, 22, C.muted, width); }\n"
+     "  private saveMode() {\n"
+     "    if (this.saveError) return '存档异常 · 详见页面下方提示';\n"
+     "    return this.online ? '本机服务器模式 · 公共战场不随菜单/后台暂停' : '本地模式 · 档案未经服务器认证';\n"
+     "  }"),
+])
+
+# ---- home: large help and upgrade targets; the ledger moves to the footer
+replace_method('  private home() {', '  private village() {', '''  private home() {
+    this.section('青禾村', `议事厅 ${this.state.buildings.hall} 级  /  ${['初聚烟火', '村落渐兴', '商旅云集', '城郭初成', '一方重镇', '王业之基', '山河都府'][Math.min(6, this.state.buildings.hall - 1)]}`, 590);
+    this.button('help', '玩法', 632, 290, 124, 120, () => { this.modal = 'help'; this.render(); }, 'plain');
+    this.village();
+    this.text(this.objective(), 32, 854, 23, C.green, 716, 'left', 50, true);
+    const b = BUILDINGS.find(item => item.id === this.selected)!;
+    const level = this.state.buildings[b.id];
+    const warning = budgetWarning(this.state, buildingCost(this.state, b.id));
+    this.rect(24, 918, 732, warning ? 358 : 318, C.paper, 16);
+    this.text(`${b.name}  Lv.${level}`, 48, 932, 31, C.ink, 680, 'left', 44, true);
+    this.text(b.description, 48, 978, 22, C.muted, 680, 'left', 36);
+    this.text(level >= b.maxLevel ? '已达当前最高等级' : this.costs(buildingCost(this.state, b.id)), 48, 1018, 23, C.ink, 680, 'left', 40);
+    const reason = buildReason(this.state, b.id);
+    this.text(this.state.construction ? `施工中：${BUILDINGS.find(item => item.id === this.state.construction!.id)?.name} · 剩余 ${this.state.construction.remaining} 日` : `工匠待命 · ${reason || '资源充足，可开工'}`, 48, 1060, 21, C.muted, 680, 'left', 38);
+    this.button('build', level ? `升级${b.name}` : `修建${b.name}`, 48, 1104, 684, 120, () => this.doAction(() => build(this.state, b.id), true, { type: 'campaign', action: 'build', id: b.id }), 'primary', !reason && !this.paused && !this.state.won, 30);
+    if (warning) this.text(warning, 48, 1230, 20, C.red, 684, 'left', 40);
+  }
+''')
+# the village scene ends higher so the building card fits above the feedback band
+edit('  private village() {', '  private tree(', [
+    ("this.rect(24, 410, 732, 492, '#dce2c8', 20);", "this.rect(24, 410, 732, 430, '#dce2c8', 20);"),
+    ("[700, 804], [741, 901]], C.river, 32);", "[700, 804], [741, 839]], C.river, 32);"),
+    ("[697, 804], [738, 901]], '#b6d4c9', 3);", "[697, 804], [738, 839]], '#b6d4c9', 3);"),
+    ("this.line([[70, 871], [130, 810], [330, 810], [540, 730], [500, 590], [330, 520]], '#ded0ad', 30);", "this.line([[70, 834], [130, 790], [330, 790], [540, 730], [500, 590], [330, 520]], '#ded0ad', 30);"),
+    ("y = i < 9 ? 456 + i % 3 * 14 : 858 + i % 3 * 8;", "y = i < 9 ? 456 + i % 3 * 14 : 798 + i % 3 * 7;"),
+    ("this.flag(645, 853, true);", "this.flag(645, 834, true);"),
+    ("[[259, 591], [445, 725], [367, 810]]", "[[259, 591], [445, 725], [367, 782]]"),
+])
+
+# ---- world: one row of regions, a shorter map, and a card with large tactic and attack targets
+replace_method('  private world() {', '  private regionMap() {', '''  private world() {
+    this.section('天下舆图', '沿路拓土，因地制宜。每一座城，都是新的根基。');
+    REGIONS.forEach((r, i) => {
+      const x = 24 + i * 123;
+      const count = SITES.filter(s => s.region === i && this.state.owned[s.id] !== undefined).length;
+      this.button(`region:${i}`, `${r.name}\\n${count}/7`, x, 410, 117, 120, () => { this.region = i; this.siteId = SITES.find(s => s.region === i)!.id; this.render(); }, this.region === i ? 'primary' : 'secondary', true, 21);
+    });
+    this.regionMap();
+    const site = SITES.find(s => s.id === this.siteId)!;
+    const own = this.state.owned[site.id] !== undefined;
+    this.rect(24, 954, 732, 358, C.paper, 16);
+    this.text(`${site.name} · ${KIND_NAMES[site.kind]}`, 46, 968, 28, C.ink, 250, 'left', 42, true);
+    if (own) {
+      this.text(`已归附  /  治安 ${this.state.owned[site.id]}%`, 306, 972, 23, C.green, 428, 'left', 36);
+      this.text(site.description, 46, 1014, 22, C.muted, 688, 'left', 40);
+      this.text(`领地储量有限 · 安抚提高开采效率，需 ${f(pacifyCost(this.state, site.id))} 银`, 46, 1058, 21, C.muted, 688, 'left', 36);
+      this.button('pacify', '安抚百姓 · 提升治安', 46, 1176, 688, 120, () => this.doAction(() => pacify(this.state, site.id), true, { type: 'campaign', action: 'pacify', id: site.id }), 'primary', this.state.owned[site.id] < 100 && !this.state.won, 30);
+    } else {
+      const est = forecast(this.state, site.id, this.tactic);
+      this.text(`我军 ${f(est.attack)}  /  守军 ${f(est.defense)}  /  军粮 ${f(est.food)}`, 306, 972, 20, C.ink, 428, 'left', 36);
+      TACTICS.forEach((t, i) => this.button(`tactic:${t.id}`, t.name, 46 + i * 234, 1014, 220, 120, () => { this.tactic = t.id; this.render(); }, this.tactic === t.id ? 'primary' : 'secondary', true, 26));
+      const reason = attackReason(this.state, site.id, this.tactic);
+      const risk = est.ratio >= 1.3 ? '优势明显' : est.ratio >= 1 ? '可胜，仍有伤亡' : '兵力不足，可能战败';
+      this.text(reason || `${risk} · ${site.description}`, 46, 1138, 20, C.muted, 688, 'left', 32);
+      this.button('attack', '出兵征讨', 46, 1176, 688, 120, () => { this.busy = { siteId: site.id, tactic: this.tactic, elapsed: 0 }; this.clock = 0; this.render(); }, 'danger', !reason && !this.state.won, 32);
+    }
+  }
+''')
+edit('  private regionMap() {', '  private castle(', [
+    ("const x0 = 24, y0 = 576, width = 732, height = 452;", "const x0 = 24, y0 = 542, width = 732, height = 366;"),
+    ("this.poly([[x - 55, 755], [x + 5, 616 + i % 2 * 22], [x + 78, 755]], '#c0cbb1');", "this.poly([[x - 55, 668], [x + 5, 552 + i % 2 * 16], [x + 78, 668]], '#c0cbb1');"),
+    ("this.poly([[x + 5, 616 + i % 2 * 22], [x + 32, 755], [x + 78, 755]], '#aaba9c');", "this.poly([[x + 5, 552 + i % 2 * 16], [x + 32, 668], [x + 78, 668]], '#aaba9c');"),
+    ("this.line([[48, 783], [150, 797], [285, 749], [410, 790], [535, 883], [718, 894], [756, 933]], C.river, 22);", "this.line([[48, 700], [150, 714], [285, 692], [410, 726], [535, 800], [718, 810], [756, 838]], C.river, 22);"),
+    ("this.line([[48, 781], [150, 795], [285, 747], [410, 788], [535, 881], [718, 892]], '#c2d9c6', 3);", "this.line([[48, 698], [150, 712], [285, 690], [410, 724], [535, 798], [718, 808]], '#c2d9c6', 3);"),
+    ("this.tree(50 + i * 139 % 676, 634 + i * 63 % 363, 0.6);", "this.tree(50 + i * 139 % 676, 586 + i * 63 % 296, 0.6);"),
+    ("const xy = (s: typeof sites[number]) => [80 + s.x * 620, 657 + s.y * 283];", "const xy = (s: typeof sites[number]) => [80 + s.x * 620, s.y > 0.7 ? 824 : s.y > 0.3 ? 716 : 606];"),
+    ("this.text(REGIONS[this.region].description, 44, 590, 20, C.deep, 660, 'left', 40);", "this.text(REGIONS[this.region].description, 44, 552, 18, C.deep, 262, 'left', 84);"),
+    ("this.text('✓ 已归附     旗帜：敌军据点     浅色道路：进军路线', 42, 996, 18, C.ink, 700, 'center', 27);", "this.text('✓ 已归附     旗帜：敌军据点     浅色道路：进军路线', 42, 914, 18, C.ink, 700, 'center', 27);"),
+])
+
+# ---- army: four cards in two columns, each with a large recruit target
+replace_method('  private army() {', '  private soldier(', '''  private army() {
+    this.section('整军经武', '乡勇守土，弓骑破阵，器械攻城。先备粮，再出征。');
+    this.rect(24, 412, 732, 114, C.deep, 16);
+    this.text('在营兵力', 48, 429, 22, '#c5d2bd', 230);
+    this.text(`${armySize(this.state)} / ${armyCapacity(this.state)}`, 48, 462, 33, C.paper, 260, 'left', 48, true);
+    this.text('基础战力', 440, 429, 22, '#c5d2bd', 250);
+    this.text(f(power(this.state)), 440, 462, 33, C.paper, 250, 'left', 48, true);
+    this.text('驻军不按日扣粮；招募与出征消耗有限物资，先留好行军粮。', 36, 534, 20, C.muted, 710, 'left', 34);
+    UNITS.forEach((unit, i) => {
+      const x = 24 + i % 2 * 374, y = 580 + Math.floor(i / 2) * 368;
+      this.rect(x, y, 358, 356, C.paper, 14);
+      this.soldier(x + 44, y + 56, i);
+      this.text(`${unit.name}  ${this.state.army[unit.id]}`, x + 92, y + 16, 28, C.ink, 246, 'left', 40, true);
+      this.text(unit.description, x + 20, y + 102, 20, C.muted, 318, 'left', 58);
+      this.text(`每队5名：${this.costs(Object.fromEntries(RESOURCE_KEYS.map(k => [k, (unit.cost[k] || 0) * 5])))}`, x + 20, y + 164, 18, C.muted, 318, 'left', 52);
+      const reason = recruitReason(this.state, unit.id, 5);
+      this.button(`recruit:${unit.id}`, reason ? `招募 +5\\n${reason}` : '招募 +5', x + 20, y + 222, 318, 120, () => this.doAction(() => recruit(this.state, unit.id, 5), true, { type: 'campaign', action: 'recruit', id: unit.id, count: 5 }), 'primary', !reason, reason ? 20 : 30);
+    });
+  }
+''')
+
+# ---- chronicle: six region cards and three large bottom actions
+replace_method('  private chronicle() {', '  private footer() {', '''  private chronicle() {
+    this.section('山河纪事', '兴一方水土，记一路征程。');
+    this.rect(24, 412, 732, 84, C.paper, 14);
+    this.text(this.objective(), 46, 418, 24, C.green, 688, 'left', 38, true);
+    this.text(`仓储上限 ${f(capacity(this.state))} / 每种资源    战役 ${this.state.battles} 场`, 46, 456, 21, C.muted, 688, 'left', 32);
+    this.button('chronicle:regions', '六州发展', 24, 508, 356, 120, () => { this.chroniclePage = 'regions'; this.render(); }, this.chroniclePage === 'regions' ? 'primary' : 'secondary', true, 28);
+    this.button('chronicle:logs', '征程记录', 400, 508, 356, 120, () => { this.chroniclePage = 'logs'; this.render(); }, this.chroniclePage === 'logs' ? 'primary' : 'secondary', true, 28);
+    if (this.chroniclePage === 'regions') {
+      REGIONS.forEach((region, i) => {
+        const x = 24 + i % 2 * 374, y = 640 + Math.floor(i / 2) * 180;
+        const owned = SITES.filter(s => s.region === i && this.state.owned[s.id] !== undefined).length;
+        const policy = this.state.policies[String(i)];
+        const open = !policyReason(this.state, i, 'civil');
+        this.button(`policy:${i}`, `${region.name}  ${owned}/7\\n${policy ? `${policy === 'civil' ? '民生优先' : '军备优先'} · 本次路线已定` : open ? '州城已定 · 请选择发展方向' : '夺取州城后选择发展方向'}`,
+          x, y, 358, 168, () => { this.region = i; this.policyChoice = policy || 'civil'; this.modal = 'policy'; this.render(); }, open ? 'primary' : 'secondary', true, 22);
+      });
+    } else {
+      const logs = this.state.logs.slice(-8).reverse();
+      logs.forEach((log, i) => {
+        const y = 648 + i * 82; this.circle(44, y + 24, 4, C.gold);
+        if (i < logs.length - 1) this.line([[44, y + 31], [44, y + 101]], C.line);
+        this.text(log, 66, y, 24, C.ink, 665, 'left', 68);
+      });
+    }
+    const checkpoint = checkpointInfo(this.state);
+    this.button('rewind', `回退检查点\\n第${checkpoint.day}日 / ${checkpoint.ownedCount}地`, 24, 1192, 236, 120, () => { this.modal = 'rewind'; this.render(); }, 'secondary', !this.state.won, 22);
+    this.button('instructions', '玩法说明', 272, 1192, 236, 120, () => { this.modal = 'help'; this.render(); }, 'secondary', true, 26);
+    this.button('reset', '重新开局', 520, 1192, 236, 120, () => { this.modal = 'reset'; this.render(); }, 'secondary', true, 26);
+  }
+''')
+
+# ---- footer: a full-height action row (ledger included) and the whole tab strip as a target
+replace_method('  private footer() {', '  private overlay(', '''  private footer() {
+    if (this.online && this.serverView?.room) {
+      this.button('go-battle', '返回共享战场', 24, 1442, 560, 120, () => this.switchTab('network'), 'primary', true, 30);
+      this.button('pause', '菜单', 590, 1442, 166, 120, () => { this.paused = true; this.render(); }, 'secondary', true, 28);
+    } else {
+    // The day advance is separated from the automatic toggle by the harmless pause menu.
+    this.button('next-day', this.state.won ? '起家战役已完成' : '推进一日 →', 24, 1442, 294, 120, () => { this.clock = 0; this.doAction(() => endDay(this.state), false, { type: 'campaign', action: 'day' }); }, 'primary', !this.busy && !this.paused && !this.state.won, 28);
+    this.button('pause', '暂停', 324, 1442, 140, 120, () => { this.paused = true; this.render(); }, 'secondary', true, 24);
+    this.button('auto', this.saveError ? '重试保存' : this.auto ? '自动：开' : '自动：关', 470, 1442, 140, 120, () => {
+      if (this.saveError) { this.persist(); this.render(); return; }
+      this.auto = !this.auto; this.clock = 0; this.render();
+    }, 'secondary', !this.busy && (!this.state.won || !!this.saveError), 22);
+    this.button('ledger', '物资账本', 616, 1442, 140, 120, () => { this.modal = 'ledger'; this.render(); }, 'secondary', true, 24);
+    }
+    this.rect(0, 1570, W, 118, C.paper);
+    const tabs: { id: Tab; name: string; glyph: string }[] = [{ id: 'home', name: '家园', glyph: '舍' }, { id: 'world', name: '天下', glyph: '舆' }, { id: 'army', name: '军备', glyph: '武' }, { id: 'chronicle', name: '纪事', glyph: '录' }, { id: 'archives', name: '档案', glyph: '策' }, { id: 'network', name: '逐鹿', glyph: '战' }];
+    tabs.forEach((t, i) => {
+      const x = 6 + i * 129;
+      if (this.tab === t.id) this.rect(x, 1579, 122, 95, C.mint, 14);
+      this.text(t.glyph, x, 1581, 29, C.ink, 122, 'center', 41, true); this.text(t.name, x, 1625, 22, C.ink, 122, 'center', 37);
+      this.hit(`tab:${t.id}`, x, 1570, 122, 118, () => this.switchTab(t.id));
+    });
+  }
+''')
+
+# ---- dialogs
+replace_method('  private battleOverlay() {', '  private dialog() {', '''  private battleOverlay() {
+    const y = this.overlay('旌旗出征', SITES.find(s => s.id === this.busy!.siteId)!.name, 570);
+    const progress = Math.min(1, this.busy!.elapsed / 1.7);
+    this.line([[100, y + 329], [680, y + 329]], C.sand, 8);
+    for (let i = 0; i < 3; i++) { this.soldier(138 + i * 53 + progress * 90, y + 270, i); this.soldier(642 - i * 53 - progress * 90, y + 270, i, false); }
+    this.text(progress < 0.4 ? '穿过山道，接近敌营……' : progress < 0.8 ? '两军交锋，旌旗相望……' : '战事将定，传令归营……', 72, y + 370, 26, C.ink, 636, 'center', 50);
+    this.button('pause', '暂停战事', 240, y + 432, 300, 120, () => { this.paused = true; this.render(); }, 'secondary', true, 28);
+  }
+''')
+edit('  private dialog() {', "    if (this.modal === 'surrender') {", [
+    ("'日期、施工与单人战役动画已暂停。返回后不补算时间。', 430);", "'日期、施工与单人战役动画已暂停。返回后不补算时间。', 400);"),
+    ("this.button('resume', '继续山河之旅', 80, y + 225, 620, 72, () => { this.paused = false; this.clock = 0; this.render(); }, 'primary');",
+     "this.button('resume', '继续山河之旅', 80, y + 186, 620, 120, () => { this.paused = false; this.clock = 0; this.render(); }, 'primary', true, 30);"),
+    ("'所有已完成行动均已尝试保存至本机', 80, y + 325, 22, C.muted, 620, 'center', 44); return;",
+     "'所有已完成行动均已尝试保存至本机', 80, y + 322, 22, C.muted, 620, 'center', 44); return;"),
+])
+edit('  private dialog() {', "    if (this.modal === 'ledger') {", [
+    ("'替换当前未完成战役，回到青禾村。已安全封存的统一档案与出征配置保留；旧版存档不改。', 560);",
+     "'替换当前未完成战役，回到青禾村。已安全封存的统一档案与出征配置保留；旧版存档不改。', 552);"),
+    ("this.button('cancel', '保留当前征程', 80, y + 304, 620, 66, () => { this.modal = ''; this.render(); });",
+     "this.button('cancel', '保留当前征程', 80, y + 270, 620, 120, () => { this.modal = ''; this.render(); }, 'secondary', true, 28);"),
+    ("this.button('confirm-reset', '确认重新开局', 80, y + 390, 620, 66, () => {", "this.button('confirm-reset', '确认重新开局', 80, y + 402, 620, 120, () => {"),
+    ("      }, 'danger'); return;", "      }, 'danger', true, 28); return;"),
+])
+edit("    if (this.modal === 'rewind') {", "    if (this.modal === 'battle-orders') {", [
+    ("`恢复到第${checkpoint.day}日、已占${checkpoint.ownedCount}处据点的完整状态。`, 620);", "`恢复到第${checkpoint.day}日、已占${checkpoint.ownedCount}处据点的完整状态。`, 668);"),
+    ("this.text('此后建设、军队、库存、矿藏、治安与战报全部撤回。不能保留后续战利品，也不会额外发放资源。', 80, y + 190, 26, C.ink, 620, 'left', 120);",
+     "this.text('此后建设、军队、库存、矿藏、治安与战报全部撤回。不能保留后续战利品，也不会额外发放资源。', 80, y + 186, 26, C.ink, 620, 'left', 110);"),
+    ("this.text(`已回退 ${this.state.rewinds} 次 · 旧版v1存档不受影响`, 80, y + 330, 23, C.muted, 620, 'left', 50);",
+     "this.text(`已回退 ${this.state.rewinds} 次 · 旧版v1存档不受影响`, 80, y + 306, 23, C.muted, 620, 'left', 44);"),
+    ("this.button('cancel-rewind', '继续当前征程', 80, y + 420, 620, 64, () => { this.modal = ''; this.render(); });",
+     "this.button('cancel-rewind', '继续当前征程', 80, y + 386, 620, 120, () => { this.modal = ''; this.render(); }, 'secondary', true, 28);"),
+    ("this.button('confirm-rewind', '确认回退 · 替换后续进度', 80, y + 506, 620, 64, () => {",
+     "this.button('confirm-rewind', '确认回退 · 替换后续进度', 80, y + 522, 620, 120, () => {"),
+    ("      }, 'danger'); return;", "      }, 'danger', true, 28); return;"),
+])
+edit('  private dialog() {', '  private ledgerDialog() {', [
+    ("'不必急着出征。让田里有粮，营中有兵，再去争那万里山河。', 890);", "'不必急着出征。让田里有粮，营中有兵，再去争那万里山河。', 906);"),
+    ("this.text(title, 80, y + 196 + i * 113, 26, C.green, 620, 'left', 38, true); this.text(text, 80, y + 235 + i * 113, 23, C.ink, 620, 'left', 65); });",
+     "this.text(title, 80, y + 186 + i * 113, 26, C.green, 620, 'left', 38, true); this.text(text, 80, y + 225 + i * 113, 23, C.ink, 620, 'left', 65); });"),
+    ("this.button('close', '开始经营', 80, y + 797, 620, 62, () => { this.modal = ''; this.render(); }, 'primary'); return;",
+     "this.button('close', '开始经营', 80, y + 766, 620, 120, () => { this.modal = ''; this.render(); }, 'primary', true, 30); return;"),
+    ("'六州归一，本地档案已封存。可配置练习编队；联机必须在服务器模式独立完成成长。' : battle?.text || '', 650);",
+     "'六州归一，本地档案已封存。可配置练习编队；联机必须在服务器模式独立完成成长。' : battle?.text || '', 668);"),
+    ("this.button('close-result', won ? '查看统一成果' : '收下战报', 80, y + 550, 620, 66, () => { this.modal = ''; this.render(); }, 'primary');",
+     "this.button('close-result', won ? '查看统一成果' : '收下战报', 80, y + 528, 620, 120, () => { this.modal = ''; this.render(); }, 'primary', true, 30);"),
+])
+replace_method('  private ledgerDialog() {', '  private policyDialog() {', '''  private ledgerDialog() {
+    const y = this.overlay('山河物资账本', '库存是已采集物资；储量是仍可开采的家底。建设提速，不增加源头总量。', 1346);
+    this.button('ledger:home', '家园', 72, y + 176, 146, 120, () => { this.ledgerRegion = -1; this.render(); }, this.ledgerRegion === -1 ? 'primary' : 'secondary', true, 26);
+    REGIONS.forEach((region, i) => this.button(`ledger:region:${i}`, region.name, 226 + i % 3 * 154, y + 176 + Math.floor(i / 3) * 124, 146, 120, () => { this.ledgerRegion = i; this.render(); }, this.ledgerRegion === i ? 'primary' : 'secondary', true, 24));
+    const available = reserveSummary(this.state);
+    this.text('资源       当前库存        已开放地点剩余可采', 80, y + 452, 23, C.muted, 620, 'left', 40);
+    RESOURCE_KEYS.forEach((key, i) => {
+      const row = y + 506 + i * 66;
+      this.resourceIcon(key, 96, row + 11);
+      this.text(RESOURCE_NAMES[key], 121, row, 25, C.ink, 120, 'left', 40);
+      this.text(f(this.state.resources[key]), 249, row, 26, C.ink, 170, 'right', 40, true);
+      this.text(f(available[key]), 445, row, 26, C.ink, 235, 'right', 40);
+      this.line([[80, row + 54], [700, row + 54]], C.line);
+    });
+    const rows = reserveRows(this.state).filter(row => row.region === this.ledgerRegion);
+    const sourceTotal = RESOURCE_KEYS.map(key => `${RESOURCE_NAMES[key]} ${f(rows.reduce((sum, row) => sum + row.remaining[key], 0))}`).join(' / ');
+    this.text(`${this.ledgerRegion < 0 ? '家园' : REGIONS[this.ledgerRegion].name} · 尚存储量（含未占领地点）`, 80, y + 856, 25, C.ink, 620, 'left', 45, true);
+    this.text(sourceTotal, 80, y + 910, 23, C.ink, 620, 'left', 75);
+    this.text(rows.map(row => `${row.unlocked ? '✓' : '未占'} ${row.name}`).join(' · '), 80, y + 996, 20, C.muted, 620, 'left', 100);
+    this.text('仓满停采，不浪费储量；储量耗尽后停产。新领地的物资需要先占领，不能预支。', 80, y + 1110, 23, C.muted, 620, 'left', 85);
+    this.button('close-ledger', '返回经营', 80, y + 1206, 620, 120, () => { this.modal = ''; this.render(); }, 'primary', true, 30);
+  }
+''')
+replace_method('  private policyDialog() {', '  /** Read-only observability', '''  private policyDialog() {
+    const current = this.state.policies[String(this.region)];
+    const y = this.overlay(`${REGIONS[this.region].name} · 发展方略`, '夺取州城后选择。当前战役内不可随意切换；回退会连同整州进度一起撤销。', 816);
+    this.button('policy:civil', '重民生', 80, y + 186, 298, 120, () => { this.policyChoice = 'civil'; this.render(); }, this.policyChoice === 'civil' ? 'primary' : 'secondary', true, 30);
+    this.button('policy:military', '重军备', 402, y + 186, 298, 120, () => { this.policyChoice = 'military'; this.render(); }, this.policyChoice === 'military' ? 'primary' : 'secondary', true, 30);
+    this.text(policyDescription(this.policyChoice), 80, y + 318, 27, C.ink, 620, 'left', 120);
+    this.text(current ? `本州已选择：${current === 'civil' ? '重民生' : '重军备'}` : policyReason(this.state, this.region, this.policyChoice) || '可以选择；请先比较两条路线。', 80, y + 450, 24, C.muted, 620, 'left', 78);
+    this.button('confirm-policy', '确认本州方略', 80, y + 544, 620, 120, () => {
+      this.modal = ''; this.doAction(() => choosePolicy(this.state, this.region, this.policyChoice), true, { type: 'campaign', action: 'policy', region: this.region, policy: this.policyChoice });
+    }, 'primary', !policyReason(this.state, this.region, this.policyChoice) && !this.state.won, 30);
+    this.button('cancel-policy', '暂不决定 / 返回', 80, y + 676, 620, 120, () => { this.modal = ''; this.render(); }, 'secondary', true, 28);
+  }
+''')
+path.write_text(s, encoding='utf-8')
+print('patched', path, len(s))

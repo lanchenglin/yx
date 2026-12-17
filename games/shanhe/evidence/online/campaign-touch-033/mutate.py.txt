@@ -1,0 +1,44 @@
+"""Mutation check: each deliberate defect must make the node tests fail."""
+import shutil, subprocess, sys
+from pathlib import Path
+root = Path('/tmp/shanhe-network-touch-033')
+stage, mutant = root / 'stage/game', root / 'mutant/game'
+file = 'assets/ShanheGame.ts'
+BAND = "this.rect(20, 1320, 740, 120, C.paper, 10); this.text(reminderText, 36, 1324, 25, C.ink, 452, 'left', 112);"
+RETRY = "this.button('network-retry', '重试/同步', 500, 1320, 240, 120, () => void this.retryServer(), 'primary', true, 30);"
+mutations = [
+    ('short retry in the network band', RETRY, RETRY.replace('240, 120,', '240, 54,')),
+    ('network band moved onto the page controls', BAND + '\n        ' + RETRY, (BAND + '\n        ' + RETRY).replace('1320', '1150').replace('1324', '1154')),
+    ('battle orders stay under the band', "orders = trouble ? 1198 : 1254;", "orders = 1254;"),
+    ('small battlefield rules button', "this.button('battle-help', '战场规则', 632, 290, 124, 120,", "this.button('battle-help', '战场规则', 574, 306, 182, 56,"),
+    ('subtitle runs under the rules button', "'分兵争路，凭险守城。共享战场由服务器统一推进。', 590);", "'分兵争路，凭险守城。共享战场由服务器统一推进。');"),
+    ('day notice painted under the band', "if (this.toast && !this.saveError && !this.modal && !this.paused && !reminder) {", "if (this.toast && !this.saveError && !this.modal && !this.paused) {"),
+    ('save warning painted beneath the band', "if (this.saveError && !(reminder && this.networkReminder())) {", "if (this.saveError) {"),
+    ('save trouble dropped from the band', "const reminderText = this.saveError ? `${this.saveError}\\n${this.netError}` : this.netError;", "const reminderText = this.netError;"),
+    ('short archive editor retry', "\n    if (reminder) this.button('network-retry', '重试/同步', 508, 1292, 248, 120,", "\n    if (reminder) this.button('network-retry', '重试/同步', 508, 1292, 248, 54,"),
+    ('short archive summary retry', "\n      if (reminder) this.button('network-retry', '重试/同步', 508, 1292, 248, 120,", "\n      if (reminder) this.button('network-retry', '重试/同步', 508, 1292, 248, 54,"),
+    ('room shortcut drawn beside the archive retry', "    else if (this.online) this.button('loadout-to-room',", "    if (this.online) this.button('loadout-to-room',"),
+    ('orders always in the raised position', "const trouble = this.networkReminder(), orders = trouble ? 1198 : 1254;", "const trouble = true, orders = trouble ? 1198 : 1254;"),
+    ('band retry sends nothing', RETRY, RETRY.replace('() => void this.retryServer()', '() => {}')),
+]
+tests = ['test/rules.test.mjs', 'test/storage.test.mjs', 'test/archives.test.mjs', 'test/archive-storage.test.mjs', 'test/battle.test.mjs',
+         'test/network-client.test.mjs', 'test/server.test.mjs', 'test/pages.test.mjs']
+results = []
+for name, old, new in mutations:
+    if mutant.exists(): shutil.rmtree(mutant)
+    shutil.copytree(stage, mutant)
+    target = mutant / file
+    text = target.read_text(encoding='utf-8')
+    assert text.count(old) == 1, (name, text.count(old))
+    target.write_text(text.replace(old, new), encoding='utf-8')
+    run = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=128m',
+        '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--mount', f'type=bind,src={mutant},dst=/game,readonly', '-w', '/game',
+        'node:22.19.0-bookworm-slim', 'node', '--test', *tests], capture_output=True, text=True)
+    out = run.stdout + run.stderr
+    failed = [line[7:] for line in out.splitlines() if line.startswith('not ok')]
+    reason = next((line.strip()[:150] for line in out.splitlines() if 'error: ' in line), '')
+    results.append((name, run.returncode != 0, failed, reason))
+    print(('KILLED   ' if run.returncode else 'SURVIVED ') + name + ' | ' + '; '.join(failed[:3]) + (' | ' + reason if reason else ''), flush=True)
+survivors = [name for name, killed, _, _ in results if not killed]
+print('survivors:', survivors)
+sys.exit(1 if survivors else 0)

@@ -1,0 +1,132 @@
+"""Diagnostic only: real touch taps on the archive troop steppers of one resumed test identity.
+No server command is sent; the draft is returned to its saved values. Observes DOM touch
+delivery, frame pacing and how long each tap takes to reach the draft."""
+import argparse, json, time
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+SIEGE = "() => globalThis.cc.director.getScene().getChildByName('Canvas').getComponent('ShanheGame').getSnapshot().draft.army.siege"
+HOOK = """() => {
+  if (window.__tapLog) return 'already';
+  window.__tapLog = []; window.__vis = []; window.__frames = [];
+  const push = (type, e) => { const t = e.changedTouches && e.changedTouches[0];
+    window.__tapLog.push({type, t: Math.round(performance.now()*10)/10, x: Math.round(t ? t.clientX : e.clientX), y: Math.round(t ? t.clientY : e.clientY),
+      points: e.touches ? e.touches.length : null, prevented: e.defaultPrevented, target: e.target && e.target.id}); };
+  for (const type of ['touchstart','touchend','touchcancel','touchmove','mousedown','mouseup']) window.addEventListener(type, e => push(type, e), {capture: true, passive: true});
+  document.addEventListener('visibilitychange', () => window.__vis.push({t: Math.round(performance.now()), state: document.visibilityState}));
+  window.addEventListener('scroll', () => window.__vis.push({t: Math.round(performance.now()), scroll: true}), {passive: true, capture: true});
+  let last = performance.now();
+  (function f(t) { window.__frames.push(Math.round((t - last)*10)/10); last = t; if (window.__frames.length < 200000) requestAnimationFrame(f); })(performance.now());
+  return 'hooked';
+}"""
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--port', type=int, default=43146)
+    p.add_argument('--out', type=Path, required=True)
+    p.add_argument('--viewport', default='360x640')
+    p.add_argument('--mouse', action='store_true')
+    p.add_argument('--resume-contexts', type=Path, required=True)
+    p.add_argument('--iterations', type=int, default=40)
+    p.add_argument('--gap', type=int, default=90)
+    a = p.parse_args()
+    width, height = map(int, a.viewport.split('x'))
+    a.out.mkdir(parents=True, exist_ok=False)
+    origin = f'http://127.0.0.1:{a.port}'
+    report = {'status': 'failed', 'taps': [], 'errors': [], 'offOrigin': [], 'input': 'real browser ' + ('mouse' if a.mouse else 'touch')}
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True,
+            args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+        def context(index):
+            ctx = browser.new_context(viewport={'width': width, 'height': height}, is_mobile=not a.mouse, has_touch=not a.mouse, locale='zh-CN',
+                service_workers='block', storage_state=str(a.resume_contexts / f'player-{index}.json'))
+            def guard(route):
+                from urllib.parse import urlsplit
+                u = urlsplit(route.request.url)
+                if (u.scheme == 'http' and u.netloc == urlsplit(origin).netloc) or u.scheme in ('data', 'blob'): route.continue_()
+                else: report['offOrigin'].append(route.request.url); route.abort()
+            ctx.route('**/*', guard)
+            return ctx
+        def snap(page): return page.evaluate(PROBE)
+        def wait(page, expression, timeout=60000):
+            page.wait_for_function(f'() => {{const s=({PROBE})(); return s && ({expression});}}', timeout=timeout)
+        def point(page, x, y):
+            box = page.locator('#GameCanvas').bounding_box()
+            scale = min(box['width'] / 780, box['height'] / 1688)
+            px = box['x'] + (box['width'] - 780 * scale) / 2 + x * scale
+            py = box['y'] + (box['height'] - 1688 * scale) / 2 + y * scale
+            if a.mouse: page.mouse.click(px, py)
+            else: page.touchscreen.tap(px, py)
+        def tap(page, id):
+            wait(page, '!s.netBusy')
+            button = next(b for b in snap(page)['buttons'] if b['id'] == id and b['enabled'])
+            point(page, button['x'], button['y']); page.wait_for_timeout(a.gap); wait(page, '!s.netBusy')
+        try:
+            other = context(0); pa = other.new_page(); pa.goto(origin + '/?mode=online'); wait(pa, 's.online')
+            ctx = context(1); page = ctx.new_page(); page.goto(origin + '/?mode=online'); wait(page, 's.online')
+            page.on('pageerror', lambda e: report['errors'].append(str(e)[:300]))
+            page.on('console', lambda m: report['errors'].append(m.text[:300]) if m.type == 'error' else None)
+            tap(page, 'tab:archives'); tap(page, 'archive-loadout'); tap(page, 'loadout:army')
+            page.evaluate(HOOK)
+            saved = snap(page)['draft']['army']['siege']
+            report['savedSiege'] = saved
+            for iteration in range(a.iterations):
+                for sign, expected in (('plus', lambda n: saved + 5 * n), ('minus', lambda n: saved + 25 - 5 * n)):
+                    button = next(b for b in snap(page)['buttons'] if b['id'] == 'loadout:siege:' + sign)
+                    dx, dy = button['w'] / 2 - 4, button['h'] / 2 - 4
+                    for ox, oy in ((0, 0), (-dx, -dy), (dx, -dy), (-dx, dy), (dx, dy)):
+                        taps = report['taps']; n = len([t for t in taps if t['iteration'] == iteration and t['sign'] == sign]) + 1
+                        target = expected(n)
+                        box = page.locator('#GameCanvas').bounding_box()
+                        scale = min(box['width'] / 780, box['height'] / 1688)
+                        px = box['x'] + (box['width'] - 780 * scale) / 2 + (button['x'] + ox) * scale
+                        py = box['y'] + (box['height'] - 1688 * scale) / 2 + (button['y'] + oy) * scale
+                        state = page.evaluate("() => ({now: performance.now(), siege: (" + SIEGE + "), vis: document.visibilityState, focus: document.hasFocus()})")
+                        t0 = time.monotonic(); p0 = state['now']
+                        if a.mouse: page.mouse.click(px, py)
+                        else: page.touchscreen.tap(px, py)
+                        t1 = time.monotonic(); p1 = page.evaluate('performance.now()')
+                        page.wait_for_timeout(a.gap)
+                        at_gap = page.evaluate(SIEGE); t_gap = time.monotonic() - t0
+                        applied = None; deadline = time.monotonic() + 2.5
+                        while time.monotonic() < deadline:
+                            if page.evaluate(SIEGE) == target: applied = time.monotonic() - t0; break
+                            page.wait_for_timeout(10)
+                        record = {'iteration': iteration, 'sign': sign, 'n': n, 'offset': [ox, oy], 'css': [round(px, 1), round(py, 1)], 'expected': target,
+                            'atGap': at_gap, 'appliedAfterMs': None if applied is None else round(applied * 1000, 1), 'callMs': round((t1 - t0) * 1000, 1),
+                            'page': [round(p0, 1), round(p1, 1)], 'vis': state['vis'], 'focus': state['focus']}
+                        taps.append(record)
+                        if applied is None:
+                            report.setdefault('lost', []).append(record)
+                            page.wait_for_timeout(1500)
+                            # Recover the real state so later taps keep valid expectations.
+                            while True:
+                                now = page.evaluate(SIEGE)
+                                if now == target: break
+                                step = 5 if now < target else -5
+                                b2 = next(b for b in snap(page)['buttons'] if b['id'] == 'loadout:siege:' + ('plus' if step > 0 else 'minus') and b['enabled'])
+                                if not b2: break
+                                point(page, b2['x'], b2['y']); page.wait_for_timeout(400)
+            log = page.evaluate("() => ({events: window.__tapLog, frames: window.__frames, vis: window.__vis})")
+            frames = log['frames'][2:]
+            ordered = sorted(frames)
+            report['frames'] = {'count': len(frames), 'medianMs': ordered[len(ordered) // 2], 'p95Ms': ordered[int(len(ordered) * .95)],
+                'maxMs': ordered[-1], 'over200ms': sum(1 for f in frames if f > 200), 'over500ms': sum(1 for f in frames if f > 500)}
+            (a.out / 'page-log.json').write_text(json.dumps(log, ensure_ascii=False))
+            report['domEvents'] = {t: sum(1 for e in log['events'] if e['type'] == t) for t in ('touchstart', 'touchend', 'touchcancel', 'touchmove', 'mousedown', 'mouseup')}
+            report['status'] = 'passed' if not report.get('lost') else 'lost-taps-observed'
+        except Exception as error:
+            report['failure'] = repr(error)[:500]
+            raise
+        finally:
+            (a.out / 'receipt.json').write_text(json.dumps(report, ensure_ascii=False, indent=1) + '\n')
+            browser.close()
+    summary = {k: report.get(k) for k in ('status', 'savedSiege', 'frames', 'domEvents', 'errors')}
+    taps = report['taps']; late = [t for t in taps if t['atGap'] != t['expected']]
+    summary['taps'] = len(taps); summary['lost'] = len(report.get('lost', [])); summary['notAppliedWithinGap'] = len(late)
+    applied = sorted(t['appliedAfterMs'] for t in taps if t['appliedAfterMs'] is not None)
+    summary['appliedAfterMs'] = {'median': applied[len(applied) // 2] if applied else None, 'max': applied[-1] if applied else None}
+    print(json.dumps(summary, ensure_ascii=False))
+
+if __name__ == '__main__': main()

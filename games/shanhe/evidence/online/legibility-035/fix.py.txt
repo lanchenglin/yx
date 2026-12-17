@@ -1,0 +1,59 @@
+"""034 showed “[object Set]” on the home card in the real build: the Creator script build
+compiles `[...new Set(parts)]` as `[].concat(new Set(parts))`. Applies exact, single-match
+replacements to a staged copy of the game given on the command line."""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1]) if len(sys.argv) > 1 else Path('/tmp/shanhe-legibility-035/stage/game')
+
+
+def edit(name, pairs):
+    path = game / name
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (name, text.count(old), old[:80])
+        text = text.replace(old, new)
+    path.write_text(text, encoding='utf-8')
+
+
+edit('assets/ShanheGame.ts', [(
+    "    const shortage = budget ? [...new Set(parts.filter(part => part !== hint)), ...(parts.includes(hint) ? [hint] : [])].join('；') + '。' : '';",
+    "    // Array.from, not a spread: the engine's script build compiles a spread of a Set as if it were an array.\n"
+    "    const shortage = budget ? Array.from(new Set(parts.filter(part => part !== hint))).concat(parts.includes(hint) ? hint : []).join('；') + '。' : '';",
+)])
+
+# The battle module is bundled into the client too; its Set and Map code runs on the server
+# today, but nothing should depend on that to stay true.
+edit('assets/Battle.ts', [
+    ("  for (const side of new Set(sides)) {", "  for (const side of sides.filter((side, index) => sides.indexOf(side) === index)) {"),
+    ("        engagement.ids = [...new Set([...engagement.ids, a.id, b.id])];", "        engagement.ids = Array.from(new Set(engagement.ids.concat(a.id, b.id)));"),
+    ("  return [...edges.values()];", "  return Array.from(edges.values());"),
+])
+
+edit('test/pages.test.mjs', [
+    ("import assert from 'node:assert/strict';\n", "import assert from 'node:assert/strict';\nimport { readdirSync, readFileSync } from 'node:fs';\n"),
+    ("test('the home card says once, at full size, why an upgrade is blocked', () => {",
+     """test('no module spreads or walks a Set or a Map with for…of', () => {
+  // The engine's script build compiles spread and for…of as if the value were an array:
+  // `[...new Set(parts)]` reaches the browser as `[].concat(new Set(parts))`. These tests
+  // run the TypeScript uncompiled, so a card that passed here showed “[object Set]” in the
+  // real build (034). Arrays are safe; any other iterable goes through Array.from.
+  const unsafe = [
+    [/\.\.\.\s*new (?:Set|Map)\\b/, 'spread of a new Set or Map'],
+    [/\.\.\.[\w.?!()[\]]*\.(?:keys|values|entries)\(\)/, 'spread of an iterator'],
+    [/\.\.\.\s*arguments\\b/, 'spread of arguments'],
+    [/for\s*\(const\s+(?:\[[^\]]*\]|\w+)\s+of\s+[^;{]*?(?:new (?:Set|Map)\(|\.(?:keys|values|entries)\(\))/, 'for…of over a Set, a Map or an iterator'],
+  ];
+  const found = [];
+  const dir = new URL('../assets/', import.meta.url);
+  for (const name of readdirSync(dir).filter(name => name.endsWith('.ts')).sort()) {
+    readFileSync(new URL(name, dir), 'utf8').split('\\n').forEach((line, index) => {
+      for (const [pattern, what] of unsafe) if (pattern.test(line)) found.push(`${name}:${index + 1} ${what}: ${line.trim().slice(0, 90)}`);
+    });
+  }
+  assert.deepEqual(found, []);
+});
+
+test('the home card says once, at full size, why an upgrade is blocked', () => {"""),
+])
+print('034 fix applied to', game)

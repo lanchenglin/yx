@@ -1,0 +1,102 @@
+"""Targeted screenshots of the army cards and the battle forecast, which the second legibility
+round changed, on a real build. Ordinary touch input only; reads the read-only snapshot and the
+labels the engine drew.
+
+Usage: army-world-shots.py <port> <new output directory> <widthxheight>
+"""
+import json
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+# [text, fontSize, actualFontSize] of every label on screen.
+TEXT = "() => cc.director.getScene().getComponentsInChildren(cc.Label).filter(l => l.node.activeInHierarchy && l.string && l.actualFontSize > 0).map(l => [l.string, l.fontSize, l.actualFontSize])"
+
+port, out, size = int(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+width, height = map(int, size.split('x'))
+out.mkdir(parents=True, exist_ok=False)
+origin = f'http://127.0.0.1:{port}'
+scale = min(width / 780, height / 1688)  # SHOW_ALL: design pixels to CSS pixels, the canvas centred
+left, top = (width - 780 * scale) / 2, (height - 1688 * scale) / 2
+receipt = {'status': 'failed', 'viewport': {'width': width, 'height': height}, 'shots': [], 'runtimeErrors': [], 'offOrigin': [],
+           'input': 'real browser touch only', 'device': 'Chrome touch emulation, not a physical phone'}
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True,
+                                 args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    context = browser.new_context(viewport={'width': width, 'height': height}, device_scale_factor=1,
+                                  is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+
+    def route(request):
+        url = urlsplit(request.request.url)
+        if (url.scheme == 'http' and url.netloc == urlsplit(origin).netloc) or url.scheme in ('data', 'blob'):
+            request.continue_()
+        else:
+            receipt['offOrigin'].append(request.request.url)
+            request.abort()
+    context.route('**/*', route)
+    page = context.new_page()
+    page.on('pageerror', lambda e: receipt['runtimeErrors'].append(str(e)))
+    page.on('console', lambda m: receipt['runtimeErrors'].append(m.text) if m.type == 'error' else None)
+
+    def snap():
+        return page.evaluate(PROBE)
+
+    def wait(expression):
+        page.wait_for_function(f'() => {{const s = ({PROBE})(); return s && ({expression});}}', timeout=60000)
+
+    def tap(control, optional=False):
+        state = snap()
+        button = next((b for b in state['buttons'] if b['id'] == control and b['enabled']), None)
+        if button is None:
+            if optional:
+                return False
+            raise AssertionError(f'control unavailable: {control}')
+        page.touchscreen.tap(left + button['x'] * scale, top + button['y'] * scale)
+        page.wait_for_timeout(150)
+        return True
+
+    def shot(name):
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(out / f'{name}.png'))
+        labels = page.evaluate(TEXT)
+        card = [label for label in labels if '每队5名' in label[0] or ' · ' in label[0] and ('占优' in label[0] or '伤亡' in label[0] or '战败' in label[0] or '城防' in label[0])]
+        receipt['shots'].append({'name': name, 'labels': len(labels), 'smallest': min(label[2] for label in labels),
+                                 'shrunk': [label for label in labels if label[2] < label[1]], 'card': card})
+
+    try:
+        page.goto(origin)
+        wait("s.phase === 'playing'")
+        # The army cards: what five of each soldier cost, each amount on the same line as its resource.
+        tap('tab:army')
+        shot('army-squad-costs')
+        # The forecast under each tactic: coloured by its risk, the words the same as before.
+        tap('tab:world')
+        tap('site:r1-bandit')
+        for tactic in ('steady', 'assault', 'ambush'):
+            tap(f'tactic:{tactic}')
+            shot(f'world-forecast-{tactic}')
+        # Take the camp with the starting army, then look at the places that open up: with five
+        # militia the forecast should warn before the stronger ones.
+        tap('tactic:steady')
+        tap('attack')
+        wait("s.modal === 'result' || s.modal === 'victory'")
+        tap('close-result')
+        for site in ('r1-village', 'r1-pass', 'r1-mine', 'r1-city'):
+            if not tap(f'site:{site}', optional=True):
+                continue
+            shot(f'world-forecast-{site}')
+        receipt['status'] = 'passed'
+    except Exception as error:
+        receipt['error'] = str(error)
+        try:
+            shot('failure')
+            receipt['lastSnapshot'] = snap()
+        except Exception:
+            pass
+    finally:
+        (out / 'receipt.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        browser.close()
+print(json.dumps({'status': receipt['status'], 'shots': len(receipt['shots']), 'out': str(out)}, ensure_ascii=False))

@@ -1,0 +1,112 @@
+"""Legibility, second round: a squad cost keeps each amount with its resource, the battle
+forecast is coloured by its risk, the status of a map place is as large as its name, and the
+node tests print cost lists with real names and amounts instead of a stub.
+
+Applies exact, single-match replacements to a staged copy of the game given on the command
+line. Any anchor that is missing or ambiguous stops here.
+"""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1]) if len(sys.argv) > 1 else Path('/tmp/shanhe-legibility-036/stage/game')
+
+
+def edit(name, pairs):
+    path = game / name
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (name, text.count(old), old[:90])
+        text = text.replace(old, new)
+    path.write_text(text, encoding='utf-8')
+
+
+OLD_COST = "      this.text(`每队5名：${this.costs(Object.fromEntries(RESOURCE_KEYS.map(k => [k, (unit.cost[k] || 0) * 5])))}`, x + 20, y + 164, 20, C.muted, 318, 'left', 54);"
+NEW_COST = (
+    "      // What five soldiers cost, on two lines cut after a separator, so no amount is\n"
+    "      // wrapped away from its resource.\n"
+    "      const five = this.costs(Object.fromEntries(RESOURCE_KEYS.map(k => [k, (unit.cost[k] || 0) * 5]))).split(' · '), half = Math.ceil(five.length / 2);\n"
+    "      this.text(`每队5名：${five.slice(0, half).join(' · ')}\\n${five.slice(half).join(' · ')}`, x + 20, y + 164, 20, C.muted, 318, 'left', 54);")
+OLD_FORECAST = "      this.text(reason || `${risk} · ${site.description}`, 46, 1138, 20, C.muted, 688, 'left', 32);"
+NEW_FORECAST = (
+    "      // The verdict is coloured by its risk so it can be told at a glance; the words carry it too.\n"
+    "      this.text(reason || `${risk} · ${site.description}`, 46, 1138, 20, reason ? C.muted : est.ratio >= 1.3 ? C.green : est.ratio >= 1 ? C.ink : C.red, 688, 'left', 32);")
+OLD_STATUS = "x - 70, y + 52, 19, C.muted, 144, 'center', 26);"
+NEW_STATUS = "x - 70, y + 52, 21, C.muted, 144, 'center', 26);"
+
+edit('assets/ShanheGame.ts', [(OLD_COST, NEW_COST), (OLD_FORECAST, NEW_FORECAST), (OLD_STATUS, NEW_STATUS)])
+
+edit('test/screen-harness.mjs', [
+    (r"""// One screen helper sits with the network code above render(); it is brought in by its
+// line so a script without it still loads here and fails inside the tests that need it.
+const helper = source.match(/^  private networkReminder\(\) \{.*\}$/m)?.[0] ?? '';
+""",
+     r"""// Two screen helpers sit outside the screen code: the network reminder above render() and
+// the cost list next to it. They are brought in by their lines so a script without them
+// still loads here and fails inside the tests that need them; cost lists are printed with
+// real names and amounts, as a player reads them.
+const helpers = source.split('\n').filter(line => /^  private (networkReminder|costs)\(/.test(line)).join('\n');
+"""),
+    ("const screens = `${stripTypeScriptTypes(`class Screens {\\n${helper}\\n${block}}`)}\\nreturn Screens.prototype;`;",
+     "const screens = `${stripTypeScriptTypes(`class Screens {\\n${helpers}\\n${block}}`)}\\nreturn Screens.prototype;`;"),
+    ("    costs: cost => Object.keys(cost).join(','),\n", ""),
+    ("const NAMES = { food: '粮食', wood: '木材', stone: '石料', iron: '铁锭', gold: '银两' };",
+     "export const RESOURCE_NAMES = { food: '粮食', wood: '木材', stone: '石料', iron: '铁锭', gold: '银两' };"),
+    ("RESOURCE_NAMES: NAMES,", "RESOURCE_NAMES,"),
+])
+
+edit('test/pages.test.mjs', [
+    ("import { renderedSize, textReport } from './text-fit.mjs';",
+     "import { renderedSize, textReport, lineWidth } from './text-fit.mjs';"),
+    ("  snapshots, screen, online, cssSize, matchFixture, lineHeightOf, lineHeightAssignments,",
+     "  snapshots, screen, online, cssSize, matchFixture, lineHeightOf, lineHeightAssignments, RESOURCE_NAMES,"),
+    ("test('no module spreads or walks a Set or a Map with for…of', () => {",
+     r"""test('a squad cost keeps every amount with its resource on two balanced lines', () => {
+  // The army cards say what five soldiers cost. Written as one paragraph, the last amount
+  // wrapped alone onto a second line (“… 银两 / 40”); the list is now cut after a separator.
+  const view = screen(snapshots.firstRegion, { tab: 'army' });
+  rules.UNITS.forEach((unit, i) => {
+    const x = 24 + i % 2 * 374 + 20, y = 580 + Math.floor(i / 2) * 368 + 164;
+    const box = view.texts.find(text => text.layer === 'Page' && text.x === x && text.y === y);
+    assert.ok(box, `${unit.name}: the cost line is drawn`);
+    const items = rules.RESOURCE_KEYS.filter(key => unit.cost[key]).map(key => `${RESOURCE_NAMES[key]} ${unit.cost[key] * 5}`);
+    const half = Math.ceil(items.length / 2), lines = box.value.split('\n');
+    assert.equal(lines[0], `每队5名：${items.slice(0, half).join(' · ')}`, `${unit.name}: the first line`);
+    assert.equal(lines[1], items.slice(half).join(' · '), `${unit.name}: the second line`);
+    assert.equal(lines.length, 2, `${unit.name}: two lines`);
+    for (const line of lines) {
+      assert.ok(lineWidth(line, box.size) <= box.w, `${unit.name}: “${line}” fits its line`);
+      assert.equal(renderedSize(line, box.w, box.h, box.size, box.lineHeight), box.size, `${unit.name}: not shrunk`);
+    }
+  });
+});
+
+test('the battle forecast is coloured by its risk', () => {
+  // Under the tactics the page says whether the fight is a clear win, a costly one or a
+  // likely defeat. The words carry the verdict; the colour lets it be told at a glance.
+  const line = (state, setup) => screen(state, setup).texts.find(box => box.layer === 'Page' && box.x === 46 && box.y === 1138);
+  const seen = new Set();
+  for (const [name, state, setup] of campaignPages()) {
+    if (setup.tab !== 'world' || state.owned[setup.siteId] !== undefined) continue; // an owned site shows no forecast
+    const box = line(state, setup);
+    assert.ok(box, `${name}: the forecast is drawn`);
+    const tactic = setup.tactic ?? 'steady';
+    const ratio = rules.forecast(state, setup.siteId, tactic).ratio;
+    const expected = rules.attackReason(state, setup.siteId, tactic) ? '#muted' : ratio >= 1.3 ? '#green' : ratio >= 1 ? '#ink' : '#red';
+    assert.equal(box.color, expected, `${name}: “${box.value.slice(0, 18)}”`);
+    seen.add(expected);
+  }
+  assert.deepEqual([...seen].sort(), ['#green', '#ink', '#muted', '#red'], 'the inspected states meet every verdict');
+});
+
+test('no module spreads or walks a Set or a Map with for…of', () => {"""),
+])
+edit('test/screen-scenarios.mjs', [(
+    "    ['world distant capital', snapshots.start, { tab: 'world', region: 5, siteId: 'r6-capital' }, ['attack'], 2],\n",
+    "    ['world distant capital', snapshots.start, { tab: 'world', region: 5, siteId: 'r6-capital' }, ['attack'], 2],\n"
+    "    ['world outmatched', outnumbered(), { tab: 'world', region: 1, siteId: 'r2-bandit' }, ['attack'], 2],\n"),
+    ("export function campaignPages() {",
+     "// Five militia against a bandit camp: a defeat the rules still allow, for the page that warns of it.\n"
+     "export const outnumbered = () => { const state = clone(snapshots.firstRegion); state.army = { militia: 5, archer: 0, cavalry: 0, siege: 0 }; return state; };\n"
+     "export function campaignPages() {")])
+
+print('036 edits applied to', game)

@@ -1,0 +1,39 @@
+"""Mutation check: each deliberate layout defect must make the page tests fail."""
+import shutil, subprocess, sys
+from pathlib import Path
+stage = Path('/tmp/shanhe-campaign-touch-031/stage/game')
+mutant = Path('/tmp/shanhe-campaign-touch-031/mutant/game')
+file = 'assets/ShanheGame.ts'
+mutations = [
+    ('short attack button', "this.button('attack', '出兵征讨', 46, 1176, 688, 120,", "this.button('attack', '出兵征讨', 46, 1176, 688, 60,"),
+    ('narrow help button', "this.button('help', '玩法', 632, 290, 124, 120,", "this.button('help', '玩法', 646, 290, 110, 120,"),
+    ('day advance reaches the feedback band', "this.button('rewind', `回退检查点\\n第${checkpoint.day}日 / ${checkpoint.ownedCount}地`, 24, 1192, 236, 120,", "this.button('rewind', `回退检查点\\n第${checkpoint.day}日 / ${checkpoint.ownedCount}地`, 24, 1262, 236, 120,"),
+    ('tab strip target shrinks', "this.hit(`tab:${t.id}`, x, 1570, 122, 118,", "this.hit(`tab:${t.id}`, x, 1580, 122, 100,"),
+    ('automatic toggle beside the day advance', [("this.button('pause', '暂停', 324, 1442, 140, 120,", "this.button('pause', '暂停', 470, 1442, 140, 120,"),
+                                                   ("'自动：关', 470, 1442, 140, 120, () => {", "'自动：关', 324, 1442, 140, 120, () => {")], None),
+    ('short restart confirmation', "this.button('confirm-reset', '确认重新开局', 80, y + 402, 620, 120,", "this.button('confirm-reset', '确认重新开局', 80, y + 402, 620, 80,"),
+    ('ledger tabs overlap', "226 + i % 3 * 154, y + 176 + Math.floor(i / 3) * 124, 146, 120,", "226 + i % 3 * 154, y + 176 + Math.floor(i / 3) * 100, 146, 120,"),
+    ('upgrade covers its cost line', "48, 1104, 684, 120, () => this.doAction(() => build(this.state, b.id)", "48, 1020, 684, 120, () => this.doAction(() => build(this.state, b.id)"),
+    ('toast drawn over the site card', "this.makeLayer('Notice'); this.rect(32, y, 716, 68, C.deep, 12);", "this.makeLayer('Notice'); this.rect(32, y - 150, 716, 68, C.deep, 12);"),
+    ('day advance no longer ends the day', "() => { this.clock = 0; this.doAction(() => endDay(this.state), false, { type: 'campaign', action: 'day' }); }", "() => { this.clock = 0; }"),
+    ('silent save mode', "return this.online ? '本机服务器模式 · 公共战场不随菜单/后台暂停' : '本地模式 · 档案未经服务器认证';", "return '';"),
+]
+results = []
+for name, old, new in mutations:
+    if mutant.exists(): shutil.rmtree(mutant)
+    shutil.copytree(stage, mutant)
+    target = mutant / file
+    text = target.read_text(encoding='utf-8')
+    for old_piece, new_piece in (old if isinstance(old, list) else [(old, new)]):
+        assert text.count(old_piece) == 1, (name, old_piece[:50], text.count(old_piece))
+        text = text.replace(old_piece, new_piece)
+    target.write_text(text, encoding='utf-8')
+    run = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=128m',
+        '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--mount', f'type=bind,src={mutant},dst=/game,readonly', '-w', '/game',
+        'node:22.19.0-bookworm-slim', 'node', '--test', 'test/pages.test.mjs'], capture_output=True, text=True)
+    out = run.stdout + run.stderr
+    failed = [line for line in out.splitlines() if line.startswith('not ok')]
+    first = next((line.strip() for line in out.splitlines() if "error: '" in line), '')
+    results.append((name, run.returncode != 0, failed, first[:150]))
+    print(('KILLED   ' if run.returncode else 'SURVIVED ') + name + (' | ' + ', '.join(f[7:] for f in failed) if failed else '') + (' | ' + first[:110] if first else ''))
+print('survivors:', [name for name, killed, _, _ in results if not killed])

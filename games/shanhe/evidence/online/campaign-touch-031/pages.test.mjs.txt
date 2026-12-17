@@ -1,0 +1,319 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { stripTypeScriptTypes } from 'node:module';
+import * as rules from '../assets/Rules.ts';
+import { completeCampaign } from './campaign-helper.mjs';
+import { BATTLE_RULES } from '../assets/Battle.ts';
+
+// Campaign pages, footer and dialogs are drawn with fixed 780x1688 coordinates. These tests
+// run the real drawing code of every single-player screen in ordinary game states and read
+// back the controls it registers, so a small or overlapping target fails here before a
+// 25 minute browser run. They never replace what the browser checks with real input.
+const SCALE = 640 / 1688; // SHOW_ALL scale of the smallest supported viewport
+const MINIMUM = 44 / SCALE; // 116.07 design pixels
+const FEEDBACK_TOP = 1320; // lowest band where toast, save and network feedback are painted
+const WIDTH = 780, HEIGHT = 1688;
+const COLORS = Object.fromEntries(['bg', 'paper', 'ink', 'muted', 'line', 'green', 'owned', 'deep', 'mint', 'gold', 'light', 'red', 'sand', 'grass', 'hill', 'river'].map(key => [key, `#${key}`]));
+const NAMES = { food: '粮食', wood: '木材', stone: '石料', iron: '铁锭', gold: '银两' };
+const KINDS = { bandit: '山寨', village: '村镇', mine: '矿区', pass: '关隘', city: '州城', fort: '要塞', capital: '帝都' };
+const TACTICS = [{ id: 'steady', name: '稳扎稳打', note: '均衡推进' }, { id: 'assault', name: '正面强攻', note: '高攻高损' }, { id: 'ambush', name: '迂回奇袭', note: '骑兵机动' }];
+const format = value => Math.floor(value).toLocaleString('en-US');
+const short = value => value >= 10000 ? `${(value / 1000).toFixed(1)}k` : format(value);
+const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const overlapSize = (a, b) => ({ w: Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h: Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) });
+
+const source = await readFile(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
+// render, header and the four campaign pages come before the online screens; the ledger and
+// policy dialogs are written after them.
+const cut = (from, to) => {
+  const section = source.slice(source.indexOf(from), source.indexOf(to));
+  assert.ok(section.startsWith(from) && section.length > 200, `${from.trim()} found in the game script`);
+  return section;
+};
+const block = `${cut('  private render() {', '  private networkPage() {')}\n${cut('  private ledgerDialog() {', '  getSnapshot() {')}`;
+assert.ok(block.includes('  private policyDialog() {'), 'campaign dialogs found in the game script');
+// The class methods become one object of plain functions that only see the recorder below.
+const methods = block.replace(/^  private (\w+)\(/gm, '  $1(').replace(/\n  (?=\w+\()/g, ',\n  ');
+class TestNode { constructor(name) { this.name = name; this.children = []; this.active = true; } addChild() {} destroy() { this.destroyed = true; } }
+const dependencies = { ...rules, Node: TestNode, W: WIDTH, H: HEIGHT, C: COLORS, ORDER_PANEL_HEIGHT: 1400, ORDER_FEEDBACK_Y: 948,
+  RESOURCE_NAMES: NAMES, KIND_NAMES: KINDS, TACTICS, f: format, short, BATTLE_RULES };
+const screens = stripTypeScriptTypes(`({${methods}})`); // types only; an object literal is valid syntax for the stripper
+const pages = new Function(...Object.keys(dependencies), `return ${screens};`)(...Object.values(dependencies));
+const clone = value => structuredClone(value);
+
+// Ordinary states reached by the M1-tested route with rule actions only.
+const snapshots = (() => {
+  let firstRegion, beforeFinal, opened;
+  const won = completeCampaign({ route: 'siege', observe(state) {
+    const owned = Object.keys(state.owned).length;
+    if (owned === 1 && !opened) opened = clone(state);
+    if (owned === 7) firstRegion = clone(state);
+    if (owned === 41) beforeFinal = clone(state);
+  } });
+  return { start: rules.newGame(4242), opened, firstRegion, beforeFinal, won };
+})();
+// A defeat report needs a lost battle. The campaign is the ordinary route's; the small army
+// is a display fixture and the battle itself is the real rule action.
+function lostBattle() {
+  const state = clone(snapshots.firstRegion);
+  state.army = { militia: 1, archer: 0, cavalry: 0, siege: 0 };
+  assert.equal(rules.attackReason(state, 'r2-bandit'), '');
+  assert.equal(rules.attack(state, 'r2-bandit', 'steady').ok, true);
+  assert.equal(state.lastBattle.won, false, 'fixture loses the battle');
+  return state;
+}
+
+// Everything a campaign screen may call is either the real function above or a recorder.
+function screen(state = snapshots.start, setup = {}) {
+  const controls = new Map(), labels = new Map(), texts = [], rectangles = [], actions = [], switches = [], saved = [];
+  const ctx = {
+    state: clone(state), tab: 'home', selected: 'farm', region: 0, siteId: 'r1-bandit', tactic: 'steady', hits: [], root: null, ready: true,
+    online: false, serverView: null, saveError: '', toast: '', toastTime: 0, netError: '', netBusy: false, busy: null, paused: false, modal: '', auto: false,
+    profile: { archives: [] }, profileDurable: true, unreadable: false, chroniclePage: 'regions', policyChoice: 'civil', ledgerRegion: -1, battleHelpPage: 0,
+    editingCode: false, clock: 0, node: { layer: 0, addChild() {} }, currentLayer: 'Page',
+    g: new Proxy({}, { get: (target, key) => (typeof key === 'string' && ['fillColor', 'strokeColor', 'lineWidth'].includes(key) ? '' : () => {}) }),
+    color: value => value,
+    doAction(work, notify = true, command) {
+      const result = work();
+      actions.push({ notify, command, ok: result.ok, message: result.message });
+      if (notify || !result.ok) { ctx.toast = result.message; ctx.toastTime = 3.5; }
+      return result;
+    },
+    switchTab: id => { switches.push(id); ctx.tab = id; },
+    notice: message => { ctx.toast = message; ctx.toastTime = 3.5; },
+    sendServer: async () => true, retryServer: async () => {}, persist: () => { saved.push('persist'); },
+    battleOrders: () => texts.push('<battle orders panel>'),
+    storage: { saveCampaign: () => ({ ok: true, profile: { archives: [] } }), startNewCampaign: () => ({ ok: true, profile: { archives: [], active: { state: rules.newGame(7) } } }) },
+    rect: (x, y, w, h) => rectangles.push({ x, y, w, h, layer: ctx.currentLayer }),
+    line() {}, circle() {}, poly() {},
+    text: (value, x, y, size, color, w, align, h = size * 1.5) => { texts.push({ value, x, y, w, h, layer: ctx.currentLayer }); },
+    costs: cost => Object.keys(cost).join(','),
+    makeLayer: name => { ctx.currentLayer = name; },
+    button: (id, label, x, y, w, h, run, style, enabled = true) => {
+      labels.set(id, label); ctx.hits.push({ id, x, y, w, h, run, enabled });
+    },
+    hit: (id, x, y, w, h, run) => { ctx.hits.push({ id, x, y, w, h, run, enabled: true }); },
+  };
+  Object.assign(ctx, pages, setup);
+  const view = { ctx, controls, texts, rectangles, actions, switches, saved,
+    draw() {
+      controls.clear(); texts.length = 0; rectangles.length = 0; ctx.hits = []; ctx.currentLayer = 'Page';
+      pages.render.call(ctx);
+      // The live hit list is the truth: an overlay clears it, so page actions behind a dialog are gone.
+      for (const entry of ctx.hits) controls.set(entry.id, { ...entry, label: labels.get(entry.id) });
+      return view;
+    } };
+  return view.draw();
+}
+const ids = view => [...view.controls.keys()].sort();
+// Explanatory text of each page body: what a control must never paint over.
+const GUIDANCE = {
+  home: text => text.x === 48 && text.y > 850,
+  world: text => text.x === 46 && text.y > 940,
+  army: text => (text.x === 44 || text.x === 116) && text.y > 560, // left column: name, description and cost of two cards
+  chronicle: text => text.x === 46 && text.y < 500,
+};
+
+function assertTargets(name, view, expected) {
+  for (const id of expected) assert.ok(view.controls.has(id), `${name}: ${id} is drawn`);
+  for (const [id, control] of view.controls) {
+    const size = Math.round(Math.min(control.w, control.h) * SCALE * 100) / 100;
+    assert.ok(size >= 44, `${name}: ${id} is ${size} CSS pixels (${control.w}x${control.h})`);
+    assert.ok(control.x >= 0 && control.x + control.w <= WIDTH && control.y >= 0 && control.y + control.h <= HEIGHT, `${name}: ${id} is on screen`);
+    for (const [otherId, other] of view.controls) {
+      if (otherId === id) continue;
+      if (overlaps(control, other)) {
+        // Two map places may share a small corner; the later place owns it, as before.
+        const shared = overlapSize(control, other);
+        assert.ok(id.startsWith('site:') && otherId.startsWith('site:') && shared.w <= 60 && shared.h <= 16,
+          `${name}: ${id} overlaps ${otherId} by ${shared.w}x${shared.h}`);
+      }
+    }
+  }
+}
+function assertAboveFeedback(name, view) {
+  for (const [id, control] of view.controls) {
+    if (control.y < 1400) assert.ok(control.y + control.h <= FEEDBACK_TOP, `${name}: ${id} reaches the feedback band (${control.y}+${control.h})`);
+  }
+  assert.ok(view.controls.has('tab:home') && view.controls.has('tab:network'), `${name}: tab strip drawn`);
+}
+function assertClearOfGuidance(name, view, minimum) {
+  const guidance = view.texts.filter(text => text.layer === 'Page' && GUIDANCE[view.ctx.tab](text));
+  assert.ok(guidance.length >= minimum, `${name}: ${guidance.length} guidance lines drawn`);
+  for (const text of guidance) {
+    for (const [id, control] of view.controls) {
+      assert.equal(overlaps(text, control), false, `${name}: ${id} covers the text "${text.value.slice(0, 24)}"`);
+    }
+  }
+}
+function feedbackSurfaces(view, message) {
+  const text = view.texts.find(box => box.value === message);
+  assert.ok(text, `feedback "${message.slice(0, 18)}" is drawn`);
+  const painted = view.rectangles.filter(r => r.layer === text.layer && r.x <= text.x && r.y <= text.y && r.x + r.w >= text.x + text.w && r.y + r.h >= text.y + text.h);
+  assert.ok(painted.length, 'feedback has a painted surface');
+  return painted.sort((a, b) => a.w * a.h - b.w * b.h)[0];
+}
+
+test('campaign pages give every control 44 CSS pixels at 360x640 without overlap', () => {
+  const poor = clone(snapshots.firstRegion); for (const key of rules.RESOURCE_KEYS) poor.resources[key] = 0;
+  const building = clone(snapshots.firstRegion); building.construction = { id: 'lumber', remaining: 2 };
+  const maxed = clone(snapshots.won);
+  const scenarios = [
+    // name, state, screen setup, controls that must exist, fewest explanatory lines drawn
+    ['home first day', snapshots.start, { selected: 'farm' }, ['help', 'build', 'next-day', 'pause', 'auto', 'ledger'], 4],
+    ['home new building', snapshots.start, { selected: 'barracks' }, ['help', 'build'], 3],
+    ['home without resources', poor, { selected: 'hall' }, ['help', 'build'], 4],
+    ['home under construction', building, { selected: 'lumber' }, ['help', 'build'], 4],
+    ['home when unified', maxed, { selected: 'market' }, ['help', 'build'], 4],
+    ['world first target', snapshots.start, { tab: 'world', region: 0, siteId: 'r1-bandit' }, ['attack', 'tactic:steady', 'tactic:assault', 'tactic:ambush', 'region:0', 'region:5', 'site:r1-bandit'], 2],
+    ['world after first region', snapshots.firstRegion, { tab: 'world', region: 1, siteId: 'r2-bandit' }, ['attack', 'tactic:steady', 'region:1'], 2],
+    ['world own site', snapshots.firstRegion, { tab: 'world', region: 0, siteId: 'r1-city' }, ['pacify'], 3],
+    ['world before the capital', snapshots.beforeFinal, { tab: 'world', region: 5, siteId: 'r6-capital' }, ['attack'], 2],
+    ['world distant capital', snapshots.start, { tab: 'world', region: 5, siteId: 'r6-capital' }, ['attack'], 2],
+    ['world when unified', maxed, { tab: 'world', region: 5, siteId: 'r6-capital' }, ['pacify'], 3],
+    ['army first day', snapshots.start, { tab: 'army' }, ['recruit:militia', 'recruit:archer', 'recruit:cavalry', 'recruit:siege'], 6],
+    ['army mid campaign', snapshots.firstRegion, { tab: 'army' }, ['recruit:militia', 'recruit:archer', 'recruit:cavalry', 'recruit:siege'], 6],
+    ['chronicle first day', snapshots.start, { tab: 'chronicle' }, ['chronicle:regions', 'chronicle:logs', 'policy:0', 'policy:5', 'rewind', 'instructions', 'reset'], 2],
+    ['chronicle with a policy', snapshots.firstRegion, { tab: 'chronicle' }, ['policy:0', 'rewind', 'instructions', 'reset'], 2],
+    ['chronicle records', snapshots.firstRegion, { tab: 'chronicle', chroniclePage: 'logs' }, ['chronicle:regions', 'chronicle:logs', 'rewind'], 2],
+    ['footer local', snapshots.start, {}, ['next-day', 'pause', 'auto', 'ledger', 'tab:home', 'tab:world', 'tab:army', 'tab:chronicle', 'tab:archives', 'tab:network'], 0],
+    ['footer online outside a room', snapshots.firstRegion, { online: true, serverView: { room: null } }, ['next-day', 'pause', 'auto', 'ledger', 'tab:network'], 0],
+    ['footer online waiting room', snapshots.firstRegion, { online: true, serverView: { room: { phase: 'waiting' } } }, ['go-battle', 'pause'], 0],
+    ['footer online during a match', snapshots.firstRegion, { online: true, serverView: { room: { phase: 'playing', battle: { status: 'playing' } } } }, ['go-battle', 'pause'], 0],
+  ];
+  for (const [name, state, setup, expected, guidance] of scenarios) {
+    const view = screen(state, setup);
+    assertTargets(name, view, expected);
+    assertAboveFeedback(name, view);
+    assertClearOfGuidance(name, view, guidance);
+  }
+  const places = screen(snapshots.firstRegion, { tab: 'world', region: 3 });
+  assert.deepEqual([...places.controls.keys()].filter(id => id.startsWith('site:')).sort(), rules.SITES.filter(site => site.region === 3).map(site => `site:${site.id}`).sort());
+  for (const [id, control] of places.controls) if (id.startsWith('site:')) assert.ok(control.w * SCALE >= 44 && control.h * SCALE >= 44, `${id} is large in both directions`);
+});
+
+test('campaign feedback never covers a control and keeps its band above the footer', () => {
+  const messages = { toast: '资源不足，无法开工。', saveError: '存档无法安全保存，请保留页面。', netError: '上一条指令结果未知，请重试原指令确认。' };
+  const pagesToCheck = [{ tab: 'home' }, { tab: 'world' }, { tab: 'army' }, { tab: 'chronicle', chroniclePage: 'logs' }, { tab: 'chronicle' }, { online: true, tab: 'world' }];
+  for (const setup of pagesToCheck) {
+    // The network reminder belongs to the server mode; the other two appear in both modes.
+    for (const [kind, message] of Object.entries(messages)) {
+      if (kind === 'netError' && !setup.online) continue;
+      const name = `${setup.tab} ${kind}`;
+      const view = screen(snapshots.firstRegion, setup);
+      assert.ok(view.controls.size >= 8, `${name}: page controls drawn`);
+      const before = ids(view);
+      view.ctx[kind] = message;
+      view.draw();
+      const surface = feedbackSurfaces(view, message);
+      assert.ok(surface.y >= 1230 && surface.y + surface.h <= 1440, `${name}: feedback stays between the page and the tab strip`);
+      for (const [id, control] of view.controls) {
+        if (id === 'network-retry') continue;
+        assert.equal(overlaps(surface, control), false, `${name}: feedback covers ${id}`);
+      }
+      assert.deepEqual(ids(view).filter(id => !id.startsWith('network-')), before.filter(id => !id.startsWith('network-')), `${name}: same controls with feedback`);
+    }
+  }
+});
+
+test('campaign dialogs give every action 44 CSS pixels inside their panel', () => {
+  const room = { phase: 'playing', side: 'a', battle: { status: 'playing' } };
+  const scenarios = [
+    ['pause local', snapshots.firstRegion, { paused: true }, ['resume']],
+    ['pause during a match', snapshots.firstRegion, { paused: true, online: true, serverView: { room } }, ['resume']],
+    ['march in progress', snapshots.firstRegion, { tab: 'world', busy: { siteId: 'r2-bandit', tactic: 'steady', elapsed: 0.5 } }, ['pause']],
+    ['restart', snapshots.firstRegion, { modal: 'reset' }, ['cancel', 'confirm-reset']],
+    ['restart with unreadable save', snapshots.firstRegion, { modal: 'reset', unreadable: true }, ['cancel', 'confirm-reset']],
+    ['checkpoint', snapshots.firstRegion, { modal: 'rewind' }, ['cancel-rewind', 'confirm-rewind']],
+    ['instructions', snapshots.firstRegion, { modal: 'help' }, ['close']],
+    ['defeat report', lostBattle(), { modal: 'result' }, ['close-result']],
+    ['victory report', snapshots.won, { modal: 'victory' }, ['close-result']],
+    ['ledger home', snapshots.firstRegion, { modal: 'ledger', ledgerRegion: -1 }, ['ledger:home', 'ledger:region:0', 'ledger:region:5', 'close-ledger']],
+    ['ledger last region', snapshots.beforeFinal, { modal: 'ledger', ledgerRegion: 5 }, ['ledger:region:5', 'close-ledger']],
+    ['policy open', snapshots.start, { modal: 'policy', region: 0 }, ['policy:civil', 'policy:military', 'confirm-policy', 'cancel-policy']],
+    ['policy decided', snapshots.firstRegion, { modal: 'policy', region: 0 }, ['policy:civil', 'policy:military', 'confirm-policy', 'cancel-policy']],
+  ];
+  for (const [name, state, setup, expected] of scenarios) {
+    const view = screen(state, setup);
+    assertTargets(name, view, expected);
+    const panel = view.rectangles.find(r => r.x === 42 && r.w === 696);
+    assert.ok(panel, `${name}: dialog panel drawn`);
+    for (const [id, control] of view.controls) {
+      assert.ok(control.x >= panel.x && control.x + control.w <= panel.x + panel.w && control.y >= panel.y && control.y + control.h <= panel.y + panel.h, `${name}: ${id} stays inside the panel`);
+    }
+    assert.equal(view.controls.has('next-day'), false, `${name}: page actions are not reachable behind a dialog`);
+  }
+});
+
+test('campaign controls still issue the same commands after the layout change', () => {
+  const click = (view, id) => { const control = view.controls.get(id); assert.ok(control, `${id} is drawn`); assert.equal(control.enabled, true, `${id} is enabled`); control.run(); return view; };
+  const last = view => view.actions.at(-1);
+
+  let view = screen(snapshots.start); // first day: every footer action and the farm upgrade are available
+  // The day advance is the most used control; the automatic toggle must not sit beside it.
+  const [advance, menu, automatic] = ['next-day', 'pause', 'auto'].map(id => view.controls.get(id));
+  assert.ok(advance.x + advance.w <= menu.x && menu.x + menu.w <= automatic.x, 'the pause menu separates the day advance from the automatic toggle');
+  const day = view.ctx.state.day;
+  click(view, 'next-day');
+  assert.deepEqual(last(view), { notify: false, command: { type: 'campaign', action: 'day' }, ok: true, message: last(view).message });
+  assert.equal(view.ctx.state.day, day + 1);
+  click(view, 'auto'); assert.equal(view.ctx.auto, true);
+  click(view, 'auto'); assert.equal(view.ctx.auto, false);
+  view.ctx.saveError = 'x'; view.draw(); click(view, 'auto'); assert.deepEqual(view.saved, ['persist']); view.ctx.saveError = '';
+  click(view, 'pause'); assert.equal(view.ctx.paused, true);
+  view.draw(); click(view, 'resume'); assert.equal(view.ctx.paused, false); view.draw();
+  click(view, 'ledger'); assert.equal(view.ctx.modal, 'ledger');
+  view.draw(); click(view, 'ledger:region:4'); assert.equal(view.ctx.ledgerRegion, 4);
+  view.draw(); click(view, 'close-ledger'); assert.equal(view.ctx.modal, ''); view.draw();
+  click(view, 'help'); assert.equal(view.ctx.modal, 'help');
+  view.draw(); click(view, 'close'); assert.equal(view.ctx.modal, ''); view.draw();
+  click(view, 'build');
+  assert.deepEqual(last(view).command, { type: 'campaign', action: 'build', id: 'farm' }); assert.equal(last(view).notify, true);
+  for (const tab of ['world', 'army', 'chronicle', 'archives', 'network', 'home']) click(view, `tab:${tab}`);
+
+  view = screen(snapshots.firstRegion, { tab: 'world', region: 1, siteId: 'r2-bandit' });
+  click(view, 'tactic:ambush'); assert.equal(view.ctx.tactic, 'ambush');
+  click(view, 'site:r2-village'); assert.equal(view.ctx.siteId, 'r2-village');
+  click(view, 'region:4'); assert.equal(view.ctx.region, 4); assert.equal(rules.SITES.find(site => site.id === view.ctx.siteId).region, 4);
+  view.ctx.siteId = 'r2-bandit'; view.ctx.tactic = 'steady'; view.draw();
+  click(view, 'attack'); assert.deepEqual(view.ctx.busy, { siteId: 'r2-bandit', tactic: 'steady', elapsed: 0 });
+  const restless = clone(snapshots.firstRegion); restless.owned['r1-city'] = 50; //安抚 is only offered below full order
+  view = screen(restless, { tab: 'world', region: 0, siteId: 'r1-city' });
+  click(view, 'pacify'); assert.deepEqual(last(view).command, { type: 'campaign', action: 'pacify', id: 'r1-city' });
+
+  view = screen(snapshots.firstRegion, { tab: 'army' });
+  click(view, 'recruit:militia'); assert.deepEqual(last(view).command, { type: 'campaign', action: 'recruit', id: 'militia', count: 5 });
+
+  const undecided = clone(snapshots.firstRegion); delete undecided.policies['0']; // first city taken, route not chosen yet
+  view = screen(undecided, { tab: 'chronicle' });
+  click(view, 'chronicle:logs'); assert.equal(view.ctx.chroniclePage, 'logs');
+  view.draw(); click(view, 'chronicle:regions'); view.draw();
+  click(view, 'policy:0'); assert.equal(view.ctx.modal, 'policy'); assert.equal(view.ctx.region, 0);
+  view.draw(); click(view, 'policy:military'); assert.equal(view.ctx.policyChoice, 'military');
+  click(view, 'confirm-policy');
+  assert.deepEqual(last(view).command, { type: 'campaign', action: 'policy', region: 0, policy: 'military' }); assert.equal(last(view).notify, true);
+  assert.equal(undecided.policies['0'], undefined, 'the screen does not change the campaign itself');
+  view = screen(snapshots.firstRegion, { modal: 'policy', region: 0 }); click(view, 'cancel-policy'); assert.equal(view.ctx.modal, '');
+  view = screen(snapshots.firstRegion, { tab: 'chronicle' }); click(view, 'rewind'); assert.equal(view.ctx.modal, 'rewind');
+  view.draw(); click(view, 'cancel-rewind'); assert.equal(view.ctx.modal, ''); view.draw();
+  click(view, 'reset'); assert.equal(view.ctx.modal, 'reset');
+  view.draw(); click(view, 'cancel'); assert.equal(view.ctx.modal, ''); view.draw();
+  click(view, 'reset'); view.draw(); click(view, 'confirm-reset'); assert.equal(view.ctx.modal, ''); assert.equal(view.ctx.tab, 'home');
+
+  view = screen(snapshots.firstRegion, { online: true, serverView: { room: { phase: 'waiting' } } });
+  click(view, 'go-battle'); assert.equal(view.ctx.tab, 'network');
+});
+
+test('the header states where progress is saved on every page', () => {
+  const header = view => view.texts.filter(box => box.layer === 'Page' && box.y >= 118 && box.y <= 130).map(box => box.value);
+  for (const tab of ['home', 'world', 'army', 'chronicle']) {
+    let view = screen(snapshots.firstRegion, { tab });
+    assert.deepEqual(header(view), ['本地模式 · 档案未经服务器认证'], `${tab}: local mode is stated`);
+    view = screen(snapshots.firstRegion, { tab, online: true, serverView: { room: null } });
+    assert.deepEqual(header(view), ['本机服务器模式 · 公共战场不随菜单/后台暂停'], `${tab}: server mode is stated`);
+    view.ctx.saveError = '存档无法安全保存，请保留页面。'; view.draw();
+    assert.deepEqual(header(view), ['存档异常 · 详见页面下方提示'], `${tab}: save trouble is stated`);
+    assert.ok(view.texts.some(box => box.value === view.ctx.saveError), `${tab}: the save error itself is shown`);
+  }
+});

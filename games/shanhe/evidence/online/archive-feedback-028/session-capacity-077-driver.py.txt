@@ -1,0 +1,19 @@
+"""One public session-capacity check; no credential output or data-store reads."""
+from pathlib import Path
+import json
+from urllib.request import Request,urlopen
+from urllib.error import HTTPError
+out=Path('/tmp/shanhe-session-capacity-077');out.mkdir(exist_ok=False)
+request=Request('http://127.0.0.1:43146/api/session',data=b'{}',headers={'Content-Type':'application/json','Origin':'http://127.0.0.1:43146'},method='POST')
+try:
+ response=urlopen(request,timeout=15)
+except HTTPError as error:
+ response=error
+with response:
+ status=response.status
+ data=json.loads(response.read())
+ result={'status':status,'capacityRejected':status==503 and data.get('message')=='Local session capacity reached',
+  'sessionCreated':status==201,'note':'one loopback request; no bearer, player identifier or raw response retained'}
+del data
+(out/'receipt.json').write_text(json.dumps(result,indent=2)+'\n')
+print(json.dumps(result,indent=2))

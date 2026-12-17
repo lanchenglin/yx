@@ -1,0 +1,30 @@
+"""037: a clear win in the battle forecast uses the brighter green of owned places. In the 036
+build it used the button green (#315f4c), which is too close to the ink to tell at a glance.
+Applies exact, single-match replacements to a staged copy of the game on the command line."""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1]) if len(sys.argv) > 1 else Path('/tmp/shanhe-legibility-037/stage/game')
+
+
+def edit(name, pairs):
+    path = game / name
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (name, text.count(old), old[:90])
+        text = text.replace(old, new)
+    path.write_text(text, encoding='utf-8')
+
+
+edit('assets/ShanheGame.ts', [(
+    "      // The verdict is coloured by its risk so it can be told at a glance; the words carry it too.\n"
+    "      this.text(reason || `${risk} · ${site.description}`, 46, 1138, 20, reason ? C.muted : est.ratio >= 1.3 ? C.green : est.ratio >= 1 ? C.ink : C.red, 688, 'left', 32);",
+    "      // The verdict is coloured by its risk so it can be told at a glance; the words carry it too.\n"
+    "      // A clear win takes the brighter green of owned places: the button green is too close to the ink.\n"
+    "      this.text(reason || `${risk} · ${site.description}`, 46, 1138, 20, reason ? C.muted : est.ratio >= 1.3 ? C.owned : est.ratio >= 1 ? C.ink : C.red, 688, 'left', 32);")])
+edit('test/pages.test.mjs', [
+    ("ratio >= 1.3 ? '#green' : ratio >= 1 ? '#ink' : '#red';", "ratio >= 1.3 ? '#owned' : ratio >= 1 ? '#ink' : '#red';"),
+    ("assert.deepEqual([...seen].sort(), ['#green', '#ink', '#muted', '#red'], 'the inspected states meet every verdict');",
+     "assert.deepEqual([...seen].sort(), ['#ink', '#muted', '#owned', '#red'], 'the inspected states meet every verdict');"),
+])
+print('037 fix applied to', game)

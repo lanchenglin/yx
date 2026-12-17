@@ -1,0 +1,60 @@
+"""Inspect room geometry using a registered component name; real inputs only."""
+import json
+from pathlib import Path
+from urllib.parse import urlsplit
+from playwright.sync_api import sync_playwright
+out=Path('/tmp/shanhe-room-bounds-probe-068');out.mkdir(exist_ok=False)
+origin='http://127.0.0.1:43146'
+probe="() => cc.director.getScene().getChildByName('Canvas').getComponent('ShanheGame').getSnapshot()"
+geometry="""() => {
+ function find(n) {if(n.name==='RoomCodeInput')return n;for(const c of n.children){const r=find(c);if(r)return r;}}
+ const node=find(cc.director.getScene());const transform=node?.getComponent('cc.UITransform');
+ const size=transform?.contentSize;
+ return {constructorExport:typeof cc.UITransform,nodeId:node?.uuid,
+   bounds:node&&size?{x:node.position.x+390,y:844-node.position.y,w:size.width,h:size.height}:null};
+}"""
+report={'status':'failed','errors':[],'offOrigin':[],'actions':0,'sessions':0,'focusChecks':[]}
+with sync_playwright() as pw:
+ browser=pw.chromium.launch(executable_path='/usr/bin/google-chrome',chromium_sandbox=True,args=['--disable-dev-shm-usage','--use-angle=swiftshader','--enable-unsafe-swiftshader'])
+ ctx=browser.new_context(viewport={'width':360,'height':640},is_mobile=True,has_touch=True,locale='zh-CN',service_workers='block',storage_state='/tmp/shanhe-room-targets-touch-067/private-contexts/player-1.json')
+ def guard(route):
+  u=urlsplit(route.request.url)
+  if (u.scheme=='http' and u.netloc==urlsplit(origin).netloc) or u.scheme in ('data','blob'):route.continue_()
+  else:report['offOrigin'].append(route.request.url);route.abort()
+ ctx.route('**/*',guard)
+ def request(req):
+  path=urlsplit(req.url).path
+  if req.method=='POST' and path=='/api/action':report['actions']+=1
+  if req.method=='POST' and path=='/api/session':report['sessions']+=1
+ ctx.on('request',request)
+ page=ctx.new_page();page.on('pageerror',lambda e:report['errors'].append(str(e)))
+ page.on('console',lambda m:report['errors'].append(m.text) if m.type=='error' else None)
+ def point(x,y):
+  box=page.locator('#GameCanvas').bounding_box();scale=min(box['width']/780,box['height']/1688)
+  page.touchscreen.tap(box['x']+(box['width']-780*scale)/2+x*scale,box['y']+(box['height']-1688*scale)/2+y*scale)
+ try:
+  page.goto(origin+'/?mode=online')
+  page.wait_for_function("() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()?.online")
+  before=page.evaluate(probe);assert not before['server']['room']
+  b=next(b for b in before['buttons'] if b['id']=='tab:network');point(b['x'],b['y'])
+  page.wait_for_function('() => ('+probe+')().tab===\'network\'')
+  g=page.evaluate(geometry);assert g['bounds'];report['geometry']=g
+  box=page.locator('#GameCanvas').bounding_box();scale=min(box['width']/780,box['height']/1688)
+  target=g['bounds'];report['minimumCssSize']=min(target['w'],target['h'])*scale
+  assert report['minimumCssSize']>=44
+  dx,dy=target['w']/2-4,target['h']/2-4
+  for ox,oy in ((0,0),(-dx,-dy),(dx,-dy),(-dx,dy),(dx,dy)):
+   old=page.evaluate(geometry)['nodeId'];point(target['x']+ox,target['y']+oy)
+   page.wait_for_function("() => ['INPUT','TEXTAREA'].includes(document.activeElement?.tagName)",timeout=3000)
+   page.keyboard.press('Tab')
+   page.wait_for_function('old => {const g=('+geometry+')();return g.nodeId!==old&&!['+'"INPUT","TEXTAREA"'+'].includes(document.activeElement?.tagName);}',arg=old,timeout=5000)
+   assert page.evaluate(probe)['server']['revision']==before['server']['revision']
+   report['focusChecks'].append({'offsetX':ox,'offsetY':oy,'passed':True})
+  page.screenshot(path=str(out/'room-input-targets.png'))
+  assert not report['actions'] and not report['sessions'] and not report['errors'] and not report['offOrigin']
+  report['status']='passed'
+ except Exception as e:
+  report['failure']=str(e);raise
+ finally:
+  (out/'receipt.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n');browser.close()
+print(json.dumps(report,ensure_ascii=False,indent=2))

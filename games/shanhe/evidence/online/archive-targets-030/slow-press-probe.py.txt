@@ -1,0 +1,85 @@
+"""Diagnostic only: one real touch point pressed and released after controlled delays on the
+archive troop steppers of one resumed test identity. No server command is sent."""
+import argparse, json, time
+from pathlib import Path
+import sys; sys.path.insert(0, str(Path(__file__).resolve().parent))
+from playwright.sync_api import sync_playwright
+from probe import PROBE, SIEGE, HOOK
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--port', type=int, default=43146)
+    p.add_argument('--out', type=Path, required=True)
+    p.add_argument('--viewport', default='360x640')
+    p.add_argument('--resume-contexts', type=Path, required=True)
+    p.add_argument('--gaps', default='0,100,200,300,400,450,500,550,600,700,800,1000,1500')
+    a = p.parse_args()
+    width, height = map(int, a.viewport.split('x'))
+    a.out.mkdir(parents=True, exist_ok=False)
+    origin = f'http://127.0.0.1:{a.port}'
+    report = {'status': 'failed', 'presses': [], 'errors': [], 'offOrigin': []}
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True,
+            args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+        ctx = browser.new_context(viewport={'width': width, 'height': height}, is_mobile=True, has_touch=True, locale='zh-CN',
+            service_workers='block', storage_state=str(a.resume_contexts / 'player-1.json'))
+        def guard(route):
+            from urllib.parse import urlsplit
+            u = urlsplit(route.request.url)
+            if (u.scheme == 'http' and u.netloc == urlsplit(origin).netloc) or u.scheme in ('data', 'blob'): route.continue_()
+            else: report['offOrigin'].append(route.request.url); route.abort()
+        ctx.route('**/*', guard)
+        def snap(page): return page.evaluate(PROBE)
+        def wait(page, expression, timeout=60000):
+            page.wait_for_function(f'() => {{const s=({PROBE})(); return s && ({expression});}}', timeout=timeout)
+        def tap(page, id):
+            wait(page, '!s.netBusy')
+            button = next(b for b in snap(page)['buttons'] if b['id'] == id and b['enabled'])
+            box = page.locator('#GameCanvas').bounding_box(); scale = min(box['width'] / 780, box['height'] / 1688)
+            page.touchscreen.tap(box['x'] + (box['width'] - 780 * scale) / 2 + button['x'] * scale, box['y'] + (box['height'] - 1688 * scale) / 2 + button['y'] * scale)
+            page.wait_for_timeout(120); wait(page, '!s.netBusy')
+        try:
+            page = ctx.new_page(); page.goto(origin + '/?mode=online'); wait(page, 's.online')
+            page.on('pageerror', lambda e: report['errors'].append(str(e)[:300]))
+            page.on('console', lambda m: report['errors'].append(m.text[:300]) if m.type == 'error' else None)
+            tap(page, 'tab:archives'); tap(page, 'archive-loadout'); tap(page, 'loadout:army')
+            extra = "['touchstart','touchend','touchcancel','touchmove','mousedown','mouseup','contextmenu','pointercancel']"
+            page.evaluate(HOOK.replace("['touchstart','touchend','touchcancel','touchmove','mousedown','mouseup']", extra))
+            cdp = ctx.new_cdp_session(page)
+            saved = snap(page)['draft']['army']['siege']; report['savedSiege'] = saved
+            for text in a.gaps.split(','):
+                gap = int(text)
+                for sign, step in (('plus', 5), ('minus', -5)):
+                    button = next(b for b in snap(page)['buttons'] if b['id'] == 'loadout:siege:' + sign)
+                    box = page.locator('#GameCanvas').bounding_box(); scale = min(box['width'] / 780, box['height'] / 1688)
+                    px = round(box['x'] + (box['width'] - 780 * scale) / 2 + button['x'] * scale); py = round(box['y'] + (box['height'] - 1688 * scale) / 2 + button['y'] * scale)
+                    before = page.evaluate(SIEGE); start = len(page.evaluate('window.__tapLog'))
+                    t0 = time.monotonic()
+                    cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': px, 'y': py, 'id': 1}]})
+                    t1 = time.monotonic(); time.sleep(gap / 1000)
+                    cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+                    t2 = time.monotonic()
+                    deadline = time.monotonic() + 2.5; after = None
+                    while time.monotonic() < deadline:
+                        after = page.evaluate(SIEGE)
+                        if after == before + step: break
+                        page.wait_for_timeout(20)
+                    events = page.evaluate(f'window.__tapLog.slice({start})')
+                    report['presses'].append({'gapMs': gap, 'sign': sign, 'before': before, 'after': after, 'applied': after == before + step,
+                        'startCallMs': round((t1 - t0) * 1000), 'endCallMs': round((t2 - t1 - gap / 1000) * 1000),
+                        'events': [(e['type'], e['t']) for e in events]})
+                    if after != before + step:
+                        # Restore the real draft by ordinary taps so later presses keep valid expectations.
+                        b2 = next(b for b in snap(page)['buttons'] if b['id'] == 'loadout:siege:' + sign and b['enabled'])
+                        page.wait_for_timeout(600); tap(page, 'loadout:siege:' + sign); page.wait_for_timeout(600)
+            report['status'] = 'completed'
+        except Exception as error:
+            report['failure'] = repr(error)[:500]; raise
+        finally:
+            (a.out / 'receipt.json').write_text(json.dumps(report, ensure_ascii=False, indent=1) + '\n'); browser.close()
+    for r in report['presses']:
+        print(r['gapMs'], r['sign'], r['before'], '->', r['after'], 'applied' if r['applied'] else 'NOT APPLIED', 'start', r['startCallMs'], 'end', r['endCallMs'],
+              [(e[0], round(e[1])) for e in r['events']])
+
+if __name__ == '__main__': main()

@@ -1,0 +1,433 @@
+// Offline diagnostic, not a balance test or a competitive-strength ranking.
+// Node 22: node --experimental-strip-types test/balance-snapshot.mjs > snapshot.json
+// No files are written; stdout is one deterministic JSON document.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { RESOURCE_KEYS, UNITS } from "../assets/Rules.ts";
+import {
+  EXPEDITION_RULES,
+  assessLoadout,
+  emptyLoadout,
+  sealArchive,
+  validateLoadout,
+} from "../assets/Archives.ts";
+import {
+  BATTLE_NODES,
+  BATTLE_RULES,
+  advanceBattle,
+  createBattle,
+  getBattleView,
+  submitOrder,
+} from "../assets/Battle.ts";
+import { completeCampaign } from "./campaign-helper.mjs";
+
+const SEED = 4242;
+const MATCH_LIMIT = 24;
+const TICK_LIMIT = 1800;
+const TARGET_VALUE = 2800;
+const MIN_FOOD = 200;
+const SIDES = ["a", "b"];
+const ROUTES = ["balanced", "cavalry", "siege"];
+const RECIPES = {
+  balanced: { main: "archer", escorts: { militia: 40, siege: 4 } },
+  cavalry: { main: "cavalry", escorts: { militia: 4, archer: 12 } },
+  siege: { main: "siege", escorts: { militia: 4, archer: 16 } },
+};
+const SCENARIOS = [
+  {
+    id: "center-hold",
+    main: ["food-self", "pass-self", "camp-self", "center"],
+    purpose: "Contest the central city and hold for score.",
+  },
+  {
+    id: "ford-pressure",
+    main: [
+      "iron-self",
+      "ford-self",
+      "ford-enemy",
+      "iron-enemy",
+      "home-enemy",
+    ],
+    purpose: "Use the southern crossing to pressure the enemy home; no food capture on approach.",
+  },
+  {
+    id: "tower-pressure",
+    main: [
+      "food-self",
+      "pass-self",
+      "tower-self",
+      "tower-enemy",
+      "pass-enemy",
+      "food-enemy",
+      "home-enemy",
+    ],
+    purpose: "Secure food and northern vision, then pressure the enemy supply path and home.",
+  },
+  {
+    id: "split-center-ford",
+    main: ["food-self", "pass-self", "camp-self", "center"],
+    wing: [
+      "iron-self",
+      "ford-self",
+      "ford-enemy",
+      "iron-enemy",
+      "home-enemy",
+    ],
+    purpose: "Send one quarter of the most numerous unit south; the remaining force contests center.",
+  },
+];
+
+const other = (side) => (side === "a" ? "b" : "a");
+const hash = (text) => createHash("sha256").update(text).digest("hex");
+const count = (army) => UNITS.reduce((sum, unit) => sum + army[unit.id], 0);
+const emptyArmy = () => Object.fromEntries(UNITS.map(({ id }) => [id, 0]));
+const ownSquads = (view) => view.squads.filter(({ side }) => side === view.side);
+const ownArmy = (view) => {
+  const army = emptyArmy();
+  for (const squad of ownSquads(view)) {
+    for (const { id } of UNITS) army[id] += squad.units[id];
+  }
+  return army;
+};
+const difference = (before, after) =>
+  Object.fromEntries(UNITS.map(({ id }) => [id, before[id] - after[id]]));
+function assertFrozen(value) {
+  if (value && typeof value === "object") {
+    assert.ok(Object.isFrozen(value));
+    for (const child of Object.values(value)) assertFrozen(child);
+  }
+}
+
+// Observe actual M1 battle reports rather than inventing historical losses from
+// the sealed archive's final army. The callback runs BEFORE each attack.
+const campaigns = Object.fromEntries(
+  ROUTES.map((route) => {
+    let attacks = 0;
+    let battleLosses = 0;
+    const state = completeCampaign({
+      route,
+      seed: SEED,
+      observe(before) {
+        attacks++;
+        if (before.lastBattle) battleLosses += before.lastBattle.losses;
+      },
+    });
+    battleLosses += state.lastBattle.losses;
+    assert.equal(attacks, 42);
+    const archive = sealArchive(state, `balance-snapshot-${route}`);
+    assertFrozen(archive);
+    return [route, { archive, serialized: JSON.stringify(archive), battleLosses }];
+  }),
+);
+function assertArchivesUnchanged() {
+  for (const { archive, serialized } of Object.values(campaigns)) {
+    assert.equal(JSON.stringify(archive), serialized);
+    assertFrozen(archive);
+  }
+}
+
+// Exact equal VALUE, not equal troop count. Keep owned escorts fixed, maximize
+// the route's main unit subject to 200 food and both existing limits, then put
+// the small integer-value remainder into usable food (never inert budget filler).
+// 2800 deliberately leaves transport room for the siege route's owned escorts.
+function makeLoadout(route) {
+  const { archive } = campaigns[route];
+  const recipe = RECIPES[route];
+  for (const [id, amount] of Object.entries(recipe.escorts)) {
+    assert.ok(archive.army[id] >= amount, `${route}: unsupported escort ${id}`);
+  }
+  for (
+    let main = Math.min(archive.army[recipe.main], BATTLE_RULES.armyCapacity);
+    main >= 1;
+    main--
+  ) {
+    const draft = structuredClone(emptyLoadout(archive));
+    Object.assign(draft.army, recipe.escorts, { [recipe.main]: main });
+    draft.resources.food = MIN_FOOD;
+    const base = assessLoadout(archive, draft);
+    if (!base.ready || base.value > TARGET_VALUE) continue;
+    draft.resources.food += TARGET_VALUE - base.value;
+    if (draft.resources.food > archive.resources.food) continue;
+    const assessment = assessLoadout(archive, draft);
+    if (!assessment.ready) continue;
+    assert.equal(assessment.value, TARGET_VALUE);
+    const loadout = validateLoadout(archive, draft);
+    const resourceWeight = RESOURCE_KEYS.reduce(
+      (sum, key) => sum + loadout.resources[key] * EXPEDITION_RULES.resourceWeights[key],
+      0,
+    );
+    const resourceValue = RESOURCE_KEYS.reduce(
+      (sum, key) => sum + loadout.resources[key] * EXPEDITION_RULES.resourceValues[key],
+      0,
+    );
+    return {
+      route,
+      loadout,
+      assessment,
+      troops: count(loadout.army),
+      spent: {
+        militaryWeight: assessment.weight - resourceWeight,
+        resourceWeight,
+        militaryValue: assessment.value - resourceValue,
+        resourceValue,
+      },
+      unspent: {
+        weight: assessment.weightLimit - assessment.weight,
+        value: assessment.valueLimit - assessment.value,
+      },
+    };
+  }
+  assert.fail(`${route}: no owned equal-value loadout; do not fabricate inventory`);
+}
+const loadouts = Object.fromEntries(ROUTES.map((route) => [route, makeLoadout(route)]));
+
+function resolvePath(path, side) {
+  return path.map((id) =>
+    id.replace(/-self$/, `-${side}`).replace(/-enemy$/, `-${other(side)}`),
+  );
+}
+// The controller's ONLY changing input is its own detached public BattleView.
+// It has no BattleState reference, opponent archive, or hidden-army oracle.
+function makeController(scenario, side) {
+  let initialized = false;
+  const paths = new Map([[`${side}1`, resolvePath(scenario.main, side)]]);
+  const progress = new Map();
+  for (const path of [scenario.main, scenario.wing].filter(Boolean)) {
+    let previous = `home-${side}`;
+    for (const next of resolvePath(path, side)) {
+      assert.ok(BATTLE_NODES.find(({ id }) => id === previous).neighbors.includes(next));
+      previous = next;
+    }
+  }
+  return (view) => {
+    assert.equal(view.side, side);
+    if (!initialized) {
+      initialized = true;
+      if (scenario.wing) {
+        const squad = ownSquads(view)[0];
+        const unit = UNITS.reduce((best, next) =>
+          squad.units[next.id] > squad.units[best.id] ? next : best,
+        );
+        const detached = Math.floor(squad.units[unit.id] / 4);
+        assert.ok(detached > 0 && detached < count(squad.units));
+        paths.set(`${side}2`, resolvePath(scenario.wing, side));
+        return [{ type: "split", squadId: squad.id, unit: unit.id, count: detached }];
+      }
+    }
+    const orders = [];
+    for (const squad of ownSquads(view)) {
+      if (squad.moving) continue;
+      const path = paths.get(squad.id);
+      assert.ok(path, `missing public squad itinerary: ${squad.id}`);
+      let index = progress.get(squad.id) || 0;
+      if (squad.nodeId === path[index]) index++;
+      progress.set(squad.id, index);
+      const engaged = view.squads.some(
+        (enemy) => enemy.side !== side && !enemy.moving && enemy.nodeId === squad.nodeId,
+      );
+      // Fight visible co-located opponents; do not flee through a contested node.
+      if (!engaged && index < path.length) {
+        orders.push({ type: "move", squadId: squad.id, to: path[index] });
+      }
+    }
+    return orders;
+  };
+}
+function battleInput(route) {
+  const { archive } = campaigns[route];
+  const { loadout, assessment } = loadouts[route];
+  assert.equal(assessment.ready, true);
+  return {
+    army: loadout.army,
+    resources: loadout.resources,
+    buildings: archive.buildings,
+    policies: archive.policies,
+  };
+}
+function play(scenario, a, b) {
+  const routes = { a, b };
+  const state = createBattle(battleInput(a), battleInput(b));
+  const controllers = Object.fromEntries(SIDES.map((side) => [side, makeController(scenario, side)]));
+  const observations = Object.fromEntries(SIDES.map((side) => [side, {
+    orders: [],
+    arrivals: {},
+    unsuppliedSquadTicks: 0,
+    firstLoss: null,
+  }]));
+  let views = Object.fromEntries(SIDES.map((side) => [side, getBattleView(state, side)]));
+  assert.equal(views.a.timeLimit, TICK_LIMIT);
+  while (views.a.status === "playing" && views.a.tick < TICK_LIMIT) {
+    // Snapshot BOTH decisions before submitting either side's commands. Alternate
+    // submission order by tick; no controller observes its opponent's new orders.
+    const proposals = Object.fromEntries(SIDES.map((side) => [side, controllers[side](views[side])]));
+    for (const side of views.a.tick % 2 === 0 ? SIDES : [...SIDES].reverse()) {
+      for (const command of proposals[side]) {
+        const result = submitOrder(state, side, command);
+        assert.equal(result.ok, true, `${scenario.id}/${routes[side]}: ${result.message}`);
+        observations[side].orders.push({ tick: views[side].tick, ...command });
+      }
+    }
+    advanceBattle(state, 1);
+    const next = Object.fromEntries(SIDES.map((side) => [side, getBattleView(state, side)]));
+    for (const side of SIDES) {
+      const observation = observations[side];
+      for (const squad of ownSquads(next[side])) {
+        if (!squad.supplied) observation.unsuppliedSquadTicks++;
+        if (!squad.moving && observation.arrivals[squad.nodeId] === undefined) {
+          observation.arrivals[squad.nodeId] = next[side].tick;
+        }
+      }
+      const losses = difference(ownArmy(views[side]), ownArmy(next[side]));
+      assert.ok(Object.values(losses).every((amount) => amount >= 0));
+      if (!observation.firstLoss && count(losses) > 0) {
+        observation.firstLoss = {
+          tick: next[side].tick,
+          losses,
+          positionsBeforeTick: ownSquads(views[side]).map(({ id, nodeId, moving, supplied }) => ({
+            id, nodeId, moving, supplied,
+          })),
+          publicEvents: next[side].events.slice(-4),
+        };
+      }
+    }
+    views = next;
+  }
+  assert.equal(views.a.status, "ended", "rules must terminate without a forced diagnostic winner");
+  assert.ok(views.a.tick <= TICK_LIMIT);
+  assertArchivesUnchanged();
+  return {
+    id: `${scenario.id}__${a}-a__${b}-b`,
+    scenario: scenario.id,
+    winner: views.a.winner,
+    winnerRoute: views.a.winner === "draw" ? "draw" : routes[views.a.winner],
+    reason: views.a.reason,
+    ticks: views.a.tick,
+    scores: views.a.scores,
+    sides: Object.fromEntries(SIDES.map((side) => {
+      const view = views[side];
+      const selected = loadouts[routes[side]];
+      const remaining = ownArmy(view);
+      const casualties = difference(selected.loadout.army, remaining);
+      assert.ok(Object.values(casualties).every((amount) => amount >= 0));
+      return [side, {
+        route: routes[side],
+        loadoutId: selected.loadout.archiveId,
+        initialTroops: selected.troops,
+        weight: selected.assessment.weight,
+        value: selected.assessment.value,
+        remainingArmy: remaining,
+        casualties,
+        totalCasualties: count(casualties),
+        remainingResources: view.resources,
+        homeHp: view.nodes.find(({ id }) => id === `home-${side}`).homeHp,
+        ...observations[side],
+      }];
+    })),
+    archivesUnchanged: true,
+  };
+}
+
+const matches = [];
+const mirrors = [];
+function comparable(match) {
+  return {
+    winnerRoute: match.winnerRoute,
+    reason: match.reason,
+    ticks: match.ticks,
+    routes: Object.fromEntries([...ROUTES].filter((route) =>
+      SIDES.some((side) => match.sides[side].route === route),
+    ).map((route) => {
+      const side = SIDES.find((side) => match.sides[side].route === route);
+      const result = match.sides[side];
+      return [route, {
+        remainingArmy: result.remainingArmy,
+        casualties: result.casualties,
+        resources: result.remainingResources,
+        score: match.scores[side],
+        homeHp: result.homeHp,
+        unsuppliedSquadTicks: result.unsuppliedSquadTicks,
+      }];
+    })),
+  };
+}
+for (const scenario of SCENARIOS) {
+  for (let left = 0; left < ROUTES.length; left++) {
+    for (let right = left + 1; right < ROUTES.length; right++) {
+      assert.ok(matches.length + 2 <= MATCH_LIMIT);
+      const forward = play(scenario, ROUTES[left], ROUTES[right]);
+      const reverse = play(scenario, ROUTES[right], ROUTES[left]);
+      matches.push(forward, reverse);
+      const equivalent = JSON.stringify(comparable(forward)) === JSON.stringify(comparable(reverse));
+      mirrors.push({
+        scenario: scenario.id,
+        routes: [ROUTES[left], ROUTES[right]],
+        matches: [forward.id, reverse.id],
+        equivalentOutcomeAndRouteTotals: equivalent,
+        ...(equivalent ? {} : { forward: comparable(forward), reverse: comparable(reverse) }),
+      });
+    }
+  }
+}
+assertArchivesUnchanged();
+const sources = ["../assets/Rules.ts", "../assets/Archives.ts", "../assets/Battle.ts", "./campaign-helper.mjs", "./balance-snapshot.mjs"];
+const report = {
+  schemaVersion: 1,
+  diagnostic: "shanhe-pure-rule-balance-snapshot",
+  seed: SEED,
+  sourceSha256: Object.fromEntries(sources.map((path) => [path, hash(readFileSync(new URL(path, import.meta.url)))])),
+  rules: { expedition: EXPEDITION_RULES, battle: BATTLE_RULES },
+  methodology: {
+    campaigns: "Unmodified completeCampaign for balanced/cavalry/siege; normal M1 actions, immediate seal, no post-completion training or forged inventory.",
+    loadouts: { targetValue: TARGET_VALUE, minimumFood: MIN_FOOD, recipes: RECIPES, selection: "Maximize main-unit count with fixed owned escorts; fill the small value remainder with food; validate using assessLoadout and validateLoadout." },
+    policy: "Public getBattleView only; fixed adjacent itineraries, wait during travel and visible co-located combat, hold final destination. Split scenario detaches one quarter of the largest unit stack. No recruit, retreat, merge or surrender.",
+    tickCap: TICK_LIMIT,
+    matchCap: MATCH_LIMIT,
+    casualties: "Initial minus final per-unit own-view totals: includes combat AND supply attrition; no recruitment. M1 losses separately accumulated from actual observed battle reports.",
+    mirrorComparison: "Winner route, reason, ticks, per-route survivors/casualties/resources/score/home HP/unsupplied squad-ticks; not a full trace-equivalence proof.",
+  },
+  campaigns: ROUTES.map((route) => {
+    const { archive, serialized, battleLosses } = campaigns[route];
+    return {
+      route,
+      archiveId: archive.id,
+      verification: archive.verification,
+      rulesVersion: archive.rulesVersion,
+      completedSites: archive.completedSites.length,
+      battles: archive.finalState.battles,
+      day: archive.day,
+      observedBattleCasualties: battleLosses,
+      army: archive.army,
+      resources: archive.resources,
+      buildings: archive.buildings,
+      policies: archive.policies,
+      sha256: hash(serialized),
+    };
+  }),
+  loadouts: ROUTES.map((route) => loadouts[route]),
+  scenarios: SCENARIOS,
+  matches,
+  mirrors,
+  summary: {
+    campaigns: ROUTES.length,
+    matches: matches.length,
+    mirroredPairs: mirrors.length,
+    mirrorDifferences: mirrors.filter((pair) => !pair.equivalentOutcomeAndRouteTotals).length,
+    totalTicks: matches.reduce((sum, match) => sum + match.ticks, 0),
+    maxTicks: Math.max(...matches.map((match) => match.ticks)),
+    outcomes: Object.fromEntries([...ROUTES, "draw"].map((route) => [route, matches.filter((match) => match.winnerRoute === route).length])),
+    reasons: Object.fromEntries([...new Set(matches.map((match) => match.reason))].map((reason) => [reason, matches.filter((match) => match.reason === reason).length])),
+    archivesDeepFrozenAndUnchanged: true,
+  },
+  limitations: [
+    "Diagnostic only: three scripted campaigns, one fixed map/seed, one hand-chosen owned composition per route, four simple policies and mirrored sides. Not representative competitive balance or evidence for real-world playtime/retention.",
+    "Equal initial assessed VALUE (2800), same official caps (800 weight/4000 value), NOT equal weight or equal troops. Each side leaves 1200 official value unspent; unused transport and exact troop/food spending are reported. This is not a full-budget sweep.",
+    "Escorts, main-unit counts, integer food remainders, building levels and civil/military policies differ. Owned siege-route escorts are scarce; these archive/composition effects are confounded, not isolated unit or policy coefficients.",
+    "Military policies and training levels are charged by assessLoadout. Civil-policy harvesting and subsequently captured finite resources can change in-match economy, so equal initial value does not mean equal lifetime resources.",
+    "Routes name strategic movement plans, not forced terrain duels: simultaneous crossings can fight on roads without node terrain bonuses. Orders, arrivals and first-loss evidence are included; no battle positions, resources or terminal outcomes were edited.",
+    "Any siege unit slows its whole squad; the cavalry recipe omits siege while balanced includes four. Split wings are one unit type and differ in strength/mobility. Neither composition nor controller is optimized, and no recruitment/retreat counterplay is tested.",
+    "Starting supplies contain only food. Without gold/wood and with no gold/wood battlefield harvest, depleted forces cannot rebuild; elimination can end these aggressive plans before score or home objectives are reached. The scenario labels do not imply those victory paths were exercised.",
+    "Archives are immutable local-unverified fixtures produced by normal actions, not server-authenticated identities or live-server evidence. No server, database, networking, UI or device validation is performed.",
+  ],
+};
+process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);

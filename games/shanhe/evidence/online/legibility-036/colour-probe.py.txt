@@ -1,0 +1,39 @@
+"""Read back the colour the engine draws the battle forecast with, after real input."""
+import json, sys
+from pathlib import Path
+from urllib.parse import urlsplit
+from playwright.sync_api import sync_playwright
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+COLOURS = "() => cc.director.getScene().getComponentsInChildren(cc.Label).filter(l => l.node.activeInHierarchy && l.string).map(l => [l.string.slice(0, 30), '#' + l.color.toHEX().slice(0, 6).toUpperCase()])"
+port, out = int(sys.argv[1]), Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=False)
+origin = f'http://127.0.0.1:{port}'; width, height = 390, 844
+result = {'status': 'failed', 'forecasts': [], 'runtimeErrors': []}
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    context = browser.new_context(viewport={'width': width, 'height': height}, device_scale_factor=1, is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+    def route(request):
+        url = urlsplit(request.request.url)
+        request.continue_() if (url.scheme == 'http' and url.netloc == urlsplit(origin).netloc) or url.scheme in ('data', 'blob') else request.abort()
+    context.route('**/*', route)
+    page = context.new_page(); page.on('pageerror', lambda e: result['runtimeErrors'].append(str(e)))
+    def snap(): return page.evaluate(PROBE)
+    def wait(expression): page.wait_for_function(f'() => {{const s = ({PROBE})(); return s && ({expression});}}', timeout=60000)
+    def tap(control):
+        button = next(b for b in snap()['buttons'] if b['id'] == control and b['enabled'])
+        page.touchscreen.tap(button['x'] / 2, button['y'] / 2); page.wait_for_timeout(200)
+    def forecast(name):
+        page.wait_for_timeout(300)
+        labels = page.evaluate(COLOURS)
+        result['forecasts'].append({'screen': name, 'labels': [l for l in labels if '·' in l[0] and ('占优' in l[0] or '伤亡' in l[0] or '战败' in l[0] or '才能' in l[0])]})
+    try:
+        page.goto(origin); wait("s.phase === 'playing'"); tap('tab:world'); tap('site:r1-bandit'); forecast('bandit, clear win')
+        tap('attack'); wait("s.modal === 'result' || s.modal === 'victory'"); tap('close-result')
+        for site in ('r1-village', 'r1-mine', 'r1-pass', 'r1-city'):
+            if any(b['id'] == f'site:{site}' and b['enabled'] for b in snap()['buttons']):
+                tap(f'site:{site}'); forecast(site)
+        result['status'] = 'passed'
+    except Exception as error:
+        result['error'] = str(error)
+    finally:
+        (out / 'receipt.json').write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf-8'); browser.close()
+print(json.dumps(result, ensure_ascii=False)[:900])

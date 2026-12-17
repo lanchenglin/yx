@@ -1,0 +1,90 @@
+"""Online-033: network reminder and the remaining small online targets.
+
+Applies exact, single-match replacements to the staged copy of ShanheGame.ts.
+Nothing else in the file is touched; any anchor that is missing or ambiguous stops here.
+"""
+import sys
+from pathlib import Path
+
+target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path('/tmp/shanhe-network-touch-033/stage/game/assets/ShanheGame.ts')
+text = target.read_text(encoding='utf-8')
+edits = []
+
+
+def replace(old, new):
+    edits.append((old, new))
+
+
+def replace_line(start, new):
+    """Replace the one line that starts with the given text."""
+    lines = text.split('\n')
+    found = [index for index, line in enumerate(lines) if line.startswith(start)]
+    assert len(found) == 1, (start, len(found))
+    replace(lines[found[0]], new)
+
+
+# 1. The "战场规则" button gets the same 124x120 target as the home page's "玩法";
+#    the subtitle keeps its own width so the two never share pixels.
+replace("    this.section('双人逐鹿', field ? '绿己方 · 红敌方 · 灰迷雾；先选部队和地点，再行军' : '分兵争路，凭险守城。共享战场由服务器统一推进。');",
+        "    this.section('双人逐鹿', field ? '绿己方 · 红敌方 · 灰迷雾；先选部队和地点，再行军' : '分兵争路，凭险守城。共享战场由服务器统一推进。', 590);")
+replace("    this.button('battle-help', '战场规则', 574, 306, 182, 56, () => {",
+        "    this.button('battle-help', '战场规则', 632, 290, 124, 120, () => {")
+
+# 2. One shared answer to "is the network reminder on screen", used by render and the archive views.
+replace("  private color(value: string) { return new Color().fromHEX(value); }",
+        "  // Shown once a request stops pending; page layouts ask this so a full-height retry\n"
+        "  // target never lands on another control.\n"
+        "  private networkReminder() { return this.online && !!this.netError && !this.netBusy; }\n"
+        "  private color(value: string) { return new Color().fromHEX(value); }")
+
+# 3. The reminder owns the feedback zone: 120 design pixels high with a 120 pixel retry
+#    button on every page that has room; the day notice waits beneath it and a save
+#    trouble is repeated inside it instead of being hidden under it.
+replace("    if (this.toast && !this.saveError && !this.modal && !this.paused && !(archiveFeedback && this.online && this.netError)) {",
+        "    if (this.toast && !this.saveError && !this.modal && !this.paused && !reminder) {")
+replace("    if (this.saveError) {\n      const y = archiveFeedback ? 1218 : 1320;",
+        "    const reminder = this.online && !!this.netError;\n"
+        "    const reminderText = this.saveError ? `${this.saveError}\\n${this.netError}` : this.netError;\n"
+        "    if (this.saveError && !(reminder && this.networkReminder())) {\n      const y = archiveFeedback ? 1218 : 1320;")
+replace("        this.rect(72, y, 636, 120, C.paper, 10); this.text(this.netError, 84, y + 4, 25, C.ink, 406, 'left', 112);",
+        "        this.rect(72, y, 636, 120, C.paper, 10); this.text(reminderText, 84, y + 4, 25, C.ink, 406, 'left', 112);")
+replace("      } else {\n        const y = archiveFeedback ? 1218 : 1380;\n"
+        "        this.rect(20, y, 740, 58, C.paper, 10); this.text(this.netError, 32, y + 3, 19, C.ink, 510, 'left', 50);\n"
+        "        this.button('network-retry', '重试/同步', 550, y + 2, 198, 54, () => void this.retryServer(), 'primary');",
+        "      } else if (archiveFeedback) {\n"
+        "        // The archive views are full from navigation to their two actions, so the\n"
+        "        // reminder is text only here; the page's second action becomes the retry.\n"
+        "        this.rect(20, 1218, 740, 68, C.paper, 10); this.text(reminderText, 36, 1222, 21, C.ink, 708, 'left', 60);\n"
+        "      } else {\n"
+        "        this.rect(20, 1320, 740, 120, C.paper, 10); this.text(reminderText, 36, 1324, 25, C.ink, 452, 'left', 112);\n"
+        "        this.button('network-retry', '重试/同步', 500, 1320, 240, 120, () => void this.retryServer(), 'primary', true, 30);")
+
+# 4. On the battlefield the lowest 120 pixels belong to the retry band while the reminder
+#    is shown: the target line folds into one and the two orders move up.
+replace_line("    this.text(`目标：${node.name} · ${detail}\\n",
+             "    const trouble = this.networkReminder(), orders = trouble ? 1198 : 1254;\n"
+             "    const status = squad ? squad.moving ? `行军 ${squad.moving.remaining}秒，可选择出发地撤回` : squad.supplied ? '补给畅通 · 只能选择相邻地点' : '补给中断 · 尽快连通己方道路' : '暂无部队，选择己方本营尝试招募';\n"
+             "    this.text(trouble ? `目标：${node.name} · ${detail}` : `目标：${node.name} · ${detail}\\n${status}`, 34, trouble ? 1162 : 1164, trouble ? 24 : 30, C.ink, 710, 'left', trouble ? 34 : 84);")
+replace("'向目标行军'), 24, 1254, 356, 120,", "'向目标行军'), 24, orders, 356, 120,")
+replace("    this.button('battle-orders', '编队 / 补兵', 400, 1254, 356, 120,",
+        "    this.button('battle-orders', '编队 / 补兵', 400, orders, 356, 120,")
+replace("    this.text(battle.events.slice(-1).join(''), 32, 1374, 24, C.muted, 716, 'left', 48);",
+        "    if (!trouble) this.text(battle.events.slice(-1).join(''), 32, 1374, 24, C.muted, 716, 'left', 48);")
+
+# 5. Archive views: the second action of each view yields to a full-height retry.
+replace("      this.button('archive-new-campaign', '另开成长路线\\n（保留已有档案）', 508, 1292, 248, 120, () => { this.modal = 'reset'; this.render(); }, 'secondary', true, 24);",
+        "      if (reminder) this.button('network-retry', '重试/同步', 508, 1292, 248, 120, () => void this.retryServer(), 'danger', true, 30);\n"
+        "      else this.button('archive-new-campaign', '另开成长路线\\n（保留已有档案）', 508, 1292, 248, 120, () => { this.modal = 'reset'; this.render(); }, 'secondary', true, 24);")
+replace("    this.button('archive-prev', '‹ 上一份', 24, 414, 138, 120, () => this.changeArchive(-1), 'secondary', archives.length > 1);",
+        "    const reminder = this.networkReminder();\n"
+        "    this.button('archive-prev', '‹ 上一份', 24, 414, 138, 120, () => this.changeArchive(-1), 'secondary', archives.length > 1);")
+replace("    if (this.online) this.button('loadout-to-room', lockReason ? this.serverView?.room?.phase === 'waiting' ? '返回房间\\n取消准备后可编辑' : '返回战场\\n本场编队已锁定' : '前往逐鹿\\n创建或加入房间', 508, 1292, 248, 120, () => this.switchTab('network'), 'secondary', true, 24);",
+        "    if (reminder) this.button('network-retry', '重试/同步', 508, 1292, 248, 120, () => void this.retryServer(), 'danger', true, 30);\n"
+        "    else if (this.online) this.button('loadout-to-room', lockReason ? this.serverView?.room?.phase === 'waiting' ? '返回房间\\n取消准备后可编辑' : '返回战场\\n本场编队已锁定' : '前往逐鹿\\n创建或加入房间', 508, 1292, 248, 120, () => this.switchTab('network'), 'secondary', true, 24);")
+
+for old, new in edits:
+    count = text.count(old)
+    assert count == 1, (count, old[:90])
+    text = text.replace(old, new)
+target.write_text(text, encoding='utf-8')
+print(f'{len(edits)} edits applied to {target}')
