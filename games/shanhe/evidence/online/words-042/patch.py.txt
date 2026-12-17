@@ -1,0 +1,448 @@
+"""042 — the battle's words are said to the player who reads them.
+
+The result panel gave both sides the same neutral line: the loser of an elimination read
+"敌军失去继续作战能力", the winner of a surrender read "一方主动撤军", the winner of a siege read
+"大本营被攻破". Now the reason is said from the side that reads it. The answer to an order and
+the log named squads by the code the rules keep ("a1前往西稻原。") while the buttons say "A1", and
+a capture was logged with a bare side letter ("a占领山河中城。"); both now read as the player does.
+
+Usage: patch.py <game directory>
+Exact, single-match replacements; an anchor that is missing or ambiguous stops the script.
+"""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1])
+
+
+def edit(name, pairs):
+    path = game / name
+    text = path.read_bytes().decode('utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (name, text.count(old), old[:70])
+        text = text.replace(old, new)
+    path.write_bytes(text.encode('utf-8'))
+
+
+edit('assets/Battle.ts', [
+    # How a squad is named wherever the game speaks of it.
+    ("""function invalid(message: string): never {
+  throw new Error(message);
+}
+""", """function invalid(message: string): never {
+  throw new Error(message);
+}
+// How a squad is named wherever the game speaks of it — on the map's buttons, in the answer to
+// an order and in the log ("A1") — never as the bare "a1" the rules keep.
+export function squadLabel(id: string): string {
+  return id.toUpperCase();
+}
+"""),
+    # Who may read of something at these places, so that a line can be said to each of them apart.
+    ("""function localEvent(
+  state: BattleState,
+  text: string,
+  nodes: string[],
+  participants: Side[] = [],
+): void {
+  const audience = SIDES.filter(
+    (side) =>
+      participants.includes(side) ||
+      nodes.every((id) => visibleNodes(state, side).has(id)),
+  );
+  event(state, text, audience);
+}
+""", """// The sides that may read of something at these places: those taking part, and those who see every place.
+function readersOf(
+  state: BattleState,
+  nodes: string[],
+  participants: Side[],
+): Side[] {
+  return SIDES.filter(
+    (side) =>
+      participants.includes(side) ||
+      nodes.every((id) => visibleNodes(state, side).has(id)),
+  );
+}
+function localEvent(
+  state: BattleState,
+  text: string,
+  nodes: string[],
+  participants: Side[] = [],
+): void {
+  event(state, text, readersOf(state, nodes, participants));
+}
+"""),
+    # The end of the battle, said to each side as its own result.
+    ("""  event(state, `战斗结束：${winner}（${reason}）。`, SIDES);
+""", """  // Each side reads its own result; the reason is told by the page that shows it.
+  for (const reader of SIDES)
+    event(
+      state,
+      `战斗结束：${winner === "draw" ? "平局" : reader === winner ? "我方获胜" : "我方落败"}。`,
+      [reader],
+    );
+"""),
+    ("""    message = `${node.name}招募${order.count}${unit.name}，编为${slot}。`;
+""", """    message = `${node.name}招募${order.count}${unit.name}，编为${squadLabel(slot)}。`;
+"""),
+    ("""        message = `${squad.id}撤回${destination.name}。`;
+""", """        message = `${squadLabel(squad.id)}撤回${destination.name}。`;
+"""),
+    ("""        message = `${squad.id}前往${destination.name}。`;
+""", """        message = `${squadLabel(squad.id)}前往${destination.name}。`;
+"""),
+    ("""      message = `${squad.id}拆分出${slot}。`;
+""", """      message = `${squadLabel(squad.id)}拆分出${squadLabel(slot)}。`;
+"""),
+    ("""      message = `${squad.id}并入${target.id}。`;
+""", """      message = `${squadLabel(squad.id)}并入${squadLabel(target.id)}。`;
+"""),
+    ("""        event(state, `${squad.id}抵达${nodeDefinition(squad.nodeId)!.name}。`, [
+""", """        event(state, `${squadLabel(squad.id)}抵达${nodeDefinition(squad.nodeId)!.name}。`, [
+"""),
+    ("""    localEvent(
+      state,
+      `${side}占领${node.name}。`,
+      [node.id],
+      previous ? [previous, side] : [side],
+    );
+""", """    // Who took it, as each reader names the sides: their own, or the other one.
+    for (const reader of readersOf(state, [node.id], previous ? [previous, side] : [side]))
+      event(state, `${reader === side ? "我方" : "敌方"}占领${node.name}。`, [reader]);
+"""),
+    ("""      event(state, `${squad.id}已全军覆没。`, [squad.side]);
+""", """      event(state, `${squadLabel(squad.id)}已全军覆没。`, [squad.side]);
+"""),
+    ("""        event(state, `${squad.id}补给中断，战力下降；30秒后开始损耗。`, [
+""", """        event(state, `${squadLabel(squad.id)}补给中断，战力下降；30秒后开始损耗。`, [
+"""),
+])
+
+edit('assets/ShanheGame.ts', [
+    ("import { BATTLE_NODES, BATTLE_RULES } from './Battle';\n", "import { BATTLE_NODES, BATTLE_RULES, squadLabel } from './Battle';\n"),
+    ("""  private battleReason(reason: string) {
+    const reasons: Record<string, string> = { surrender: '一方主动撤军', leave: '一方离开战场', disconnect: '一方断线超过累计宽限', 'both-disconnected': '双方断线，对局中止', 'server restart': '服务器重启，对局已中断', home: '大本营被攻破', score: '据点积分达成胜利', elimination: '敌军失去继续作战能力', timeout: '达到最长对局时间', 'home-draw': '双方大本营同时失守', 'score-draw': '双方同时达到目标', 'elimination-draw': '双方均无法继续作战' };
+    return reasons[reason] || reason;
+  }
+""", """  private battleReason(reason: string, winner: string | null = '', side = '') {
+    // Why the battle ended, said from the side that reads it: one surrender is "the other side
+    // gave up" to the winner and "you gave up" to the loser. A draw, or a room that has no
+    // result to show, has one line of its own.
+    const outcome: Record<string, [string, string]> = {
+      surrender: ['对方认输撤军', '你已认输撤军'], leave: ['对方离开了战场', '你离开了战场'], disconnect: ['对方断线超过了宽限时间', '你断线超过了宽限时间'],
+      home: ['攻破敌方大本营', '大本营被攻破'], score: ['据点积分达标', '对方据点积分达标'],
+      elimination: ['敌军失去继续作战能力', '我军失去继续作战能力'], timeout: ['时间到，积分领先', '时间到，积分落后'],
+    };
+    const alike: Record<string, string> = {
+      home: '双方大本营同时失守', score: '双方同时达标', elimination: '双方均无法继续作战', timeout: '时间到，积分相同',
+      surrender: '一方认输撤军', leave: '一方离开了战场', disconnect: '一方断线超过了宽限时间',
+      'both-disconnected': '双方断线，对局中止', 'server restart': '服务器重启，对局已中断',
+    };
+    if (winner && side && winner !== 'draw') return outcome[reason]?.[winner === side ? 0 : 1] || reason;
+    return alike[reason] || reason;
+  }
+"""),
+    ("""        this.text(`${this.battleReason(room.result.reason)}\\n已恢复服务器保存的终局结果。\\n原统一档案与物资没有被消耗。`, 48, 540, 24, C.muted, 684, 'center', 140);
+""", """        this.text(`${this.battleReason(room.result.reason, room.result.winner, room.side)}\\n已恢复服务器保存的终局结果。\\n原统一档案与物资没有被消耗。`, 48, 540, 24, C.muted, 684, 'center', 140);
+"""),
+    ("""      this.text(`${this.battleReason(battle.reason)}\\n原统一档案与物资没有被消耗。`, 48, 1116, 24, C.muted, 684, 'center', 72);
+""", """      this.text(`${this.battleReason(battle.reason, battle.winner, room.side)}\\n原统一档案与物资没有被消耗。`, 48, 1116, 24, C.muted, 684, 'center', 72);
+"""),
+    ("""`squad:${s.id}`, `${s.id.toUpperCase()} · """, """`squad:${s.id}`, `${squadLabel(s.id)} · """),
+    ("""    this.text(`部队：${squad ? squad.id.toUpperCase() : '暂无'} · 目标：${node.name}`, 80, y + 180, 32, C.ink, 620, 'left', 52, true);
+""", """    this.text(`部队：${squad ? squadLabel(squad.id) : '暂无'} · 目标：${node.name}`, 80, y + 180, 32, C.ink, 620, 'left', 52, true);
+"""),
+])
+
+edit('test/screen-harness.mjs', [
+    ("import { BATTLE_RULES, BATTLE_NODES, createBattle, submitOrder, advanceBattle, getBattleView } from '../assets/Battle.ts';\n",
+     "import { BATTLE_RULES, BATTLE_NODES, createBattle, submitOrder, advanceBattle, getBattleView, squadLabel } from '../assets/Battle.ts';\n"),
+    ("""// Two screen helpers sit outside the screen code: the network reminder above render() and
+// the cost list next to it. They are brought in by their lines so a script without them
+// still loads here and fails inside the tests that need them; cost lists are printed with
+// real names and amounts, as a player reads them.
+const helpers = source.split('\\n').filter(line => /^  private (networkReminder|costs)\\(/.test(line)).join('\\n');
+""", """// Three screen helpers sit outside the screen code: the network reminder above render(), the
+// cost list next to it and the reason a battle ended. They are brought in by their lines so a
+// script without them still loads here and fails inside the tests that need them; cost lists
+// are printed with real names and amounts, as a player reads them, and the reason is the real
+// one the page shows, not a stand-in. The first two are one line each; the reason is several,
+// taken whole from its signature to the line that closes it.
+const lines = source.split('\\n');
+const helpers = lines.filter(line => /^  private (networkReminder|costs)\\(/.test(line)).join('\\n')
+  + (source.match(/  private battleReason\\([\\s\\S]*?\\n  \\}\\n/) ?? [''])[0];
+"""),
+    ("const dependencies = { ...rules, BATTLE_NODES, BATTLE_RULES, homeStatus,", "const dependencies = { ...rules, BATTLE_NODES, BATTLE_RULES, squadLabel, homeStatus,"),
+    ("export function finishedFixture() {\n", "export function finishedFixture(side = 'a') {\n"),
+    ("""  assert.equal(battle.status, 'ended', 'fixture match is over');
+  return battle;
+""", """  assert.equal(battle.status, 'ended', 'fixture match is over');
+  return getBattleView(state, side);
+"""),
+    ("    battleReason: reason => reason,\n", ""),
+])
+
+edit('test/screen-scenarios.mjs', [
+    ("""      ['network ended match', online(snapshots.won, { tab: 'network', room: match({ phase: 'ended', battle: finished }) }), ['battle-help', 'room-leave'], true, true],
+""", """      ['network ended match', online(snapshots.won, { tab: 'network', room: match({ phase: 'ended', battle: finished }) }), ['battle-help', 'room-leave'], true, true],
+      ['network ended match lost', online(snapshots.won, { tab: 'network', room: match({ side: 'b', phase: 'ended', battle: finishedFixture('b') }) }), ['battle-help', 'room-leave'], true, true],
+"""),
+    ("""      ['network stored result', online(snapshots.won, { tab: 'network', room: over({ result: { winner: 'a', reason: 'home' } }) }), ['room-leave'], true, true],
+""", """      ['network stored result', online(snapshots.won, { tab: 'network', room: over({ result: { winner: 'a', reason: 'home' } }) }), ['room-leave'], true, true],
+      ['network stored result lost', online(snapshots.won, { tab: 'network', room: over({ side: 'b', result: { winner: 'a', reason: 'home' } }) }), ['room-leave'], true, true],
+"""),
+])
+def append(name, text):
+    path = game / name
+    assert path.read_bytes().decode('utf-8').endswith('});\n'), name
+    path.write_bytes(path.read_bytes() + text.encode('utf-8'))
+
+
+edit('test/battle.test.mjs', [
+    ("""  getBattleView,
+  endBattle,
+} from "../assets/Battle.ts";
+""", """  getBattleView,
+  endBattle,
+  squadLabel,
+} from "../assets/Battle.ts";
+"""), (
+    """  const dependencies = { BATTLE_NODES, BATTLE_RULES, ...battleStatus, UNITS, RESOURCE_KEYS,
+""", """  const dependencies = { BATTLE_NODES, BATTLE_RULES, squadLabel, ...battleStatus, UNITS, RESOURCE_KEYS,
+"""), (
+    """  const dependencies = { BATTLE_NODES, BATTLE_RULES, assessLoadout, ...battleStatus, W: 780, H: 1688,
+""", """  const dependencies = { BATTLE_NODES, BATTLE_RULES, squadLabel, assessLoadout, ...battleStatus, W: 780, H: 1688,
+"""), (
+    """  assert.equal(
+    getBattleView(state, "a").events.some((line) => line.includes("b1")),
+    false,
+  );
+""", """  // The log writes a squad as the player reads it ("B1"), so its code is looked for either way.
+  assert.equal(
+    getBattleView(state, "a").events.some((line) => /b1/i.test(line)),
+    false,
+  );
+"""),
+])
+append('test/battle.test.mjs', r'''test("the answer to an order and the log name squads as the buttons do, and say which side took a place", () => {
+  const last = (state, side) => getBattleView(state, side).events.at(-1);
+  const telling = (state, side) =>
+    getBattleView(state, side).events.filter((line) =>
+      line.includes("占领"),
+    );
+  const state = battle();
+  assert.equal(
+    order(state, "a", { type: "move", squadId: "a1", to: "food-a" }).message,
+    "A1前往西稻原。",
+  );
+  assert.equal(
+    order(state, "a", { type: "move", squadId: "a1", to: "home-a" }).message,
+    "A1撤回西本营。",
+  );
+  assert.equal(
+    order(state, "a", {
+      type: "split",
+      squadId: "a1",
+      unit: "militia",
+      count: 5,
+    }).message,
+    "A1拆分出A2。",
+  );
+  assert.equal(
+    order(state, "a", { type: "merge", squadId: "a2", targetId: "a1" })
+      .message,
+    "A2并入A1。",
+  );
+  assert.equal(
+    order(state, "a", {
+      type: "recruit",
+      unit: "militia",
+      count: 5,
+      nodeId: "home-a",
+    }).message,
+    "西本营招募5乡勇，编为A2。",
+  );
+  // Every answer is in the log as well, where the map shows its last line.
+  assert.deepEqual(getBattleView(state, "a").events, [
+    "0秒 · A1前往西稻原。",
+    "0秒 · A1撤回西本营。",
+    "0秒 · A1拆分出A2。",
+    "0秒 · A2并入A1。",
+    "0秒 · 西本营招募5乡勇，编为A2。",
+  ]);
+  assert.deepEqual(getBattleView(state, "b").events, []);
+  order(state, "a", { type: "move", squadId: "a1", to: "food-a" });
+  tick(state, 120);
+  assert.equal(
+    state.squads.find((squad) => squad.id === "a1").nodeId,
+    "food-a",
+    "the squad has arrived",
+  );
+  assert.deepEqual(
+    getBattleView(state, "a")
+      .events.slice(5)
+      .map((line) => line.replace(/^\d+秒/, "N秒")),
+    ["N秒 · A1前往西稻原。", "N秒 · A1抵达西稻原。", "N秒 · 我方占领西稻原。"],
+  );
+  // A place taken is told to each side as its own doing or the other side's, and not at all
+  // to a side that cannot see the place.
+  const taken = battle();
+  place(taken, "a1", "camp-a");
+  place(taken, "b1", "center");
+  advanceBattle(taken);
+  assert.deepEqual(telling(taken, "a"), [
+    "1秒 · 我方占领西前营。",
+    "1秒 · 敌方占领山河中城。",
+  ]);
+  assert.deepEqual(telling(taken, "b"), [
+    "1秒 · 敌方占领西前营。",
+    "1秒 · 我方占领山河中城。",
+  ]);
+  place(taken, "b1", "home-b");
+  place(taken, "a1", "center");
+  advanceBattle(taken);
+  assert.equal(last(taken, "a"), "2秒 · 我方占领山河中城。");
+  assert.equal(last(taken, "b"), "2秒 · 敌方占领山河中城。");
+  const unseen = battle();
+  place(unseen, "b1", "food-b");
+  advanceBattle(unseen);
+  assert.deepEqual(telling(unseen, "b"), ["1秒 · 我方占领东稻原。"]);
+  assert.deepEqual(getBattleView(unseen, "a").events, []);
+  // A squad lost and a supply cut are named the same way.
+  const cut = battle(input({ militia: 60 }), input({ militia: 400 }));
+  order(cut, "a", {
+    type: "split",
+    squadId: "a1",
+    unit: "militia",
+    count: 5,
+  });
+  place(cut, "a2", "camp-a");
+  place(cut, "b1", "camp-a");
+  tick(cut, 6);
+  assert.equal(last(cut, "a"), "5秒 · A2已全军覆没。");
+  assert.equal(
+    getBattleView(cut, "a").events.some((line) =>
+      line.endsWith("A2补给中断，战力下降；30秒后开始损耗。"),
+    ),
+    true,
+  );
+  // The end is told to each side as its own result.
+  const over = battle();
+  endBattle(over, "a", "surrender");
+  assert.deepEqual([last(over, "a"), last(over, "b")], [
+    "0秒 · 战斗结束：我方获胜。",
+    "0秒 · 战斗结束：我方落败。",
+  ]);
+  const drawn = battle();
+  endBattle(drawn, "draw", "timeout");
+  assert.deepEqual([last(drawn, "a"), last(drawn, "b")], [
+    "0秒 · 战斗结束：平局。",
+    "0秒 · 战斗结束：平局。",
+  ]);
+});
+''')
+
+edit('test/pages.test.mjs', [(
+    """test('online screens give every control 44 CSS pixels at 360x640 without overlap', () => {
+""", r"""test('the reason a battle ended is said from the side that reads it', () => {
+  const { room } = onlineScreens();
+  // The result panel as one side reads it: [title, the line under it, ...]; the panel a page shows
+  // after a reload, which has no battle to draw, is asked for with `stored`.
+  const shown = (side, winner, reason, stored = false) => {
+    const players = room(side).players;
+    const view = online(snapshots.won, { tab: 'network', room: stored
+      ? { code: 'QINGHE', side, phase: 'ended', players, battle: null, result: { winner, reason } }
+      : { ...room(side), phase: 'ended', battle: { ...onlineScreens().finished, side, winner, reason } } });
+    const at = (x, y) => view.texts.find(box => box.layer === 'Page' && box.x === x && box.y === y).value;
+    return [at(48, stored ? 450 : 1058), ...at(48, stored ? 540 : 1116).split('\n')];
+  };
+  // reason, the side that won, what side a reads [title, line], what side b reads.
+  const cases = [
+    ['surrender', 'a', ['此战告捷', '对方认输撤军'], ['整军再来', '你已认输撤军']],
+    ['leave', 'b', ['整军再来', '你离开了战场'], ['此战告捷', '对方离开了战场']],
+    ['disconnect', 'a', ['此战告捷', '对方断线超过了宽限时间'], ['整军再来', '你断线超过了宽限时间']],
+    ['home', 'a', ['此战告捷', '攻破敌方大本营'], ['整军再来', '大本营被攻破']],
+    ['score', 'b', ['整军再来', '对方据点积分达标'], ['此战告捷', '据点积分达标']],
+    ['elimination', 'a', ['此战告捷', '敌军失去继续作战能力'], ['整军再来', '我军失去继续作战能力']],
+    ['timeout', 'b', ['整军再来', '时间到，积分落后'], ['此战告捷', '时间到，积分领先']],
+  ];
+  for (const [reason, winner, fromA, fromB] of cases) for (const [side, read] of [['a', fromA], ['b', fromB]]) {
+    assert.deepEqual(shown(side, winner, reason), [...read, '原统一档案与物资没有被消耗。'], `${reason}: side ${side} reads the result`);
+    assert.deepEqual(shown(side, winner, reason, true), [...read, '已恢复服务器保存的终局结果。', '原统一档案与物资没有被消耗。'], `${reason}: side ${side} reads the stored result`);
+  }
+  // A draw reads the same on both sides, whichever of them looks.
+  for (const [reason, line] of [['home', '双方大本营同时失守'], ['score', '双方同时达标'], ['elimination', '双方均无法继续作战'], ['timeout', '时间到，积分相同']])
+    for (const side of ['a', 'b']) assert.deepEqual(shown(side, 'draw', reason), ['此战平局', line, '原统一档案与物资没有被消耗。'], `${reason} drawn: side ${side}`);
+  // A battle nobody won is the same for both, and a reason the page does not know is shown as it is.
+  for (const [reason, line] of [['both-disconnected', '双方断线，对局中止'], ['server restart', '服务器重启，对局已中断']])
+    for (const stored of [false, true]) assert.deepEqual(shown('b', 'draw', reason, stored).slice(0, 2), ['此战平局', line], `${reason}: side b`);
+  assert.equal(shown('a', 'a', 'unknown code')[1], 'unknown code');
+  // A room that has no result to show says why it was interrupted.
+  const interrupted = online(snapshots.won, { tab: 'network', room: { code: 'QINGHE', side: 'a', phase: 'ended', players: room('a').players, battle: null, reason: 'server restart' } });
+  assert.equal(interrupted.texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 470).value, '对局已中断：服务器重启，对局已中断\n没有可恢复的终局记录，不自动授予胜利。');
+});
+
+test('online screens give every control 44 CSS pixels at 360x640 without overlap', () => {
+""")])
+
+edit('test/online-smoke.py', [
+    # A bare squad code or side letter in a line of the log: what the 042 change takes out of it.
+    ("""          'center': '山河中城'}
+""", """          'center': '山河中城'}
+# A squad or a side written as the rules keep it ("a1前往…", "a占领…"), which a player should never read.
+BARE_CODE = re.compile(r'(?<![A-Za-z])[ab][123](?![0-9])|(?:^|· )[ab]占领|[ab]（')
+"""),
+    ("""            return [l['text'] for l in labels if abs(l['x']-c['x'])<=c['w']/2 and abs(l['y']-c['y'])<=c['h']/2]
+""", """            return [l['text'] for l in labels if abs(l['x']-c['x'])<=c['w']/2 and abs(l['y']-c['y'])<=c['h']/2]
+        def page_labels(page):
+            # Every text on screen, read from the live scene.
+            return page.evaluate("() => cc.director.getScene().getComponentsInChildren(cc.Label).filter(l=>l.node.activeInHierarchy).map(l=>l.string)")
+        def verdict(page):
+            # The result panel as this side reads it: its title, then the line under it.
+            labels=page_labels(page)
+            title=next((s for s in labels if s in ('此战告捷','整军再来','此战平局')),None)
+            line=next((s.split('\\n')[0] for s in labels if '原统一档案与物资没有被消耗' in s),None)
+            return title,line
+"""),
+    # The answer to a march order, as the player reads it a moment after giving it.
+    ("""                disabled(a,'battle-move','already marching to target')
+""", """                check('the answer to a march order names the squad as its button does',
+                    f"{on_the_march['id'].upper()}前往{PLACES[on_the_march['moving']['to']]}。" in page_labels(a))
+                disabled(a,'battle-move','already marching to target')
+"""),
+    # The map's line of the log, and the whole log of both sides.
+    ("""                shot(a,'connected-capture-supplied')
+""", """                lines=snap(a)['server']['room']['battle']['events'];their_lines=snap(b)['server']['room']['battle']['events']
+                report['battleLog']={'a':lines[-6:],'b':their_lines[-3:]}
+                check('the log names an arrival as its button names the squad',
+                    any(re.fullmatch(r'\\d+秒 · A1抵达西前营。',line) for line in lines))
+                check('no line of either log, nor the line on the map, shows a squad or a side by its code',
+                    all(not BARE_CODE.search(line) for line in lines+their_lines) and any('我方占领' in line for line in lines) and
+                    all(not BARE_CODE.search(s) for s in page_labels(a) if re.match(r'\\d+秒 · ',s)))
+                shot(a,'connected-capture-supplied')
+"""),
+    # The reason a battle ended, read by each side from its own result panel.
+    ("""            for page,expected in ((a,'此战告捷'),(b,'整军再来')):
+                labels=page.evaluate("() => cc.director.getScene().getComponentsInChildren(cc.Label).filter(l=>l.node.activeInHierarchy).map(l=>l.string)")
+                check('score verdict text agrees for '+expected,expected in labels and any('据点积分达成胜利' in s for s in labels))
+""", """            # The reason is told to each side: the one whose points reached the target, and the other.
+            report['scoreVerdict']={side:verdict(page) for side,page in (('a',a),('b',b))}
+            check('score verdict text agrees for 此战告捷',verdict(a)==('此战告捷','据点积分达标'))
+            check('score verdict text agrees for 整军再来',verdict(b)==('整军再来','对方据点积分达标'))
+"""),
+    ("""                check('battle does not consume original archives',snap(a)['archives']==originals[0] and snap(b)['archives']==originals[1])
+                shot(a,'battle-result-a');shot(b,'battle-result-b')
+""", """                check('battle does not consume original archives',snap(a)['archives']==originals[0] and snap(b)['archives']==originals[1])
+                check('the winner reads that the other side gave up',verdict(a)==('此战告捷','对方认输撤军'))
+                check('the side that gave up reads it as its own',verdict(b)==('整军再来','你已认输撤军'))
+                shot(a,'battle-result-a');shot(b,'battle-result-b')
+"""),
+    ("""                    check('destroyed home status matches authoritative result','本营城防 0 · 本营已失守' in labels)
+""", """                    check('destroyed home status matches authoritative result','本营城防 0 · 本营已失守' in labels)
+                    check('the winner reads that the enemy home was broken',verdict(a)==('此战告捷','攻破敌方大本营'))
+                    check('the side whose home fell reads it as its own',verdict(b)==('整军再来','大本营被攻破'))
+"""),
+])
+
+print('042 patched', game)

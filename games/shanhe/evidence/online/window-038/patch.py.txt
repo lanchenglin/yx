@@ -1,0 +1,247 @@
+"""A window too small for the game sheet is said so, over everything.
+
+The campaign is drawn on one 780x1688 sheet that the engine scales to fit the window
+(SHOW_ALL). On a phone held sideways the sheet is a strip about 180 CSS pixels wide and the
+smallest labels are under five CSS pixels, with nothing on screen to say why (measured on the
+037 build: runs 135 to 143). The game now measures its window at start and on every resize.
+When the sheet is shorter than 460 CSS pixels the sheet is covered by a notice in large type
+with one button to go on anyway. The notice goes away by itself when the window grows, and
+nothing underneath it changes.
+
+Applies exact, single-match replacements to a staged copy of the game given on the command line.
+"""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1]) if len(sys.argv) > 1 else Path('/tmp/shanhe-window-038/stage/game')
+
+
+def edit(name, pairs):
+    path = game / name
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (name, text.count(old), old[:90])
+        text = text.replace(old, new)
+    path.write_text(text, encoding='utf-8')
+
+
+(game / 'assets/SheetFit.ts').write_text('''// The campaign is drawn on one sheet of 780x1688 design pixels that the engine scales to fit the
+// window (SHOW_ALL). Held sideways, in a split screen or in a short desktop window, the sheet is
+// scaled by the window's short side until nothing on it can be read: sideways, a phone shows a
+// strip about 180 CSS pixels wide. This says when that has happened.
+
+export const SHEET = { width: 780, height: 1688 };
+// The smallest portrait phone windows stay above this: a 320x568 phone keeps about 500 CSS
+// pixels of height under the browser's bars. Every phone held sideways falls below it.
+export const SHORTEST_SHEET = 460; // CSS pixels
+
+/** CSS pixels per design pixel: whichever window side is tighter decides. */
+export function sheetScale(width: number, height: number) { return Math.min(width / SHEET.width, height / SHEET.height); }
+
+/** True when the window is too small for the sheet to be read. */
+export function sheetTooSmall(width: number, height: number) { return sheetScale(width, height) < SHORTEST_SHEET / SHEET.height; }
+''', encoding='utf-8')
+
+edit('assets/ShanheGame.ts', [
+    ("  input, Input, EventTouch, EventMouse, view, ResolutionPolicy, game, Game, sys,\n",
+     "  input, Input, EventTouch, EventMouse, view, ResolutionPolicy, screen, game, Game, sys,\n"),
+    ("import { homeStatus, ownSquadStatus, battleRecruitReason } from './BattleStatus';\n",
+     "import { homeStatus, ownSquadStatus, battleRecruitReason } from './BattleStatus';\nimport { sheetTooSmall } from './SheetFit';\n"),
+    ("  private browserVisibility = () => { if (document.hidden) this.hide(); };\n",
+     "  private browserVisibility = () => { if (document.hidden) this.hide(); };\n  private windowSmall = false;\n  private windowDismissed = false;\n"),
+    ("    this.ready = true;\n",
+     "    this.ready = true;\n    this.windowSmall = this.windowTooSmall(); screen.on('window-resize', this.refit, this);\n"),
+    ("    game.off(Game.EVENT_HIDE, this.hide, this);\n",
+     "    game.off(Game.EVENT_HIDE, this.hide, this);\n    screen.off('window-resize', this.refit, this);\n"),
+    ("  // Shown once a request stops pending; page layouts ask this so a full-height retry\n",
+     '''  // The campaign is one W×H sheet that the engine scales to fit the window. Sideways, in a
+  // split screen or in a short window the sheet is too small to read; the game then covers it
+  // with a notice and takes the notice away by itself once the window is large enough again.
+  private windowTooSmall() {
+    const size = screen.windowSize, ratio = screen.devicePixelRatio || 1; // the engine caps the ratio itself
+    return sheetTooSmall(size.width / ratio, size.height / ratio);
+  }
+  private refit() {
+    const small = this.windowTooSmall();
+    if (!small) this.windowDismissed = false; // going on lasts until the window has been large enough
+    if (small !== this.windowSmall) { this.windowSmall = small; this.render(); }
+  }
+  // Shown once a request stops pending; page layouts ask this so a full-height retry
+'''),
+    ("        this.button('network-retry', '重试/同步', 500, 1320, 240, 120, () => void this.retryServer(), 'primary', true, 30);\n      }\n    }\n  }\n",
+     "        this.button('network-retry', '重试/同步', 500, 1320, 240, 120, () => void this.retryServer(), 'primary', true, 30);\n      }\n    }\n"
+     "    if (this.windowSmall && !this.windowDismissed) this.windowNotice();\n  }\n"),
+    ("  /** Read-only observability for browser acceptance. No mutation/debug actions are exposed. */\n",
+     r'''  // Drawn in sheet units and so large here: at the scale of a phone held sideways (about a
+  // quarter) the title is still about 30 CSS pixels. The whole sheet takes every touch except
+  // the one on going on.
+  private windowNotice() {
+    this.makeLayer('WindowNotice');
+    this.rect(0, 0, W, H, C.deep);
+    this.hit('window-notice', 0, 0, W, H, () => {});
+    this.text('画面太小', 40, 430, 132, C.paper, 700, 'center', 190, true);
+    this.text('字会小到看不清。', 40, 650, 60, C.paper, 700, 'center', 90);
+    this.text('手机请转回竖屏，\n或退出分屏；\n电脑请把窗口拉大。', 40, 770, 60, C.paper, 700, 'center', 252);
+    this.text('游戏不会因此暂停。', 40, 1050, 56, C.mint, 700, 'center', 84);
+    this.button('window-continue', '仍然继续', 70, 1190, 640, 240, () => { this.windowDismissed = true; this.render(); }, 'secondary', true, 60);
+  }
+  /** Read-only observability for browser acceptance. No mutation/debug actions are exposed. */
+'''),
+    ("      toast: this.toast, buttons: this.hits.map(({ id, x, y, w, h, enabled }) => ({ id, x: x + w / 2, y: y + h / 2, w, h, enabled })),\n",
+     "      toast: this.toast, buttons: this.hits.map(({ id, x, y, w, h, enabled }) => ({ id, x: x + w / 2, y: y + h / 2, w, h, enabled })),\n"
+     "      window: { small: this.windowSmall, dismissed: this.windowDismissed },\n"),
+])
+
+edit('test/screen-harness.mjs', [(
+    "    clock: 0, node: { layer: 0, addChild() {} }, layer: { addChild() {} }, currentLayer: 'Page',\n",
+    "    windowSmall: false, windowDismissed: false,\n    clock: 0, node: { layer: 0, addChild() {} }, layer: { addChild() {} }, currentLayer: 'Page',\n")])
+
+edit('test/screen-scenarios.mjs', [(
+    "  yield ['world attack reason', locked, false];\n}",
+    "  yield ['world attack reason', locked, false];\n"
+    "  // The notice that covers everything when the window is too small for the sheet.\n"
+    "  yield ['window notice', screen(snapshots.firstRegion, { windowSmall: true }), false];\n}")])
+
+edit('test/text-fit.mjs', [(
+    "!['Notice', 'SaveWarning', 'NetworkError'].includes(box.layer)",
+    "!['Notice', 'SaveWarning', 'NetworkError', 'WindowNotice'].includes(box.layer)")])
+
+edit('test/driver-check.py', [(
+    "DEFAULTS = ('browser-smoke.py', 'online-smoke.py')\n",
+    "DEFAULTS = ('browser-smoke.py', 'online-smoke.py', 'window-smoke.py')\n")])
+
+edit('test/online-smoke.py', [(
+    "                    # A surviving flank garrison keeps the home siege from being\n",
+    '''                    # The window is made too small for one player during the match: a phone turned
+                    # sideways on a touch run, a short window on a desktop run. The notice covers the
+                    # battlefield, the shared battle goes on, and the player is back in step after.
+                    tick=snap(b)['server']['room']['battle']['tick']
+                    a.set_viewport_size({'width':1280,'height':450} if args.mouse else {'width':height,'height':width})
+                    wait(a,'s.window && s.window.small')
+                    check('a window too small during a match is covered by the notice',any(button['id']=='window-notice' for button in snap(a)['buttons']))
+                    shot(a,'window-notice-during-match')
+                    wait(b,'s.server.room.battle.tick > '+str(tick))
+                    check('the shared battle is not paused by the notice',snap(a)['paused'] is False and snap(a)['server']['room']['battle']['status']=='playing')
+                    a.set_viewport_size({'width':width,'height':height})
+                    wait(a,'!s.window.small')
+                    check('the window restored shows the battlefield again, in step with the authority',
+                        not any(button['id']=='window-notice' for button in snap(a)['buttons']) and snap(a)['server']['room']['battle']['tick']>=snap(b)['server']['room']['battle']['tick']-1 and not snap(a)['netError'])
+                    report['windowNotice']={'window':'1280x450' if args.mouse else f'{height}x{width}','tickBefore':tick,'tickAfter':snap(b)['server']['room']['battle']['tick'],
+                        'note':'resized while the match ran; no order was sent meanwhile'}
+                    # A surviving flank garrison keeps the home siege from being
+''')])
+
+edit('test/pages.test.mjs', [
+    ("import * as rules from '../assets/Rules.ts';\n",
+     "import * as rules from '../assets/Rules.ts';\nimport { SHEET, SHORTEST_SHEET, sheetScale, sheetTooSmall } from '../assets/SheetFit.ts';\n"),
+    ("test('no module spreads or walks a Set or a Map with for…of', () => {",
+     r"""test('a window too small for the sheet is told so over every control', () => {
+  // Held sideways, in a split screen or in a short window the sheet is scaled until nothing can
+  // be read. The game then covers everything with one notice. Nothing underneath answers until
+  // the window grows again or the player goes on, and nothing underneath has changed by then.
+  const room = matchFixture();
+  const waiting = { code: 'QINGHE', side: 'a', phase: 'waiting', players: [{ side: 'a', ready: false, connected: true }], battle: null };
+  const cases = [
+    ['campaign page', screen(snapshots.firstRegion)],
+    ['pause dialog', screen(snapshots.firstRegion, { paused: true })],
+    ['battlefield', online(snapshots.won, { tab: 'network', room: room('a') })],
+    ['orders panel', online(snapshots.won, { tab: 'network', room: room('a'), modal: 'battle-orders' })],
+    ['waiting room', online(snapshots.won, { tab: 'network', room: waiting })],
+    ['archive editor', online(snapshots.won, { tab: 'archives', archiveView: 'loadout' })],
+  ];
+  // The game's own rule for a touch: the last control registered that contains the point.
+  const takes = (view, x, y) => [...view.ctx.hits].reverse().find(hit => x >= hit.x && x <= hit.x + hit.w && y >= hit.y && y <= hit.y + hit.h)?.id;
+  for (const [name, view] of cases) {
+    assert.equal(view.controls.has('window-notice'), false, `${name}: no notice in an ordinary window`);
+    const expected = ids(view), kept = JSON.stringify([view.ctx.state, view.ctx.modal, view.ctx.paused]);
+    view.ctx.windowSmall = true; view.draw();
+    assert.deepEqual(view.ctx.hits.slice(-2).map(hit => hit.id), ['window-notice', 'window-continue'], `${name}: the notice and its one button come after every other control`);
+    const cover = view.controls.get('window-notice');
+    assert.deepEqual([cover.x, cover.y, cover.w, cover.h], [0, 0, WIDTH, HEIGHT], `${name}: the notice covers the whole sheet`);
+    for (const id of expected) {
+      const control = view.controls.get(id);
+      assert.ok(['window-notice', 'window-continue'].includes(takes(view, control.x + control.w / 2, control.y + control.h / 2)), `${name}: ${id} still takes a touch in the middle of it`);
+    }
+    view.controls.get('window-notice').run();
+    assert.equal(JSON.stringify([view.ctx.state, view.ctx.modal, view.ctx.paused]), kept, `${name}: touching the notice changes nothing`);
+    assert.equal(view.actions.length, 0, `${name}: the notice sends no order`);
+    view.controls.get('window-continue').run();
+    assert.equal(view.ctx.windowDismissed, true, `${name}: going on is remembered`);
+    assert.equal(view.ctx.hits.some(hit => hit.id === 'window-notice'), false, `${name}: the notice is gone at once`);
+    view.draw();
+    assert.deepEqual(ids(view), expected, `${name}: every control of the screen is back`);
+    assert.equal(JSON.stringify([view.ctx.state, view.ctx.modal, view.ctx.paused]), kept, `${name}: the game underneath is as it was`);
+  }
+  let view = screen(snapshots.firstRegion, { windowSmall: true });
+  view.controls.get('window-continue').run(); view.draw();
+  view.controls.get('next-day').run();
+  assert.equal(view.ctx.state.day, snapshots.firstRegion.day + 1, 'the campaign answers again once the player has gone on');
+  // The notice is drawn in sheet units, so it must be large to stay readable at the scale of a
+  // phone held sideways (844x390 is a large one), and its button a full-size target at the
+  // scale of a small one (568x320).
+  const notice = screen(snapshots.firstRegion, { windowSmall: true });
+  const words = notice.texts.filter(box => box.layer === 'WindowNotice');
+  assert.deepEqual(words.map(box => box.value), ['画面太小', '字会小到看不清。', '手机请转回竖屏，\n或退出分屏；\n电脑请把窗口拉大。', '游戏不会因此暂停。']);
+  assert.equal(notice.controls.get('window-continue').label, '仍然继续', 'one way on, in plain words');
+  for (const box of words) {
+    assert.ok(box.size * sheetScale(844, 390) >= 12, `“${box.value.slice(0, 8)}” is ${(box.size * sheetScale(844, 390)).toFixed(1)} CSS pixels sideways`);
+    assert.equal(renderedSize(box.value, box.w, box.h, box.size, box.lineHeight), box.size, `“${box.value.slice(0, 8)}” is shrunk by its box`);
+  }
+  assert.ok(words[0].size > words[1].size * 2, 'the title stands out');
+  const goOn = notice.controls.get('window-continue');
+  assert.ok(Math.min(goOn.w, goOn.h) * sheetScale(568, 320) >= 44, `going on is ${(Math.min(goOn.w, goOn.h) * sheetScale(568, 320)).toFixed(1)} CSS pixels on a small phone held sideways`);
+  assert.ok(goOn.enabled, 'going on can always be chosen');
+});
+
+test('the sheet rule tells a phone held sideways from the smallest portrait window', () => {
+  // Portrait phones down to the 320x568 one seen under the browser's bars, tablets and desktop
+  // windows: the sheet is readable, if small, and nothing covers it.
+  const fine = [[320, 568], [320, 504], [360, 640], [360, 512], [375, 667], [390, 844], [412, 915], [430, 932], [768, 1024], [1024, 768], [1280, 900], [1280, 600], [1920, 1080], [500, 500]];
+  // Phones held sideways (even with no browser bars), split screens, a short or a narrow window.
+  const small = [[844, 390], [844, 340], [932, 430], [915, 412], [740, 360], [667, 375], [568, 320], [390, 422], [412, 457], [360, 320], [1280, 450], [200, 900], [400, 250]];
+  for (const [width, height] of fine) assert.equal(sheetTooSmall(width, height), false, `${width}x${height}`);
+  for (const [width, height] of small) assert.equal(sheetTooSmall(width, height), true, `${width}x${height}`);
+  // The rule is the sheet's own height, whichever side of the window is tighter; a window that
+  // grows never makes the sheet smaller.
+  for (let width = 100; width <= 2000; width += 20) for (let height = 100; height <= 1200; height += 7) {
+    const scale = Math.min(width / 780, height / 1688);
+    assert.equal(sheetScale(width, height), scale, `${width}x${height}: scale`);
+    assert.equal(sheetTooSmall(width, height), height < 460 || width < 460 * 780 / 1688, `${width}x${height}`);
+    assert.ok(sheetScale(width + 10, height + 10) >= scale - 1e-12, `${width}x${height}: a larger window gives a smaller sheet`);
+  }
+  assert.deepEqual([SHEET.width, SHEET.height], [WIDTH, HEIGHT], 'the rule knows the sheet the screens are drawn on');
+  assert.equal(SHORTEST_SHEET, 460);
+  const script = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
+  assert.match(script, /view\.setDesignResolutionSize\(W, H, ResolutionPolicy\.SHOW_ALL\);/, 'the sheet is fitted to the window, never cropped');
+});
+
+test('the notice follows the window: measured at start and on every resize, released on destroy', () => {
+  const source = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
+  const onLoad = source.slice(source.indexOf('  onLoad() {'), source.indexOf('  onDestroy() {'));
+  const onDestroy = source.slice(source.indexOf('  onDestroy() {'), source.indexOf('  private hide()'));
+  assert.match(onLoad, /this\.ready = true;\n\s+this\.windowSmall = this\.windowTooSmall\(\); screen\.on\('window-resize', this\.refit, this\);/, 'a game opened in a small window shows the notice at once, and follows the window from then on');
+  assert.match(onDestroy, /screen\.off\('window-resize', this\.refit, this\);/, 'the listener is released with the game');
+  // The read-only snapshot is how a browser test sees the notice; it changes nothing itself.
+  assert.match(source.slice(source.indexOf('  getSnapshot() {')), /window: \{ small: this\.windowSmall, dismissed: this\.windowDismissed \},/, 'the snapshot says whether the notice is up');
+  // The two rules, run here as written with a stand-in window and a stand-in renderer.
+  const body = name => { const rule = source.match(new RegExp(`  private ${name}\\(\\) \\{([\\s\\S]*?)\\n  \\}`)); assert.ok(rule, `${name} is a method of its own`); return new Function('screen', 'sheetTooSmall', rule[1]); };
+  const dense = { windowSize: { width: 844 * 2, height: 390 * 2 }, devicePixelRatio: 2 }; // a phone that draws two device pixels per CSS pixel
+  const plain = { windowSize: { width: 390, height: 844 }, devicePixelRatio: 1 };
+  const measure = body('windowTooSmall');
+  assert.equal(measure.call({}, dense, sheetTooSmall), true, 'held sideways on a dense screen');
+  assert.equal(measure.call({}, plain, sheetTooSmall), false, 'upright');
+  assert.equal(measure.call({}, { windowSize: { width: 844, height: 390 }, devicePixelRatio: 0 }, sheetTooSmall), true, 'a window that reports no pixel ratio is measured as it is');
+  const game = { windowSmall: false, windowDismissed: false, renders: 0, small: false, windowTooSmall() { return this.small; }, render() { this.renders++; } };
+  const refit = body('refit');
+  refit.call(game); assert.deepEqual([game.windowSmall, game.renders], [false, 0], 'nothing to change in an ordinary window');
+  game.small = true; refit.call(game); assert.deepEqual([game.windowSmall, game.renders], [true, 1], 'the notice comes when the window turns small');
+  refit.call(game); assert.equal(game.renders, 1, 'a window that stays small redraws nothing');
+  game.windowDismissed = true; refit.call(game); assert.equal(game.renders, 1);
+  game.small = false; refit.call(game); assert.deepEqual([game.windowSmall, game.windowDismissed, game.renders], [false, false, 2], 'the notice goes when the window grows, and going on ends with it');
+  refit.call(game); assert.equal(game.renders, 2, 'a window that stays large redraws nothing');
+  game.small = true; refit.call(game); assert.deepEqual([game.windowSmall, game.renders], [true, 3], 'the next small window brings the notice back');
+});
+
+test('no module spreads or walks a Set or a Map with for…of', () => {"""),
+])
+print('038 edits applied to', game)

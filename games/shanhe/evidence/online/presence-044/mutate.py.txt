@@ -1,0 +1,68 @@
+"""Mutation check for the page saying the other side is away (044): each deliberate defect must
+make the page tests fail. An entry is (file, name, old, new); `old` must be found exactly once in
+the staged copy. The page test file is run for every mutant."""
+import shutil, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+root = Path('/tmp/shanhe-presence-044')
+stage, mutants = root / 'stage/game', root / 'mutants'
+PAGE, STATUS = 'assets/ShanheGame.ts', 'assets/BattleStatus.ts'
+HELPER = "  return foe && !foe.connected ? '对手连接中断：宽限内不回来，本战判你获胜。' : '';\n"
+MAP = "    if (!trouble) this.text(foeAwayNotice(room.players, room.side) || battle.events.slice(-1).join(''), 32, 1374, 24, C.muted, 716, 'left', 48);\n"
+PANEL = "    this.text(this.toast || foeAwayNotice(room.players, room.side) || battle.events.slice(-1).join(''), 80, y + ORDER_FEEDBACK_Y, 28, C.muted, 620, 'left', 120);\n"
+ROW = "!player.connected ? '连接中断' : player.ready ? '已准备' : '等待准备'"
+LOST = "${room.reason === 'server restart' ? '' : '对局已中断：'}"
+mutations = [
+    (STATUS, 'the notice is shown while the other side is here', HELPER, HELPER.replace('foe && !foe.connected', 'foe && foe.connected')),
+    (STATUS, 'the sentence looks at the side that reads', "players.find(player => player.side !== side);\n  return foe", "players.find(player => player.side === side);\n  return foe"),
+    (STATUS, 'the notice is shown with no other side in the room', HELPER, HELPER.replace('foe && !foe.connected', '!foe?.connected')),
+    (STATUS, 'the notice does not say what a match is that the other side misses', HELPER, HELPER.replace('对手连接中断：宽限内不回来，本战判你获胜。', '对手连接中断。')),
+    (PAGE, 'the line under the map asks about the side that reads',
+     MAP, MAP.replace("foeAwayNotice(room.players, room.side) || battle.events.slice(-1).join(''), 32, 1374", "foeAwayNotice(room.players, room.side === 'a' ? 'b' : 'a') || battle.events.slice(-1).join(''), 32, 1374")),
+    (PAGE, 'the line under the map keeps the latest event', MAP, MAP.replace('foeAwayNotice(room.players, room.side) || ', '')),
+    (PAGE, 'the orders panel keeps the latest event', PANEL, PANEL.replace('foeAwayNotice(room.players, room.side) || ', '')),
+    (PAGE, 'the orders panel reads it before a notice of our own', PANEL, PANEL.replace('this.toast || foeAwayNotice(', 'foeAwayNotice(').replace("room.side) || battle.events.slice(-1).join(''), 80,", "room.side) || this.toast || battle.events.slice(-1).join(''), 80,")),
+    (PAGE, 'the line under the map is also said beneath the network band', MAP, MAP.replace('if (!trouble)', 'if (!trouble || foeAwayNotice(room.players, room.side))')),
+    (PAGE, 'the waiting room says what the side prepared', ROW, "player.ready ? '已准备' : !player.connected ? '连接中断' : '等待准备'"),
+    (PAGE, 'the waiting room does not say it', ROW, "player.ready ? '已准备' : '等待准备'"),
+    (PAGE, 'a side that has not joined is said to be away', ROW + " : '尚未加入'", ROW + " : '连接中断'"),
+    (PAGE, "the lost room's interruption is said twice", LOST, '对局已中断：'),
+    (PAGE, "the lost room's reason is not introduced", LOST, ''),
+    (PAGE, 'a finished match shows the line when the other side is away',
+     "    if (battle.status === 'ended') {\n      this.rect(24, 1044, 732, 310, C.paper, 16);", "    if (battle.status === 'ended' && !foeAwayNotice(room.players, room.side)) {\n      this.rect(24, 1044, 732, 310, C.paper, 16);"),
+]
+# The page asks the helper about its own side: the reader's own side is always heard, so the notice never comes.
+assert mutations[4][2] != mutations[4][3] and mutations[4][2].count('foeAwayNotice') == 1
+tests = ['test/pages.test.mjs']
+
+# Every anchor must be found exactly once, or the check proves nothing.
+for file, name, old, new in mutations:
+    assert (stage / file).read_text(encoding='utf-8').count(old) == 1, ('anchor', name)
+    assert old != new, name
+
+
+def run(index):
+    file, name, old, new = mutations[index]
+    mutant = mutants / f'm{index:02d}/game'
+    if mutant.exists(): shutil.rmtree(mutant.parent)
+    shutil.copytree(stage, mutant)
+    target = mutant / file
+    text = target.read_bytes().decode('utf-8')
+    assert text.count(old) == 1, (name, text.count(old))
+    target.write_bytes(text.replace(old, new).encode('utf-8'))
+    out = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=128m',
+        '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--mount', f'type=bind,src={mutant},dst=/game,readonly', '-w', '/game',
+        'node:22.19.0-bookworm-slim', 'node', '--test', *tests], capture_output=True, text=True)
+    output = out.stdout + out.stderr
+    failed = [line[7:] for line in output.splitlines() if line.startswith('not ok')]
+    return index, name, out.returncode != 0, failed
+
+
+with ThreadPoolExecutor(2) as pool:
+    results = sorted(pool.map(run, range(len(mutations))))
+for index, name, killed, failed in results:
+    print(('KILLED   ' if killed else 'SURVIVED ') + name + ' | ' + '; '.join(failed[:3]), flush=True)
+survivors = [name for _, name, killed, _ in results if not killed]
+print('survivors:', survivors)
+sys.exit(1 if survivors else 0)

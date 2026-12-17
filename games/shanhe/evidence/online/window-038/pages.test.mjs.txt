@@ -1,0 +1,554 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import * as rules from '../assets/Rules.ts';
+import { SHEET, SHORTEST_SHEET, sheetScale, sheetTooSmall } from '../assets/SheetFit.ts';
+import {
+  SCALE, FEEDBACK_TOP, ARCHIVE_FEEDBACK_TOP, FOOTER_TOP, WIDTH, HEIGHT, overlaps, inside, overlapSize, clone,
+  snapshots, screen, online, cssSize, matchFixture, lineHeightOf, lineHeightAssignments, RESOURCE_NAMES,
+} from './screen-harness.mjs';
+import { campaignPages, campaignDialogViews, campaignStates, onlineScreens, textScreens, feedbackMessages as MESSAGES } from './screen-scenarios.mjs';
+import { renderedSize, textReport, lineWidth } from './text-fit.mjs';
+
+// Every screen — campaign pages, footer, dialogs, the archive editor and the online
+// screens — is drawn with fixed 780x1688 coordinates. These tests run the real drawing
+// code in ordinary game states (see screen-scenarios.mjs) and read back the controls it
+// registers, so a small or overlapping target fails here before a 25 minute browser run.
+// They never replace what the browser checks with real input.
+
+const ids = view => [...view.controls.keys()].sort();
+// Explanatory text of each page body: what a control must never paint over.
+const GUIDANCE = {
+  home: text => text.x === 48 && text.y > 850,
+  world: text => text.x === 46 && text.y > 940,
+  army: text => (text.x === 44 || text.x === 116) && text.y > 560, // left column: name, description and cost of two cards
+  chronicle: text => text.x === 46 && text.y < 500,
+};
+
+function assertTargets(name, view, expected) {
+  for (const id of expected) assert.ok(view.controls.has(id), `${name}: ${id} is drawn`);
+  // The page subtitle sits beside a header button (玩法, 战场规则), never under it; a
+  // dialog legitimately covers the page it belongs to.
+  const subtitle = view.ctx.modal || view.ctx.paused ? undefined : view.texts.find(box => box.layer === 'Page' && box.x === 30 && box.y === 358);
+  if (subtitle) for (const [id, control] of view.controls) assert.equal(overlaps(subtitle, control), false, `${name}: ${id} covers the page subtitle`);
+  for (const [id, control] of view.controls) {
+    assert.ok(cssSize(control) >= 44, `${name}: ${id} is ${cssSize(control)} CSS pixels (${control.w}x${control.h})`);
+    assert.ok(control.x >= 0 && control.x + control.w <= WIDTH && control.y >= 0 && control.y + control.h <= HEIGHT, `${name}: ${id} is on screen`);
+    for (const [otherId, other] of view.controls) {
+      if (otherId === id) continue;
+      if (overlaps(control, other)) {
+        // Two map places may share a small corner; the later place owns it, as before.
+        const shared = overlapSize(control, other);
+        assert.ok(id.startsWith('site:') && otherId.startsWith('site:') && shared.w <= 60 && shared.h <= 16,
+          `${name}: ${id} overlaps ${otherId} by ${shared.w}x${shared.h}`);
+      }
+    }
+  }
+}
+function assertAboveFeedback(name, view) {
+  for (const [id, control] of view.controls) {
+    if (control.y < 1400) assert.ok(control.y + control.h <= FEEDBACK_TOP, `${name}: ${id} reaches the feedback band (${control.y}+${control.h})`);
+  }
+  assert.ok(view.controls.has('tab:home') && view.controls.has('tab:network'), `${name}: tab strip drawn`);
+}
+function assertClearOfGuidance(name, view, minimum) {
+  const guidance = view.texts.filter(text => text.layer === 'Page' && GUIDANCE[view.ctx.tab](text));
+  assert.ok(guidance.length >= minimum, `${name}: ${guidance.length} guidance lines drawn`);
+  for (const text of guidance) {
+    for (const [id, control] of view.controls) {
+      assert.equal(overlaps(text, control), false, `${name}: ${id} covers the text "${text.value.slice(0, 24)}"`);
+    }
+  }
+}
+function feedbackSurfaces(view, message) {
+  const text = view.texts.find(box => box.value === message);
+  assert.ok(text, `feedback "${message.slice(0, 18)}" is drawn`);
+  const painted = view.rectangles.filter(r => r.layer === text.layer && r.x <= text.x && r.y <= text.y && r.x + r.w >= text.x + text.w && r.y + r.h >= text.y + text.h);
+  assert.ok(painted.length, 'feedback has a painted surface');
+  return painted.sort((a, b) => a.w * a.h - b.w * b.h)[0];
+}
+// One kind of feedback on a page: it stays above the footer and never covers a control,
+// except the retry that belongs inside the network band.
+function assertFeedback(name, view, kind, { band = false } = {}) {
+  for (const other of Object.keys(MESSAGES)) if (other !== kind) view.ctx[other] = ''; // one kind at a time
+  view.ctx[kind] = MESSAGES[kind]; view.draw();
+  const surface = feedbackSurfaces(view, MESSAGES[kind]);
+  assert.ok(surface.y >= ARCHIVE_FEEDBACK_TOP && surface.y + surface.h <= FOOTER_TOP, `${name}: ${kind} stays between the page and the footer (${surface.y}+${surface.h})`);
+  for (const [id, control] of view.controls) {
+    // The retry inside the network band is part of that feedback, not something it covers.
+    if (id === 'network-retry' && inside(control, surface)) continue;
+    assert.equal(overlaps(surface, control), false, `${name}: ${kind} covers ${id}`);
+  }
+  if (band) {
+    const retry = view.controls.get('network-retry');
+    assert.ok(retry, `${name}: the network band carries a retry`);
+    assert.ok(cssSize(retry) >= 44, `${name}: the retry is ${cssSize(retry)} CSS pixels (${retry.w}x${retry.h})`);
+    assert.ok(inside(retry, surface), `${name}: the retry sits inside the network band`);
+  }
+}
+
+test('campaign pages give every control 44 CSS pixels at 360x640 without overlap', () => {
+  const scenarios = campaignPages();
+  for (const [name, state, setup, expected, guidance] of scenarios) {
+    const view = screen(state, setup);
+    assertTargets(name, view, expected);
+    assertAboveFeedback(name, view);
+    assertClearOfGuidance(name, view, guidance);
+  }
+  const places = screen(snapshots.firstRegion, { tab: 'world', region: 3 });
+  assert.deepEqual([...places.controls.keys()].filter(id => id.startsWith('site:')).sort(), rules.SITES.filter(site => site.region === 3).map(site => `site:${site.id}`).sort());
+  for (const [id, control] of places.controls) if (id.startsWith('site:')) assert.ok(control.w * SCALE >= 44 && control.h * SCALE >= 44, `${id} is large in both directions`);
+});
+
+test('campaign feedback never covers a control and keeps its band above the footer', () => {
+  const pagesToCheck = [{ tab: 'home' }, { tab: 'world' }, { tab: 'army' }, { tab: 'chronicle', chroniclePage: 'logs' }, { tab: 'chronicle' }, { online: true, tab: 'world' }, { online: true, tab: 'home' }];
+  for (const setup of pagesToCheck) {
+    // The network reminder belongs to the server mode; the other two appear in both modes.
+    for (const kind of Object.keys(MESSAGES)) {
+      if (kind === 'netError' && !setup.online) continue;
+      const name = `${setup.tab} ${kind}`;
+      const view = screen(snapshots.firstRegion, setup);
+      assert.ok(view.controls.size >= 8, `${name}: page controls drawn`);
+      const before = ids(view);
+      assertFeedback(name, view, kind, { band: kind === 'netError' });
+      assert.deepEqual(ids(view).filter(id => id !== 'network-retry'), before, `${name}: same controls with feedback`);
+    }
+  }
+  // The day notice waits while the network reminder is shown; both messages stay readable
+  // when the save is in trouble at the same time.
+  const view = screen(snapshots.firstRegion, { online: true });
+  view.ctx.toast = MESSAGES.toast; view.ctx.netError = MESSAGES.netError; view.draw();
+  assert.equal(view.texts.some(box => box.layer === 'Notice'), false, 'the day notice is not painted under the network band');
+  view.ctx.netError = ''; view.draw();
+  assert.equal(view.texts.some(box => box.layer === 'Notice' && box.value === MESSAGES.toast), true, 'the day notice returns once the reminder is gone');
+  view.ctx.netError = MESSAGES.netError; view.ctx.saveError = MESSAGES.saveError; view.draw();
+  const band = view.rectangles.find(box => box.layer === 'NetworkError');
+  const text = view.texts.find(box => box.layer === 'NetworkError' && box.value.includes(MESSAGES.netError));
+  assert.ok(band && text, 'the network band is drawn');
+  assert.ok(text.value.includes(MESSAGES.saveError), 'the save trouble is repeated inside the network band instead of being hidden under it');
+  assert.equal(view.texts.some(box => box.layer === 'SaveWarning'), false, 'no second warning is painted beneath the network band');
+  assert.ok(inside(text, band), 'the combined message stays inside the band');
+  assert.ok(band.y >= FEEDBACK_TOP && band.y + band.h <= FOOTER_TOP, 'the band stays above the footer');
+  for (const [id, control] of view.controls) {
+    if (id === 'network-retry') { assert.ok(cssSize(control) >= 44 && inside(control, band)); continue; }
+    assert.equal(overlaps(band, control), false, `home double trouble: the band covers ${id}`);
+  }
+});
+
+test('campaign dialogs give every action 44 CSS pixels inside their panel', () => {
+  const scenarios = campaignDialogViews();
+  for (const [name, view, expected] of scenarios) {
+    assertTargets(name, view, expected);
+    const panel = view.rectangles.find(r => r.x === 42 && r.w === 696);
+    assert.ok(panel, `${name}: dialog panel drawn`);
+    for (const [id, control] of view.controls) {
+      assert.ok(control.x >= panel.x && control.x + control.w <= panel.x + panel.w && control.y >= panel.y && control.y + control.h <= panel.y + panel.h, `${name}: ${id} stays inside the panel`);
+    }
+    assert.equal(view.controls.has('next-day'), false, `${name}: page actions are not reachable behind a dialog`);
+  }
+});
+
+test('online screens give every control 44 CSS pixels at 360x640 without overlap', () => {
+  const { pages: pages_, dialogs } = onlineScreens();
+  for (const [name, view, expected, server, band] of pages_) {
+    assertTargets(name, view, expected);
+    for (const kind of ['toast', 'saveError']) {
+      // Server progress never writes to local storage, so a save trouble is not a
+      // battlefield state; the orders row there is checked against the other two.
+      if (kind === 'saveError' && view.ctx.serverView?.room?.battle?.status === 'playing') continue;
+      assertFeedback(name, view, kind);
+    }
+    if (server) assertFeedback(name, view, 'netError', { band });
+  }
+  for (const [name, view, expected] of dialogs) {
+    assertTargets(name, view, expected);
+    assert.equal(view.controls.has('next-day'), false, `${name}: page actions are not reachable behind the dialog`);
+  }
+  // The panel's own reminder keeps its full-height retry beside the orders.
+  const panel = dialogs[0][1];
+  panel.ctx.netError = MESSAGES.netError; panel.draw();
+  assert.deepEqual(ids(panel), ['battle-merge', 'battle-recruit', 'battle-recruit-count', 'battle-split', 'battle-surrender', 'battle-unit', 'close-battle-orders', 'network-retry'].sort());
+  assertTargets('network orders panel with reminder', panel, ['network-retry']);
+});
+
+test('the network reminder always leaves a full-height retry that hits nothing else', () => {
+  const click = (view, id) => { const control = view.controls.get(id); assert.ok(control, `${id} is drawn`); assert.equal(control.enabled, true, `${id} is enabled`); control.run(); return view; };
+  const retry = view => { const control = view.controls.get('network-retry'); assert.ok(control, 'retry is drawn'); assert.ok(cssSize(control) >= 44, `retry is ${cssSize(control)} CSS pixels`); return control; };
+  // A campaign page: the band takes the feedback zone above the footer.
+  let view = screen(snapshots.firstRegion, { online: true });
+  assert.equal(view.controls.has('network-retry'), false, 'no retry without a reminder');
+  view.ctx.netError = MESSAGES.netError; view.draw();
+  assert.equal(retry(view).y + view.controls.get('network-retry').h, FOOTER_TOP - 2, 'the retry ends just above the footer');
+  click(view, 'network-retry'); assert.deepEqual(view.retried, [true], 'the retry asks the server again');
+  // The battlefield keeps both orders; they move up so the band never lands on them.
+  const room = matchFixture();
+  view = online(snapshots.won, { tab: 'network', room: room('a'), selectedSquad: 'a1', battleNode: 'center' });
+  const [move, orders, event] = ['battle-move', 'battle-orders'].map(id => view.controls.get(id)).concat(view.texts.find(box => box.layer === 'Page' && box.w === 716 && box.h === 48));
+  assert.ok(event && event.y === 1374, 'the latest battlefield event is shown above the footer');
+  view.ctx.netError = MESSAGES.netError; view.draw();
+  for (const id of ['battle-move', 'battle-orders']) {
+    const control = view.controls.get(id);
+    assert.ok(control.y + control.h <= FEEDBACK_TOP - 2, `${id} ends above the network band (${control.y}+${control.h})`);
+    assert.ok(cssSize(control) >= 44, `${id} keeps its size`);
+  }
+  assert.ok(view.controls.get('battle-move').y < move.y && view.controls.get('battle-orders').y < orders.y, 'both orders moved up');
+  assert.equal(view.texts.some(box => box.layer === 'Page' && box.w === 716 && box.h === 48), false, 'the event line gives way to the band');
+  assert.match(view.texts.find(box => box.layer === 'Page' && box.value.startsWith('目标：')).value, /^目标：[^\n]+$/, 'the target line folds into one');
+  click(view, 'network-retry'); assert.deepEqual(view.retried, [true]);
+  view.ctx.netError = ''; view.draw();
+  assert.equal(view.controls.get('battle-move').y, move.y, 'the orders return to their place');
+  // Archive views are full: the second action of each view yields to the retry meanwhile.
+  const waiting = { code: 'QINGHE', side: 'a', phase: 'waiting', players: [{ side: 'a', ready: false, connected: true }], battle: null };
+  for (const [name, setup, yields] of [['archive summary', { archiveView: 'summary' }, 'archive-new-campaign'], ['archive editor', { archiveView: 'loadout' }, 'loadout-to-room']]) {
+    view = online(snapshots.won, { tab: 'archives', room: waiting, ...setup });
+    assert.ok(view.controls.has(yields), `${name}: ${yields} is drawn without a reminder`);
+    view.ctx.netError = MESSAGES.netError; view.draw();
+    assert.equal(view.controls.has(yields), false, `${name}: ${yields} yields to the retry`);
+    assert.equal(retry(view).x, 508, `${name}: the retry takes the second action's place`);
+    click(view, 'network-retry'); assert.deepEqual(view.retried, [true]);
+    view.ctx.netError = ''; view.draw();
+    assert.ok(view.controls.has(yields), `${name}: ${yields} returns once the reminder is gone`);
+    assert.equal(view.controls.has('network-retry'), false);
+  }
+});
+
+test('campaign controls still issue the same commands after the layout change', () => {
+  const click = (view, id) => { const control = view.controls.get(id); assert.ok(control, `${id} is drawn`); assert.equal(control.enabled, true, `${id} is enabled`); control.run(); return view; };
+  const last = view => view.actions.at(-1);
+
+  let view = screen(snapshots.start); // first day: every footer action and the farm upgrade are available
+  // The day advance is the most used control; the automatic toggle must not sit beside it.
+  const [advance, menu, automatic] = ['next-day', 'pause', 'auto'].map(id => view.controls.get(id));
+  assert.ok(advance.x + advance.w <= menu.x && menu.x + menu.w <= automatic.x, 'the pause menu separates the day advance from the automatic toggle');
+  const day = view.ctx.state.day;
+  click(view, 'next-day');
+  assert.deepEqual(last(view), { notify: false, command: { type: 'campaign', action: 'day' }, ok: true, message: last(view).message });
+  assert.equal(view.ctx.state.day, day + 1);
+  click(view, 'auto'); assert.equal(view.ctx.auto, true);
+  click(view, 'auto'); assert.equal(view.ctx.auto, false);
+  view.ctx.saveError = 'x'; view.draw(); click(view, 'auto'); assert.deepEqual(view.saved, ['persist']); view.ctx.saveError = '';
+  click(view, 'pause'); assert.equal(view.ctx.paused, true);
+  view.draw(); click(view, 'resume'); assert.equal(view.ctx.paused, false); view.draw();
+  click(view, 'ledger'); assert.equal(view.ctx.modal, 'ledger');
+  view.draw(); click(view, 'ledger:region:4'); assert.equal(view.ctx.ledgerRegion, 4);
+  view.draw(); click(view, 'close-ledger'); assert.equal(view.ctx.modal, ''); view.draw();
+  click(view, 'help'); assert.equal(view.ctx.modal, 'help');
+  view.draw(); click(view, 'close'); assert.equal(view.ctx.modal, ''); view.draw();
+  click(view, 'build');
+  assert.deepEqual(last(view).command, { type: 'campaign', action: 'build', id: 'farm' }); assert.equal(last(view).notify, true);
+  for (const tab of ['world', 'army', 'chronicle', 'archives', 'network', 'home']) click(view, `tab:${tab}`);
+
+  view = screen(snapshots.firstRegion, { tab: 'world', region: 1, siteId: 'r2-bandit' });
+  click(view, 'tactic:ambush'); assert.equal(view.ctx.tactic, 'ambush');
+  click(view, 'site:r2-village'); assert.equal(view.ctx.siteId, 'r2-village');
+  click(view, 'region:4'); assert.equal(view.ctx.region, 4); assert.equal(rules.SITES.find(site => site.id === view.ctx.siteId).region, 4);
+  view.ctx.siteId = 'r2-bandit'; view.ctx.tactic = 'steady'; view.draw();
+  click(view, 'attack'); assert.deepEqual(view.ctx.busy, { siteId: 'r2-bandit', tactic: 'steady', elapsed: 0 });
+  const restless = clone(snapshots.firstRegion); restless.owned['r1-city'] = 50; //安抚 is only offered below full order
+  view = screen(restless, { tab: 'world', region: 0, siteId: 'r1-city' });
+  click(view, 'pacify'); assert.deepEqual(last(view).command, { type: 'campaign', action: 'pacify', id: 'r1-city' });
+
+  view = screen(snapshots.firstRegion, { tab: 'army' });
+  click(view, 'recruit:militia'); assert.deepEqual(last(view).command, { type: 'campaign', action: 'recruit', id: 'militia', count: 5 });
+
+  const undecided = clone(snapshots.firstRegion); delete undecided.policies['0']; // first city taken, route not chosen yet
+  view = screen(undecided, { tab: 'chronicle' });
+  click(view, 'chronicle:logs'); assert.equal(view.ctx.chroniclePage, 'logs');
+  view.draw(); click(view, 'chronicle:regions'); view.draw();
+  click(view, 'policy:0'); assert.equal(view.ctx.modal, 'policy'); assert.equal(view.ctx.region, 0);
+  view.draw(); click(view, 'policy:military'); assert.equal(view.ctx.policyChoice, 'military');
+  click(view, 'confirm-policy');
+  assert.deepEqual(last(view).command, { type: 'campaign', action: 'policy', region: 0, policy: 'military' }); assert.equal(last(view).notify, true);
+  assert.equal(undecided.policies['0'], undefined, 'the screen does not change the campaign itself');
+  view = screen(snapshots.firstRegion, { modal: 'policy', region: 0 }); click(view, 'cancel-policy'); assert.equal(view.ctx.modal, '');
+  view = screen(snapshots.firstRegion, { tab: 'chronicle' }); click(view, 'rewind'); assert.equal(view.ctx.modal, 'rewind');
+  view.draw(); click(view, 'cancel-rewind'); assert.equal(view.ctx.modal, ''); view.draw();
+  click(view, 'reset'); assert.equal(view.ctx.modal, 'reset');
+  view.draw(); click(view, 'cancel'); assert.equal(view.ctx.modal, ''); view.draw();
+  click(view, 'reset'); view.draw(); click(view, 'confirm-reset'); assert.equal(view.ctx.modal, ''); assert.equal(view.ctx.tab, 'home');
+
+  view = screen(snapshots.firstRegion, { online: true, serverView: { room: { phase: 'waiting' } } });
+  click(view, 'go-battle'); assert.equal(view.ctx.tab, 'network');
+});
+
+test('the header states where progress is saved on every page', () => {
+  const header = view => view.texts.filter(box => box.layer === 'Page' && box.y >= 118 && box.y <= 130).map(box => box.value);
+  for (const tab of ['home', 'world', 'army', 'chronicle']) {
+    let view = screen(snapshots.firstRegion, { tab });
+    assert.deepEqual(header(view), ['本地模式 · 档案未经服务器认证'], `${tab}: local mode is stated`);
+    view = screen(snapshots.firstRegion, { tab, online: true, serverView: { room: null } });
+    assert.deepEqual(header(view), ['本机服务器模式 · 公共战场不随菜单/后台暂停'], `${tab}: server mode is stated`);
+    view.ctx.saveError = '存档无法安全保存，请保留页面。'; view.draw();
+    assert.deepEqual(header(view), ['存档异常 · 详见页面下方提示'], `${tab}: save trouble is stated`);
+    assert.ok(view.texts.some(box => box.value === view.ctx.saveError), `${tab}: the save error itself is shown`);
+  }
+});
+
+test('no text is shrunk by its box, and no label is below 19 design pixels', () => {
+  // Sizes in the source are ceilings: the engine shrinks whatever does not fit its box.
+  // Every screen in screen-scenarios.mjs is checked with the estimate in text-fit.mjs, so
+  // a long message in a small box fails here instead of becoming unreadable on a phone.
+  const report = textReport();
+  const describe = entry => `${entry.declared}→${entry.rendered} ${entry.w}x${entry.h} “${entry.value.slice(0, 30)}” [${entry.where.join(', ')}]`;
+  assert.ok(report.total > 400, `the report covers the screens (${report.total} text boxes)`);
+  assert.deepEqual(report.shrunk.map(describe), [], 'text that the engine would shrink below its declared size');
+  assert.deepEqual(report.small.filter(entry => entry.rendered < 19).map(describe), [], 'labels below 19 design pixels');
+  // No box is so short for its size that its single line would crowd the glyphs.
+  const crowded = [];
+  for (const [name, view, dialog] of textScreens()) for (const box of view.texts) {
+    if (box.value && box.h < box.size * 1.15) crowded.push(`${name}: ${box.size}px in ${box.h}px “${box.value.slice(0, 30)}”`);
+  }
+  assert.deepEqual(crowded, [], 'boxes shorter than 1.15 times their size');
+});
+
+test('a line height never forces a shrink', () => {
+  assert.equal(lineHeightOf(31, 40), 40, 'one line takes a box shorter than its natural line');
+  assert.equal(lineHeightOf(23, 65), 32, 'two lines share a box that is one pixel short');
+  assert.equal(lineHeightOf(24, 24 * 1.5), 34, 'the default box (size × 1.5) keeps the natural line');
+  assert.equal(lineHeightOf(22, 93), 31, 'three natural lines');
+  assert.equal(lineHeightOf(20, 43), 28, 'a box too short for two roomy lines stays one natural line');
+  assert.equal(lineHeightOf(22, 114), 28, 'four roomy lines share the home card note');
+  assert.deepEqual(lineHeightAssignments(), ['this.lineHeight(size, h)'], 'every label takes its line height from the rule, with its own box height');
+  // Properties of the rule, for every size and box height: a line is natural or at least 1.15
+  // times the size (unless the box itself is shorter); the natural line is given up only for a
+  // box that holds more lines than natural ones; the lines that fit at this height fill the box
+  // without room for one more. So a text is shrunk only when it needs more lines than the box
+  // was divided into, never because the lines were made too tall or too few for the box.
+  for (let size = 10; size <= 64; size += 2) for (let h = 10; h <= 300; h += 3) {
+    const natural = Math.ceil(size * 1.4), line = lineHeightOf(size, h), fit = Math.floor(h / line);
+    assert.ok(line >= 1 && line <= natural && line <= h, `${size}px in ${h}px: line height ${line}`);
+    assert.ok(line >= Math.min(Math.floor(size * 1.15), h), `${size}px in ${h}px: lines crowd the glyphs (${line})`);
+    assert.ok(line === natural || fit > h / natural, `${size}px in ${h}px: ${fit} lines of ${line} give up the natural line in a box that holds only ${(h / natural).toFixed(2)} natural lines`);
+    assert.ok(fit * line <= h && (fit + 1) * line > h, `${size}px in ${h}px: ${fit} lines of ${line} do not fill the box`);
+  }
+});
+
+test('a squad cost keeps every amount with its resource on two balanced lines', () => {
+  // The army cards say what five soldiers cost. Written as one paragraph, the last amount
+  // wrapped alone onto a second line (“… 银两 / 40”); the list is now cut after a separator.
+  const view = screen(snapshots.firstRegion, { tab: 'army' });
+  rules.UNITS.forEach((unit, i) => {
+    const x = 24 + i % 2 * 374 + 20, y = 580 + Math.floor(i / 2) * 368 + 164;
+    const box = view.texts.find(text => text.layer === 'Page' && text.x === x && text.y === y);
+    assert.ok(box, `${unit.name}: the cost line is drawn`);
+    const items = rules.RESOURCE_KEYS.filter(key => unit.cost[key]).map(key => `${RESOURCE_NAMES[key]} ${unit.cost[key] * 5}`);
+    const half = Math.ceil(items.length / 2), lines = box.value.split('\n');
+    assert.equal(lines[0], `每队5名：${items.slice(0, half).join(' · ')}`, `${unit.name}: the first line`);
+    assert.equal(lines[1], items.slice(half).join(' · '), `${unit.name}: the second line`);
+    assert.equal(lines.length, 2, `${unit.name}: two lines`);
+    for (const line of lines) {
+      assert.ok(lineWidth(line, box.size) <= box.w, `${unit.name}: “${line}” fits its line`);
+      assert.equal(renderedSize(line, box.w, box.h, box.size, box.lineHeight), box.size, `${unit.name}: not shrunk`);
+    }
+  });
+});
+
+test('the battle forecast is coloured by its risk', () => {
+  // Under the tactics the page says whether the fight is a clear win, a costly one or a
+  // likely defeat. The words carry the verdict; the colour lets it be told at a glance.
+  const line = (state, setup) => screen(state, setup).texts.find(box => box.layer === 'Page' && box.x === 46 && box.y === 1138);
+  const seen = new Set();
+  for (const [name, state, setup] of campaignPages()) {
+    if (setup.tab !== 'world' || state.owned[setup.siteId] !== undefined) continue; // an owned site shows no forecast
+    const box = line(state, setup);
+    assert.ok(box, `${name}: the forecast is drawn`);
+    const tactic = setup.tactic ?? 'steady';
+    const ratio = rules.forecast(state, setup.siteId, tactic).ratio;
+    const expected = rules.attackReason(state, setup.siteId, tactic) ? '#muted' : ratio >= 1.3 ? '#owned' : ratio >= 1 ? '#ink' : '#red';
+    assert.equal(box.color, expected, `${name}: “${box.value.slice(0, 18)}”`);
+    seen.add(expected);
+  }
+  assert.deepEqual([...seen].sort(), ['#ink', '#muted', '#owned', '#red'], 'the inspected states meet every verdict');
+});
+
+test('a window too small for the sheet is told so over every control', () => {
+  // Held sideways, in a split screen or in a short window the sheet is scaled until nothing can
+  // be read. The game then covers everything with one notice. Nothing underneath answers until
+  // the window grows again or the player goes on, and nothing underneath has changed by then.
+  const room = matchFixture();
+  const waiting = { code: 'QINGHE', side: 'a', phase: 'waiting', players: [{ side: 'a', ready: false, connected: true }], battle: null };
+  const cases = [
+    ['campaign page', screen(snapshots.firstRegion)],
+    ['pause dialog', screen(snapshots.firstRegion, { paused: true })],
+    ['battlefield', online(snapshots.won, { tab: 'network', room: room('a') })],
+    ['orders panel', online(snapshots.won, { tab: 'network', room: room('a'), modal: 'battle-orders' })],
+    ['waiting room', online(snapshots.won, { tab: 'network', room: waiting })],
+    ['archive editor', online(snapshots.won, { tab: 'archives', archiveView: 'loadout' })],
+  ];
+  // The game's own rule for a touch: the last control registered that contains the point.
+  const takes = (view, x, y) => [...view.ctx.hits].reverse().find(hit => x >= hit.x && x <= hit.x + hit.w && y >= hit.y && y <= hit.y + hit.h)?.id;
+  for (const [name, view] of cases) {
+    assert.equal(view.controls.has('window-notice'), false, `${name}: no notice in an ordinary window`);
+    const expected = ids(view), kept = JSON.stringify([view.ctx.state, view.ctx.modal, view.ctx.paused]);
+    view.ctx.windowSmall = true; view.draw();
+    assert.deepEqual(view.ctx.hits.slice(-2).map(hit => hit.id), ['window-notice', 'window-continue'], `${name}: the notice and its one button come after every other control`);
+    const cover = view.controls.get('window-notice');
+    assert.deepEqual([cover.x, cover.y, cover.w, cover.h], [0, 0, WIDTH, HEIGHT], `${name}: the notice covers the whole sheet`);
+    for (const id of expected) {
+      const control = view.controls.get(id);
+      assert.ok(['window-notice', 'window-continue'].includes(takes(view, control.x + control.w / 2, control.y + control.h / 2)), `${name}: ${id} still takes a touch in the middle of it`);
+    }
+    view.controls.get('window-notice').run();
+    assert.equal(JSON.stringify([view.ctx.state, view.ctx.modal, view.ctx.paused]), kept, `${name}: touching the notice changes nothing`);
+    assert.equal(view.actions.length, 0, `${name}: the notice sends no order`);
+    view.controls.get('window-continue').run();
+    assert.equal(view.ctx.windowDismissed, true, `${name}: going on is remembered`);
+    assert.equal(view.ctx.hits.some(hit => hit.id === 'window-notice'), false, `${name}: the notice is gone at once`);
+    view.draw();
+    assert.deepEqual(ids(view), expected, `${name}: every control of the screen is back`);
+    assert.equal(JSON.stringify([view.ctx.state, view.ctx.modal, view.ctx.paused]), kept, `${name}: the game underneath is as it was`);
+  }
+  let view = screen(snapshots.firstRegion, { windowSmall: true });
+  view.controls.get('window-continue').run(); view.draw();
+  view.controls.get('next-day').run();
+  assert.equal(view.ctx.state.day, snapshots.firstRegion.day + 1, 'the campaign answers again once the player has gone on');
+  // The notice is drawn in sheet units, so it must be large to stay readable at the scale of a
+  // phone held sideways (844x390 is a large one), and its button a full-size target at the
+  // scale of a small one (568x320).
+  const notice = screen(snapshots.firstRegion, { windowSmall: true });
+  const words = notice.texts.filter(box => box.layer === 'WindowNotice');
+  assert.deepEqual(words.map(box => box.value), ['画面太小', '字会小到看不清。', '手机请转回竖屏，\n或退出分屏；\n电脑请把窗口拉大。', '游戏不会因此暂停。']);
+  assert.equal(notice.controls.get('window-continue').label, '仍然继续', 'one way on, in plain words');
+  for (const box of words) {
+    assert.ok(box.size * sheetScale(844, 390) >= 12, `“${box.value.slice(0, 8)}” is ${(box.size * sheetScale(844, 390)).toFixed(1)} CSS pixels sideways`);
+    assert.equal(renderedSize(box.value, box.w, box.h, box.size, box.lineHeight), box.size, `“${box.value.slice(0, 8)}” is shrunk by its box`);
+  }
+  assert.ok(words[0].size > words[1].size * 2, 'the title stands out');
+  const goOn = notice.controls.get('window-continue');
+  assert.ok(Math.min(goOn.w, goOn.h) * sheetScale(568, 320) >= 44, `going on is ${(Math.min(goOn.w, goOn.h) * sheetScale(568, 320)).toFixed(1)} CSS pixels on a small phone held sideways`);
+  assert.ok(goOn.enabled, 'going on can always be chosen');
+});
+
+test('the sheet rule tells a phone held sideways from the smallest portrait window', () => {
+  // Portrait phones down to the 320x568 one seen under the browser's bars, tablets and desktop
+  // windows: the sheet is readable, if small, and nothing covers it.
+  const fine = [[320, 568], [320, 504], [360, 640], [360, 512], [375, 667], [390, 844], [412, 915], [430, 932], [768, 1024], [1024, 768], [1280, 900], [1280, 600], [1920, 1080], [500, 500]];
+  // Phones held sideways (even with no browser bars), split screens, a short or a narrow window.
+  const small = [[844, 390], [844, 340], [932, 430], [915, 412], [740, 360], [667, 375], [568, 320], [390, 422], [412, 457], [360, 320], [1280, 450], [200, 900], [400, 250]];
+  for (const [width, height] of fine) assert.equal(sheetTooSmall(width, height), false, `${width}x${height}`);
+  for (const [width, height] of small) assert.equal(sheetTooSmall(width, height), true, `${width}x${height}`);
+  // The rule is the sheet's own height, whichever side of the window is tighter; a window that
+  // grows never makes the sheet smaller.
+  for (let width = 100; width <= 2000; width += 20) for (let height = 100; height <= 1200; height += 7) {
+    const scale = Math.min(width / 780, height / 1688);
+    assert.equal(sheetScale(width, height), scale, `${width}x${height}: scale`);
+    assert.equal(sheetTooSmall(width, height), height < 460 || width < 460 * 780 / 1688, `${width}x${height}`);
+    assert.ok(sheetScale(width + 10, height + 10) >= scale - 1e-12, `${width}x${height}: a larger window gives a smaller sheet`);
+  }
+  assert.deepEqual([SHEET.width, SHEET.height], [WIDTH, HEIGHT], 'the rule knows the sheet the screens are drawn on');
+  assert.equal(SHORTEST_SHEET, 460);
+  const script = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
+  assert.match(script, /view\.setDesignResolutionSize\(W, H, ResolutionPolicy\.SHOW_ALL\);/, 'the sheet is fitted to the window, never cropped');
+});
+
+test('the notice follows the window: measured at start and on every resize, released on destroy', () => {
+  const source = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
+  const onLoad = source.slice(source.indexOf('  onLoad() {'), source.indexOf('  onDestroy() {'));
+  const onDestroy = source.slice(source.indexOf('  onDestroy() {'), source.indexOf('  private hide()'));
+  assert.match(onLoad, /this\.ready = true;\n\s+this\.windowSmall = this\.windowTooSmall\(\); screen\.on\('window-resize', this\.refit, this\);/, 'a game opened in a small window shows the notice at once, and follows the window from then on');
+  assert.match(onDestroy, /screen\.off\('window-resize', this\.refit, this\);/, 'the listener is released with the game');
+  // The read-only snapshot is how a browser test sees the notice; it changes nothing itself.
+  assert.match(source.slice(source.indexOf('  getSnapshot() {')), /window: \{ small: this\.windowSmall, dismissed: this\.windowDismissed \},/, 'the snapshot says whether the notice is up');
+  // The two rules, run here as written with a stand-in window and a stand-in renderer.
+  const body = name => { const rule = source.match(new RegExp(`  private ${name}\\(\\) \\{([\\s\\S]*?)\\n  \\}`)); assert.ok(rule, `${name} is a method of its own`); return new Function('screen', 'sheetTooSmall', rule[1]); };
+  const dense = { windowSize: { width: 844 * 2, height: 390 * 2 }, devicePixelRatio: 2 }; // a phone that draws two device pixels per CSS pixel
+  const plain = { windowSize: { width: 390, height: 844 }, devicePixelRatio: 1 };
+  const measure = body('windowTooSmall');
+  assert.equal(measure.call({}, dense, sheetTooSmall), true, 'held sideways on a dense screen');
+  assert.equal(measure.call({}, plain, sheetTooSmall), false, 'upright');
+  assert.equal(measure.call({}, { windowSize: { width: 844, height: 390 }, devicePixelRatio: 0 }, sheetTooSmall), true, 'a window that reports no pixel ratio is measured as it is');
+  const game = { windowSmall: false, windowDismissed: false, renders: 0, small: false, windowTooSmall() { return this.small; }, render() { this.renders++; } };
+  const refit = body('refit');
+  refit.call(game); assert.deepEqual([game.windowSmall, game.renders], [false, 0], 'nothing to change in an ordinary window');
+  game.small = true; refit.call(game); assert.deepEqual([game.windowSmall, game.renders], [true, 1], 'the notice comes when the window turns small');
+  refit.call(game); assert.equal(game.renders, 1, 'a window that stays small redraws nothing');
+  game.windowDismissed = true; refit.call(game); assert.equal(game.renders, 1);
+  game.small = false; refit.call(game); assert.deepEqual([game.windowSmall, game.windowDismissed, game.renders], [false, false, 2], 'the notice goes when the window grows, and going on ends with it');
+  refit.call(game); assert.equal(game.renders, 2, 'a window that stays large redraws nothing');
+  game.small = true; refit.call(game); assert.deepEqual([game.windowSmall, game.renders], [true, 3], 'the next small window brings the notice back');
+});
+
+test('no module spreads or walks a Set or a Map with for…of', () => {
+  // The engine's script build compiles spread and for…of as if the value were an array:
+  // `[...new Set(parts)]` reaches the browser as `[].concat(new Set(parts))`. These tests
+  // run the TypeScript uncompiled, so a card that passed here showed “[object Set]” in the
+  // real build (034). Arrays are safe; any other iterable goes through Array.from.
+  const unsafe = [
+    [/\.\.\.\s*new (?:Set|Map)\b/, 'spread of a new Set or Map'],
+    [/\.\.\.[\w.?!()[\]]*\.(?:keys|values|entries)\(\)/, 'spread of an iterator'],
+    [/\.\.\.\s*arguments\b/, 'spread of arguments'],
+    [/for\s*\(const\s+(?:\[[^\]]*\]|\w+)\s+of\s+[^;{]*?(?:new (?:Set|Map)\(|\.(?:keys|values|entries)\(\))/, 'for…of over a Set, a Map or an iterator'],
+  ];
+  const found = [];
+  const dir = new URL('../assets/', import.meta.url);
+  for (const name of readdirSync(dir).filter(name => name.endsWith('.ts')).sort()) {
+    readFileSync(new URL(name, dir), 'utf8').split('\n').forEach((line, index) => {
+      for (const [pattern, what] of unsafe) if (pattern.test(line)) found.push(`${name}:${index + 1} ${what}: ${line.trim().slice(0, 90)}`);
+    });
+  }
+  assert.deepEqual(found, []);
+});
+
+test('the home card says once, at full size, why an upgrade is blocked', () => {
+  // The note sits below the button in a box that holds four lines at full size; work in
+  // progress is named beside the title, so it never takes a line from the note.
+  const note = view => view.texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 1190);
+  const besideTitle = view => view.texts.find(box => box.layer === 'Page' && box.x === 352 && box.y === 944);
+  const page = (state, id) => screen(state, { selected: id });
+  const fits = (text, name) => assert.equal(renderedSize(text.value, text.w, text.h, text.size, text.lineHeight), text.size, `${name}: the note is not shrunk`);
+  const mentions = (view, pattern) => view.texts.filter(box => box.layer === 'Page' && pattern.test(box.value));
+  const { poor, building, stocked, drained } = campaignStates;
+
+  let view = page(poor, 'hall');
+  const build = view.controls.get('build');
+  assert.equal(build.enabled, false, 'the upgrade is blocked');
+  assert.equal(build.y, 1062, 'the button keeps its place whether or not it is blocked');
+  let text = note(view);
+  assert.ok(text, 'the note is drawn below the button');
+  assert.equal(text.h, 114, 'the note box holds four lines');
+  assert.equal(text.y, build.y + build.h + 8, 'the note follows the button');
+  assert.ok(text.y + text.h <= 1312, 'the note stays above the feedback band');
+  assert.equal(mentions(view, /库存不足|来源不足/).length, 1, 'the shortage appears once, not twice in two sizes');
+  assert.equal(text.color, '#red', 'a shortage is a warning');
+  assert.equal(text.size, 22);
+  fits(text, 'three resources short');
+  for (const [id, control] of view.controls) assert.equal(overlaps(text, control), false, `${id} covers the note`);
+  assert.equal(besideTitle(view), undefined, 'nothing is named beside the title without work in progress');
+
+  // The longest messages the rules produce: every resource of the dearest building short
+  // even with the reserves, and the same behind a hall that is two levels too low.
+  view = page(drained, 'workshop');
+  text = note(view);
+  assert.equal(text.value.split('未占领储备不计入，可回退检查点').length - 1, 1, 'the checkpoint hint is said once');
+  assert.equal(text.value.split('来源不足').length - 1, 4, 'every short resource is still named');
+  assert.equal(text.color, '#red');
+  fits(text, 'four resources short even with the reserves');
+  view = page(drained, 'stable');
+  text = note(view);
+  assert.match(text.value, /^需要议事厅3级。木材来源不足/);
+  fits(text, 'a hall reason before four shortages');
+  assert.equal(mentions(view, /来源不足/).length, 1);
+
+  // While the crew is busy the work is named beside the title and the note keeps its lines.
+  view = page(building, 'lumber');
+  assert.equal(besideTitle(view)?.value, '施工中：伐木场 · 剩余 2 日', 'work in progress is named beside the title');
+  assert.equal(note(view).value, '木材库存不足：需560，现有59，可采6056。', 'the shortage of the selected building is still told');
+  assert.equal(note(view).color, '#red');
+  assert.equal(mentions(view, /施工队忙碌/).length, 0, 'the busy crew is not said twice');
+  fits(note(view), 'work in progress and a shortage');
+  view = page(stocked, 'lumber');
+  assert.equal(note(view).value, '施工期间不开新工程 · 竣工后可升级伐木场');
+  assert.equal(note(view).color, '#muted', 'no shortage is no warning');
+  assert.equal(view.controls.get('build').enabled, false);
+  assert.equal(view.controls.get('build').y, build.y);
+
+  view = page(snapshots.start, 'farm');
+  assert.equal(besideTitle(view), undefined);
+  assert.equal(note(view).value, '工匠待命 · 资源充足，可开工');
+  assert.equal(note(view).color, '#muted');
+  assert.equal(view.controls.get('build').enabled, true);
+  view = page(campaignStates.maxed, 'market');
+  assert.equal(note(view).value, '四十二地已统一，经济状态已冻结；请到档案页查看成果与出征配置。');
+  assert.equal(note(view).color, '#muted');
+  fits(note(view), 'the campaign is complete');
+});

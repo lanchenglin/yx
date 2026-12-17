@@ -1,0 +1,67 @@
+"""What the web shell of a build shows: tab title, page language, the colours around the game,
+and what is on screen while the engine loads. No input; one page load, screenshots at fixed
+moments, and the time until the game reports that it is running.
+
+Usage: shell-probe.py <port> <new output directory> [dpr]
+"""
+import json
+import sys
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+
+port, out = int(sys.argv[1]), Path(sys.argv[2])
+dpr = int(sys.argv[3]) if len(sys.argv) > 3 else 1
+out.mkdir(parents=True, exist_ok=False)
+origin = f'http://127.0.0.1:{port}'
+SHELL = """() => ({
+  title: document.title, lang: document.documentElement.lang, textDirection: getComputedStyle(document.documentElement).direction,
+  themeColor: document.querySelector('meta[name="theme-color"]')?.content ?? null,
+  bodyBackground: getComputedStyle(document.body).backgroundColor, bodyFont: getComputedStyle(document.body).fontFamily,
+  sansSerif: getComputedStyle(document.documentElement).getPropertyValue('--probe') || (() => { const s = document.createElement('span'); s.style.font = '16px sans-serif'; s.textContent = '山河'; document.body.appendChild(s); const w = s.getBoundingClientRect().width; s.remove(); return w; })(),
+  icons: [...document.querySelectorAll('link[rel~="icon"]')].map(l => l.href),
+  visibleText: [...document.body.querySelectorAll('*')].filter(e => e.children.length === 0 && e.textContent.trim() && !['SCRIPT', 'STYLE'].includes(e.tagName)).map(e => e.textContent.trim().slice(0, 40)),
+})"""
+receipt = {'status': 'failed', 'port': port, 'dpr': dpr, 'moments': [], 'shell': None, 'runtimeErrors': [], 'offOrigin': []}
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True,
+                                 args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=dpr, is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+
+    def route(request):
+        url = urlsplit(request.request.url)
+        if (url.scheme == 'http' and url.netloc == urlsplit(origin).netloc) or url.scheme in ('data', 'blob'):
+            request.continue_()
+        else:
+            receipt['offOrigin'].append(request.request.url)
+            request.abort()
+    context.route('**/*', route)
+    page = context.new_page()
+    page.on('pageerror', lambda e: receipt['runtimeErrors'].append(str(e)))
+    try:
+        started = time.monotonic()
+        page.goto(origin, wait_until='commit')
+        for name, delay in (('commit', 0), ('after-150ms', 0.15), ('after-500ms', 0.35), ('after-1000ms', 0.5), ('after-2000ms', 1.0)):
+            if delay:
+                page.wait_for_timeout(int(delay * 1000))
+            playing = page.evaluate(f'() => {{ const s = ({PROBE})(); return !!(s && s.phase); }}') if 'cc' in page.evaluate('() => typeof globalThis.cc') else False
+            receipt['moments'].append({'at': name, 'ms': round((time.monotonic() - started) * 1000), 'gameRunning': playing})
+            page.screenshot(path=str(out / f'{len(receipt["moments"])}-{name}.png'))
+        page.wait_for_function(f'() => {{const s = ({PROBE})(); return s && s.phase === "playing";}}', timeout=60000)
+        receipt['firstPlayingMs'] = round((time.monotonic() - started) * 1000)
+        page.wait_for_timeout(400)
+        receipt['shell'] = page.evaluate(SHELL)
+        page.screenshot(path=str(out / 'loaded.png'))
+        receipt['status'] = 'passed'
+    except Exception as error:
+        receipt['error'] = str(error)
+    finally:
+        (out / 'receipt.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        browser.close()
+print(receipt['status'], receipt.get('error', ''), 'errors', receipt['runtimeErrors'], 'offOrigin', receipt['offOrigin'])
+print('moments', receipt['moments'], 'first playing at', receipt.get('firstPlayingMs'), 'ms')
+print('shell', json.dumps(receipt['shell'], ensure_ascii=False))

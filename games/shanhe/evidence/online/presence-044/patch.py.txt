@@ -1,0 +1,242 @@
+"""044 — the page says while the other side is away.
+
+While the server has not heard from the other player for some seconds, that side's armies stand
+still and send no orders. Until now the page said nothing about it: the player who stayed saw an
+opponent doing nothing, and after the grace a result that explained itself only then. The server
+already reports, for each player of a room, whether it has heard from them lately. The page now
+repeats that where the player looks: in the row of the other side in the waiting room, and while
+a match is on, in the line under the map (the same line of the orders panel), which otherwise
+shows the latest event. The sentence comes from one presentation helper, `foeAwayNotice` in
+assets/BattleStatus.ts, next to the other sentences the page draws from a view.
+
+Also here: the panel of a room the server lost to a restart said the interruption twice ("对局已
+中断：服务器重启，对局已中断"). It is said once.
+
+Usage: patch.py <game directory>
+Exact, single-match replacements; an anchor that is missing or ambiguous stops the script.
+"""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1])
+
+
+def edit(name, pairs):
+    path = game / name
+    text = path.read_bytes().decode('utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (name, text.count(old), old[:70])
+        text = text.replace(old, new)
+    path.write_bytes(text.encode('utf-8'))
+
+
+def append(name, text):
+    path = game / name
+    assert path.read_bytes().decode('utf-8').endswith('}\n'), name
+    path.write_bytes(path.read_bytes() + text.encode('utf-8'))
+
+
+NOTICE = '对手连接中断：宽限内不回来，本战判你获胜。'
+for name in ('assets/ShanheGame.ts', 'assets/BattleStatus.ts', 'test/pages.test.mjs', 'test/screen-scenarios.mjs', 'test/online-smoke.py'):
+    assert NOTICE not in (game / name).read_bytes().decode('utf-8'), name
+
+append('assets/BattleStatus.ts', '''
+/** What the page says while the server has not heard from the other side of a room for some
+ * seconds. Its armies keep their orders and send none; a match it does not come back to within
+ * the grace is ours. The server judges all of that; this only repeats what it reports of the
+ * other side, and says nothing when there is none or when it is here. */
+export function foeAwayNotice(players: ReadonlyArray<{ side: string; connected: boolean }>, side: string): string {
+  const foe = players.find(player => player.side !== side);
+  return foe && !foe.connected ? '对手连接中断：宽限内不回来，本战判你获胜。' : '';
+}
+''')
+
+edit('assets/ShanheGame.ts', [
+    ("import { homeStatus, ownSquadStatus, battleRecruitReason } from './BattleStatus';",
+     "import { homeStatus, ownSquadStatus, battleRecruitReason, foeAwayNotice } from './BattleStatus';"),
+    # The waiting room: a side the server has not heard from lately is said to be away, whatever it had prepared.
+    (r"""        this.text(`${side === room.side ? '你' : '对手'} · ${player ? player.ready ? '已准备' : '等待准备' : '尚未加入'}`, 66, 715 + i * 80, 30, C.ink, 648, 'left', 60, true);
+""", r"""        // A side the server has not heard from lately is said to be away, whatever it had prepared.
+        this.text(`${side === room.side ? '你' : '对手'} · ${player ? !player.connected ? '连接中断' : player.ready ? '已准备' : '等待准备' : '尚未加入'}`, 66, 715 + i * 80, 30, C.ink, 648, 'left', 60, true);
+"""),
+    # A room the server lost to a restart: its reason already says that the match was interrupted.
+    (r"""        this.text(`对局已中断：${this.battleReason(room.reason || '服务器会话结束')}\n没有可恢复的终局记录，不自动授予胜利。`, 48, 470, 29, C.ink, 684, 'left', 200);
+""", r"""        // The reason the server gives for a room it lost already says that the match was interrupted.
+        this.text(`${room.reason === 'server restart' ? '' : '对局已中断：'}${this.battleReason(room.reason || '服务器会话结束')}\n没有可恢复的终局记录，不自动授予胜利。`, 48, 470, 29, C.ink, 684, 'left', 200);
+"""),
+    # The line under the map, and the same line of the orders panel, say it while the other side is away.
+    ("""    if (!trouble) this.text(battle.events.slice(-1).join(''), 32, 1374, 24, C.muted, 716, 'left', 48);
+""", """    // While the other side is away, the line under the map says so instead of the latest event.
+    if (!trouble) this.text(foeAwayNotice(room.players, room.side) || battle.events.slice(-1).join(''), 32, 1374, 24, C.muted, 716, 'left', 48);
+"""),
+    ("""    this.text(this.toast || battle.events.slice(-1).join(''), 80, y + ORDER_FEEDBACK_Y, 28, C.muted, 620, 'left', 120);
+""", """    this.text(this.toast || foeAwayNotice(room.players, room.side) || battle.events.slice(-1).join(''), 80, y + ORDER_FEEDBACK_Y, 28, C.muted, 620, 'left', 120);
+"""),
+])
+
+edit('test/screen-harness.mjs', [
+    ("import { homeStatus, ownSquadStatus, battleRecruitReason } from '../assets/BattleStatus.ts';",
+     "import { homeStatus, ownSquadStatus, battleRecruitReason, foeAwayNotice } from '../assets/BattleStatus.ts';"),
+    ("squadLabel, homeStatus, ownSquadStatus, battleRecruitReason, loadoutLockReason,",
+     "squadLabel, homeStatus, ownSquadStatus, battleRecruitReason, foeAwayNotice, loadoutLockReason,"),
+])
+
+# The two fixtures of the battle tests that run the panel and the page with a room of their own
+# make it look like the room the server sends: with its players, each said to be heard or not.
+edit('test/battle.test.mjs', [
+    ("serverView: { room: { side: 'a', battle: getBattleView(state, 'a') } },",
+     "serverView: { room: { side: 'a', players: [], battle: getBattleView(state, 'a') } },"),
+    ("players: [{ side: 'a', ready: false }] }", "players: [{ side: 'a', ready: false, connected: true }] }"),
+])
+
+edit('test/pages.test.mjs', [
+    ("""import { BATTLE_NODES } from '../assets/Battle.ts';
+""", """import { BATTLE_NODES } from '../assets/Battle.ts';
+import { foeAwayNotice } from '../assets/BattleStatus.ts';
+"""),
+    (r"""  assert.equal(interrupted.texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 470).value, '对局已中断：服务器重启，对局已中断\n没有可恢复的终局记录，不自动授予胜利。');
+});
+
+test('online screens give every control 44 CSS pixels at 360x640 without overlap', () => {
+""", r"""  // The server's own reason for a room it lost already says that the match was interrupted: not twice.
+  assert.equal(interrupted.texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 470).value, '服务器重启，对局已中断\n没有可恢复的终局记录，不自动授予胜利。');
+  for (const [reason, first] of [['interrupted', '对局已中断：interrupted'], ['', '对局已中断：服务器会话结束']]) {
+    const lost = { code: 'QINGHE', side: 'a', phase: 'ended', players: room('a').players, battle: null, ...(reason ? { reason } : {}) };
+    const panel = online(snapshots.won, { tab: 'network', room: lost });
+    assert.equal(panel.texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 470).value, `${first}\n没有可恢复的终局记录，不自动授予胜利。`, `${reason}: said once`);
+  }
+});
+
+test('the page says while the other side is away: the room row, the line under the map and the orders panel', () => {
+  const { match, finished } = onlineScreens();
+  const notice = '对手连接中断：宽限内不回来，本战判你获胜。';
+  // The sentence itself comes from the players the server reports to the side that reads.
+  const heard = [{ side: 'a', ready: true, connected: true }, { side: 'b', ready: true, connected: true }];
+  const away = [{ side: 'a', ready: true, connected: true }, { side: 'b', ready: true, connected: false }];
+  assert.equal(foeAwayNotice(heard, 'a'), '');
+  assert.equal(foeAwayNotice(heard, 'b'), '');
+  assert.equal(foeAwayNotice(away, 'a'), notice, 'the other side is away');
+  assert.equal(foeAwayNotice([{ side: 'a', ready: true, connected: false }, heard[1]], 'b'), notice, 'whoever of the two reads it');
+  assert.equal(foeAwayNotice([heard[0]], 'a'), '', 'no other side in the room');
+  assert.equal(foeAwayNotice([], 'a'), '', 'nobody in the room');
+  const players = (side, otherAway, ready = true) => [{ side, ready, connected: true }, { side: side === 'a' ? 'b' : 'a', ready: true, connected: !otherAway }];
+  const waiting = (side, otherAway, ready = true) => online(snapshots.won, { tab: 'network', room: { code: 'QINGHE', side, phase: 'waiting', players: players(side, otherAway, ready), battle: null } });
+  const rows = view => [715, 795].map(y => view.texts.find(box => box.layer === 'Page' && box.x === 66 && box.y === y).value);
+  assert.deepEqual(rows(waiting('a', false, false)), ['你 · 等待准备', '对手 · 已准备']);
+  assert.deepEqual(rows(waiting('a', false)), ['你 · 已准备', '对手 · 已准备']);
+  assert.deepEqual(rows(waiting('a', true, false)), ['你 · 等待准备', '对手 · 连接中断'], 'the other side is said to be away, whatever it had prepared');
+  assert.deepEqual(rows(waiting('b', true)), ['对手 · 连接中断', '你 · 已准备'], 'the same, read from the other side');
+  // A side that has not joined is not a side that went away.
+  const alone = online(snapshots.won, { tab: 'network', room: { code: 'QINGHE', side: 'a', phase: 'waiting', players: [{ side: 'a', ready: false, connected: true }], battle: null } });
+  assert.deepEqual(rows(alone), ['你 · 等待准备', '对手 · 尚未加入']);
+
+  const field = (setup = {}) => online(snapshots.won, { tab: 'network', room: match({ players: players('a', false) }), selectedSquad: 'a1', battleNode: 'center', ...setup });
+  const mapLine = view => view.texts.find(box => box.layer === 'Page' && box.x === 32 && box.y === 1374).value;
+  const panelLine = view => view.texts.find(box => box.layer === 'Overlay' && box.x === 80 && box.size === 28 && box.w === 620 && box.h === 120).value;
+  const latest = match('a').battle.events.at(-1);
+  assert.ok(latest && latest !== notice);
+  assert.equal(mapLine(field()), latest, 'the line under the map is the latest event while the other side is here');
+  assert.equal(mapLine(field({ room: match({ players: players('a', true) }) })), notice, 'the line under the map says the other side is away');
+  assert.equal(mapLine(field({ room: match({ side: 'b', players: players('b', true) }) })), notice, 'the same, read from the other side');
+  assert.equal(mapLine(field({ room: match({ players: [heard[0]] }) })), latest, 'no other side in the room: the latest event');
+  assert.equal(panelLine(field({ modal: 'battle-orders' })), latest);
+  assert.equal(panelLine(field({ room: match({ players: players('a', true) }), modal: 'battle-orders' })), notice, 'the orders panel says it on its own line');
+  const toasted = field({ room: match({ players: players('a', true) }), modal: 'battle-orders', toast: MESSAGES.toast });
+  assert.equal(panelLine(toasted), MESSAGES.toast, 'a notice of our own is read first on the panel');
+  assert.equal(mapLine(field({ room: match({ players: players('a', true) }), toast: MESSAGES.toast })), notice, 'the line under the map does not wait for a notice');
+  // Our own network reminder takes the place of the line under the map, as it took the event line's.
+  const reminded = field({ room: match({ players: players('a', true) }), netError: MESSAGES.netError });
+  assert.equal(reminded.texts.some(box => box.value === notice), false, 'nothing is said under the network band');
+  assert.equal(panelLine(field({ room: match({ players: players('a', true) }), modal: 'battle-orders', netError: MESSAGES.netError })), notice, 'the orders panel keeps its line beside its own reminder');
+  // A finished match shows its result instead, whoever is away.
+  const ended = field({ room: match({ phase: 'ended', battle: finished, players: players('a', true) }) });
+  assert.equal(ended.texts.some(box => box.value === notice), false, 'a finished match shows no such line');
+  assert.equal(ended.texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 1116).value, '对方认输撤军\n原统一档案与物资没有被消耗。');
+});
+
+test('online screens give every control 44 CSS pixels at 360x640 without overlap', () => {
+"""),
+])
+
+edit('test/screen-scenarios.mjs', [
+    ("""  const { pages, dialogs } = onlineScreens();
+  for (const [name, view] of pages) yield [name, view, false];
+  for (const [name, view] of dialogs) yield [name, view, true];
+""", """  const { pages, dialogs, room } = onlineScreens();
+  for (const [name, view] of pages) yield [name, view, false];
+  for (const [name, view] of dialogs) yield [name, view, true];
+  // The other side away: the room row, the line under the map and the line of the orders panel.
+  const away = [{ side: 'a', ready: true, connected: true }, { side: 'b', ready: true, connected: false }];
+  yield ['network waiting room, other side away', online(snapshots.won, { tab: 'network', room: { code: 'QINGHE', side: 'a', phase: 'waiting', players: away, battle: null } }), false];
+  yield ['network match, other side away', online(snapshots.won, { tab: 'network', room: { ...room('a'), players: away }, selectedSquad: 'a1', battleNode: 'center' }), false];
+  yield ['network orders panel, other side away', online(snapshots.won, { tab: 'network', room: { ...room('a'), players: away }, selectedSquad: 'a1', battleNode: 'center', modal: 'battle-orders' }), true];
+"""),
+])
+
+edit('test/online-smoke.py', [
+    ("""BARE_CODE = re.compile(r'(?<![A-Za-z])[ab][123](?![0-9])|(?:^|· )[ab]占领|[ab]（')
+""", """BARE_CODE = re.compile(r'(?<![A-Za-z])[ab][123](?![0-9])|(?:^|· )[ab]占领|[ab]（')
+# What the page says while the server has not heard from the other side for some seconds.
+NOTICE = '对手连接中断：宽限内不回来，本战判你获胜。'
+"""),
+    # Two moments in the real browser. In the waiting room the other side is taken offline for the
+    # first time here; in the match it already was (the check "other player sees disconnect").
+    ("""        def given_back():
+""", """        def opponent_away_in_room(a,b):
+            # The other side is not heard for some seconds while both wait in the room. The row of that
+            # side says so on the page that stayed, and says what it prepared again once it is back.
+            # The sentence of the map belongs to a match: it is not said in the room.
+            heard="s.server.room.players.find(p=>p.side!==s.server.room.side).connected"
+            row=lambda:next((s for s in page_labels(a) if s.startswith('对手 · ')),None)
+            wait(a,"s.server.room.players.length===2")
+            check('the waiting room says both sides before any is away',row()=='对手 · 等待准备')
+            contexts[1].set_offline(True)
+            try:
+                wait(a,heard+"===false",20000)
+                check('the waiting room says the other side is away',row()=='对手 · 连接中断' and NOTICE not in page_labels(a))
+                shot(a,'opponent-away-room')
+            finally:contexts[1].set_offline(False)
+            wait(b,"!s.netError && s.server.room.players.find(p=>p.side==='b').connected")
+            wait(a,heard)
+            check('the waiting room row returns when the other side is back',row()=='对手 · 等待准备')
+        def given_back():
+"""),
+    ("""                check('room joins correct code',snap(b)['server']['room']['code']==code)
+                if args.ready_lock:ready_lock_before_start(a,b)
+""", """                check('room joins correct code',snap(b)['server']['room']['code']==code)
+                opponent_away_in_room(a,b)
+                if args.ready_lock:ready_lock_before_start(a,b)
+"""),
+    ("""                check('other player sees disconnect',not next(p for p in snap(a)['server']['room']['players'] if p['side']=='b')['connected'])
+                contexts[1].set_offline(False)
+                wait(b,"!s.netError && s.server.room.players.find(p=>p.side==='b').connected")
+                check('brief network loss recovers without replacing player',snap(b)['server']['room']['code']==code)
+""", """                check('other player sees disconnect',not next(p for p in snap(a)['server']['room']['players'] if p['side']=='b')['connected'])
+                # The page that stayed says so under the map (instead of the latest event), and on the
+                # line of the orders panel; both are the latest event again once the other side is back.
+                latest=lambda:snap(a)['server']['room']['battle']['events'][-1]
+                check('the map says the other side is away',NOTICE in page_labels(a) and latest() not in page_labels(a))
+                shot(a,'opponent-away-map')
+                open_orders(a)
+                check('the orders panel says the other side is away',NOTICE in page_labels(a))
+                shot(a,'opponent-away-orders')
+                tap(a,'close-battle-orders')
+                contexts[1].set_offline(False)
+                wait(b,"!s.netError && s.server.room.players.find(p=>p.side==='b').connected")
+                check('brief network loss recovers without replacing player',snap(b)['server']['room']['code']==code)
+                wait(a,"s.server.room.players.find(p=>p.side==='b').connected")
+                # The line follows the page's own next poll, and a new event may land between two readings.
+                for _ in range(20):
+                    if NOTICE not in page_labels(a) and latest() in page_labels(a):break
+                    a.wait_for_timeout(500)
+                check('the map goes back to the latest event once the other side is back',NOTICE not in page_labels(a) and latest() in page_labels(a))
+"""),
+    ("""                    'large-command-panel','invalid-orders-explained','detached-squad-details','three-squads-one-place','marching-squad-details','connected-capture-supplied','recruitment-cost-preview',
+                    'battle-contact-a','battle-contact-b','battle-result-a','battle-result-b','archive-supplies-large-targets','archive-troops-large-targets','archive-summary-large-targets']
+""", """                    'large-command-panel','invalid-orders-explained','detached-squad-details','three-squads-one-place','marching-squad-details','connected-capture-supplied','recruitment-cost-preview',
+                    'battle-contact-a','battle-contact-b','battle-result-a','battle-result-b','archive-supplies-large-targets','archive-troops-large-targets','archive-summary-large-targets',
+                    'opponent-away-room','opponent-away-map','opponent-away-orders']
+"""),
+])
+
+print('044 patched', game)

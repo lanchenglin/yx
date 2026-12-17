@@ -1,0 +1,227 @@
+"""Checks of how the drivers read what the engine has drawn, before the runs that depend on it.
+
+Fake page: answers as a page does where nothing has been drawn yet — no sized label for the first
+k readings, a sized one after — so a reading is repeated exactly as often as needed and gives up
+at its limit.
+
+Real export: a label of its own (the two lines of a squad button, in the box a button gives it) is
+added under the game's node the way a redraw adds the game's labels; what is read of it is whether
+it exists and the size the engine keeps for it.
+  The moment of run 200: the label is added after the engine has drawn the last frame of the
+    drivers' wait. Read the way the drivers read before — a second request, sent after the wait —
+    it has no size; two frames later it has. Read through the drivers' helper of now — in the
+    second frame, in the request that waits — it has its size.
+  The repetition: the helper of now, on the real page, with the first k readings kept from it.
+  Redraws at random moments: the label is added at a random moment while a reading begins, in
+    three forms — the drivers before; one reading in the second frame; that reading, repeated
+    while it has no sized label, which is what the drivers do now. Counted is how often a form
+    read a label that existed and had no size. The engine skips a frame now and then (two frames
+    falling in one of its 1/60 s steps), and a reading that falls in a skipped frame meets a label
+    added after the last draw: the repetition is for that moment. This part is a matter of
+    chance, so the two earlier forms are reported and decide nothing; the form of now must never
+    end on such a label.
+It never calls game code and plays no match.
+
+Usage: read-retry-check.py --port <port> --drivers <test directory of the game> --viewport WIDTHxHEIGHT --out <new directory>
+"""
+import argparse
+import hashlib
+import importlib.util
+import json
+import random
+from collections import Counter
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+DRIVERS = ('browser-smoke.py', 'window-smoke.py', 'online-smoke.py')
+SIZED = [['A1 · 35兵\n在西本营', 32, 33]]
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+ADD_LABEL = """{
+  // The built game does not expose UITransform to page scripts; the game's own canvas carries the class.
+  const game = cc.director.getScene().getChildByName('Canvas').getComponent('ShanheGame');
+  const node = new cc.Node('ProbePacing'); node.layer = game.node.layer; game.node.addChild(node);
+  node.addComponent(game.node.getComponent('cc.UITransform').constructor).setContentSize(218, 116);
+  const label = node.addComponent(cc.Label); label.string = 'A1 · 35兵\\n在西本营'; label.fontSize = 32; label.lineHeight = 38;
+  label.fontFamily = 'sans-serif'; label.useSystemFont = true; label.isBold = true;
+  label.overflow = cc.Label.Overflow.SHRINK; label.enableWrapText = true;
+}"""
+ADD_NOW = '() => {' + ADD_LABEL + '}'
+# Added in the second animation frame, after the engine has drawn it: where a redraw lands when it
+# comes after the last draw of the drivers' wait.
+ADD_AFTER_LAST_DRAW = '() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {' + ADD_LABEL + ' done()})))'
+SCHEDULE_ADD = 'offset => { setTimeout(() => {' + ADD_LABEL + '}, offset); }'
+FIND = "cc.director.getScene().getComponentsInChildren(cc.Label).filter(l => l.node.name === 'ProbePacing')[0]"
+STATE = '() => { const label = ' + FIND + '; return label ? [true, label.actualFontSize] : [false, null]; }'
+# What the drivers' TEXT_SIZES asks of every label on screen, asked of the probe label alone.
+PROBE_SIZES = '() => { const label = ' + FIND + '; return label && label.actualFontSize > 0 ? [[label.string, label.fontSize, label.actualFontSize]] : []; }'
+DROP = '() => { const label = ' + FIND + "; if (label) { label.node.removeFromParent(); label.node.destroy(); } }"
+OLD_WAIT = '() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))'
+PAST_THE_TIMER = 'ms => new Promise(done => setTimeout(done, ms))'
+
+
+def load(path):
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class NothingDrawn:
+    """A page where nothing has been drawn for the first `blank` readings; every request is kept."""
+
+    def __init__(self, blank):
+        self.blank, self.requests = blank, []
+
+    def evaluate(self, expression, *args):
+        self.requests.append(expression)
+        return [] if len(self.requests) <= self.blank else SIZED
+
+
+class ProbeLabel:
+    """The real page, asked for the probe label where a driver asks for the sizes of every label;
+    the first `blank` readings are kept from it, as a frame the engine skips would keep them."""
+
+    def __init__(self, page, module, blank=0):
+        self.page, self.kept, self.blank = page, module.TEXT_SIZES, blank
+        self.readings = 0
+
+    def evaluate(self, expression, *args):
+        assert expression.count(self.kept) == 1, 'the helper no longer asks for TEXT_SIZES as it did'
+        self.readings += 1
+        if self.readings <= self.blank:
+            return []
+        return self.page.evaluate(expression.replace(self.kept, PROBE_SIZES), *args)
+
+
+def tally(states):
+    return {'unlaid': sum(exists and not size for exists, size in states), 'laid': sum(exists and size > 0 for exists, size in states),
+            'notThereYet': sum(not exists for exists, _ in states), 'readings': len(states)}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--port', type=int, default=43146)
+    parser.add_argument('--drivers', type=Path, required=True)
+    parser.add_argument('--viewport', default='360x640')
+    parser.add_argument('--trials', type=int, default=150)
+    parser.add_argument('--out', type=Path, required=True)
+    args = parser.parse_args()
+    width, height = map(int, args.viewport.split('x'))
+    args.out.mkdir(exist_ok=False, parents=True)
+    origin = f'http://127.0.0.1:{args.port}'
+    receipt = {'status': 'failed', 'viewport': {'width': width, 'height': height}, 'runtimeErrors': [], 'offOrigin': [], 'fake': {}, 'moment': {},
+               'repetition': {}, 'random': {},
+               'drivers': {name: hashlib.sha256((args.drivers / name).read_bytes()).hexdigest() for name in DRIVERS}}
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True,
+                                     args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+        context = browser.new_context(viewport={'width': width, 'height': height}, device_scale_factor=1, is_mobile=True, has_touch=True,
+                                      locale='zh-CN', service_workers='block')
+
+        def route(request):
+            url = urlsplit(request.request.url)
+            if (url.scheme == 'http' and url.netloc == urlsplit(origin).netloc) or url.scheme in ('data', 'blob'):
+                request.continue_()
+            else:
+                receipt['offOrigin'].append(request.request.url)
+                request.abort()
+
+        context.route('**/*', route)
+        page = context.new_page()
+        page.on('pageerror', lambda e: receipt['runtimeErrors'].append(str(e)[:200]))
+        page.on('console', lambda m: receipt['runtimeErrors'].append(m.text) if m.type == 'error' else None)
+        page.goto(origin, wait_until='load')
+        page.wait_for_function(f'() => !!({PROBE})()', timeout=60000)
+        page.wait_for_timeout(1500)
+        modules = {name: load(args.drivers / name) for name in DRIVERS}
+        for name, module in modules.items():
+            fake = []
+            for blank in (0, 1, 14, 15):
+                fake_page = NothingDrawn(blank)
+                sizes, reads = module.read_label_sizes(fake_page)
+                wanted = min(blank + 1, 15)
+                fake.append({'blank': blank, 'reads': reads, 'sized': bool(sizes), 'requests': len(fake_page.requests),
+                             'ok': reads == wanted and len(fake_page.requests) == wanted and sizes == (SIZED if blank < 15 else [])
+                             and all(r.count('requestAnimationFrame(') == 2 and 'l.actualFontSize > 0' in r for r in fake_page.requests)})
+            receipt['fake'][name] = fake
+        # The moment of run 200, made at will: added after the last draw of the wait.
+        old, later = [], []
+        for trial in range(40):
+            page.evaluate(ADD_AFTER_LAST_DRAW)
+            old.append(page.evaluate(STATE))  # the drivers before: a second request, sent after the wait
+            page.evaluate(OLD_WAIT)
+            later.append(page.evaluate(STATE))
+            page.evaluate(DROP)
+        receipt['moment']['before'] = {'readAfterTheWait': tally(old), 'twoFramesLater': tally(later)}
+        for name, module in modules.items():
+            states, readings = [], []
+            for trial in range(40):
+                page.evaluate(ADD_AFTER_LAST_DRAW)
+                states.append(module.read_in_two_frames(page, STATE))
+                sizes, reads = module.read_label_sizes(page)  # the game's own labels: on screen and drawn all along
+                readings.append((bool(sizes), reads))
+                page.evaluate(DROP)
+            receipt['moment'][name] = {'readInTheSecondFrame': tally(states), 'labelSizes': {'sized': sum(s for s, _ in readings), 'oneReading': sum(r == 1 for _, r in readings)}}
+            # The repetition, on the real page: the first k readings kept from the helper.
+            kept = []
+            for blank in (0, 1, 3):
+                for trial in range(20):
+                    page.evaluate(ADD_NOW)
+                    sized, reads = module.read_label_sizes(ProbeLabel(page, module, blank))
+                    kept.append((blank, sized == SIZED, reads))
+                    page.evaluate(DROP)
+            receipt['repetition'][name] = {str(blank): {'sized': sum(s for b, s, _ in kept if b == blank), 'readings': dict(Counter(r for b, _, r in kept if b == blank))}
+                                           for blank in (0, 1, 3)}
+        # Redraws at random moments while a reading begins.
+        chance = random.Random(200)
+        for name, module in modules.items():
+            forms = {'before': [], 'oneReading': [], 'repeated': []}
+            for trial in range(args.trials):
+                offset = chance.uniform(0, 20)
+                page.evaluate(SCHEDULE_ADD, offset)
+                page.evaluate(OLD_WAIT)
+                forms['before'].append(page.evaluate(STATE))
+                page.evaluate(PAST_THE_TIMER, offset + 5)
+                page.evaluate(DROP)
+                offset = chance.uniform(0, 20)
+                page.evaluate(SCHEDULE_ADD, offset)
+                forms['oneReading'].append(module.read_in_two_frames(page, STATE))
+                page.evaluate(PAST_THE_TIMER, offset + 5)
+                page.evaluate(DROP)
+                offset = chance.uniform(0, 20)
+                page.evaluate(SCHEDULE_ADD, offset)
+                sized, reads = module.read_label_sizes(ProbeLabel(page, module))
+                forms['repeated'].append((sized == SIZED, reads))
+                page.evaluate(PAST_THE_TIMER, offset + 5)
+                page.evaluate(DROP)
+            receipt['random'][name] = {
+                'before': tally(forms['before']), 'oneReading': tally(forms['oneReading']),
+                'repeated': {'sized': sum(s for s, _ in forms['repeated']), 'noneAfterEveryReading': sum(not s for s, _ in forms['repeated']),
+                             'readings': dict(Counter(r for _, r in forms['repeated'])), 'trials': args.trials}}
+        context.close()
+        browser.close()
+    random_part = receipt['random']
+    receipt['summary'] = {
+        'fakeAllRight': all(row['ok'] for rows in receipt['fake'].values() for row in rows),
+        'momentOldUnlaid': receipt['moment']['before']['readAfterTheWait']['unlaid'], 'momentOldLaidLater': receipt['moment']['before']['twoFramesLater']['laid'],
+        'momentNewLaid': [receipt['moment'][name]['readInTheSecondFrame']['laid'] for name in DRIVERS],
+        'repetitionAllRight': all(receipt['repetition'][name][str(blank)] == {'sized': 20, 'readings': {blank + 1: 20}} for name in DRIVERS for blank in (0, 1, 3)),
+        'randomBefore': {'unlaid': sum(random_part[name]['before']['unlaid'] for name in DRIVERS), 'readings': sum(random_part[name]['before']['readings'] for name in DRIVERS)},
+        'randomOneReading': {'unlaid': sum(random_part[name]['oneReading']['unlaid'] for name in DRIVERS), 'readings': sum(random_part[name]['oneReading']['readings'] for name in DRIVERS)},
+        'randomRepeated': {'sized': sum(random_part[name]['repeated']['sized'] for name in DRIVERS), 'noneAfterEveryReading': sum(random_part[name]['repeated']['noneAfterEveryReading'] for name in DRIVERS),
+                           'trials': sum(random_part[name]['repeated']['trials'] for name in DRIVERS),
+                           'readings': dict(sum((Counter(random_part[name]['repeated']['readings']) for name in DRIVERS), Counter()))},
+    }
+    summary = receipt['summary']
+    receipt['status'] = 'passed' if (not receipt['runtimeErrors'] and not receipt['offOrigin'] and summary['fakeAllRight'] and summary['momentOldUnlaid'] == 40
+                                      and summary['momentOldLaidLater'] == 40 and summary['momentNewLaid'] == [40] * 3 and summary['repetitionAllRight']
+                                      and summary['randomRepeated']['noneAfterEveryReading'] == 0
+                                      and summary['randomRepeated']['sized'] == summary['randomRepeated']['trials']) else 'failed'
+    (args.out / 'receipt.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=1), encoding='utf-8')
+    print(json.dumps(receipt['summary'], ensure_ascii=False), receipt['status'])
+
+
+if __name__ == '__main__':
+    main()

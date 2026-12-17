@@ -1,0 +1,54 @@
+"""Mutation check for the squad buttons' place line (041): each deliberate defect must make the
+node tests fail. An entry is (name, old, new), all in the game script."""
+import shutil, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+root = Path('/tmp/shanhe-place-041')
+stage, mutants = root / 'stage/game', root / 'mutants'
+FILE = 'assets/ShanheGame.ts'
+LABEL = "${s.id.toUpperCase()} · ${Object.values(s.units).reduce((a, b) => a + b, 0)}兵\\n${where}"
+mutations = [
+    ('a marching squad shown as standing, and the other way round', "(s.moving ? '往' : '在')", "(s.moving ? '在' : '往')"),
+    ('a marching squad names where it came from', "const heading = s.moving ? s.moving.to : s.nodeId;", "const heading = s.moving ? s.moving.from : s.nodeId;"),
+    ('the place left out', LABEL, LABEL.replace('兵\\n${where}', '兵')),
+    ("every button names the place of the first squad", "const heading = s.moving ? s.moving.to : s.nodeId;", "const heading = squads[0].moving ? squads[0].moving.to : squads[0].nodeId;"),
+    ('the place shown by its id', "(BATTLE_NODES.find(n => n.id === heading)?.name || '未知地点')", "heading"),
+    ('the strength left out', LABEL, "${s.id.toUpperCase()}\\n${where}"),
+    ('both lines run together', LABEL, LABEL.replace('兵\\n${where}', '兵 ${where}')),
+    ("the strength of the first squad on every button", LABEL, LABEL.replace('Object.values(s.units)', 'Object.values(squads[0].units)')),
+]
+tests = ['test/rules.test.mjs', 'test/storage.test.mjs', 'test/archives.test.mjs', 'test/archive-storage.test.mjs', 'test/battle.test.mjs',
+         'test/network-client.test.mjs', 'test/server.test.mjs', 'test/pages.test.mjs']
+
+# Every anchor must be found exactly once, or the check proves nothing.
+for name, old, new in mutations:
+    assert (stage / FILE).read_text(encoding='utf-8').count(old) == 1, ('anchor', name)
+    assert old != new, name
+
+
+def run(index):
+    name, old, new = mutations[index]
+    mutant = mutants / f'm{index:02d}/game'
+    if mutant.exists(): shutil.rmtree(mutant.parent)
+    shutil.copytree(stage, mutant)
+    target = mutant / FILE
+    text = target.read_bytes().decode('utf-8')
+    assert text.count(old) == 1, (name, text.count(old))
+    target.write_bytes(text.replace(old, new).encode('utf-8'))
+    run = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=128m',
+        '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--mount', f'type=bind,src={mutant},dst=/game,readonly', '-w', '/game',
+        'node:22.19.0-bookworm-slim', 'node', '--test', *tests], capture_output=True, text=True)
+    out = run.stdout + run.stderr
+    failed = [line[7:] for line in out.splitlines() if line.startswith('not ok')]
+    reason = next((line.strip()[:150] for line in out.splitlines() if 'error: ' in line), '')
+    return index, name, run.returncode != 0, failed, reason
+
+
+with ThreadPoolExecutor(2) as pool:
+    results = sorted(pool.map(run, range(len(mutations))))
+for index, name, killed, failed, reason in results:
+    print(('KILLED   ' if killed else 'SURVIVED ') + name + ' | ' + '; '.join(failed[:3]) + (' | ' + reason if reason else ''), flush=True)
+survivors = [name for _, name, killed, _, _ in results if not killed]
+print('survivors:', survivors)
+sys.exit(1 if survivors else 0)

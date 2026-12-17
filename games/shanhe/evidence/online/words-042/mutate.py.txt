@@ -1,0 +1,66 @@
+"""Mutation check for the battle's words (042): each deliberate defect must make the node tests
+fail. An entry is (file, name, old, new); `old` must be found exactly once in the staged copy."""
+import shutil, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+root = Path('/tmp/shanhe-words-042')
+stage, mutants = root / 'stage/game', root / 'mutants'
+RULES, PAGE = 'assets/Battle.ts', 'assets/ShanheGame.ts'
+READERS = """  return SIDES.filter(
+    (side) =>
+      participants.includes(side) ||
+      nodes.every((id) => visibleNodes(state, side).has(id)),
+  );
+}
+function localEvent("""
+mutations = [
+    (RULES, 'the answer to a march order names the squad by its code', "message = `${squadLabel(squad.id)}前往${destination.name}。`;", "message = `${squad.id}前往${destination.name}。`;"),
+    (RULES, 'the arrival in the log names the squad by its code', "event(state, `${squadLabel(squad.id)}抵达", "event(state, `${squad.id}抵达"),
+    (RULES, 'a squad lost is named by its code', "event(state, `${squadLabel(squad.id)}已全军覆没。`, [squad.side]);", "event(state, `${squad.id}已全军覆没。`, [squad.side]);"),
+    (RULES, 'a new squad is written by its code when it is split off', "message = `${squadLabel(squad.id)}拆分出${squadLabel(slot)}。`;", "message = `${squadLabel(squad.id)}拆分出${slot}。`;"),
+    (RULES, 'a merge names the two squads the other way round', "message = `${squadLabel(squad.id)}并入${squadLabel(target.id)}。`;", "message = `${squadLabel(target.id)}并入${squadLabel(squad.id)}。`;"),
+    (RULES, "a squad's label is its code", "  return id.toUpperCase();\n", "  return id;\n"),
+    (RULES, 'a place taken is always told as our own doing', '`${reader === side ? "我方" : "敌方"}占领${node.name}。`', '`我方占领${node.name}。`'),
+    (RULES, "a place taken is always told as the other side's doing", '`${reader === side ? "我方" : "敌方"}占领${node.name}。`', '`敌方占领${node.name}。`'),
+    (RULES, 'a place nobody can see is told of anyway', READERS, "  return SIDES;\n}\nfunction localEvent("),
+    (RULES, 'the end of the battle is written with the codes again', '`战斗结束：${winner === "draw" ? "平局" : reader === winner ? "我方获胜" : "我方落败"}。`', '`战斗结束：${winner}（${reason}）。`'),
+    (PAGE, 'the winner reads what the loser should, and the other way round', "outcome[reason]?.[winner === side ? 0 : 1]", "outcome[reason]?.[winner === side ? 1 : 0]"),
+    (PAGE, 'the result of a battle just ended tells both sides the same line', "this.battleReason(battle.reason, battle.winner, room.side)", "this.battleReason(battle.reason)"),
+    (PAGE, 'a stored result tells both sides the same line', "this.battleReason(room.result.reason, room.result.winner, room.side)", "this.battleReason(room.result.reason)"),
+    (PAGE, "a draw reads the winner's line", "if (winner && side && winner !== 'draw')", "if (winner && side)"),
+    (PAGE, 'the squad buttons go back to the bare code', "`squad:${s.id}`, `${squadLabel(s.id)} · ", "`squad:${s.id}`, `${s.id} · "),
+]
+tests = ['test/rules.test.mjs', 'test/storage.test.mjs', 'test/archives.test.mjs', 'test/archive-storage.test.mjs', 'test/battle.test.mjs',
+         'test/network-client.test.mjs', 'test/server.test.mjs', 'test/pages.test.mjs']
+
+# Every anchor must be found exactly once, or the check proves nothing.
+for file, name, old, new in mutations:
+    assert (stage / file).read_text(encoding='utf-8').count(old) == 1, ('anchor', name)
+    assert old != new, name
+
+
+def run(index):
+    file, name, old, new = mutations[index]
+    mutant = mutants / f'm{index:02d}/game'
+    if mutant.exists(): shutil.rmtree(mutant.parent)
+    shutil.copytree(stage, mutant)
+    target = mutant / file
+    text = target.read_bytes().decode('utf-8')
+    assert text.count(old) == 1, (name, text.count(old))
+    target.write_bytes(text.replace(old, new).encode('utf-8'))
+    run = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=128m',
+        '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--mount', f'type=bind,src={mutant},dst=/game,readonly', '-w', '/game',
+        'node:22.19.0-bookworm-slim', 'node', '--test', *tests], capture_output=True, text=True)
+    out = run.stdout + run.stderr
+    failed = [line[7:] for line in out.splitlines() if line.startswith('not ok')]
+    return index, name, run.returncode != 0, failed
+
+
+with ThreadPoolExecutor(2) as pool:
+    results = sorted(pool.map(run, range(len(mutations))))
+for index, name, killed, failed in results:
+    print(('KILLED   ' if killed else 'SURVIVED ') + name + ' | ' + '; '.join(failed[:3]), flush=True)
+survivors = [name for _, name, killed, _ in results if not killed]
+print('survivors:', survivors)
+sys.exit(1 if survivors else 0)

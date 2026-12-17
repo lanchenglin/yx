@@ -1,0 +1,298 @@
+"""Write the 043 acceptance into the records, once its runs have been archived.
+
+Exact, single-match replacements; any anchor that is missing or ambiguous stops here, and
+nothing is written unless the archived receipts say what the text will say. Every link is
+built by `link()` from the file it names, and that file must exist. This file is to be run
+exactly once, after the receipts are archived; it is never to be "tried out" by executing part
+of it. Checking it beforehand is a syntax check and counting its anchors, nothing more.
+"""
+import hashlib
+import json
+from pathlib import Path
+
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = 'evidence/online/identity-release-043/'
+PREVE = 'evidence/online/words-042/'
+PREV = 'evidence/online/words-042/'
+EXPORT = Path('/mnt/d/YXBuilds/shanhe-online-web-043/build/web-mobile')
+
+
+def link(text, name):
+    assert (game / EV / name).exists(), name
+    return f'[{text}]({EV}{name})'
+
+
+def prev(text, name):
+    assert (game / PREVE / name).exists(), name
+    return f'[{text}]({PREVE}{name})'
+
+
+def receipt(name):
+    return json.loads((game / EV / name).read_text(encoding='utf-8'))
+
+
+def load(path):
+    return json.loads((game / path).read_text(encoding='utf-8'))
+
+
+def sha(name):
+    return hashlib.sha256((game / name).read_bytes()).hexdigest()
+
+
+def same_as(run, old):
+    return run['status'] == 'passed' and run['checks'] == old['checks'] and [t.get('labels') for t in run.get('text', [])] == [t.get('labels') for t in old.get('text', [])]
+
+
+def same_pictures(prefix, other):
+    names = sorted(p.name[len(prefix):] for p in (game / EV).glob(prefix + '*.png'))
+    assert names and all((game / EV / f'{prefix}{n}').read_bytes() == (game / PREV / f'{other}{n}').read_bytes() for n in names), prefix
+    return names
+
+
+def differing(run, old):
+    return [(t['screen'], t.get('labels'), o.get('labels')) for t, o in zip(run['text'], old['text']) if t.get('labels') != o.get('labels')]
+
+
+# Local runs: before the switch (225-228, on a temporary static service), then on the main preview (232-235).
+LOCAL = (('shell-receipt-225.json', 'shell-receipt-208.json', None), ('local-360-receipt-226.json', 'local-360-receipt-209.json', ('226-360-', '209-360-')),
+         ('local-receipt-227.json', 'local-receipt-210.json', ('227-390-', '210-390-')), ('window-receipt-228.json', 'window-receipt-211.json', ('228-', '211-')),
+         ('shell-receipt-232.json', 'shell-receipt-212.json', None), ('main-local-360-receipt-233.json', 'main-local-360-receipt-213.json', ('233-360-main-', '213-360-main-')),
+         ('main-local-receipt-234.json', 'main-local-receipt-214.json', ('234-390-main-', '214-390-main-')), ('window-receipt-235.json', 'window-receipt-215.json', ('235-', '215-')))
+pictures = 0
+for name, other, shots in LOCAL:
+    run, old = receipt(name), load(PREV + other)
+    assert same_as(run, old), name
+    assert all(not entry.get('shrunk') and 'reads' not in entry for entry in run.get('text', [])), name
+    assert [t.get('smallest') for t in run.get('text', [])] == [t.get('smallest') for t in old.get('text', [])], name
+    if shots:
+        pictures += len(same_pictures(*shots))
+assert pictures == 47 * 2, pictures
+for name in ('shell-receipt-225.json', 'shell-receipt-232.json'):
+    run = receipt(name)
+    assert len(run['checks']) == 7 and not run['runtimeErrors'] and not run['offOrigin'] and run['shell']['title'] == '山河起业', name
+# Of the shell driver's five screenshots, four are the same as the same server's in 042; the frame
+# taken 500 ms after the commit is different every time (the engine is still loading then).
+SHELL = ('icon', 'load-1-commit', 'load-3-after-2000ms', 'loaded')
+assert all((game / EV / f'225-{n}.png').read_bytes() == (game / PREV / f'208-{n}.png').read_bytes() for n in SHELL)
+assert all((game / EV / f'232-{n}.png').read_bytes() == (game / PREV / f'212-{n}.png').read_bytes() for n in SHELL)
+assert (game / EV / '225-load-2-after-500ms.png').read_bytes() != (game / PREV / '208-load-2-after-500ms.png').read_bytes()
+assert (game / EV / '232-load-2-after-500ms.png').read_bytes() != (game / PREV / '212-load-2-after-500ms.png').read_bytes()
+
+# The switch: what is served is the 043 export, the old previews are up, and the public probe made no identity.
+switch = (game / EV / 'switch-readback.txt').read_text(encoding='utf-8').splitlines()
+SERVED = ('index.html', 'favicon.svg', 'cocos-js/_virtual_cc-Bp5iGE8z.js', 'assets/main/index.js', 'application.js')
+assert [line.split()[2] for line in switch[1:6]] == list(SERVED) and all(line.startswith('same  ') and len(line.split()[1]) == 64 for line in switch[1:6])
+assert all(line.split()[1] == hashlib.sha256((EXPORT / name).read_bytes()).hexdigest() for line, name in zip(switch[1:6], SERVED)), 'served files differ from the export on disk'
+assert switch[6:9] == ['historical preview 43143 → HTTP 200', 'historical preview 43144 → HTTP 200', 'historical preview 43145 → HTTP 200'], switch[6:9]
+assert switch[9] == 'GET /api/state without a bearer → HTTP 401' and switch[10] == 'DELETE /api/session without a bearer → HTTP 401'
+assert switch[11].startswith('POST /api/session (the one public session probe of this switch, run number 231) → HTTP 503') and switch[11].endswith("no identity was created and the answer's body was not read") and len(switch) == 12
+
+# The online runs: five new checks and two new screens; everything else is 042's, reading for reading.
+NEW = ('a tab that created an identity it did not keep gives it back', 'an identity given back no longer opens on the server',
+       'a creation refused because the places are full is no error when the other tab stored an identity',
+       'both tabs use the identity the first tab stored', 'both tabs use the identity the first tab stored (places full)')
+FRESH = ('given-back-second-tab', 'shared-when-full-second-tab')
+GIVEN = [{'placesFull': False, 'posts': 1, 'created': 201, 'givesBack': 1, 'givenBack': 200, 'askedAgain': 401, 'samePlayer': True, 'netError': ''},
+         {'placesFull': True, 'posts': 1, 'created': 503, 'givesBack': 0, 'givenBack': None, 'askedAgain': None, 'samePlayer': True, 'netError': ''}]
+read = {}
+for name, other in (('touch-receipt-236.json', 'touch-receipt-216.json'), ('desktop-receipt-237.json', 'desktop-receipt-218.json')):
+    run, old = receipt(name), load(PREV + other)
+    assert run['status'] == 'passed' and not run['errors'] and not run['offOrigin'], name
+    checks = list(run['checks'])
+    assert all(checks.count(n) == 1 for n in NEW) and len(checks) == len(old['checks']) + 5 == 259, name
+    assert [c for c in checks if c not in NEW] == old['checks'], name
+    assert checks[20:27] == ['acknowledged pending record stays cleared after reload', NEW[0], NEW[1], NEW[3], NEW[2], NEW[4], 'isolated server player identities'], name
+    kept = [e for e in run['text'] if e['screen'] not in FRESH]
+    assert [e['screen'] for e in kept] == [e['screen'] for e in old['text']] and len(run['text']) == 61 and len(kept) == 59, name
+    assert [e['screen'] for e in run['text'][7:10]] == ['uncertain-action-recovered', FRESH[0], FRESH[1]], name
+    assert all('shrunk' in entry and not entry['shrunk'] and 'reads' not in entry for entry in run['text']) and min(entry['smallest'] for entry in run['text']) >= 20, name
+    assert differing({'text': kept}, old) == [], (name, differing({'text': kept}, old))
+    assert [e['labels'] for e in run['text'] if e['screen'] in FRESH] == [67, 67], name
+    assert run['givenBack'] == GIVEN, name
+    log = run['battleLog']
+    assert log['b'] == [] and len(log['a']) == 6 and log['a'][-1].endswith('我方占领西前营。') and log['a'][1].endswith('A1抵达西石门关。'), (name, log)
+    assert 'scoreVerdict' not in run and run['squadButtons'] == {'a1': ['A1 · 35兵\n在西本营'], 'a2': ['A2 · 5兵\n在西本营'], 'a3': ['A3 · 5兵\n在西本营']}, name
+    # The two tabs that open on their own: one creation this time, nothing to give back.
+    first = run['firstIdentityDiagnostic']
+    assert first['sessionRequests'] == [{'method': 'POST', 'tab': 1}] and first['samePlayer'] and first['givenBack'] is False, name
+    assert [(r['method'], r['status']) for r in first['sessionResponses']] == [('POST', 201)] and all(t['online'] and not t['netError'] for t in first['tabs']), name
+    read[name] = run
+touch = read['touch-receipt-236.json']
+old_touch = load(PREV + 'touch-receipt-216.json')
+lines = sum(entry['labels'] for entry in touch['text'])
+assert lines == sum(entry['labels'] for entry in old_touch['text']) + 134 == 4665
+pictures = sorted(p.name[len('touch-'):-4] for p in (game / EV).glob('touch-*.png'))
+assert len(pictures) == 61 and pictures == sorted(e['screen'] for e in touch['text']) and sorted(p.name[len('desktop-'):-4] for p in (game / EV).glob('desktop-*.png')) == sorted(e['screen'] for e in read['desktop-receipt-237.json']['text'])
+
+# The race held still, before and after: a throwaway service each time, on the probe's own private store.
+CAPACITY = '本机联机身份容量已满，暂不能创建新身份。已有身份请保留原浏览器数据后连接；也可返回家园进行本地练习。'
+KEYS = ('placesFull', 'posts', 'created', 'givesBack', 'givenBack', 'askedAgain', 'samePlayer', 'netError', 'createdIdentityOpens')
+before = receipt('before/224-probe.json')
+assert before['errors'] == [] and before['offOrigin'] == [] and len(before['scenarios']) == 2
+plain, full = before['scenarios']
+assert tuple(plain[k] for k in KEYS) == (False, 1, 201, 0, None, None, True, '', 200) and 'failure' not in plain
+assert full['placesFull'] is True and 'failure' in full and full['firstTab'] == {'online': True, 'netBusy': False, 'netError': '', 'tab': 'home'}
+assert full['secondTab'] == {'online': False, 'netBusy': False, 'netError': CAPACITY, 'tab': 'network'}
+after = receipt('after/230-probe.json')
+assert after['errors'] == [] and after['offOrigin'] == [] and len(after['scenarios']) == 2
+plain, full = after['scenarios']
+assert tuple(plain[k] for k in KEYS) == (False, 1, 201, 1, 200, 401, True, '', 401) and 'failure' not in plain
+assert tuple(full[k] for k in KEYS) == (True, 1, 503, 0, None, None, True, '', None) and 'failure' not in full
+first_try = receipt('after/229-probe.json')
+assert first_try['errors'] == [] and first_try['scenarios'][0] == after['scenarios'][0]
+second = first_try['scenarios'][1]
+assert tuple(second.get(k) for k in KEYS) == (True, 1, 503, 0, None, None, True, '', None) and 'ReferenceError: None is not defined' in second['failure']
+assert second['secondTab'] == {'online': True, 'netBusy': False, 'netError': '', 'tab': 'home'}
+
+# The points-target match: the run that 042's driver stopped on its own last summary check.
+score = receipt('score-receipt-238.json')
+old_score = load(PREV + 'score-receipt-219-failed.json')
+SUMMARY = ['every captured screen had its label sizes read', 'no text is shrunk by its box on any captured screen', 'no runtime errors', 'no external requests']
+assert score['status'] == 'passed' and not score['errors'] and not score['offOrigin']
+assert len(old_score['checks']) == 128 and score['checks'][:128] == old_score['checks'] and score['checks'][128:] == SUMMARY and len(score['checks']) == 132
+screens = [entry['screen'] for entry in score['text']]
+assert len(screens) == 32 and screens == [entry['screen'] for entry in old_score['text']][:32]
+assert all('shrunk' in entry and not entry['shrunk'] and 'reads' not in entry for entry in score['text']) and min(entry['smallest'] for entry in score['text']) >= 20
+score_lines = sum(entry['labels'] for entry in score['text'])
+assert [t['labels'] for t in score['text']] == [t['labels'] for t in old_score['text']][:32]
+assert score['scoreVerdict'] == {'a': ['此战告捷', '据点积分达标'], 'b': ['整军再来', '对方据点积分达标']}
+match = score['scoreMatch']
+assert (match['winner'], match['reason'], match['scores']) == ('a', 'score', {'a': 100, 'b': 0})
+shots = sorted(p.name[len('score-238-'):-4] for p in (game / EV).glob('score-238-*.png'))
+assert shots == sorted(screens)
+
+# Rule tests, the tests against the unchanged sources, mutations, types and the build.
+tap = (game / EV / 'rule-tests.tap').read_text(encoding='utf-8').splitlines()
+assert '# tests 214' in tap and '# pass 214' in tap and '# fail 0' in tap and not any(line.startswith('not ok') for line in tap)
+staged = (game / EV / 'full-stage.tap').read_text(encoding='utf-8').splitlines()
+assert '# tests 214' in staged and '# pass 214' in staged and '# fail 0' in staged and not any(line.startswith('not ok') for line in staged)
+before = (game / EV / 'before-fix.tap').read_text(encoding='utf-8').splitlines()
+assert '# tests 46' in before and '# pass 43' in before and '# fail 3' in before
+assert [line for line in before if line.startswith('not ok')] == ['not ok 22 - an identity created while another tab stored one is given back, whatever the server answers',
+    'not ok 23 - a creation refused or lost is no error when another tab has stored an identity by then',
+    'not ok 26 - an identity a browser gives back is removed for good; one that was used is kept']
+mutations = (game / EV / 'mutations.txt').read_text(encoding='utf-8').splitlines()
+assert sum(line.startswith('KILLED   ') for line in mutations) == 15 and not any(line.startswith('SURVIVED') for line in mutations)
+assert sum(line.endswith('| 22 - an identity created while another tab stored one is given back, whatever the server answers') for line in mutations) == 5
+assert sum(line.endswith('| 26 - an identity a browser gives back is removed for good; one that was used is kept') for line in mutations) == 7
+assert 'survivors: []' in mutations and mutations[-1] == 'mutate exit 0'
+strict = json.loads((game / EV / 'strict-check.json').read_text(encoding='utf-8'))
+assert strict['exit'] == 0 and strict['diagnostics'] == 0 and strict['windowsAssetsIdentical'] and strict['sourceIdenticalToWindows']
+assert strict['typescript'] == '5.9.2' and (game / EV / 'strict.out').read_text(encoding='utf-8').rstrip().endswith('tsc exit 0')
+control = (game / EV / 'strict-control.out').read_text(encoding='utf-8')
+assert 'TS2322' in control and 'TS2339' in control and control.rstrip().endswith('tsc exit 2')
+fit = (game / EV / 'text-fit-report.txt').read_text(encoding='utf-8').splitlines()
+assert fit[0] == 'distinct text boxes: 476' and fit[2] == 'shrunk by the engine (0):'
+build = json.loads((game / EV / 'creator-build.json').read_text(encoding='utf-8'))
+assert build['status'] == 'passed' and build['creatorExit'] == 36 and build['project'].endswith('Shanhe-Online-043') and build['root'].endswith('shanhe-online-web-043\\build\\web-mobile')
+compare = (game / EV / 'build-against-042.txt').read_text(encoding='utf-8').splitlines()
+assert len(compare) == 6 and compare[0] == 'changed  ./assets/main/index.js' and compare[1] == '' and compare[2] == '9c9' and compare[4] == '---'
+assert all(line.split()[2:] == ['assets/main/index.js'] for line in (compare[3], compare[5]))
+assert compare[3].split()[0] == '<' and compare[5].split()[0] == '>' and len(compare[5].split()[1]) == 64
+assert compare[5].split()[1] == hashlib.sha256((EXPORT / 'assets/main/index.js').read_bytes()).hexdigest() == switch[4].split()[1]
+compiled = (game / EV / 'compiled-strings.txt').read_text(encoding='utf-8')
+assert compare[5].split()[1] in compiled and 'method:"DELETE"' in compiled and 'o.giveBack(t.token)' in compiled and 'o.tokens.getItem(i)||""' in compiled
+
+# The sources and drivers that were checked are the ones in the tree; the four other drivers did not change since 042.
+for name, copy in (('assets/NetworkClient.ts', 'NetworkClient.ts.txt'), ('server/game-server.mjs', 'game-server.mjs.txt'), ('test/network-client.test.mjs', 'network-client.test.mjs.txt'),
+                   ('test/server.test.mjs', 'server.test.mjs.txt'), ('test/online-smoke.py', 'online-smoke.py.txt')):
+    assert sha(name) == sha(EV + copy), name
+DRIVERS = ('browser-smoke.py', 'window-smoke.py', 'online-smoke.py', 'shell-smoke.py', 'driver-check.py')
+hashes = (game / EV / 'after-acceptance-driver-hashes.txt').read_text(encoding='utf-8')
+old_hashes = (game / PREV / 'after-acceptance-driver-hashes.txt').read_text(encoding='utf-8')
+for driver in DRIVERS:
+    assert hashes.count(sha('test/' + driver) + '  test/' + driver) == 1, driver
+    if driver != 'online-smoke.py':
+        assert old_hashes.count(sha('test/' + driver) + '  test/' + driver) == 1, driver
+for line in (game / EV / 'source-sha256.json').read_text(encoding='utf-8').splitlines():
+    if line and not line.startswith('#'):
+        digest, name = line.split('  ', 1)
+        assert sha(name) == digest, name
+helpers = (game / EV / 'driver-check.txt').read_text(encoding='utf-8').splitlines()
+assert len(helpers) == 4 and [line.split(':')[0] for line in helpers] == ['browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'shell-smoke.py']
+assert all(line.endswith(': every loaded name is defined and every call to a function of this file fits its definition') for line in helpers)
+for name in ('network-client.diff', 'server.diff', 'server-readme.diff', 'network-client.test.mjs.diff', 'server.test.mjs.diff', 'online-smoke.diff', 'patch.py.txt', 'mutate.py.txt',
+             'given-back-probe.py.txt', 'build-043.log', 'strict.out', 'strict-control.out'):
+    assert (game / EV / name).exists(), name
+
+
+def rewrite(path, pairs):
+    # The new text of a record, in memory only; both records are written after both are ready.
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (path.name, text.count(old), old[:60])
+        text = text.replace(old, new)
+    assert '{L(' not in text and '{link(' not in text, (path.name, 'unrendered link')
+    return text
+
+
+regression = (
+    "最新043多建的身份还给服务器：**214 tests passed，0 failed**（" + link('完整TAP', 'rule-tests.tap') + "）。在042的210项上增加4项节点测试。"
+    "①客户端（" + link('network-client.test.mjs', 'network-client.test.mjs.txt') + "，" + link('差异', 'network-client.test.mjs.diff') + "）三项：创建请求得到回答之后再读一次存储——另一个标签页这时已经存了身份的，保留存下的那个，把本标签页刚建的那个还给服务器（服务器答200、答409或请求出错，连接都不受影响）；创建被拒绝（名额已满、请求过于频繁、别的503）、回包里没有身份或请求抛错时，如果那时另一个标签页已经存了身份，就改用它、不报错；本标签页留下的身份从不还给服务器。"
+    "②服务端（" + link('server.test.mjs', 'server.test.mjs.txt') + "，" + link('差异', 'server.test.mjs.diff') + "）一项：还回的身份从库里删除并写盘，重启后仍不在；没带凭据401、没发过的凭据401、带着请求体的还回请求413、执行过指令的身份409不收回；GET/PUT /api/session、DELETE /api/state 与 DELETE /api/action都是404；还回一个之后名额可以再被使用。"
+    + link('变异检查', 'mutations.txt') + "15种故意植入的缺陷全部被发现（客户端8种：不给回、把另一个标签页存的身份还回去、先判断回包再读存储、没建身份也还、创建失败照旧报错、还回请求不带凭据、还回失败就算连接失败、用错方法；服务端7种：收回执行过的身份、去掉写盘、写了盘却不更新内存、删掉别的身份、收下带请求体的还回、放行别的方法、不验凭据）。"
+    + link('修复前', 'before-fix.tap') + "：新测试放到042源码上时，正好是这4项里的3项失败（客户端与服务端的这两个测试文件共46项，43项通过；“留下的身份从不还给服务器”那一项在042源码上也成立）。"
+    "改动在 `assets/NetworkClient.ts`（" + link('差异', 'network-client.diff') + "）与 `server/game-server.mjs`（" + link('差异', 'server.diff') + "；协议说明在 `server/README.md` 里加了一行，" + link('差异', 'server-readme.diff') + "）。规则数值、存档、对局协议结构、对局页面与网页模板未改。"
+    "新工程" + link('strict', 'strict-check.json') + "通过，同一条命令对故意写错的类型会报TS2322与TS2339；"
+    + link('Creator构建', 'creator-build.json') + "退出36/passed；导出与042相比只有 `assets/main/index.js` 不同（" + link('对照', 'build-against-042.txt') + "）。在导出的脚本里读过这次改的那一段（" + link('读数', 'compiled-strings.txt') + "）：引擎把这段异步函数编译成了状态机，顺序仍是“先再读存储；存下的身份留下，自己建的那个还回去；没有存的才判断失败或写入新身份”。浏览器验收见下文，不以节点测试代替实测。\n"
+    "上一版042对局里的文字按读的人来写：**210 tests passed"
+)
+window_text = (
+    "- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-043`；导出：`D:\\YXBuilds\\shanhe-online-web-043\\build\\web-mobile`。"
+    "214项测试、变异检查15条全部被发现、strict（同一命令对故意写错的类型会报错）、Creator退出36/passed；导出与042相比只有 `assets/main/index.js` 不同（" + link('对照', 'build-against-042.txt') + "）。"
+    "切换前在临时静态服务通过" + link('网页驱动7项', 'shell-receipt-225.json') + "、本地" + link('360×640', 'local-360-receipt-226.json') + "与" + link('默认尺寸', 'local-receipt-227.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-228.json') + "；"
+    "主预览上的" + link('网页驱动7项', 'shell-receipt-232.json') + "、本地" + link('360×640', 'main-local-360-receipt-233.json') + "与" + link('默认尺寸', 'main-local-receipt-234.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-235.json') + "、"
+    + link('236小屏259项', 'touch-receipt-236.json') + "与" + link('237桌面259项', 'desktop-receipt-237.json') + "通过；"
+    "本地与窗口各项的检查清单、每屏文字数与042的对应运行逐条相同，本地与窗口的94张截图与042逐字节相同；联机两次比042各多5项新检查，其余逐条相同。"
+    "积分获胜专项" + link('238的132项', 'score-receipt-238.json') + "通过（042的219停在驱动的一条汇总检查上，驱动已改）。"
+    "主服务复用原库，临时fault224、fault229、fault230、fault236与fault237已在验收结束后停止，数据保留。\n"
+    "- 上一已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-042`；导出：`D:\\YXBuilds\\shanhe-online-web-042\\build\\web-mobile`。"
+)
+entry = (
+    "- **已完成：043 多建的身份还给服务器。** "
+    "问题（042验收时查明的，见上一条）：同一浏览器里两个标签页几乎同时首次打开时，后进锁的标签页读到空，又建了一个身份；它随后改用先存下的那个，服务器上却留下一个从没用过的身份，白占64个名额中的一个。名额只剩最后一个时更糟：后进的标签页被告知“容量已满”，停在联机入口，而这个浏览器明明已经有一个身份。"
+    "这一刻是偶发的（043的236与237里自然发生的那次两标签页检查都只有一次创建），所以驱动里把它固定下来演：第二个标签页在它自己的创建请求被回答之前读不到存储（" + link('修复前', 'before/224-probe.json') + "的读数：每一次都多建一个）。\n"
+    "  - 改动。客户端（`assets/NetworkClient.ts`，" + link('差异', 'network-client.diff') + "）：创建请求得到回答之后先再读一次存储。另一个标签页这时已经存了身份，就用存下的那个，并把自己刚建的那个还给服务器（新的 `giveBack()`：`DELETE /api/session`，带着这个身份的凭据，最多等10秒；还回失败不影响连接，那个身份留到服务器数据重置为止）。创建被拒绝或回包丢失时也是先看存储：另一个标签页已经存了身份就改用它，不再报“容量已满”或连接错误。本标签页留下的身份从不还给服务器。"
+    "服务端（`server/game-server.mjs`，" + link('差异', 'server.diff') + "）：`DELETE /api/session` 只收回从未执行过指令的身份（修订号为0），从库里删除并写盘；带着请求体的还回请求413，没有效凭据401，执行过指令的409——玩家做过的事都留着。别的方法与路径照旧404。"
+    "留档：" + link('客户端源码', 'NetworkClient.ts.txt') + "、" + link('服务端源码', 'game-server.mjs.txt') + "、" + link('补丁', 'patch.py.txt') + "、" + link('变异脚本', 'mutate.py.txt') + "、" + link('客户端测试', 'network-client.test.mjs.txt') + "、" + link('服务端测试', 'server.test.mjs.txt') + "、" + link('联机驱动', 'online-smoke.py.txt') + "、" + link('对照探针', 'given-back-probe.py.txt') + "。测试、变异与构建对照见上文回归一节。\n"
+    "  - 修复前后对照（" + link('对照探针', 'given-back-probe.py.txt') + "，只在临时服务上跑，各用一个全新的私有库）。探针从驱动正文里取出让第二个标签页读晚的那段脚本；另外只加了一步——第二个标签页在页面里记下自己建的身份，事后问一次服务器它还能不能打开，只记状态码，凭据不出页面。"
+    "修复前" + link('224', 'before/224-probe.json') + "（042构建与042服务端）：后进的标签页发了一次创建、得到201，没有还回，多建的那个身份事后仍能打开（200）；名额已满那一幕，后进的标签页停在联机入口，写着“本机联机身份容量已满…”（" + link('画面', 'before/224-places-full-second-tab.png') + "），第一个标签页其实是联网的。"
+    "修复后" + link('230', 'after/230-probe.json') + "（043构建与043服务端）：发了一次创建、得到201，还回一次、得到200，多建的那个身份事后是401，两个标签页用同一个身份；名额已满那一幕，创建被拒（503），没有还回，后进的标签页照样联网、没有错误（" + link('画面', 'after/230-places-full-second-tab.png') + "）。"
+    + link('229', 'after/229-probe.json') + "是同一次对照的第一次：读数相同，但探针自己在最后一步写错了（把Python的None写进了页面表达式），改正后换了新的私有库重跑为230；229留档。\n"
+    "  - 实测，都在真实043构建上。切换前在临时静态服务" + link('网页驱动7项', 'shell-receipt-225.json') + "、本地" + link('360×640', 'local-360-receipt-226.json') + "与" + link('默认尺寸', 'local-receipt-227.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-228.json') + "通过，本地与窗口的47张截图与042逐字节相同。"
+    "43146切换到043构建（容器shanhe-online-dev-043，沿用原私有数据目录；042及更早的工程与导出保留），切换后读回（" + link('读数', 'switch-readback.txt') + "）：页面、图标、引擎包与游戏脚本包都与导出逐字节相同，三个历史预览仍为HTTP200，不带凭据读战况与不带凭据还回身份都是401，一次公开会话探测（运行号231）仍为503、未创建身份；"
+    "主预览上的" + link('网页驱动7项', 'shell-receipt-232.json') + "、本地" + link('360×640', 'main-local-360-receipt-233.json') + "与" + link('默认尺寸', 'main-local-receipt-234.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-235.json') + "通过，47张截图与042逐字节相同。\n"
+    "  - 联机驱动新增一个固定住这一刻的场景（" + link('驱动自检', 'driver-check.txt') + "），五项真实浏览器检查：后进的标签页把自己建了却没留下的身份还给服务器；还回去的身份在服务器上不再能打开（之后用同一个凭据问一次战况，401）；名额已满时创建被拒不报错，因为另一个标签页已存了身份；两种情形下两个标签页用的都是第一个标签页存的身份。"
+    "名额已满是合成的应答（第二个标签页的那一次创建请求被答503），不是真把库填满，主库不拿来做这个。场景里第二个标签页在第一个联网之后才打开（原因见下）。原来那项“两个标签页同时首次打开共用一个身份”的检查放宽为：一次创建，或两次创建加一次成功的还回。"
+    + link('236小屏259项', 'touch-receipt-236.json') + "与" + link('237桌面259项', 'desktop-receipt-237.json') + "通过——比042各多这5项，其余检查与042的216/218逐条相同；61屏（多出两屏）全部一次读到，共" + str(lines) + "行文字，原有59屏每屏文字数与042相同，0处文字被引擎缩小，运行错误与外部请求均为0。"
+    "场景读数（两次相同）：名额未满——创建请求1次、201，还回1次、200，之后用还回去的凭据问战况是401，两个标签页同一身份、没有错误；名额已满——创建请求1次、503，没有还回，两个标签页同一身份、没有错误。自然发生的那次两标签页检查里只有一次创建、没有还回：这一刻本来就是偶发的，固定下来的场景才每次都演到。"
+    "截图：" + link('小屏·名额未满', 'touch-given-back-second-tab.png') + "、" + link('小屏·名额已满', 'touch-shared-when-full-second-tab.png') + "、" + link('桌面·名额未满', 'desktop-given-back-second-tab.png') + "、" + link('桌面·名额已满', 'desktop-shared-when-full-second-tab.png') + "，后进的标签页都已在自己的家园里。\n"
+    "  - 积分获胜专项" + link('238', 'score-receipt-238.json') + "（小屏，`--full --score-victory`，一局约18分钟的真实对局）。042的219停在驱动的最后一条汇总检查上（它要求截图超过40屏，那是按全套旗标定的）；这次把那条改成“所选的每个场景都有它的收尾画面”，重跑通过：对局的" + str(len(old_score['checks'])) + "项与219逐条相同，包括“据点积分达标”两句（读数 `" + json.dumps(score['scoreVerdict'], ensure_ascii=False) + "`），加上汇总4项共" + str(len(score['checks'])) + "项，回执的状态是通过；32屏全部一次读到，共" + str(score_lines) + "行文字，每屏文字数与219相同，0处文字被引擎缩小，运行错误与外部请求均为0。"
+    "第" + str(match['arrivalTick']) + "秒占领山河中城，第" + str(match['halfwayTick']) + "秒50分时刷新保持身份、房间与积分，第" + str(match['nearVictoryTick']) + "秒99分未结束，第" + str(match['finalTick']) + "秒以" + str(match['scores']['a']) + ":" + str(match['scores']['b']) + "、score原因结束，双方本营城防与兵力都在，原档不变（" + link('50分', 'score-238-score-halfway-a.png') + "、" + link('99分', 'score-238-score-near-victory-panel.png') + "、" + link('胜方', 'score-238-score-victory-a.png') + "、" + link('负方', 'score-238-score-victory-b.png') + "）。\n"
+    "  - 测试侧的一个坑，留档：同一个浏览器上下文里有一个空白标签页开着时，另一个标签页的页面会一直停在加载（请求都有应答，引擎停在启动画面）。这个场景最初先开两个标签页、再让第一个联网，第一个标签页就是这样卡住的；改成第一个标签页联网之后再开第二个。驱动原有的两标签页检查是两个标签页都立刻导航，不受影响。\n"
+    "  - 一次性新身份场景与对照探针使用临时shanhe-fault-dev-224（042构建）、shanhe-fault-dev-229、shanhe-fault-dev-230、shanhe-fault-dev-236与shanhe-fault-dev-237（043构建；都仅127.0.0.1:43147，各自的全新私有/tmp/shanhe-fault-authority-224、-229、-230、-236与-237，不携带主库凭据，容量检查仍只访问主43146）；切换前的本地驱动用只读的临时静态服务43150。"
+    "这些临时服务在验收结束后停止，数据目录保留；主试玩（shanhe-online-dev-043）与三个历史预览保持HTTP200，原64身份库未删改。\n"
+)
+acceptance = rewrite(game / 'ONLINE-ACCEPTANCE.md', [
+    ("最新042对局里的文字按读的人来写：**210 tests passed", regression),
+    ("- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-042`；导出：`D:\\YXBuilds\\shanhe-online-web-042\\build\\web-mobile`。", window_text),
+    ("- 独立服务容器：`shanhe-online-dev-042`；", "- 独立服务容器：`shanhe-online-dev-043`；"),
+    ("- **继续保留：网络与数据边界。**", entry + "- **继续保留：网络与数据边界。**"),
+])
+readme = rewrite(game / 'README.md', [
+    ("## 公共战场操作（Online-042）", "## 公共战场操作（Online-043）"),
+    ("当前运行042把对局里的文字改成按读的人来写。",
+     "当前运行043把同一浏览器里多建的身份还给服务器。两个标签页几乎同时首次打开时，后到的那个标签页有时会多建一个身份：服务器上白占一个名额，名额只剩最后一个时它还会被告知“容量已满”而进不来。现在它改用先存下的身份，并把自己刚建的那个还给服务器；服务器只收回从未执行过指令的身份，玩家做过的事都留着。创建被拒绝或回包丢失时，只要那时本浏览器已存有身份，就直接用它、不报错。"
+     "改了 `assets/NetworkClient.ts`（创建身份的那一段）与 `server/game-server.mjs`（新路由 `DELETE /api/session`）；规则数值、存档、对局协议与对局页面未改。"
+     + link('小屏236', 'touch-receipt-236.json') + "与" + link('桌面237', 'desktop-receipt-237.json') + "各259项通过（比042多5项：固定住这一刻的真实浏览器场景——还回多建的身份、还回的在服务器上失效、名额已满时不报错、两个标签页用同一个身份）。修复前后的对照（224对230）与读数见验收记录。"
+     "积分获胜专项" + link('238', 'score-receipt-238.json') + "这次132项全部通过（042的219停在驱动的一条汇总检查上，驱动已改）。逐版证据见 [identity-release-043](evidence/online/identity-release-043/)。\n\n上一版042把对局里的文字改成按读的人来写。"),
+    ("原因已查明，留给下一版修。", "原因已查明，043已修（见上）。"),
+    ("此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-042`。导出：`D:\\YXBuilds\\shanhe-online-web-042\\build\\web-mobile`。036与034（作废的草稿）、041、040、039、038、037、035、033、",
+     "此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-043`。导出：`D:\\YXBuilds\\shanhe-online-web-043\\build\\web-mobile`。036与034（作废的草稿）、042、041、040、039、038、037、035、033、"),
+    ('--project "D:\\YXGames\\Shanhe-Online-042" --creator', '--project "D:\\YXGames\\Shanhe-Online-043" --creator'),
+    ("首次创建身份要求支持 Web Locks 的现代浏览器，串行保存同源身份；不支持时明确拒绝创建，已有身份与本地练习不受影响。",
+     "首次创建身份要求支持 Web Locks 的现代浏览器，串行保存同源身份；不支持时明确拒绝创建，已有身份与本地练习不受影响。同一浏览器里两个标签页几乎同时首次打开时，后到的标签页改用先存下的身份，并把自己刚建的那个还给服务器，不多占名额；名额已满而本浏览器已有身份时直接连接，不报“容量已满”。"),
+])
+(game / 'ONLINE-ACCEPTANCE.md').write_text(acceptance, encoding='utf-8')
+(game / 'README.md').write_text(readme, encoding='utf-8')
+print('043 written into ONLINE-ACCEPTANCE.md and README.md')

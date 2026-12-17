@@ -1,0 +1,379 @@
+"""043 — an identity a browser created and did not keep is given back.
+
+Two tabs of one browser that open together can each create an identity. The lock holds (they are
+never inside it at the same time), but a tab sees what another tab writes to localStorage a few
+milliseconds late, later than the lock it waited for: the second tab reads nothing where the
+first tab's token is stored, creates its own identity, and only then reads again and keeps the
+first tab's. What it created stayed on the server, never used, holding one of the 64 places.
+
+Now the tab that finds another tab's identity stored after creating its own gives its own back:
+the server takes back only an identity that never carried a command. And a creation that was
+refused (the places were full, or the answer was lost) is not an error when the other tab's
+identity is stored by then: the tab goes on with that one.
+
+Usage: patch.py <game directory>
+Exact, single-match replacements; an anchor that is missing or ambiguous stops the script.
+"""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1])
+
+
+def edit(name, pairs):
+    path = game / name
+    text = path.read_bytes().decode('utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (name, text.count(old), old[:70])
+        text = text.replace(old, new)
+    path.write_bytes(text.encode('utf-8'))
+
+
+def append(name, text):
+    path = game / name
+    assert path.read_bytes().decode('utf-8').endswith('});\n'), name
+    path.write_bytes(path.read_bytes() + text.encode('utf-8'))
+
+
+edit('assets/NetworkClient.ts', [
+    ("""  async connect(): Promise<PlayerView> {
+""", """  // An identity this tab created and does not keep is given back, so that it does not hold one of
+  // the server's places. The server takes back only one that never carried a command. If the
+  // request fails there is nothing more to do here: the tab goes on with the identity it keeps.
+  private async giveBack(token: string): Promise<void> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+      await this.request('/api/session', { method: 'DELETE', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, signal: controller.signal });
+    } catch { /* the server keeps this identity until its data is reset */ }
+    finally { clearTimeout(timer); }
+  }
+  async connect(): Promise<PlayerView> {
+"""),
+    ("""          const response = await this.call('/api/session', 'POST', {});
+          const data = response.data as { token?: string; message?: unknown };
+          if (!response.ok) {
+            // Translate only known public failures; never render arbitrary response text.
+            if (response.status === 503 && data?.message === 'Local session capacity reached') {
+              throw new Error('本机联机身份容量已满，暂不能创建新身份。已有身份请保留原浏览器数据后连接；也可返回家园进行本地练习。');
+            }
+            if (response.status === 429) throw new Error('创建身份请求过于频繁，请稍后重试；本地练习不受影响。');
+            if (response.status === 503) throw new Error('服务器暂时无法创建联机身份，请稍后重连；不要清除原浏览器数据，本地练习不受影响。');
+          }
+          if (!response.ok || typeof data?.token !== 'string' || data.token.length < 32) throw new Error('此地址没有可用的联机服务器，请使用联机预览地址。');
+          // Recheck for an older client that did not use the cross-tab lock.
+          // Refuse unsaved identities rather than orphaning a long campaign.
+          this.token = this.tokens.getItem(NETWORK_TOKEN_KEY) || '';
+          if (!this.token) {
+            // Some platform storage adapters silently ignore writes. Do not use
+            // a new bearer until an immediate read confirms the exact value.
+            try {
+              this.tokens.setItem(NETWORK_TOKEN_KEY, data.token);
+              if (this.tokens.getItem(NETWORK_TOKEN_KEY) !== data.token) throw new Error('identity write not confirmed');
+            } catch {
+              throw new Error('联机身份无法确认保存；未进入服务器战役。请检查浏览器存储后重新连接。');
+            }
+            this.token = data.token;
+          }
+""", """          let answer: { ok: boolean; token: string } | undefined;
+          let failure: unknown;
+          try {
+            const response = await this.call('/api/session', 'POST', {});
+            const data = response.data as { token?: string; message?: unknown };
+            answer = { ok: response.ok, token: typeof data?.token === 'string' ? data.token : '' };
+            if (!response.ok) {
+              // Translate only known public failures; never render arbitrary response text.
+              if (response.status === 503 && data?.message === 'Local session capacity reached') {
+                failure = new Error('本机联机身份容量已满，暂不能创建新身份。已有身份请保留原浏览器数据后连接；也可返回家园进行本地练习。');
+              } else if (response.status === 429) failure = new Error('创建身份请求过于频繁，请稍后重试；本地练习不受影响。');
+              else if (response.status === 503) failure = new Error('服务器暂时无法创建联机身份，请稍后重连；不要清除原浏览器数据，本地练习不受影响。');
+            }
+          } catch (error) { failure = error; }
+          // Read again before judging the answer. Another tab of this browser may have stored an
+          // identity while the request was away: a tab sees what another tab writes a few
+          // milliseconds late, later than the lock it waited for, so the reading above can miss it.
+          // The identity that is stored is kept; the one this tab created is given back.
+          const stored = this.tokens.getItem(NETWORK_TOKEN_KEY) || '';
+          if (stored) {
+            if (answer?.ok && answer.token.length >= 32 && answer.token !== stored) await this.giveBack(answer.token);
+            this.token = stored;
+            return;
+          }
+          if (failure) throw failure;
+          if (!answer || answer.token.length < 32) throw new Error('此地址没有可用的联机服务器，请使用联机预览地址。');
+          // Some platform storage adapters silently ignore writes. Do not use
+          // a new bearer until an immediate read confirms the exact value.
+          try {
+            this.tokens.setItem(NETWORK_TOKEN_KEY, answer.token);
+            if (this.tokens.getItem(NETWORK_TOKEN_KEY) !== answer.token) throw new Error('identity write not confirmed');
+          } catch {
+            throw new Error('联机身份无法确认保存；未进入服务器战役。请检查浏览器存储后重新连接。');
+          }
+          this.token = answer.token;
+"""),
+])
+
+edit('server/game-server.mjs', [
+    ("""      demand((path === '/api/session' && request.method === 'POST') || (path === '/api/state' && request.method === 'GET')
+        || (path === '/api/action' && request.method === 'POST'), 'Unknown API route or method', 404);
+      // Reject unauthorized requests before spending time parsing their body.
+      if (path !== '/api/session') playerId = authenticate(request).id;
+""", """      const session = path === '/api/session';
+      demand((session && ['POST', 'DELETE'].includes(request.method)) || (path === '/api/state' && request.method === 'GET')
+        || (path === '/api/action' && request.method === 'POST'), 'Unknown API route or method', 404);
+      // Reject unauthorized requests before spending time parsing their body.
+      if (!session || request.method === 'DELETE') playerId = authenticate(request).id;
+"""),
+    ("""        if (path === '/api/session') {
+          fields(body, []); rate('session', sessionRateLimit, now);
+""", """        if (session && request.method === 'DELETE') {
+          // A browser gives back an identity it created and did not keep. Only one that never
+          // carried a command is taken: whatever a player did is kept.
+          demand(!request.headers['content-length'] || request.headers['content-length'] === '0', 'A given back identity request carries no body', 413);
+          const player = playerById(store, playerId);
+          demand(player, 'A valid anonymous local bearer session is required', 401);
+          demand(player.revision === 0, 'Only an identity that was never used can be given back', 409);
+          const next = structuredClone(store);
+          next.players = next.players.filter(entry => entry.id !== player.id);
+          await storage.save(next); store = next;
+          json(response, 200, { ok: true });
+        } else if (session) {
+          fields(body, []); rate('session', sessionRateLimit, now);
+"""),
+])
+
+edit('server/README.md', [
+    ("""- `POST /api/session {}` → `{token, playerId}`。
+""", """- `POST /api/session {}` → `{token, playerId}`。
+- `DELETE /api/session`（bearer，无请求体）→ `{ok: true}`：浏览器把刚建却没用上的身份还给服务器，服务器只收回从未执行过指令的身份（revision为0），其余回答409；已不存在的凭据401。同一浏览器的两个标签页同时首次打开时，可能各建一个身份（标签页读到另一个标签页写入的存储会晚几毫秒，晚于它等到的跨标签锁），后读到的那个标签页改用先存下的身份，并把自己建的还回来，不再白占64个名额中的一个。
+"""),
+])
+
+append('test/network-client.test.mjs', r'''test('an identity created while another tab stored one is given back, whatever the server answers', async () => {
+  for (const answer of [() => response({ ok: true }), () => response({ ok: false, message: 'refused' }, 409), () => { throw new Error('offline'); }]) {
+    const storage = store(), calls = [];
+    const client = new NetworkClient(async (path, options) => {
+      calls.push([path, options.method, options.headers.Authorization]);
+      if (options.method === 'DELETE') return answer();
+      if (path === '/api/session') {
+        storage.setItem(NETWORK_TOKEN_KEY, 'b'.repeat(64));
+        return response({ token: 'a'.repeat(64), playerId: 'player-a' });
+      }
+      return response({ ...player(), playerId: options.headers.Authorization.slice(7) });
+    }, storage, () => 'id');
+    await client.connect();
+    // The identity this tab created goes back; the campaign is read with the one the other tab stored.
+    assert.deepEqual(calls.map(([path, method]) => `${method} ${path}`), ['POST /api/session', 'DELETE /api/session', 'GET /api/state']);
+    assert.equal(calls[1][2], `Bearer ${'a'.repeat(64)}`);
+    assert.equal(calls[2][2], `Bearer ${'b'.repeat(64)}`);
+    assert.equal(storage.getItem(NETWORK_TOKEN_KEY), 'b'.repeat(64));
+    assert.equal(client.snapshot.playerId, 'b'.repeat(64));
+  }
+});
+
+test('a creation refused or lost is no error when another tab has stored an identity by then', async () => {
+  const refusals = [
+    () => response({ ok: false, message: 'Local session capacity reached' }, 503),
+    () => response({ ok: false, message: 'Rate limit exceeded' }, 429),
+    () => response({ ok: false, message: 'anything' }, 500),
+    () => response({ token: 'too-short' }),
+    () => { throw new Error('connection reset'); },
+  ];
+  for (const refuse of refusals) {
+    const storage = store(), calls = [];
+    const client = new NetworkClient(async (path, options) => {
+      calls.push([path, options.method]);
+      if (path === '/api/session') {
+        storage.setItem(NETWORK_TOKEN_KEY, 'b'.repeat(64));
+        return refuse();
+      }
+      return response({ ...player(), playerId: options.headers.Authorization.slice(7) });
+    }, storage, () => 'id');
+    await client.connect();
+    assert.deepEqual(calls, [['/api/session', 'POST'], ['/api/state', 'GET']], 'nothing is given back when nothing was created');
+    assert.equal(storage.getItem(NETWORK_TOKEN_KEY), 'b'.repeat(64));
+    assert.equal(client.snapshot.playerId, 'b'.repeat(64));
+  }
+});
+
+test('an identity a tab keeps is never given back', async () => {
+  for (const stored of [null, 'b'.repeat(64)]) {
+    const storage = store(), calls = [];
+    if (stored) storage.setItem(NETWORK_TOKEN_KEY, stored);
+    const client = new NetworkClient(async (path, options) => {
+      calls.push([path, options.method]);
+      return path === '/api/session' ? response({ token: 'b'.repeat(64), playerId: 'player-a' }) : response(player());
+    }, storage, () => 'id');
+    await client.connect();
+    assert.equal(calls.some(([path, method]) => method === 'DELETE'), false, 'an identity already stored, or one this tab keeps, stays');
+    assert.equal(storage.getItem(NETWORK_TOKEN_KEY), 'b'.repeat(64));
+  }
+});
+''')
+
+edit('test/server.test.mjs', [(
+    """test('strict HTTP inputs, origins, limits and safe same-origin Cocos hosting', async t => {
+""", r"""test('an identity a browser gives back is removed for good; one that was used is kept', async t => {
+  const f = await fixture(t, { maxSessions: 2 });
+  const create = () => raw(f.base, '/api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  const giveBack = (token, body = '') => raw(f.base, '/api/session', { method: 'DELETE',
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-length': String(Buffer.byteLength(body)) } : {}) }, body });
+  const opens = async token => (await raw(f.base, '/api/state', { headers: { authorization: `Bearer ${token}` } })).status;
+  const a = await serverPlayer(f.base), b = await serverPlayer(f.base);
+  assert.equal((await create()).status, 503, 'both places are taken');
+  // Only the bearer of the identity itself, and no body.
+  assert.equal((await giveBack('')).status, 401);
+  assert.equal((await giveBack('f'.repeat(64))).status, 401, 'a bearer the server never issued');
+  assert.equal((await giveBack(b.token, '{}')).status, 413);
+  for (const [path, method] of [['/api/session', 'GET'], ['/api/session', 'PUT'], ['/api/state', 'DELETE'], ['/api/action', 'DELETE']]) {
+    assert.equal((await raw(f.base, path, { method, headers: { authorization: `Bearer ${b.token}` } })).status, 404, `${method} ${path}`);
+  }
+  // An identity that never carried a command is taken back, and only once.
+  const answered = await giveBack(b.token);
+  assert.equal(answered.status, 200); assert.deepEqual(JSON.parse(answered.text), { ok: true });
+  assert.equal((await giveBack(b.token)).status, 401, 'it is gone the second time');
+  assert.equal(await opens(b.token), 401);
+  assert.equal(await opens(a.token), 200, 'the other identity is untouched');
+  const c = await serverPlayer(f.base);
+  assert.equal((await create()).status, 503, 'the place was used again');
+  await giveBack(a.token);
+  const d = await serverPlayer(f.base);
+  // A command refused before it was carried is not use; one the rules refused is.
+  assert.equal((await d.action({ type: 'campaign', action: 'recruit', id: 'militia', count: -1 }, { ok: false })).status, 400);
+  await d.poll(); assert.equal(d.state.revision, 0);
+  assert.equal((await giveBack(d.token)).status, 200);
+  const e = await serverPlayer(f.base);
+  assert.equal((await e.action({ type: 'create-room', archiveId: 'local:invented' }, { ok: false })).status, 403);
+  await e.poll(); assert.equal(e.state.revision, 1);
+  const kept = await giveBack(e.token);
+  assert.equal(kept.status, 409); assert.equal(JSON.parse(kept.text).message, 'Only an identity that was never used can be given back');
+  assert.equal(await opens(e.token), 200, 'a refused request does not take the identity away');
+  assert.equal(await e.poll().then(state => state.revision), 1);
+  await c.action({ type: 'campaign', action: 'day' });
+  assert.equal((await giveBack(c.token)).status, 409);
+  // On disk as well as in memory.
+  await f.restart();
+  for (const gone of [a.token, b.token, d.token]) assert.equal(await opens(gone), 401);
+  for (const kept of [c.token, e.token]) assert.equal(await opens(kept), 200);
+  assert.equal((await create()).status, 503, 'two identities are stored');
+  assert.equal((await giveBack(e.token)).status, 409);
+});
+
+test('strict HTTP inputs, origins, limits and safe same-origin Cocos hosting', async t => {
+""")])
+
+edit('test/online-smoke.py', [
+    # Every answer about the session route says which method was asked for.
+    ("""                if response.url==origin+'/api/session':
+                    item={'status':response.status,'tab':0 if response.request.frame.page==p else 1}
+""", """                if response.url==origin+'/api/session':
+                    item={'status':response.status,'method':response.request.method,'tab':0 if response.request.frame.page==p else 1}
+"""),
+    ("""                check('simultaneous ordinary tabs share one created identity',
+                    report['firstIdentityDiagnostic']['samePlayer'] and len(session_calls)==1)
+""", """                # Two tabs that open together may each create an identity: a tab sees what another
+                # tab stores a few milliseconds late, later than the lock it waited for. The tab
+                # that then finds the other's identity gives its own back, so that one remains.
+                creations=[call for call in session_calls if call['method']=='POST']
+                given=[item for item in session_responses if item['method']=='DELETE' and item['status']==200]
+                report['firstIdentityDiagnostic']['givenBack']=len(creations)==2 and len(given)==1
+                check('simultaneous ordinary tabs share one created identity',
+                    report['firstIdentityDiagnostic']['samePlayer'] and (len(creations)==1 or report['firstIdentityDiagnostic']['givenBack']))
+"""),
+    # The same race held still, so that what the second tab does about it is seen every time.
+    ("""        def capacity_rejection():
+            assert origin==main_origin
+""", r'''        def given_back():
+            # The race of two tabs opening together, held still: the second tab reads nothing where
+            # the first tab's identity is stored until its own request has been answered (a tab sees
+            # another tab's write a few milliseconds late, later than the lock it waited for). What
+            # it does then is the game's own, on the disposable authority. The bearer of the
+            # identity given back stays inside that page; only statuses come out of it.
+            FULL="new Response(JSON.stringify({ok:false,message:'Local session capacity reached'}),{status:503,headers:{'Content-Type':'application/json'}})"
+            def opens_late(second,full):
+                second.add_init_script("""(() => {
+                    const KEY='shanhe.server-session.v1',trace=window.__givenBack={posts:0,created:null,givesBack:0,givenBack:null,askedAgain:null};
+                    let late=true;
+                    const read=Storage.prototype.getItem;
+                    Storage.prototype.getItem=function(key){return key===KEY&&late?null:read.call(this,key);};
+                    const send=window.fetch;
+                    window.fetch=async(input,options)=>{
+                        const path=new URL(typeof input==='string'?input:input.url,location.origin).pathname,method=options&&options.method||'GET';
+                        if(path!=='/api/session')return send(input,options);
+                        if(method==='DELETE'){
+                            trace.givesBack++;
+                            const answer=await send(input,options);
+                            trace.givenBack=answer.status;
+                            trace.askedAgain=(await send('/api/state',{headers:{Authorization:options.headers.Authorization}})).status;
+                            return answer;
+                        }
+                        trace.posts++;
+                        const answer="""+ (FULL if full else 'await send(input,options)') + """;
+                        trace.created=answer.status;
+                        late=false;
+                        return answer;
+                    };
+                })();""")
+            for full in (False,True):
+                ctx=context(0,fresh=True)
+                first=ctx.new_page();second=None
+                first.on('pageerror',lambda error:report['errors'].append(str(error)))
+                try:
+                    first.goto(origin+'/?mode=online');wait(first,'s.online && !s.netBusy')
+                    # The second tab is opened only now. A tab left blank while another tab of the same
+                    # context loads keeps that page from arriving (measured with a probe, run 224).
+                    second=ctx.new_page()
+                    second.on('pageerror',lambda error:report['errors'].append(str(error)))
+                    opens_late(second,full)
+                    second.goto(origin+'/?mode=online');wait(second,'s.online && !s.netBusy')
+                    trace=second.evaluate('() => window.__givenBack')
+                    same=snap(first)['server']['playerId']==snap(second)['server']['playerId']
+                    report.setdefault('givenBack',[]).append({'placesFull':full,**trace,'samePlayer':same,'netError':snap(second)['netError']})
+                    if not full:
+                        check('a tab that created an identity it did not keep gives it back',
+                            trace['posts']==1 and trace['created']==201 and trace['givesBack']==1 and trace['givenBack']==200)
+                        check('an identity given back no longer opens on the server',trace['askedAgain']==401)
+                        shot(second,'given-back-second-tab')
+                    else:
+                        check('a creation refused because the places are full is no error when the other tab stored an identity',
+                            trace['posts']==1 and trace['created']==503 and trace['givesBack']==0 and not snap(second)['netError'])
+                        shot(second,'shared-when-full-second-tab')
+                    check('both tabs use the identity the first tab stored'+(' (places full)' if full else ''),same and not snap(second)['netError'])
+                except Exception:
+                    shot(second or first,'given-back-failure-'+str(full));raise
+                finally:ctx.close()
+        def capacity_rejection():
+            assert origin==main_origin
+'''),
+    ("""                if args.network_faults:network_faults()
+""", """                if args.network_faults:network_faults()
+                if args.network_faults:given_back()
+"""),
+    # The last summary check demanded more than 40 screens, a number the full set of scenarios
+    # reaches (59) and a shorter run does not: run 219 (--full --score-victory, 32 screens) stopped
+    # there after every check of its match had passed. What is demanded now is that every screen the
+    # chosen scenarios end with was captured; the two restart modes keep the count they had.
+    ("""            check('every captured screen had its label sizes read',all('shrunk' in entry for entry in report['text']) and len(report['text'])>40)
+""", """            if args.full and not (args.verify_ended_room or args.retain_ended_room):
+                ending=['player-0-connected','player-1-connected','map-targets-verified','room-waiting','room-input-empty','room-input-filled','battle-a-start','battle-b-start','battle-help',
+                    'large-command-panel','invalid-orders-explained','detached-squad-details','three-squads-one-place','marching-squad-details','connected-capture-supplied','recruitment-cost-preview',
+                    'battle-contact-a','battle-contact-b','battle-result-a','battle-result-b','archive-supplies-large-targets','archive-troops-large-targets','archive-summary-large-targets']
+                for flag,names in (('natural_victory',('window-notice-during-match','home-threat-map','home-threat-panel','natural-home-victory-a','natural-home-victory-b')),
+                    ('score_victory',('score-first-point-panel','score-halfway-a','score-halfway-b','score-near-victory-panel','score-victory-a','score-victory-b')),
+                    ('capacity_rejection',('session-capacity-rejected',)),('identity_storage_fault',('identity-write-rejected',)),
+                    ('network_faults',('online-empty-archive','uncertain-action-after-503','uncertain-action-recovered','uncertain-action-restored','given-back-second-tab','shared-when-full-second-tab')),
+                    ('journal_storage_fault',('pending-cleanup-rejected','pending-cleanup-restored')),
+                    ('ready_lock',('prepared-loadout-locked','unready-loadout-editable','playing-loadout-locked','ended-loadout-editable')),
+                    ('archive_feedback',('archive-save-unknown','archive-summary-reminder','archive-save-confirmed')),('retreat_upkeep',('retreat-food-tick',)),
+                    ('recruit_controls',('locked-cavalry-panel','single-rebuild-ready','single-rebuild-completed')),
+                    ('pending_recruit_selection',('recruitment-unknown-panel','recruitment-retry-confirmed','pending-quantity-blocked','pending-quantity-confirmed')),
+                    ('supply_cutoff',('supply-cutoff-panel','supply-cutoff-attrition')),('supply_detour',('supply-detour-camp-enabled','supply-detour-restored'))):
+                    if getattr(args,flag):ending+=list(names)
+                if args.full and args.network_faults:ending+=['recruitment-unknown-panel','recruitment-retry-confirmed']
+                captured={entry['screen'] for entry in report['text']}
+                check('every captured screen had its label sizes read',all('shrunk' in entry for entry in report['text']) and not [name for name in ending if name not in captured])
+            else:check('every captured screen had its label sizes read',all('shrunk' in entry for entry in report['text']) and len(report['text'])>40)
+"""),
+])
+
+print('043 patched', game)

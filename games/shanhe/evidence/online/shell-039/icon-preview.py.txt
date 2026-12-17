@@ -1,0 +1,23 @@
+"""Render the icon file at the sizes a browser tab shows it, next to the game's own header seal."""
+import sys
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+icon, out = Path(sys.argv[1]), Path(sys.argv[2])
+out.mkdir(parents=True, exist_ok=False)
+# A file page, so the browser lets the image load (a page written into about:blank may not open local files).
+import shutil
+shutil.copy(icon, out / 'favicon.svg')
+(out / 'page.html').write_text(f'''<!doctype html><meta charset="utf-8"><body style="margin:0;background:#fffaf0;font:14px sans-serif;color:#263c35">
+<div style="display:flex;align-items:end;gap:24px;padding:16px">
+<img src="favicon.svg" width="128" height="128"><img src="favicon.svg" width="64" height="64"><img src="favicon.svg" width="32" height="32"><img src="favicon.svg" width="16" height="16">
+<div>128 · 64 · 32 · 16</div></div>
+<div style="display:flex;align-items:center;gap:12px;padding:8px 16px;background:#333"><img src="favicon.svg" width="16" height="16"><span style="color:#ddd">山河起业</span></div>
+</body>''', encoding='utf-8')
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage'])
+    page = browser.new_page(viewport={'width': 420, 'height': 240}, device_scale_factor=2)
+    page.goto((out / 'page.html').as_uri()); page.wait_for_timeout(300)
+    page.screenshot(path=str(out / 'icon-sizes.png'))
+    browser.close()
+print('written', out / 'icon-sizes.png')

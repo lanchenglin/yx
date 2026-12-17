@@ -1,0 +1,33 @@
+--- /tmp/shanhe-words-042/stage/game/server/game-server.mjs	2026-12-05 01:01:55.342821388 +0800
++++ server/game-server.mjs	2026-12-05 03:06:49.092756198 +0800
+@@ -281,15 +281,27 @@
+       const path = requestPath(request);
+       if (!path.startsWith('/api/')) { await staticFile(request, response, root, path); return; }
+       demand(!closed, 'Server is closing', 503);
+-      demand((path === '/api/session' && request.method === 'POST') || (path === '/api/state' && request.method === 'GET')
++      const session = path === '/api/session';
++      demand((session && ['POST', 'DELETE'].includes(request.method)) || (path === '/api/state' && request.method === 'GET')
+         || (path === '/api/action' && request.method === 'POST'), 'Unknown API route or method', 404);
+       // Reject unauthorized requests before spending time parsing their body.
+-      if (path !== '/api/session') playerId = authenticate(request).id;
++      if (!session || request.method === 'DELETE') playerId = authenticate(request).id;
+       const body = request.method === 'POST' ? await bodyJson(request) : null;
+       await serial(async () => {
+         const now = clock();
+         await step(now);
+-        if (path === '/api/session') {
++        if (session && request.method === 'DELETE') {
++          // A browser gives back an identity it created and did not keep. Only one that never
++          // carried a command is taken: whatever a player did is kept.
++          demand(!request.headers['content-length'] || request.headers['content-length'] === '0', 'A given back identity request carries no body', 413);
++          const player = playerById(store, playerId);
++          demand(player, 'A valid anonymous local bearer session is required', 401);
++          demand(player.revision === 0, 'Only an identity that was never used can be given back', 409);
++          const next = structuredClone(store);
++          next.players = next.players.filter(entry => entry.id !== player.id);
++          await storage.save(next); store = next;
++          json(response, 200, { ok: true });
++        } else if (session) {
+           fields(body, []); rate('session', sessionRateLimit, now);
+           demand(store.players.length < maxSessions, 'Local session capacity reached', 503);
+           const next = structuredClone(store);

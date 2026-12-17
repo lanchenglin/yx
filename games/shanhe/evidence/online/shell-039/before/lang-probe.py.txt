@@ -1,0 +1,52 @@
+"""Does the page's language change which font draws Chinese text? A canvas is filled with the
+same string in the game's font family (sans-serif) for each page language and browser locale,
+and the ink is compared. No server, no input.
+
+Usage: lang-probe.py <new output directory>
+"""
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+out = Path(sys.argv[1])
+out.mkdir(parents=True, exist_ok=False)
+PAGE = """<!doctype html><html{lang}><head><meta charset="utf-8"><style>body{margin:0}</style></head><body>
+<canvas id="c" width="600" height="200"></canvas><div id="probe" style="font:40px sans-serif;position:absolute;left:-9999px">山河起业 直骨关画</div>
+<script>
+const c = document.getElementById('c'), g = c.getContext('2d');
+g.fillStyle = '#fffaf0'; g.fillRect(0, 0, 600, 200);
+g.fillStyle = '#263c35'; g.font = '64px sans-serif'; g.textBaseline = 'top';
+g.fillText('山河起业 直骨关画 兵粮 1234', 10, 60);
+const span = document.getElementById('probe');
+function width() { return Math.round(span.getBoundingClientRect().width * 10) / 10; }
+const plain = width();
+span.style.font = '40px "Microsoft YaHei", sans-serif';
+window.result = { width: plain, widthAsYaHei: width() };
+</script></body></html>"""
+receipt = {'status': 'failed', 'cases': []}
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage'])
+    try:
+        for locale in ('zh-CN', 'ja-JP', 'en-US'):
+            for lang in ('', ' lang="zh-CN"', ' lang="ja"'):
+                context = browser.new_context(viewport={'width': 640, 'height': 240}, locale=locale)
+                page = context.new_page()
+                page.set_content(PAGE.replace('{lang}', lang))
+                page.wait_for_timeout(200)
+                name = f'{locale}-{lang.strip().replace(chr(34), "").replace("lang=", "") or "none"}'
+                shot = page.locator('#c').screenshot(path=str(out / f'{name}.png'))
+                ink = hashlib.sha256(open(out / f'{name}.png', 'rb').read()).hexdigest()[:12]
+                receipt['cases'].append({'locale': locale, 'lang': lang.strip() or None, 'ink': ink, 'file': f'{name}.png', **page.evaluate('() => window.result')})
+                context.close()
+        receipt['status'] = 'passed'
+    except Exception as error:
+        receipt['error'] = str(error)
+    finally:
+        (out / 'receipt.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        browser.close()
+print(receipt['status'], receipt.get('error', ''))
+for case in receipt['cases']:
+    print(f"locale {case['locale']:6} lang {str(case['lang']):14} ink {case['ink']}  width {case['width']:.1f}  width-as-YaHei {case['widthAsYaHei']:.1f}")

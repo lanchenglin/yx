@@ -1,0 +1,175 @@
+"""041 — the drivers read what depends on the drawing in the animation frame they waited for.
+
+Run 200 read no sized label on a complete screen. The online client redraws the whole page on
+every poll, about once a second; a redraw leaves its labels without a size until the engine has
+drawn the next frame. The drivers waited two frames in one request and read in the next, so a
+redraw that landed between the last draw of the wait and the reading was read before it was
+drawn. Now the reading is part of the wait itself, and a reading without any sized label is
+taken again, at most fifteen times; a screen that has none by then still fails the run.
+
+Usage: driver-read-retry.py <game directory>
+Exact, single-match replacements; an anchor that is missing or ambiguous stops the script.
+"""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1])
+
+WAIT = "('() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')\n"
+
+
+def edit(name, pairs):
+    path = game / name
+    text = path.read_bytes().decode('utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (name, text.count(old), old[:70])
+        text = text.replace(old, new)
+    path.write_bytes(text.encode('utf-8'))
+
+
+SPACED_HELPERS = '''# A click rebuilds the screen and a new label has no size until the engine has drawn the next
+# frame, so what depends on the drawing is read in the second animation frame from now, in the
+# same request as the wait: a reading asked for after the wait can fall between a rebuild and the
+# frame that draws it.
+def read_in_two_frames(page, expression):
+    return page.evaluate(f'() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(({expression})()))))')
+
+
+# The sizes the engine drew the labels at (TEXT_SIZES), and how many readings it took. One without
+# any sized label is taken again, at most `attempts` times in all; a screen that has none by then
+# is reported as unread, which fails the run.
+def read_label_sizes(page, attempts=15):
+    sizes = []
+    for reads in range(1, attempts + 1):
+        sizes = read_in_two_frames(page, TEXT_SIZES)
+        if sizes:
+            break
+    return sizes, reads
+
+
+def main():
+'''
+
+edit('test/browser-smoke.py', [
+    ('\n\ndef main():\n', '\n\n' + SPACED_HELPERS), (
+        """            # screen between two frames and a new label has no size until it is laid out, so wait
+            # two frames; a screen without any sized label is a failed read, not a clean screen.
+            try:
+                page.evaluate""" + WAIT + """                sizes = page.evaluate(TEXT_SIZES)
+                if not sizes:
+""",
+        """            # screen between two frames and a new label has no size until it is laid out, so the
+            # reading is taken two frames on and again while it has no sized label; a screen without
+            # one after every attempt is a failed read, not a clean screen.
+            try:
+                sizes, reads = read_label_sizes(page)
+                if not sizes:
+"""), (
+        """                receipt['text'].append({'screen': name, 'labels': len(sizes), 'smallest': min(s[2] for s in sizes) if sizes else None,
+                                        'shrunk': [s for s in sizes if s[2] < s[1]]})
+""",
+        """                entry = {'screen': name, 'labels': len(sizes), 'smallest': min(s[2] for s in sizes) if sizes else None,
+                         'shrunk': [s for s in sizes if s[2] < s[1]]}
+                if reads > 1:
+                    entry['reads'] = reads
+                receipt['text'].append(entry)
+""")])
+
+edit('test/window-smoke.py', [
+    ('\n\ndef main():\n', '\n\n' + SPACED_HELPERS), (
+        """            # receipt says how large the type is in CSS pixels. A new label has no size until it is
+            # laid out, so wait two frames; a screen without any sized label is a failed read.
+            try:
+                page.evaluate""" + WAIT + """                sizes = page.evaluate(TEXT_SIZES)
+""",
+        """            # receipt says how large the type is in CSS pixels. A new label has no size until it is
+            # laid out, so the reading is taken two frames on and again while it has no sized label;
+            # a screen without one after every attempt is a failed read.
+            try:
+                sizes, reads = read_label_sizes(page)
+"""), (
+        """                receipt['text'].append({'screen': name, 'labels': len(sizes), 'smallest': min(s[2] for s in sizes),
+                                        'smallestCss': round(min(s[2] for s in sizes) * scale, 2),
+                                        'shrunk': [s for s in sizes if s[2] < s[1]]})
+""",
+        """                entry = {'screen': name, 'labels': len(sizes), 'smallest': min(s[2] for s in sizes),
+                         'smallestCss': round(min(s[2] for s in sizes) * scale, 2),
+                         'shrunk': [s for s in sizes if s[2] < s[1]]}
+                if reads > 1:
+                    entry['reads'] = reads
+                receipt['text'].append(entry)
+""")])
+
+edit('test/online-smoke.py', [
+    ('\n\ndef main():\n    p = argparse.ArgumentParser(description=__doc__)\n', '''
+
+# The client redraws on every poll, about once a second, and a new label has no size until the
+# engine has drawn the next frame, so what depends on the drawing is read in the second animation
+# frame from now, in the same request as the wait: a reading asked for after the wait can fall
+# between a redraw and the frame that draws it (run 200 read no sized label on a complete screen).
+def read_in_two_frames(page, expression):
+    return page.evaluate(f'() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(({expression})()))))')
+
+
+# The sizes the engine drew the labels at (TEXT_SIZES), and how many readings it took. One without
+# any sized label is taken again, at most `attempts` times in all; a screen that has none by then
+# is reported as unread, which fails the run.
+def read_label_sizes(page, attempts=15):
+    sizes=[]
+    for reads in range(1,attempts+1):
+        sizes=read_in_two_frames(page,TEXT_SIZES)
+        if sizes:break
+    return sizes,reads
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+'''), (
+        """LIVE_BOX = \"\"\"const boxes=[];
+""",
+        """# The strength lines the map draws under its places, with the size the engine kept for each. A line
+# the engine has not drawn yet has no size, so it is not among them until it has been drawn.
+STRENGTH_LINES = \"\"\"() => cc.director.getScene().getComponentsInChildren(cc.Label)
+                .filter(l=>l.node.activeInHierarchy && l.actualFontSize>0 && /^(我|敌)\\\\d+(\\\\/(我|敌)\\\\d+)*$/.test(l.string))
+                .map(l=>({text:l.string,fontSize:l.fontSize,actualFontSize:l.actualFontSize,x:l.node.position.x+390,y:844-l.node.position.y}))\"\"\"
+LIVE_BOX = \"\"\"const boxes=[];
+"""), (
+        """            # size the engine kept (a size in the source is only a ceiling).
+            page.evaluate""" + WAIT + """            control=next(b for b in snap(page)['buttons'] if b['id']==f'battle-node:{node_id}')
+            lines=page.evaluate(\"\"\"() => cc.director.getScene().getComponentsInChildren(cc.Label)
+                .filter(l=>l.node.activeInHierarchy && /^(我|敌)\\\\d+(\\\\/(我|敌)\\\\d+)*$/.test(l.string))
+                .map(l=>({text:l.string,fontSize:l.fontSize,actualFontSize:l.actualFontSize,x:l.node.position.x+390,y:844-l.node.position.y}))\"\"\")
+            # The line hangs 47 design pixels below the centre of the place's hit region.
+            near=[l for l in lines if abs(l['x']-control['x'])<=4 and abs(l['y']-(control['y']+47))<=4]
+            return near[0] if len(near)==1 else {'text':None,'seen':lines}
+""",
+        """            # size the engine kept (a size in the source is only a ceiling). The line is read two
+            # frames on and again while none hangs in its place, at most fifteen times.
+            control=next(b for b in snap(page)['buttons'] if b['id']==f'battle-node:{node_id}')
+            for attempt in range(15):
+                lines=read_in_two_frames(page,STRENGTH_LINES)
+                # The line hangs 47 design pixels below the centre of the place's hit region.
+                near=[l for l in lines if abs(l['x']-control['x'])<=4 and abs(l['y']-(control['y']+47))<=4]
+                if len(near)==1:break
+            return near[0] if len(near)==1 else {'text':None,'seen':lines}
+"""), (
+        """            # screen between two frames and a new label has no size until it is laid out, so wait
+            # two frames; a screen without any sized label is a failed read, not a clean screen.
+            try:
+                page.evaluate""" + WAIT + """                sizes=page.evaluate(TEXT_SIZES)
+                if not sizes:raise AssertionError('no label was laid out when the sizes were read')
+                report['text'].append({'screen':name,'labels':len(sizes),'smallest':min(s[2] for s in sizes) if sizes else None,
+                    'shrunk':[s for s in sizes if s[2]<s[1]]})
+""",
+        """            # screen between two frames and a new label has no size until it is laid out, so the
+            # reading is taken two frames on and again while it has no sized label; a screen without
+            # one after every attempt is a failed read, not a clean screen.
+            try:
+                sizes,reads=read_label_sizes(page)
+                if not sizes:raise AssertionError('no label was laid out when the sizes were read')
+                entry={'screen':name,'labels':len(sizes),'smallest':min(s[2] for s in sizes) if sizes else None,
+                    'shrunk':[s for s in sizes if s[2]<s[1]]}
+                if reads>1:entry['reads']=reads
+                report['text'].append(entry)
+""")])
+print('drivers read in the frame they waited for', game)

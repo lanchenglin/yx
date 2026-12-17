@@ -1,0 +1,122 @@
+"""A throwaway page and server for the two-tab first-identity race.
+
+The page does, step for step, what the game's client does when a browser has no identity yet:
+read the stored token, take the cross-tab Web Lock, read again, POST /api/session, read again,
+and only if there is still nothing stored, keep the token just created. Every step is stamped
+with `performance.timeOrigin + performance.now()` and reported back; nothing here is a
+credential (tokens are random hex the server invents and never checks).
+
+Usage: server.py <port>
+"""
+import json
+import secrets
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+PORT = int(sys.argv[1])
+LOCK = threading.Lock()
+STATE = {'sessions': [], 'reports': []}
+
+PAGE = r'''<!doctype html><meta charset="utf-8"><title>first identity</title><script>
+const KEY = 'shanhe.server-session.v1', query = new URLSearchParams(location.search),
+    pair = Number(query.get('pair')), tab = query.get('tab'),
+    delay = Number(query.get('delay') || 0);
+const events = [], now = () => performance.timeOrigin + performance.now(),
+    log = (ev, extra = {}) => { events.push(Object.assign({ ev, t: now() }, extra)); };
+window.addEventListener('storage', e => { if (e.key === KEY) log('storage-event', { added: !!e.newValue }); });
+window.addEventListener('error', e => log('error', { message: String(e.message) }));
+const call = async (path, method = 'GET') => {
+  const response = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, ...(method === 'POST' ? { body: '{}' } : {}) });
+  return { status: response.status, data: await response.json() };
+};
+(async () => {
+    try {
+        await new Promise(done => setTimeout(done, delay));
+        log('start');
+        let token = localStorage.getItem(KEY) || '';
+        log('read-before-lock', { found: !!token });
+        if (!token) {
+            log('lock-requested');
+            await navigator.locks.request(`${KEY}.create`, async () => {
+                log('lock-acquired');
+                token = localStorage.getItem(KEY) || '';
+                log('read-in-lock', { found: !!token });
+                if (token) { log('lock-released-unused'); return; }
+                log('post-start');
+                const response = await call('/api/session', 'POST');
+                log('post-answered', { status: response.status });
+                token = localStorage.getItem(KEY) || '';
+                if (!token) {
+                    localStorage.setItem(KEY, response.data.token);
+                    if (localStorage.getItem(KEY) !== response.data.token) throw new Error('identity write not confirmed');
+                    log('kept-own', { status: response.status });
+                    token = response.data.token;
+                } else log('adopted-stored');
+            });
+            log('lock-request-settled');
+        }
+        const state = await call('/api/state');
+        log('state-read', { status: state.status });
+    } catch (error) { log('failed', { message: String(error && error.message || error) }); }
+    await fetch('/report', { method: 'POST', body: JSON.stringify({ pair, tab, delay, events }) });
+    window.done = true;
+})();
+</script>
+'''
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+
+    def log_message(self, *args):
+        pass
+
+    def send(self, status, body, content_type='application/json'):
+        raw = body if isinstance(body, bytes) else body.encode('utf-8')
+        self.send_response(status)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(raw)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):
+        # The page is asked for with its query string; only the path decides what is served.
+        self.path = self.path.split('?')[0]
+        if self.path == '/':
+            self.send(200, PAGE, 'text/html; charset=utf-8')
+        elif self.path == '/api/state':
+            self.send(200, '{}')
+        elif self.path == '/report':
+            with LOCK:
+                # Times of the creation requests only; the tokens themselves are not reported.
+                self.send(200, json.dumps({'sessions': [s['at'] for s in STATE['sessions']], 'reports': STATE['reports']}))
+        else:
+            self.send(404, '{}')
+
+    def do_POST(self):
+        self.path = self.path.split('?')[0]
+        length = int(self.headers.get('Content-Length') or 0)
+        raw = self.rfile.read(length) if length else b''
+        if self.path == '/api/session':
+            with LOCK:
+                # The real server clones its store and writes it to disk before answering.
+                time.sleep(0.004)
+                STATE['sessions'].append({'at': time.time_ns() // 1000, 'token': secrets.token_hex(32)})
+                token = STATE['sessions'][-1]['token']
+            self.send(201, json.dumps({'token': token, 'playerId': 'probe'}))
+        elif self.path == '/report':
+            with LOCK:
+                STATE['reports'].append(json.loads(raw))
+            self.send(200, '{}')
+        elif self.path == '/reset':
+            with LOCK:
+                STATE['sessions'].clear(); STATE['reports'].clear()
+            self.send(200, '{}')
+        else:
+            self.send(404, '{}')
+
+
+ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()

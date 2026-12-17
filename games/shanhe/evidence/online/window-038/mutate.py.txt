@@ -1,0 +1,93 @@
+"""Mutation check for the small-window notice (038): each deliberate defect must make the node
+tests fail. An entry is (name, old, new[, file]); old and new may each be a list of pairs."""
+import shutil, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+root = Path('/tmp/shanhe-window-038')
+stage, mutants = root / 'stage/game', root / 'mutants'
+FIT = 'assets/SheetFit.ts'
+COVER = "    this.hit('window-notice', 0, 0, W, H, () => {});\n"
+CALL = "    if (this.windowSmall && !this.windowDismissed) this.windowNotice();\n  }\n"
+GO = "() => { this.windowDismissed = true; this.render(); }"
+KEEP = "    if (small !== this.windowSmall) { this.windowSmall = small; this.render(); }"
+SCALE = "return Math.min(width / SHEET.width, height / SHEET.height);"
+mutations = [
+    ('the notice drawn under the page instead of over it', [(CALL, '  }\n'), ("    this.hits = []; this.makeLayer('Page'); this.rect(0, 0, W, H, C.bg);\n", "    this.hits = []; this.makeLayer('Page'); this.rect(0, 0, W, H, C.bg);\n    if (this.windowSmall && !this.windowDismissed) this.windowNotice();\n")], None),
+    ('the notice leaves the controls underneath reachable', COVER, ''),
+    ('the notice covers only part of the sheet', COVER, "    this.hit('window-notice', 40, 430, 700, 1000, () => {});\n"),
+    ('going on drawn under the notice', [(COVER, ''), ("    this.button('window-continue', '仍然继续', 70, 1190, 640, 240, () => { this.windowDismissed = true; this.render(); }, 'secondary', true, 60);\n", "    this.button('window-continue', '仍然继续', 70, 1190, 640, 240, () => { this.windowDismissed = true; this.render(); }, 'secondary', true, 60);\n" + COVER)], None),
+    ('going on does not take the notice away', "if (this.windowSmall && !this.windowDismissed) this.windowNotice();", "if (this.windowSmall) this.windowNotice();"),
+    ('going on forgotten at once', GO, "() => { this.render(); }"),
+    ('going on without a redraw', GO, "() => { this.windowDismissed = true; }"),
+    ('going on lasts for every later small window', "    if (!small) this.windowDismissed = false; // going on lasts until the window has been large enough\n", ''),
+    ('the window turning small does not redraw', KEEP, "    if (small !== this.windowSmall) this.windowSmall = small;"),
+    ('the measured size not kept', KEEP, "    if (small !== this.windowSmall) this.render();"),
+    ('redraw on every resize whatever the size', KEEP, "    this.windowSmall = small; this.render();"),
+    ('not listening for the window', "    this.windowSmall = this.windowTooSmall(); screen.on('window-resize', this.refit, this);\n", "    this.windowSmall = this.windowTooSmall();\n"),
+    ('listening for turns only, not resizes', "screen.on('window-resize', this.refit, this);", "screen.on('orientation-change', this.refit, this);"),
+    ('listener left behind', "    screen.off('window-resize', this.refit, this);\n", ''),
+    ('a game opened in a small window starts uncovered', "    this.windowSmall = this.windowTooSmall(); screen.on(", "    this.windowSmall = false; screen.on("),
+    ('the window measured in device pixels', "return sheetTooSmall(size.width / ratio, size.height / ratio);", "return sheetTooSmall(size.width, size.height);"),
+    ('sheet rule blocks the smallest portrait phones', "export const SHORTEST_SHEET = 460;", "export const SHORTEST_SHEET = 540;", FIT),
+    ('sheet rule lets a phone held sideways through', "export const SHORTEST_SHEET = 460;", "export const SHORTEST_SHEET = 400;", FIT),
+    ('sheet scaled by width only', SCALE, "return width / SHEET.width;", FIT),
+    ('sheet scaled by height only', SCALE, "return height / SHEET.height;", FIT),
+    ("the rule's sheet is not the sheet the game draws", "export const SHEET = { width: 780, height: 1688 };", "export const SHEET = { width: 750, height: 1688 };", FIT),
+    ('the game crops the sheet instead of fitting it', "view.setDesignResolutionSize(W, H, ResolutionPolicy.SHOW_ALL);", "view.setDesignResolutionSize(W, H, ResolutionPolicy.FIXED_HEIGHT);"),
+    ('going on too small to hit sideways', "    this.button('window-continue', '仍然继续', 70, 1190, 640, 240,", "    this.button('window-continue', '仍然继续', 150, 1230, 480, 160,"),
+    ('notice lines too small sideways', "或退出分屏；\\n电脑请把窗口拉大。', 40, 770, 60,", "或退出分屏；\\n电脑请把窗口拉大。', 40, 790, 44,"),
+    ('the pause note too small sideways', "    this.text('游戏不会因此暂停。', 40, 1050, 56,", "    this.text('游戏不会因此暂停。', 40, 1050, 46,"),
+    ('the title no larger than the rest', "    this.text('画面太小', 40, 430, 132,", "    this.text('画面太小', 40, 520, 110,"),
+    ('split screens left out of the advice', "'手机请转回竖屏，\\n或退出分屏；\\n电脑请把窗口拉大。'", "'手机请转回竖屏，\\n电脑请把窗口拉大。'"),
+    ('the instructions box too short for its lines', "电脑请把窗口拉大。', 40, 770, 60, C.paper, 700, 'center', 252);", "电脑请把窗口拉大。', 40, 770, 60, C.paper, 700, 'center', 200);"),
+    ('the note box shorter than its glyphs', "    this.text('游戏不会因此暂停。', 40, 1050, 56, C.mint, 700, 'center', 84);", "    this.text('游戏不会因此暂停。', 40, 1050, 56, C.mint, 700, 'center', 60);"),
+    ('the title box shorter than its glyphs', "    this.text('画面太小', 40, 430, 132, C.paper, 700, 'center', 190, true);", "    this.text('画面太小', 40, 430, 132, C.paper, 700, 'center', 150, true);"),
+    ('the notice reports the game as paused', "'游戏不会因此暂停。'", "'游戏已暂停。'"),
+    ('the notice leaves itself out of the read-only snapshot', "      window: { small: this.windowSmall, dismissed: this.windowDismissed },\n", ''),
+    ('the notice says nothing about why', "'字会小到看不清。'", "'请稍候。'"),
+]
+tests = ['test/rules.test.mjs', 'test/storage.test.mjs', 'test/archives.test.mjs', 'test/archive-storage.test.mjs', 'test/battle.test.mjs',
+         'test/network-client.test.mjs', 'test/server.test.mjs', 'test/pages.test.mjs']
+
+
+def pairs(old, new):
+    # One replacement (old text, new text), or a list of such pairs applied in order.
+    return old if isinstance(old, list) else [(old, new)]
+
+
+# Every anchor must be found exactly once in the file it names, or the check proves nothing.
+for entry in mutations:
+    name, old, new, *rest = entry  # an entry may name another file to change
+    text = (stage / (rest[0] if rest else 'assets/ShanheGame.ts')).read_text(encoding='utf-8')
+    for before, _ in pairs(old, new):
+        assert text.count(before) == 1, ('anchor', name, text.count(before), before[:80])
+
+
+def run(index):
+    name, old, new, *rest = mutations[index]
+    mutant = mutants / f'm{index:02d}/game'
+    if mutant.exists(): shutil.rmtree(mutant.parent)
+    shutil.copytree(stage, mutant)
+    target = mutant / (rest[0] if rest else 'assets/ShanheGame.ts')
+    text = target.read_text(encoding='utf-8')
+    for before, after in pairs(old, new):
+        assert text.count(before) == 1, (name, text.count(before))
+        text = text.replace(before, after)
+    target.write_text(text, encoding='utf-8')
+    run = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=128m',
+        '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--mount', f'type=bind,src={mutant},dst=/game,readonly', '-w', '/game',
+        'node:22.19.0-bookworm-slim', 'node', '--test', *tests], capture_output=True, text=True)
+    out = run.stdout + run.stderr
+    failed = [line[7:] for line in out.splitlines() if line.startswith('not ok')]
+    reason = next((line.strip()[:150] for line in out.splitlines() if 'error: ' in line), '')
+    return index, name, run.returncode != 0, failed, reason
+
+
+with ThreadPoolExecutor(2) as pool:
+    results = sorted(pool.map(run, range(len(mutations))))
+for index, name, killed, failed, reason in results:
+    print(('KILLED   ' if killed else 'SURVIVED ') + name + ' | ' + '; '.join(failed[:3]) + (' | ' + reason if reason else ''), flush=True)
+survivors = [name for _, name, killed, _, _ in results if not killed]
+print('survivors:', survivors)
+sys.exit(1 if survivors else 0)

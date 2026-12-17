@@ -1,0 +1,73 @@
+--- /tmp/shanhe-place-041/stage/game/assets/ShanheGame.ts	2026-12-04 23:11:50.559563616 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/assets/ShanheGame.ts	2026-12-05 01:02:48.601256139 +0800
+@@ -16,7 +16,7 @@
+ import type { Archive, Loadout } from './Archives';
+ import { NetworkClient, NETWORK_TOKEN_KEY, loadoutLockReason } from './NetworkClient';
+ import type { PlayerView, ServerCommand } from './NetworkClient';
+-import { BATTLE_NODES, BATTLE_RULES } from './Battle';
++import { BATTLE_NODES, BATTLE_RULES, squadLabel } from './Battle';
+ import type { BattleCommand } from './Battle';
+ import { homeStatus, ownSquadStatus, battleRecruitReason } from './BattleStatus';
+ import { sheetTooSmall } from './SheetFit';
+@@ -195,9 +195,22 @@
+     };
+     return translated[message] || message;
+   }
+-  private battleReason(reason: string) {
+-    const reasons: Record<string, string> = { surrender: '一方主动撤军', leave: '一方离开战场', disconnect: '一方断线超过累计宽限', 'both-disconnected': '双方断线，对局中止', 'server restart': '服务器重启，对局已中断', home: '大本营被攻破', score: '据点积分达成胜利', elimination: '敌军失去继续作战能力', timeout: '达到最长对局时间', 'home-draw': '双方大本营同时失守', 'score-draw': '双方同时达到目标', 'elimination-draw': '双方均无法继续作战' };
+-    return reasons[reason] || reason;
++  private battleReason(reason: string, winner: string | null = '', side = '') {
++    // Why the battle ended, said from the side that reads it: one surrender is "the other side
++    // gave up" to the winner and "you gave up" to the loser. A draw, or a room that has no
++    // result to show, has one line of its own.
++    const outcome: Record<string, [string, string]> = {
++      surrender: ['对方认输撤军', '你已认输撤军'], leave: ['对方离开了战场', '你离开了战场'], disconnect: ['对方断线超过了宽限时间', '你断线超过了宽限时间'],
++      home: ['攻破敌方大本营', '大本营被攻破'], score: ['据点积分达标', '对方据点积分达标'],
++      elimination: ['敌军失去继续作战能力', '我军失去继续作战能力'], timeout: ['时间到，积分领先', '时间到，积分落后'],
++    };
++    const alike: Record<string, string> = {
++      home: '双方大本营同时失守', score: '双方同时达标', elimination: '双方均无法继续作战', timeout: '时间到，积分相同',
++      surrender: '一方认输撤军', leave: '一方离开了战场', disconnect: '一方断线超过了宽限时间',
++      'both-disconnected': '双方断线，对局中止', 'server restart': '服务器重启，对局已中断',
++    };
++    if (winner && side && winner !== 'draw') return outcome[reason]?.[winner === side ? 0 : 1] || reason;
++    return alike[reason] || reason;
+   }
+   private campaignId() {
+     // Local identity only, never an authentication token or proof of completion.
+@@ -825,7 +838,7 @@
+       if (room.result) {
+         this.rect(24, 414, 732, 300, C.paper, 18);
+         this.text(room.result.winner === 'draw' ? '此战平局' : room.result.winner === room.side ? '此战告捷' : '整军再来', 48, 450, 36, C.ink, 684, 'center', 60, true);
+-        this.text(`${this.battleReason(room.result.reason)}\n已恢复服务器保存的终局结果。\n原统一档案与物资没有被消耗。`, 48, 540, 24, C.muted, 684, 'center', 140);
++        this.text(`${this.battleReason(room.result.reason, room.result.winner, room.side)}\n已恢复服务器保存的终局结果。\n原统一档案与物资没有被消耗。`, 48, 540, 24, C.muted, 684, 'center', 140);
+       } else {
+         this.text(`对局已中断：${this.battleReason(room.reason || '服务器会话结束')}\n没有可恢复的终局记录，不自动授予胜利。`, 48, 470, 29, C.ink, 684, 'left', 200);
+       }
+@@ -835,7 +848,7 @@
+     if (battle.status === 'ended') {
+       this.rect(24, 1044, 732, 310, C.paper, 16);
+       this.text(battle.winner === 'draw' ? '此战平局' : battle.winner === room.side ? '此战告捷' : '整军再来', 48, 1058, 36, C.ink, 684, 'center', 52, true);
+-      this.text(`${this.battleReason(battle.reason)}\n原统一档案与物资没有被消耗。`, 48, 1116, 24, C.muted, 684, 'center', 72);
++      this.text(`${this.battleReason(battle.reason, battle.winner, room.side)}\n原统一档案与物资没有被消耗。`, 48, 1116, 24, C.muted, 684, 'center', 72);
+       this.button('room-leave', '返回大厅 · 再次约战', 48, 1196, 684, 120, () => void this.sendServer({ type: 'leave-room' }), 'primary', true, 32); return;
+     }
+     const squads = battle.squads.filter(s => s.side === room.side);
+@@ -845,7 +858,7 @@
+     squads.forEach((s, i) => {
+       const heading = s.moving ? s.moving.to : s.nodeId;
+       const where = (s.moving ? '往' : '在') + (BATTLE_NODES.find(n => n.id === heading)?.name || '未知地点');
+-      this.button(`squad:${s.id}`, `${s.id.toUpperCase()} · ${Object.values(s.units).reduce((a, b) => a + b, 0)}兵\n${where}`, 24 + i * 246, 1040, 234, 120, () => { this.selectedSquad = s.id; this.render(); }, s.id === this.selectedSquad ? 'primary' : 'secondary', true, 32);
++      this.button(`squad:${s.id}`, `${squadLabel(s.id)} · ${Object.values(s.units).reduce((a, b) => a + b, 0)}兵\n${where}`, 24 + i * 246, 1040, 234, 120, () => { this.selectedSquad = s.id; this.render(); }, s.id === this.selectedSquad ? 'primary' : 'secondary', true, 32);
+     });
+     const squad = squads.find(s => s.id === this.selectedSquad);
+     const node = BATTLE_NODES.find(n => n.id === this.battleNode)!;
+@@ -872,7 +885,7 @@
+     const squads = battle.squads.filter(s => s.side === room.side);
+     const squad = squads.find(s => s.id === this.selectedSquad);
+     const node = BATTLE_NODES.find(n => n.id === this.battleNode)!;
+-    this.text(`部队：${squad ? squad.id.toUpperCase() : '暂无'} · 目标：${node.name}`, 80, y + 180, 32, C.ink, 620, 'left', 52, true);
++    this.text(`部队：${squad ? squadLabel(squad.id) : '暂无'} · 目标：${node.name}`, 80, y + 180, 32, C.ink, 620, 'left', 52, true);
+     const selectedStatus = ownSquadStatus(battle, this.selectedSquad);
+     if (selectedStatus) {
+       this.text(selectedStatus.composition, 80, y + 232, 32, C.ink, 620, 'left', 90);

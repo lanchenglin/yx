@@ -1,0 +1,72 @@
+--- /tmp/shanhe-identity-043/stage/game/test/pages.test.mjs	2026-12-05 03:04:12.428027428 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/pages.test.mjs	2026-12-05 04:21:32.196983902 +0800
+@@ -3,6 +3,7 @@
+ import { readdirSync, readFileSync } from 'node:fs';
+ import * as rules from '../assets/Rules.ts';
+ import { BATTLE_NODES } from '../assets/Battle.ts';
++import { foeAwayNotice } from '../assets/BattleStatus.ts';
+ import { SHEET, SHORTEST_SHEET, sheetScale, sheetTooSmall } from '../assets/SheetFit.ts';
+ import {
+   SCALE, FEEDBACK_TOP, ARCHIVE_FEEDBACK_TOP, FOOTER_TOP, WIDTH, HEIGHT, overlaps, inside, overlapSize, clone,
+@@ -244,7 +245,60 @@
+   assert.equal(shown('a', 'a', 'unknown code')[1], 'unknown code');
+   // A room that has no result to show says why it was interrupted.
+   const interrupted = online(snapshots.won, { tab: 'network', room: { code: 'QINGHE', side: 'a', phase: 'ended', players: room('a').players, battle: null, reason: 'server restart' } });
+-  assert.equal(interrupted.texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 470).value, '对局已中断：服务器重启，对局已中断\n没有可恢复的终局记录，不自动授予胜利。');
++  // The server's own reason for a room it lost already says that the match was interrupted: not twice.
++  assert.equal(interrupted.texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 470).value, '服务器重启，对局已中断\n没有可恢复的终局记录，不自动授予胜利。');
++  for (const [reason, first] of [['interrupted', '对局已中断：interrupted'], ['', '对局已中断：服务器会话结束']]) {
++    const lost = { code: 'QINGHE', side: 'a', phase: 'ended', players: room('a').players, battle: null, ...(reason ? { reason } : {}) };
++    const panel = online(snapshots.won, { tab: 'network', room: lost });
++    assert.equal(panel.texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 470).value, `${first}\n没有可恢复的终局记录，不自动授予胜利。`, `${reason}: said once`);
++  }
++});
++
++test('the page says while the other side is away: the room row, the line under the map and the orders panel', () => {
++  const { match, finished } = onlineScreens();
++  const notice = '对手连接中断：宽限内不回来，本战判你获胜。';
++  // The sentence itself comes from the players the server reports to the side that reads.
++  const heard = [{ side: 'a', ready: true, connected: true }, { side: 'b', ready: true, connected: true }];
++  const away = [{ side: 'a', ready: true, connected: true }, { side: 'b', ready: true, connected: false }];
++  assert.equal(foeAwayNotice(heard, 'a'), '');
++  assert.equal(foeAwayNotice(heard, 'b'), '');
++  assert.equal(foeAwayNotice(away, 'a'), notice, 'the other side is away');
++  assert.equal(foeAwayNotice([{ side: 'a', ready: true, connected: false }, heard[1]], 'b'), notice, 'whoever of the two reads it');
++  assert.equal(foeAwayNotice([heard[0]], 'a'), '', 'no other side in the room');
++  assert.equal(foeAwayNotice([], 'a'), '', 'nobody in the room');
++  const players = (side, otherAway, ready = true) => [{ side, ready, connected: true }, { side: side === 'a' ? 'b' : 'a', ready: true, connected: !otherAway }];
++  const waiting = (side, otherAway, ready = true) => online(snapshots.won, { tab: 'network', room: { code: 'QINGHE', side, phase: 'waiting', players: players(side, otherAway, ready), battle: null } });
++  const rows = view => [715, 795].map(y => view.texts.find(box => box.layer === 'Page' && box.x === 66 && box.y === y).value);
++  assert.deepEqual(rows(waiting('a', false, false)), ['你 · 等待准备', '对手 · 已准备']);
++  assert.deepEqual(rows(waiting('a', false)), ['你 · 已准备', '对手 · 已准备']);
++  assert.deepEqual(rows(waiting('a', true, false)), ['你 · 等待准备', '对手 · 连接中断'], 'the other side is said to be away, whatever it had prepared');
++  assert.deepEqual(rows(waiting('b', true)), ['对手 · 连接中断', '你 · 已准备'], 'the same, read from the other side');
++  // A side that has not joined is not a side that went away.
++  const alone = online(snapshots.won, { tab: 'network', room: { code: 'QINGHE', side: 'a', phase: 'waiting', players: [{ side: 'a', ready: false, connected: true }], battle: null } });
++  assert.deepEqual(rows(alone), ['你 · 等待准备', '对手 · 尚未加入']);
++
++  const field = (setup = {}) => online(snapshots.won, { tab: 'network', room: match({ players: players('a', false) }), selectedSquad: 'a1', battleNode: 'center', ...setup });
++  const mapLine = view => view.texts.find(box => box.layer === 'Page' && box.x === 32 && box.y === 1374).value;
++  const panelLine = view => view.texts.find(box => box.layer === 'Overlay' && box.x === 80 && box.size === 28 && box.w === 620 && box.h === 120).value;
++  const latest = match('a').battle.events.at(-1);
++  assert.ok(latest && latest !== notice);
++  assert.equal(mapLine(field()), latest, 'the line under the map is the latest event while the other side is here');
++  assert.equal(mapLine(field({ room: match({ players: players('a', true) }) })), notice, 'the line under the map says the other side is away');
++  assert.equal(mapLine(field({ room: match({ side: 'b', players: players('b', true) }) })), notice, 'the same, read from the other side');
++  assert.equal(mapLine(field({ room: match({ players: [heard[0]] }) })), latest, 'no other side in the room: the latest event');
++  assert.equal(panelLine(field({ modal: 'battle-orders' })), latest);
++  assert.equal(panelLine(field({ room: match({ players: players('a', true) }), modal: 'battle-orders' })), notice, 'the orders panel says it on its own line');
++  const toasted = field({ room: match({ players: players('a', true) }), modal: 'battle-orders', toast: MESSAGES.toast });
++  assert.equal(panelLine(toasted), MESSAGES.toast, 'a notice of our own is read first on the panel');
++  assert.equal(mapLine(field({ room: match({ players: players('a', true) }), toast: MESSAGES.toast })), notice, 'the line under the map does not wait for a notice');
++  // Our own network reminder takes the place of the line under the map, as it took the event line's.
++  const reminded = field({ room: match({ players: players('a', true) }), netError: MESSAGES.netError });
++  assert.equal(reminded.texts.some(box => box.value === notice), false, 'nothing is said under the network band');
++  assert.equal(panelLine(field({ room: match({ players: players('a', true) }), modal: 'battle-orders', netError: MESSAGES.netError })), notice, 'the orders panel keeps its line beside its own reminder');
++  // A finished match shows its result instead, whoever is away.
++  const ended = field({ room: match({ phase: 'ended', battle: finished, players: players('a', true) }) });
++  assert.equal(ended.texts.some(box => box.value === notice), false, 'a finished match shows no such line');
++  assert.equal(ended.texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 1116).value, '对方认输撤军\n原统一档案与物资没有被消耗。');
+ });
+ 
+ test('online screens give every control 44 CSS pixels at 360x640 without overlap', () => {

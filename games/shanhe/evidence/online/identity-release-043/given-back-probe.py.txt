@@ -1,0 +1,89 @@
+"""The race of two tabs, held still, on a real build and a disposable authority.
+
+This is the scenario the online driver plays at the start of a whole run (its `given_back`), run
+on its own so that it can be seen before and after the change. The page script that makes the
+second tab read late is taken from the driver's own text, not written again here. What is added
+here only: the second tab remembers the token of the identity it created (inside the page, never
+written anywhere) and asks the server once whether that identity still opens.
+
+Usage: given-back-probe.py <online driver file> <port of a disposable authority> <out.json>
+"""
+import importlib.util
+import json
+import sys
+import textwrap
+from pathlib import Path
+from urllib.parse import urlsplit
+from playwright.sync_api import sync_playwright
+
+driver_path, port, out = Path(sys.argv[1]), int(sys.argv[2]), Path(sys.argv[3])
+spec = importlib.util.spec_from_file_location('online_smoke', driver_path)
+driver = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(driver)
+origin = f'http://127.0.0.1:{port}'
+source = driver_path.read_text(encoding='utf-8')
+start, end = source.index('            FULL='), source.index('            for full in (False,True):')
+namespace = {}
+exec(textwrap.dedent(source[start:end]), namespace)
+opens_late = namespace['opens_late']
+
+# Only for this probe: the identity the second tab created is asked about afterwards by status.
+REMEMBER = """(() => {
+    const send = window.fetch;
+    window.fetch = async (input, options) => {
+        const response = await send(input, options);
+        const path = new URL(typeof input === 'string' ? input : input.url, location.origin).pathname;
+        if (options && options.method === 'POST' && path === '/api/session') response.clone().json().then(data => { window.__probeToken = data && data.token || null; }, () => {});
+        return response;
+    };
+})();"""
+online = lambda page: page.wait_for_function(f'() => {{const s=({driver.PROBE})(); return s && s.online && !s.netBusy;}}', timeout=60000)
+report = {'port': port, 'driver': driver_path.name, 'scenarios': [], 'errors': [], 'offOrigin': []}
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True,
+        args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    def guard(route):
+        url = urlsplit(route.request.url)
+        if (url.scheme == 'http' and url.netloc == urlsplit(origin).netloc) or url.scheme in ('data', 'blob'): route.continue_()
+        else: report['offOrigin'].append(route.request.url); route.abort()
+    for full in [(name == 'full') for name in (sys.argv[4].split(',') if len(sys.argv) > 4 else ['plain', 'full'])]:
+        context = browser.new_context(viewport={'width': 360, 'height': 640}, is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+        context.add_init_script('(' + driver.INPUT_LOG + ')()')
+        context.route('**/*', guard)
+        # The second tab is opened only after the first is online: a tab left blank while another tab
+        # of the same context loads keeps that page from arriving (the probe of run 224 found this).
+        first = context.new_page()
+        second = None
+        first.on('pageerror', lambda error: report['errors'].append(str(error)))
+        entry = {'placesFull': full}
+        report['scenarios'].append(entry)
+        try:
+            first.goto(origin + '/?mode=online'); online(first)
+            second = context.new_page()
+            second.on('pageerror', lambda error: report['errors'].append(str(error)))
+            opens_late(second, full)
+            second.add_init_script(REMEMBER)
+            second.goto(origin + '/?mode=online'); online(second)
+            entry.update(second.evaluate('() => window.__givenBack'))
+            entry['samePlayer'] = first.evaluate(driver.PROBE)['server']['playerId'] == second.evaluate(driver.PROBE)['server']['playerId']
+            entry['netError'] = second.evaluate(driver.PROBE)['netError']
+            # The token never leaves the page; only the status does.
+            entry['createdIdentityOpens'] = second.evaluate("async () => window.__probeToken ? (await fetch('/api/state', {headers: {Authorization: 'Bearer ' + window.__probeToken}})).status : null")
+        except Exception as error:
+            entry['failure'] = str(error)[:300]
+            # What each tab showed when the scenario did not finish: flags and the error text only.
+            for label, page in (('firstTab', first), ('secondTab', second)):
+                if page is None: continue
+                try:
+                    state = page.evaluate(driver.PROBE)
+                    entry[label] = {key: state.get(key) for key in ('online', 'netBusy', 'netError', 'tab')} if state else None
+                except Exception as problem: entry[label] = 'unreadable: ' + str(problem)[:120]
+                try: page.screenshot(path=str(out.with_name(out.stem + f'-{label}-failure.png')))
+                except Exception: pass
+        name = out.with_name(out.stem + ('-places-full' if full else '') + ('-failure' if 'failure' in entry else '') + '.png')
+        try: second.screenshot(path=str(name))
+        except Exception: pass
+        context.close()
+    browser.close()
+out.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding='utf-8')
+print(json.dumps(report, ensure_ascii=False))

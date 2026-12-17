@@ -1,0 +1,52 @@
+"""039, the web page of the game: a node test that pins the custom page to the engine's own page.
+
+The page itself (web-template/web-mobile/index.html) and its icon are written by make-template.py
+and committed as they are; this adds the test that keeps them honest. Applies an exact,
+single-match replacement to a staged copy of the game given on the command line.
+"""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1]) if len(sys.argv) > 1 else Path('/tmp/shanhe-shell-039/stage/game')
+path = game / 'test/pages.test.mjs'
+text = path.read_text(encoding='utf-8')
+anchor = "test('no module spreads or walks a Set or a Map with for…of', () => {"
+assert text.count(anchor) == 1
+test = r"""test('the web page names the game, carries its icon, and changes nothing else of the engine page', () => {
+  // The builder copies build-templates/web-mobile over the build output as it is, so the page
+  // the players open is this file. It is the engine's own page for this project (the fixture is
+  // what Creator 3.8.8 wrote for it) with a title, a description, a theme colour and an icon in
+  // the head. The rest is pinned to the engine page, so a custom page can never drop a script;
+  // the page states no language on purpose (it changes which font draws the Chinese text).
+  const read = name => readFileSync(new URL(name, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const page = read('../web-template/web-mobile/index.html'), engine = read('fixtures/engine-web-page-3.8.8.html');
+  const head = [
+    '  <title>山河起业</title>',
+    '  <meta name="description" content="山河起业：从一座村庄起家，经营四十二城直到统一，再带上统一档案与另一位玩家在公共战场上一决高下。">',
+    '  <meta name="theme-color" content="#333333">', // the background the engine's stylesheet gives the page
+    '  <link rel="icon" type="image/svg+xml" href="favicon.svg"/>',
+  ].join('\n');
+  assert.deepEqual(engine.match(/<title>.*<\/title>/g), ['<title>Cocos Creator | shanhe</title>'], 'the fixture is the engine page of this project');
+  assert.deepEqual(engine.match(/<script[^>]*src="[^"]*"/g), ['<script src="src/polyfills.bundle.js"', '<script src="src/system.bundle.js"', '<script src="src/import-map.json"'], 'the engine page boots through three files and one inline import');
+  assert.equal(page, engine.replace('  <title>Cocos Creator | shanhe</title>', head), 'the page is the engine page with its title line replaced');
+  // The icon is the red seal of the game's header with the strokes of 山: the seal's red, the
+  // paper's white, and four bars — a base and three uprights, the middle one taller.
+  const icon = read('../web-template/web-mobile/favicon.svg');
+  const script = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
+  const palette = Object.fromEntries([...script.match(/const C = \{([^}]*)\}/)[1].matchAll(/(\w+): '(#[0-9a-f]{6})'/g)].map(match => [match[1], match[2]]));
+  assert.ok(icon.includes(`<rect width="64" height="64" rx="11" fill="${palette.red}"/>`), 'the seal is drawn in the red of the header');
+  assert.ok(icon.includes(`<g fill="${palette.paper}">`), 'the strokes are drawn in the paper of the header');
+  const bars = [...icon.matchAll(/<rect x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)" rx="1"\/>/g)].map(match => match.slice(1).map(Number));
+  assert.deepEqual(bars, [[14, 44, 36, 6], [16, 26, 6, 24], [29, 14, 6, 36], [42, 26, 6, 24]], 'a base and three uprights, the middle one taller');
+  assert.equal((icon.match(/#[0-9a-f]{6}/gi) || []).length, 2, 'the icon uses those two colours and no other');
+});
+
+"""
+path.write_text(text.replace(anchor, test + anchor), encoding='utf-8')
+
+check = game / 'test/driver-check.py'
+text = check.read_text(encoding='utf-8')
+line = "DEFAULTS = ('browser-smoke.py', 'online-smoke.py', 'window-smoke.py')\n"
+assert text.count(line) == 1
+check.write_text(text.replace(line, "DEFAULTS = ('browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'shell-smoke.py')\n"), encoding='utf-8')
+print('039 test added to', path)

@@ -1,0 +1,18 @@
+--- /tmp/shanhe-identity-043/stage/game/test/screen-scenarios.mjs	2026-12-05 03:04:12.428128923 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/screen-scenarios.mjs	2026-12-05 04:21:32.197291115 +0800
+@@ -125,9 +125,14 @@
+ export function* textScreens() {
+   for (const [name, state, setup] of campaignPages()) yield [name, screen(state, setup), false];
+   for (const [name, view] of campaignDialogViews()) yield [name, view, true];
+-  const { pages, dialogs } = onlineScreens();
++  const { pages, dialogs, room } = onlineScreens();
+   for (const [name, view] of pages) yield [name, view, false];
+   for (const [name, view] of dialogs) yield [name, view, true];
++  // The other side away: the room row, the line under the map and the line of the orders panel.
++  const away = [{ side: 'a', ready: true, connected: true }, { side: 'b', ready: true, connected: false }];
++  yield ['network waiting room, other side away', online(snapshots.won, { tab: 'network', room: { code: 'QINGHE', side: 'a', phase: 'waiting', players: away, battle: null } }), false];
++  yield ['network match, other side away', online(snapshots.won, { tab: 'network', room: { ...room('a'), players: away }, selectedSquad: 'a1', battleNode: 'center' }), false];
++  yield ['network orders panel, other side away', online(snapshots.won, { tab: 'network', room: { ...room('a'), players: away }, selectedSquad: 'a1', battleNode: 'center', modal: 'battle-orders' }), true];
+   for (const [label, setup, kinds] of [['home', { tab: 'home' }, ['toast', 'saveError']], ['army', { tab: 'army' }, ['toast']], ['home', 'online', ['netError']],
+     ['network lobby', 'online-network', ['netError']], ['archive summary', { tab: 'archives', ...archived() }, ['toast']],
+     ['archive editor', { tab: 'archives', archiveView: 'loadout', ...archived() }, ['toast']]]) {

@@ -1,0 +1,50 @@
+--- /tmp/shanhe-identity-043/stage/game/assets/ShanheGame.ts	2026-12-05 03:04:12.426492208 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/assets/ShanheGame.ts	2026-12-05 04:21:32.195024481 +0800
+@@ -18,7 +18,7 @@
+ import type { PlayerView, ServerCommand } from './NetworkClient';
+ import { BATTLE_NODES, BATTLE_RULES, squadLabel } from './Battle';
+ import type { BattleCommand } from './Battle';
+-import { homeStatus, ownSquadStatus, battleRecruitReason } from './BattleStatus';
++import { homeStatus, ownSquadStatus, battleRecruitReason, foeAwayNotice } from './BattleStatus';
+ import { sheetTooSmall } from './SheetFit';
+ 
+ const { ccclass } = _decorator;
+@@ -825,7 +825,8 @@
+       this.text('将房间码告诉另一位玩家', 48, 615, 23, C.muted, 684, 'center', 45);
+       for (let i = 0; i < 2; i++) {
+         const side = i === 0 ? 'a' : 'b', player = room.players.find(p => p.side === side);
+-        this.text(`${side === room.side ? '你' : '对手'} · ${player ? player.ready ? '已准备' : '等待准备' : '尚未加入'}`, 66, 715 + i * 80, 30, C.ink, 648, 'left', 60, true);
++        // A side the server has not heard from lately is said to be away, whatever it had prepared.
++        this.text(`${side === room.side ? '你' : '对手'} · ${player ? !player.connected ? '连接中断' : player.ready ? '已准备' : '等待准备' : '尚未加入'}`, 66, 715 + i * 80, 30, C.ink, 648, 'left', 60, true);
+       }
+       const ready = !!room.players.find(p => p.side === room.side)?.ready;
+       this.button('room-ready', ready ? '取消准备' : '确认编队 · 准备', 24, 948, 732, 120, () => void this.sendServer({ type: 'ready', ready: !ready }), 'primary', true, 32);
+@@ -840,7 +841,8 @@
+         this.text(room.result.winner === 'draw' ? '此战平局' : room.result.winner === room.side ? '此战告捷' : '整军再来', 48, 450, 36, C.ink, 684, 'center', 60, true);
+         this.text(`${this.battleReason(room.result.reason, room.result.winner, room.side)}\n已恢复服务器保存的终局结果。\n原统一档案与物资没有被消耗。`, 48, 540, 24, C.muted, 684, 'center', 140);
+       } else {
+-        this.text(`对局已中断：${this.battleReason(room.reason || '服务器会话结束')}\n没有可恢复的终局记录，不自动授予胜利。`, 48, 470, 29, C.ink, 684, 'left', 200);
++        // The reason the server gives for a room it lost already says that the match was interrupted.
++        this.text(`${room.reason === 'server restart' ? '' : '对局已中断：'}${this.battleReason(room.reason || '服务器会话结束')}\n没有可恢复的终局记录，不自动授予胜利。`, 48, 470, 29, C.ink, 684, 'left', 200);
+       }
+       this.button('room-leave', '返回房间大厅', 24, 780, 732, 120, () => void this.sendServer({ type: 'leave-room' }), 'primary', true, 32); return;
+     }
+@@ -873,7 +875,8 @@
+       : node.id === squad.nodeId ? '部队已在此地' : BATTLE_NODES.find(n => n.id === squad.nodeId)!.neighbors.includes(node.id) ? '' : '请选择相邻地点';
+     this.button('battle-move', moveReason || (squad?.moving ? '撤回出发点' : '向目标行军'), 24, orders, 356, 120, () => { if (squad) void this.battleOrder({ type: 'move', squadId: squad.id, to: node.id }); }, 'primary', !moveReason, 32);
+     this.button('battle-orders', '编队 / 补兵', 400, orders, 356, 120, () => { this.modal = 'battle-orders'; this.render(); }, 'secondary', true, 32);
+-    if (!trouble) this.text(battle.events.slice(-1).join(''), 32, 1374, 24, C.muted, 716, 'left', 48);
++    // While the other side is away, the line under the map says so instead of the latest event.
++    if (!trouble) this.text(foeAwayNotice(room.players, room.side) || battle.events.slice(-1).join(''), 32, 1374, 24, C.muted, 716, 'left', 48);
+   }
+   private battleOrders() {
+     const room = this.serverView?.room, battle = room?.battle;
+@@ -910,7 +913,7 @@
+     this.button('battle-recruit', recruitReason || `补充${count}${unit.name}`, 80, y + 816, 620, 120, () => void this.battleOrder({ type: 'recruit', unit: unit.id, count, nodeId: node.id }), 'primary', !recruitReason, 32);
+     const recruitCost = RESOURCE_KEYS.filter(key => unit.cost[key]).map(key => `${RESOURCE_NAMES[key][0]}${unit.cost[key]! * count}`).join('  ');
+     this.text(`补充${count}${unit.name}：${recruitCost}`, 80, y + 748, 30, C.ink, 620, 'left', 60);
+-    this.text(this.toast || battle.events.slice(-1).join(''), 80, y + ORDER_FEEDBACK_Y, 28, C.muted, 620, 'left', 120);
++    this.text(this.toast || foeAwayNotice(room.players, room.side) || battle.events.slice(-1).join(''), 80, y + ORDER_FEEDBACK_Y, 28, C.muted, 620, 'left', 120);
+     this.button('battle-surrender', '撤出此战（判负，保留原档）', 80, y + 1092, 620, 120, () => { this.modal = 'surrender'; this.render(); }, 'secondary', true, 30);
+     this.button('close-battle-orders', '返回地图', 80, y + 1240, 620, 120, () => { this.modal = ''; this.render(); }, 'primary', true, 32);
+   }

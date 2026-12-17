@@ -1,0 +1,163 @@
+"""040 — the strength line under a place on the shared battlefield: one figure a side, every
+squad standing there added up, in a box wide enough for the widest line the rules allow.
+
+Usage: patch.py <game directory>
+Exact, single-match replacements; an anchor that is missing or ambiguous stops the script.
+"""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1])
+
+
+def edit(name, pairs):
+    path = game / name
+    text = path.read_bytes().decode('utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (name, text.count(old), old[:70])
+        text = text.replace(old, new)
+    path.write_bytes(text.encode('utf-8'))
+
+
+edit('assets/ShanheGame.ts', [(
+    """      const present = battle.squads.filter(s => s.nodeId === n.id);
+      if (present.length) this.text(present.map(s => `${s.side === room.side ? '我' : '敌'}${Object.values(s.units).reduce((a, b) => a + b, 0)}`).join('/'), x - 60, y + 64, 22, C.ink, 120, 'center', 30, true);
+""",
+    """      // One figure a side, every squad standing here added up. The line is "我400/敌400"
+      // at its widest (three squads a side, 400 soldiers an army) and keeps its size in a
+      // 132 box; squads listed one by one ("我115/我115/敌200/敌50") were shrunk to about half.
+      const strength = (side: string) => battle.squads.filter(s => s.nodeId === n.id && s.side === side).reduce((sum, s) => sum + Object.values(s.units).reduce((a, b) => a + b, 0), 0);
+      const mine = strength(room.side), foe = strength(room.side === 'a' ? 'b' : 'a');
+      const line = [mine ? `我${mine}` : '', foe ? `敌${foe}` : ''].filter(Boolean).join('/');
+      if (line) this.text(line, x - 66, y + 64, 22, C.ink, 132, 'center', 30, true);
+""")])
+
+edit('test/screen-harness.mjs', [(
+    """export function finishedFixture() {
+""",
+    """// Nearly the fullest a place can be under the rules: side a's whole army of 400 in three
+// squads, side b's 350 in one. The splits are real orders; only where the squads then stand
+// is set by hand. "centre" stacks both sides on one place, "apart" puts all of side a on its
+// camp and all of side b on the centre (an enemy in sight with none of ours there), "home"
+// leaves both at home, out of each other's sight.
+export function crowdedFixture(standing = 'centre') {
+  const expedition = militia => ({
+    army: Object.assign(Object.fromEntries(rules.UNITS.map(unit => [unit.id, 0])), { militia }),
+    resources: { food: 3000, wood: 3000, stone: 100, iron: 3000, gold: 3000 },
+    buildings: Object.fromEntries(rules.BUILDINGS.map(building => [building.id, 4])), policies: {} });
+  const state = createBattle(expedition(400), expedition(350));
+  for (let count = 0; count < 2; count++) assert.equal(submitOrder(state, 'a', { type: 'split', squadId: 'a1', unit: 'militia', count: 100 }).ok, true);
+  const [ours, theirs] = { centre: ['center', 'center'], apart: ['camp-a', 'center'], home: ['home-a', 'home-b'] }[standing];
+  for (const squad of state.squads) squad.nodeId = squad.side === 'a' ? ours : theirs;
+  const players = [{ side: 'a', ready: true, connected: true }, { side: 'b', ready: true, connected: true }];
+  const room = side => ({ code: 'QINGHE', side, phase: 'playing', players, battle: getBattleView(state, side) });
+  const strength = squad => Object.values(squad.units).reduce((sum, count) => sum + count, 0);
+  const seen = side => room(side).battle.squads.map(squad => `${squad.id}:${strength(squad)}@${squad.nodeId}`).sort();
+  const expected = ['a1:200@' + ours, 'a2:100@' + ours, 'a3:100@' + ours].concat(standing === 'home' ? [] : ['b1:350@' + theirs]);
+  assert.deepEqual(seen('a'), expected, 'side a sees what stands there');
+  assert.deepEqual(seen('b'), standing === 'home' ? ['b1:350@home-b'] : expected, 'side b sees what stands there');
+  return room;
+}
+export function finishedFixture() {
+""")])
+
+edit('test/screen-scenarios.mjs', [
+    ("import { snapshots, sealed, readyLoadout, matchFixture, finishedFixture, lostBattle, screen, online, clone } from './screen-harness.mjs';",
+     "import { snapshots, sealed, readyLoadout, matchFixture, crowdedFixture, finishedFixture, lostBattle, screen, online, clone } from './screen-harness.mjs';"),
+    ("  const room = matchFixture(), finished = finishedFixture();\n",
+     "  const room = matchFixture(), finished = finishedFixture(), crowded = crowdedFixture;\n"),
+    ("    room, match, finished,\n", "    room, match, finished, crowded,\n"),
+    ("""      ['network match', online(snapshots.won, field), ['battle-help', 'squad:a1', 'squad:a2', 'battle-move', 'battle-orders', ...nodes, 'go-battle', 'pause'], true, true],
+""",
+     """      ['network match', online(snapshots.won, field), ['battle-help', 'squad:a1', 'squad:a2', 'battle-move', 'battle-orders', ...nodes, 'go-battle', 'pause'], true, true],
+      ['network crowded place', online(snapshots.won, { ...field, room: crowded('centre')('a') }), ['battle-help', 'squad:a1', 'squad:a2', 'squad:a3', 'battle-move', 'battle-orders', ...nodes, 'go-battle', 'pause'], true, true],
+      ['network enemy alone in sight', online(snapshots.won, { ...field, room: crowded('apart')('a') }), ['battle-help', 'squad:a1', 'squad:a2', 'squad:a3', ...nodes, 'go-battle', 'pause'], true, true],
+"""),
+])
+
+edit('test/pages.test.mjs', [(
+    """test('online screens give every control 44 CSS pixels at 360x640 without overlap', () => {
+""",
+    """test('the strength under a map place is one figure a side, however many squads stand there', () => {
+  const { crowded } = onlineScreens();
+  const strengthLines = view => view.texts.filter(box => box.layer === 'Page' && /^(我|敌)\\d+(\\/(我|敌)\\d+)?$/.test(box.value));
+  // What a line is and where it ends up: its text, the place it sits under and the size the
+  // engine keeps (a size in the source is only a ceiling).
+  const drawn = line => ({ value: line.value, under: line.x + line.w / 2, w: line.w, size: renderedSize(line.value, line.w, line.h, line.size, line.lineHeight) });
+  const page = room => online(snapshots.won, { tab: 'network', room });
+  // Both sides stack their whole armies on the centre: every squad standing there is added
+  // up and our own side comes first, whichever side is looking.
+  for (const [side, expected] of [['a', '我400/敌350'], ['b', '我350/敌400']])
+    assert.deepEqual(strengthLines(page(crowded('centre')(side))).map(drawn), [{ value: expected, under: 390, w: 132, size: 22 }],
+      `${side}: one line under the place, centred, nothing shrunk`);
+  // The widest line the rules allow keeps its size in that box; it did not fit the old 120.
+  assert.equal(renderedSize('我400/敌400', 132, 30, 22, 30), 22, 'the widest line fits 132');
+  assert.ok(renderedSize('我400/敌400', 120, 30, 22, 30) < 22, 'the widest line did not fit the old 120 box');
+  // An enemy in sight with none of ours there, and our three squads on another place.
+  for (const [side, camp, centre] of [['a', '我400', '敌350'], ['b', '敌400', '我350']]) {
+    const lines = strengthLines(page(crowded('apart')(side)));
+    assert.deepEqual(lines.map(line => [line.value, drawn(line).under]), [[camp, 247], [centre, 390]], `${side}: a side standing alone is named alone`);
+    assert.ok(lines.every(line => drawn(line).size === 22 && line.w === 132), `${side}: both lines keep their size`);
+  }
+  // Three squads at home, on the outermost columns: the enemy at home is out of sight and
+  // the line stays inside the map.
+  for (const [side, mine, under] of [['a', '我400', 105], ['b', '我350', 675]]) {
+    const [line] = strengthLines(page(crowded('home')(side)));
+    assert.equal(line.value, mine, `${side}: only our own squads are named`);
+    assert.equal(drawn(line).under, under); assert.equal(drawn(line).size, 22);
+    assert.ok(line.x >= 24 && line.x + line.w <= 756, `${side}: the line stays inside the map`);
+  }
+  // Squads listed one by one, as before, never fitted: the old line is wider than any box a
+  // column of the map can give.
+  assert.ok(lineWidth('我200/我100/我100/敌350', 22) > 132, 'the old line is wider than 132');
+  // An ordinary match reads as it always did: a squad on its own is its own figure.
+  assert.deepEqual(strengthLines(page(matchFixture()('a'))).map(line => line.value).sort(), ['我5', '我75']);
+});
+
+test('online screens give every control 44 CSS pixels at 360x640 without overlap', () => {
+""")])
+# The browser driver repeats it in a real match with real orders: three squads in one place.
+edit('test/online-smoke.py', [(
+    """        def open_orders(page):
+            before=snap(page)
+""",
+    """        def strength_line(page,node_id):
+            # The line the map draws under a place, read from the live scene: its text and the
+            # size the engine kept (a size in the source is only a ceiling).
+            page.evaluate('() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+            control=next(b for b in snap(page)['buttons'] if b['id']==f'battle-node:{node_id}')
+            lines=page.evaluate(\"\"\"() => cc.director.getScene().getComponentsInChildren(cc.Label)
+                .filter(l=>l.node.activeInHierarchy && /^(我|敌)\\\\d+(\\\\/(我|敌)\\\\d+)*$/.test(l.string))
+                .map(l=>({text:l.string,fontSize:l.fontSize,actualFontSize:l.actualFontSize,x:l.node.position.x+390,y:844-l.node.position.y}))\"\"\")
+            # The line hangs 47 design pixels below the centre of the place's hit region.
+            near=[l for l in lines if abs(l['x']-control['x'])<=4 and abs(l['y']-(control['y']+47))<=4]
+            return near[0] if len(near)==1 else {'text':None,'seen':lines}
+        def open_orders(page):
+            before=snap(page)
+"""),
+    ("""                squad_details(a,'after merge selection fallback')
+                tap(a,'close-battle-orders')
+""",
+     """                squad_details(a,'after merge selection fallback')
+                # Three squads in one place. The map names one figure a side there — every squad
+                # standing in the place added up — at full size, however many squads share it.
+                tap(a,'battle-split');tap(a,'battle-split')
+                stacked=[q for q in snap(a)['server']['room']['battle']['squads'] if q['side']=='a']
+                check('a third squad can stand in the same place',sorted(q['id'] for q in stacked)==['a1','a2','a3'] and
+                    all(q['nodeId']=='home-a' and not q['moving'] for q in stacked))
+                tap(a,'close-battle-orders')
+                line=strength_line(a,'home-a');total=sum(sum(q['units'].values()) for q in stacked)
+                check('squads stacked in one place are one figure a side at full size',
+                    line['text']==f'我{total}' and line['fontSize']==22 and line['actualFontSize']==22,(line,total))
+                shot(a,'three-squads-one-place')
+                report['stackedSquads']={'squads':{q['id']:sum(q['units'].values()) for q in stacked},'line':line}
+                for other in ('a2','a3'):
+                    tap(a,'close-battle-orders');tap(a,f'squad:{other}');open_orders(a);tap(a,'battle-merge')
+                merged=[q for q in snap(a)['server']['room']['battle']['squads'] if q['side']=='a']
+                check('the stacked squads merge back into the first squad',len(merged)==1 and merged[0]['id']=='a1' and
+                    sum(merged[0]['units'].values())==total)
+                squad_details(a,'after the stacked squads merge')
+                tap(a,'close-battle-orders')
+"""),
+])
+print('040 patched', game)

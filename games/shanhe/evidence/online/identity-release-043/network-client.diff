@@ -1,0 +1,84 @@
+--- /tmp/shanhe-words-042/stage/game/assets/NetworkClient.ts	2026-12-05 01:01:55.340073848 +0800
++++ assets/NetworkClient.ts	2026-12-05 03:06:49.092277534 +0800
+@@ -128,6 +128,17 @@
+     } catch { throw new Error('连接中断或服务器不可用；不确定的指令已保留，请重试，勿重复开新局。'); }
+     finally { clearTimeout(timer); }
+   }
++  // An identity this tab created and does not keep is given back, so that it does not hold one of
++  // the server's places. The server takes back only one that never carried a command. If the
++  // request fails there is nothing more to do here: the tab goes on with the identity it keeps.
++  private async giveBack(token: string): Promise<void> {
++    const controller = new AbortController();
++    const timer = setTimeout(() => controller.abort(), 10000);
++    try {
++      await this.request('/api/session', { method: 'DELETE', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, signal: controller.signal });
++    } catch { /* the server keeps this identity until its data is reset */ }
++    finally { clearTimeout(timer); }
++  }
+   async connect(): Promise<PlayerView> {
+     if (this.busy) throw new Error('正在连接，请稍候。');
+     this.busy = true;
+@@ -138,31 +149,41 @@
+         await this.tokens.withSessionLock(async () => {
+           this.token = this.tokens.getItem(NETWORK_TOKEN_KEY) || '';
+           if (this.token) return;
+-          const response = await this.call('/api/session', 'POST', {});
+-          const data = response.data as { token?: string; message?: unknown };
+-          if (!response.ok) {
+-            // Translate only known public failures; never render arbitrary response text.
+-            if (response.status === 503 && data?.message === 'Local session capacity reached') {
+-              throw new Error('本机联机身份容量已满，暂不能创建新身份。已有身份请保留原浏览器数据后连接；也可返回家园进行本地练习。');
++          let answer: { ok: boolean; token: string } | undefined;
++          let failure: unknown;
++          try {
++            const response = await this.call('/api/session', 'POST', {});
++            const data = response.data as { token?: string; message?: unknown };
++            answer = { ok: response.ok, token: typeof data?.token === 'string' ? data.token : '' };
++            if (!response.ok) {
++              // Translate only known public failures; never render arbitrary response text.
++              if (response.status === 503 && data?.message === 'Local session capacity reached') {
++                failure = new Error('本机联机身份容量已满，暂不能创建新身份。已有身份请保留原浏览器数据后连接；也可返回家园进行本地练习。');
++              } else if (response.status === 429) failure = new Error('创建身份请求过于频繁，请稍后重试；本地练习不受影响。');
++              else if (response.status === 503) failure = new Error('服务器暂时无法创建联机身份，请稍后重连；不要清除原浏览器数据，本地练习不受影响。');
+             }
+-            if (response.status === 429) throw new Error('创建身份请求过于频繁，请稍后重试；本地练习不受影响。');
+-            if (response.status === 503) throw new Error('服务器暂时无法创建联机身份，请稍后重连；不要清除原浏览器数据，本地练习不受影响。');
++          } catch (error) { failure = error; }
++          // Read again before judging the answer. Another tab of this browser may have stored an
++          // identity while the request was away: a tab sees what another tab writes a few
++          // milliseconds late, later than the lock it waited for, so the reading above can miss it.
++          // The identity that is stored is kept; the one this tab created is given back.
++          const stored = this.tokens.getItem(NETWORK_TOKEN_KEY) || '';
++          if (stored) {
++            if (answer?.ok && answer.token.length >= 32 && answer.token !== stored) await this.giveBack(answer.token);
++            this.token = stored;
++            return;
+           }
+-          if (!response.ok || typeof data?.token !== 'string' || data.token.length < 32) throw new Error('此地址没有可用的联机服务器，请使用联机预览地址。');
+-          // Recheck for an older client that did not use the cross-tab lock.
+-          // Refuse unsaved identities rather than orphaning a long campaign.
+-          this.token = this.tokens.getItem(NETWORK_TOKEN_KEY) || '';
+-          if (!this.token) {
+-            // Some platform storage adapters silently ignore writes. Do not use
+-            // a new bearer until an immediate read confirms the exact value.
+-            try {
+-              this.tokens.setItem(NETWORK_TOKEN_KEY, data.token);
+-              if (this.tokens.getItem(NETWORK_TOKEN_KEY) !== data.token) throw new Error('identity write not confirmed');
+-            } catch {
+-              throw new Error('联机身份无法确认保存；未进入服务器战役。请检查浏览器存储后重新连接。');
+-            }
+-            this.token = data.token;
++          if (failure) throw failure;
++          if (!answer || answer.token.length < 32) throw new Error('此地址没有可用的联机服务器，请使用联机预览地址。');
++          // Some platform storage adapters silently ignore writes. Do not use
++          // a new bearer until an immediate read confirms the exact value.
++          try {
++            this.tokens.setItem(NETWORK_TOKEN_KEY, answer.token);
++            if (this.tokens.getItem(NETWORK_TOKEN_KEY) !== answer.token) throw new Error('identity write not confirmed');
++          } catch {
++            throw new Error('联机身份无法确认保存；未进入服务器战役。请检查浏览器存储后重新连接。');
+           }
++          this.token = answer.token;
+         });
+       }
+       const response = await this.call('/api/state');

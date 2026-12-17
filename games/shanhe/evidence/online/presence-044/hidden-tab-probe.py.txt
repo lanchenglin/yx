@@ -1,0 +1,45 @@
+"""Does a tab of this browser keep running its frames once another tab of the same context is
+in front of it? Read on the real build in local practice (no server, no identity): what the
+document says of itself, and how many animation frames it gets in three seconds.
+
+Usage: hidden-tab-probe.py <origin of the build> <out.json>
+"""
+import json
+import sys
+from playwright.sync_api import sync_playwright
+
+origin, out = sys.argv[1], sys.argv[2]
+READY = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.ready === true"
+# The frames the page gets in three seconds; a page that gets none is released by the timeout.
+FRAMES = """async () => { let frames = 0; const t0 = performance.now();
+    await new Promise(done => { const tick = () => { frames++; if (performance.now() - t0 < 3000) requestAnimationFrame(tick); else done(); };
+        requestAnimationFrame(tick); setTimeout(done, 6000); });
+    return { hidden: document.hidden, visibility: document.visibilityState, focus: document.hasFocus(), framesInThreeSeconds: frames,
+        engineTicks: globalThis.cc.director.getTotalFrames() }; }"""
+report = {'origin': origin, 'steps': [], 'errors': []}
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True,
+        args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    context = browser.new_context(viewport={'width': 360, 'height': 640}, is_mobile=True, has_touch=True, locale='zh-CN')
+    page = context.new_page()
+    page.on('pageerror', lambda error: report['errors'].append(str(error)))
+    page.goto(origin + '/')
+    page.wait_for_function(READY, timeout=60000)
+    page.wait_for_timeout(1500)
+    report['steps'].append({'when': 'alone in its context', **page.evaluate(FRAMES)})
+    second = context.new_page()
+    second.goto('about:blank')
+    second.bring_to_front()
+    page.wait_for_timeout(1000)
+    report['steps'].append({'when': 'a blank second tab is in front', **page.evaluate(FRAMES)})
+    # A timer of the hidden page: does it still run, and how often?
+    timers = page.evaluate("""async () => { let ticks = 0; const t0 = performance.now();
+        await new Promise(done => { const timer = () => { ticks++; if (performance.now() - t0 < 3000) setTimeout(timer, 1000); else done(); }; setTimeout(timer, 1000); setTimeout(done, 7000); });
+        return { secondTimersInThreeSeconds: ticks, elapsed: Math.round(performance.now() - t0) }; }""")
+    report['steps'][-1].update(timers)
+    page.bring_to_front()
+    page.wait_for_timeout(1000)
+    report['steps'].append({'when': 'brought to the front again', **page.evaluate(FRAMES)})
+    browser.close()
+open(out, 'w', encoding='utf-8').write(json.dumps(report, ensure_ascii=False, indent=1))
+print(json.dumps(report, ensure_ascii=False))

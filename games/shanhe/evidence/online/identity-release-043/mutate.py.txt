@@ -1,0 +1,73 @@
+"""Mutation check for the identity a browser gives back (043): each deliberate defect must make
+the node tests fail. An entry is (file, name, old, new); `old` must be found exactly once in the
+staged copy. The client and server test files are run for every mutant."""
+import shutil, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+root = Path('/tmp/shanhe-identity-043')
+stage, mutants = root / 'stage/game', root / 'mutants'
+CLIENT, SERVER = 'assets/NetworkClient.ts', 'server/game-server.mjs'
+STORED = """          if (stored) {
+            if (answer?.ok && answer.token.length >= 32 && answer.token !== stored) await this.giveBack(answer.token);
+            this.token = stored;
+            return;
+          }
+"""
+REMOVED = """          const next = structuredClone(store);
+          next.players = next.players.filter(entry => entry.id !== player.id);
+          await storage.save(next); store = next;
+"""
+mutations = [
+    (CLIENT, 'the identity this tab created is not given back', 'await this.giveBack(answer.token);', 'await Promise.resolve();'),
+    (CLIENT, 'the identity the other tab stored is given back instead', 'await this.giveBack(answer.token);', 'await this.giveBack(stored);'),
+    (CLIENT, 'the answer is judged before the stored identity is read again', STORED, ''),
+    (CLIENT, 'an identity is given back although this tab created none',
+     'if (answer?.ok && answer.token.length >= 32 && answer.token !== stored) await this.giveBack(answer.token);', 'await this.giveBack(stored);'),
+    (CLIENT, 'a creation that failed is not judged', '          if (failure) throw failure;\n', '          void failure;\n'),
+    (CLIENT, 'the given-back request goes without its bearer',
+     'Authorization: `Bearer ${token}` }, signal: controller.signal });', "Authorization: 'Bearer none' }, signal: controller.signal });"),
+    (CLIENT, 'a given-back request that fails fails the connection',
+     '    } catch { /* the server keeps this identity until its data is reset */ }\n    finally { clearTimeout(timer); }', '    } finally { clearTimeout(timer); }'),
+    (CLIENT, 'the given-back request uses the wrong method', "{ method: 'DELETE', headers:", "{ method: 'POST', headers:"),
+    (SERVER, 'an identity that was used is taken back too', "          demand(player.revision === 0, 'Only an identity that was never used can be given back', 409);\n", ''),
+    (SERVER, 'the removal is not written to disk', REMOVED, '          store = next;\n'),
+    (SERVER, 'every other identity is removed instead', 'next.players.filter(entry => entry.id !== player.id);', 'next.players.filter(entry => entry.id === player.id);'),
+    (SERVER, 'a body is accepted on the given-back request',
+     "          demand(!request.headers['content-length'] || request.headers['content-length'] === '0', 'A given back identity request carries no body', 413);\n", ''),
+    (SERVER, 'other methods are let in on the session route', "['POST', 'DELETE'].includes(request.method)", "['POST', 'DELETE', 'GET'].includes(request.method)"),
+    (SERVER, 'the given-back request is not authenticated', "if (!session || request.method === 'DELETE') playerId = authenticate(request).id;", 'if (!session) playerId = authenticate(request).id;'),
+    (SERVER, 'the removal stays in memory only', REMOVED, '          await storage.save(next);\n'),
+]
+tests = ['test/network-client.test.mjs', 'test/server.test.mjs']
+
+# Every anchor must be found exactly once, or the check proves nothing.
+for file, name, old, new in mutations:
+    assert (stage / file).read_text(encoding='utf-8').count(old) == 1, ('anchor', name)
+    assert old != new, name
+
+
+def run(index):
+    file, name, old, new = mutations[index]
+    mutant = mutants / f'm{index:02d}/game'
+    if mutant.exists(): shutil.rmtree(mutant.parent)
+    shutil.copytree(stage, mutant)
+    target = mutant / file
+    text = target.read_bytes().decode('utf-8')
+    assert text.count(old) == 1, (name, text.count(old))
+    target.write_bytes(text.replace(old, new).encode('utf-8'))
+    out = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=128m',
+        '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--mount', f'type=bind,src={mutant},dst=/game,readonly', '-w', '/game',
+        'node:22.19.0-bookworm-slim', 'node', '--test', *tests], capture_output=True, text=True)
+    output = out.stdout + out.stderr
+    failed = [line[7:] for line in output.splitlines() if line.startswith('not ok')]
+    return index, name, out.returncode != 0, failed
+
+
+with ThreadPoolExecutor(2) as pool:
+    results = sorted(pool.map(run, range(len(mutations))))
+for index, name, killed, failed in results:
+    print(('KILLED   ' if killed else 'SURVIVED ') + name + ' | ' + '; '.join(failed[:3]), flush=True)
+survivors = [name for _, name, killed, _ in results if not killed]
+print('survivors:', survivors)
+sys.exit(1 if survivors else 0)

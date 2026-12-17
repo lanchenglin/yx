@@ -1,0 +1,114 @@
+"""What the engine does when the window changes size while the game is open (a phone turned
+sideways, a desktop window resized): which events fire, whether the sheet is fitted again, and
+whether a touch still lands where a button is drawn. Real touch input; reads the read-only
+snapshot and the engine's public sizes.
+
+Usage: resize-probe.py <port> <new output directory> [dpr]
+"""
+import json
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+LISTEN = """() => {
+  globalThis.events = [];
+  const note = name => () => globalThis.events.push(name);
+  window.addEventListener('resize', note('window.resize'));
+  window.addEventListener('orientationchange', note('window.orientationchange'));
+  cc.screen.on('window-resize', note('screen.window-resize'));
+  cc.screen.on('orientation-change', note('screen.orientation-change'));
+  cc.view.on('canvas-resize', note('view.canvas-resize'));
+  return {viewEvents: typeof cc.view?.on === 'function', screenEvents: typeof cc.screen?.on === 'function', known: Object.keys(cc.View ?? {}).filter(k => /EVENT|RESIZE/i.test(k))};
+}"""
+SIZE = """() => {
+  const box = document.querySelector('#GameCanvas').getBoundingClientRect();
+  return {dpr: window.devicePixelRatio, engineDpr: cc.screen.devicePixelRatio, inner: [window.innerWidth, window.innerHeight],
+          element: [Math.round(box.width), Math.round(box.height)],
+          frame: [cc.view.getFrameSize().width, cc.view.getFrameSize().height], window: [cc.screen.windowSize.width, cc.screen.windowSize.height],
+          scale: Math.round(cc.view.getScaleX() * 10000) / 10000,
+          visible: [cc.view.getVisibleSize().width, cc.view.getVisibleSize().height]};
+}"""
+
+port, out = int(sys.argv[1]), Path(sys.argv[2])
+dpr = int(sys.argv[3]) if len(sys.argv) > 3 else 1
+out.mkdir(parents=True, exist_ok=False)
+origin = f'http://127.0.0.1:{port}'
+receipt = {'status': 'failed', 'dpr': dpr, 'steps': [], 'runtimeErrors': [], 'offOrigin': [], 'input': 'real browser touch only'}
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True,
+                                 args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=dpr,
+                                  is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+
+    def route(request):
+        url = urlsplit(request.request.url)
+        if (url.scheme == 'http' and url.netloc == urlsplit(origin).netloc) or url.scheme in ('data', 'blob'):
+            request.continue_()
+        else:
+            receipt['offOrigin'].append(request.request.url)
+            request.abort()
+    context.route('**/*', route)
+    page = context.new_page()
+    page.on('pageerror', lambda e: receipt['runtimeErrors'].append(str(e)))
+    page.on('console', lambda m: receipt['runtimeErrors'].append(m.text) if m.type == 'error' else None)
+
+    def snap():
+        return page.evaluate(PROBE)
+
+    def step(name, **more):
+        page.wait_for_timeout(600)
+        entry = {'name': name, 'events': page.evaluate('() => globalThis.events.splice(0)'), 'engine': page.evaluate(SIZE)}
+        entry.update(more)
+        receipt['steps'].append(entry)
+        page.screenshot(path=str(out / f'{len(receipt["steps"]):02d}-{name}.png'))
+        return entry
+
+    def tap_next_day():
+        # The button the game reports, in design pixels from the top-left, drawn where the
+        # engine's scale puts the sheet inside the canvas element.
+        button = next(b for b in snap()['buttons'] if b['id'] == 'next-day' and b['enabled'])
+        engine = page.evaluate(SIZE)
+        scale = engine['scale'] / engine['engineDpr']
+        left = (engine['element'][0] - 780 * scale) / 2
+        top = (engine['element'][1] - 1688 * scale) / 2
+        before = snap()['day']
+        page.touchscreen.tap(left + button['x'] * scale, top + button['y'] * scale)
+        page.wait_for_timeout(400)
+        return {'dayBefore': before, 'dayAfter': snap()['day'], 'tapped': [round(left + button['x'] * scale), round(top + button['y'] * scale)]}
+
+    try:
+        page.goto(origin)
+        page.wait_for_function(f'() => {{const s = ({PROBE})(); return s && s.phase === "playing";}}', timeout=60000)
+        receipt['listen'] = page.evaluate(LISTEN)
+        step('portrait')
+        receipt['portraitTap'] = tap_next_day()
+        page.set_viewport_size({'width': 844, 'height': 390})
+        step('landscape')
+        receipt['landscapeTap'] = tap_next_day()
+        page.set_viewport_size({'width': 390, 'height': 844})
+        step('portrait-again')
+        receipt['portraitAgainTap'] = tap_next_day()
+        page.set_viewport_size({'width': 320, 'height': 568})
+        step('small-phone')
+        page.set_viewport_size({'width': 390, 'height': 844})
+        step('default-again')
+        receipt['status'] = 'passed'
+    except Exception as error:
+        receipt['error'] = str(error)
+        try:
+            receipt['lastSnapshotDay'] = snap()['day']
+        except Exception:
+            pass
+    finally:
+        (out / 'receipt.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        browser.close()
+print(receipt['status'], receipt.get('error', ''), 'errors', receipt['runtimeErrors'], 'offOrigin', receipt['offOrigin'])
+print('listen', receipt.get('listen'))
+for s in receipt['steps']:
+    e = s['engine']
+    print(f"{s['name']:>14}  inner {e['inner']}  element {e['element']}  frame {e['frame']}  window {e['window']}  dpr {e['dpr']}/{e['engineDpr']}  scale {e['scale']}  visible {e['visible']}  events {s['events']}")
+for key in ('portraitTap', 'landscapeTap', 'portraitAgainTap'):
+    print(key, receipt.get(key))

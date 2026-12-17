@@ -1,0 +1,78 @@
+--- /tmp/shanhe-identity-043/stage/game/test/online-smoke.py	2026-12-05 03:04:12.464365446 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/online-smoke.py	2026-12-05 04:23:45.754693656 +0800
+@@ -18,6 +18,8 @@
+           'center': '山河中城'}
+ # A squad or a side written as the rules keep it ("a1前往…", "a占领…"), which a player should never read.
+ BARE_CODE = re.compile(r'(?<![A-Za-z])[ab][123](?![0-9])|(?:^|· )[ab]占领|[ab]（')
++# What the page says while the server has not heard from the other side for some seconds.
++NOTICE = '对手连接中断：宽限内不回来，本战判你获胜。'
+ # A redrawn UI tree is retired at the end of the next frame and stays attached (inactive)
+ # until then, so the scene can hold two code boxes. Only the active box is the live control.
+ # The strength lines the map draws under its places, with the size the engine kept for each. A line
+@@ -997,6 +999,23 @@
+                     tap(page,'battle-recruit-count')  # restore five for the unchanged base scenario
+                 shot(page,'recruitment-retry-confirmed')
+             finally:page.context.unroute(origin+'/api/action',fault)
++        def opponent_away_in_room(a,b):
++            # The other side is not heard for some seconds while both wait in the room. The row of that
++            # side says so on the page that stayed, and says what it prepared again once it is back.
++            # The sentence of the map belongs to a match: it is not said in the room.
++            heard="s.server.room.players.find(p=>p.side!==s.server.room.side).connected"
++            row=lambda:next((s for s in page_labels(a) if s.startswith('对手 · ')),None)
++            wait(a,"s.server.room.players.length===2")
++            check('the waiting room says both sides before any is away',row()=='对手 · 等待准备')
++            contexts[1].set_offline(True)
++            try:
++                wait(a,heard+"===false",20000)
++                check('the waiting room says the other side is away',row()=='对手 · 连接中断' and NOTICE not in page_labels(a))
++                shot(a,'opponent-away-room')
++            finally:contexts[1].set_offline(False)
++            wait(b,"!s.netError && s.server.room.players.find(p=>p.side==='b').connected")
++            wait(a,heard)
++            check('the waiting room row returns when the other side is back',row()=='对手 · 等待准备')
+         def given_back():
+             # The race of two tabs opening together, held still: the second tab reads nothing where
+             # the first tab's identity is stored until its own request has been answered (a tab sees
+@@ -1348,6 +1367,7 @@
+                 shot(b,'room-input-filled')
+                 tap(b,'room-join');wait(b,"s.server.room?.phase==='waiting'")
+                 check('room joins correct code',snap(b)['server']['room']['code']==code)
++                opponent_away_in_room(a,b)
+                 if args.ready_lock:ready_lock_before_start(a,b)
+                 else:tap(a,'room-ready')
+                 tap(b,'room-ready')
+@@ -1486,9 +1506,24 @@
+                 contexts[1].set_offline(True)
+                 a.wait_for_timeout(7200)
+                 check('other player sees disconnect',not next(p for p in snap(a)['server']['room']['players'] if p['side']=='b')['connected'])
++                # The page that stayed says so under the map (instead of the latest event), and on the
++                # line of the orders panel; both are the latest event again once the other side is back.
++                latest=lambda:snap(a)['server']['room']['battle']['events'][-1]
++                check('the map says the other side is away',NOTICE in page_labels(a) and latest() not in page_labels(a))
++                shot(a,'opponent-away-map')
++                open_orders(a)
++                check('the orders panel says the other side is away',NOTICE in page_labels(a))
++                shot(a,'opponent-away-orders')
++                tap(a,'close-battle-orders')
+                 contexts[1].set_offline(False)
+                 wait(b,"!s.netError && s.server.room.players.find(p=>p.side==='b').connected")
+                 check('brief network loss recovers without replacing player',snap(b)['server']['room']['code']==code)
++                wait(a,"s.server.room.players.find(p=>p.side==='b').connected")
++                # The line follows the page's own next poll, and a new event may land between two readings.
++                for _ in range(20):
++                    if NOTICE not in page_labels(a) and latest() in page_labels(a):break
++                    a.wait_for_timeout(500)
++                check('the map goes back to the latest event once the other side is back',NOTICE not in page_labels(a) and latest() in page_labels(a))
+                 wait(a,"s.server.room.battle.events.length>0")
+                 shot(a,'battle-contact-a');shot(b,'battle-contact-b')
+                 check('visible opposing squads appear on contact',any(q['side']=='b' for q in snap(a)['server']['room']['battle']['squads']))
+@@ -1576,7 +1611,8 @@
+             if args.full and not (args.verify_ended_room or args.retain_ended_room):
+                 ending=['player-0-connected','player-1-connected','map-targets-verified','room-waiting','room-input-empty','room-input-filled','battle-a-start','battle-b-start','battle-help',
+                     'large-command-panel','invalid-orders-explained','detached-squad-details','three-squads-one-place','marching-squad-details','connected-capture-supplied','recruitment-cost-preview',
+-                    'battle-contact-a','battle-contact-b','battle-result-a','battle-result-b','archive-supplies-large-targets','archive-troops-large-targets','archive-summary-large-targets']
++                    'battle-contact-a','battle-contact-b','battle-result-a','battle-result-b','archive-supplies-large-targets','archive-troops-large-targets','archive-summary-large-targets',
++                    'opponent-away-room','opponent-away-map','opponent-away-orders']
+                 for flag,names in (('natural_victory',('window-notice-during-match','home-threat-map','home-threat-panel','natural-home-victory-a','natural-home-victory-b')),
+                     ('score_victory',('score-first-point-panel','score-halfway-a','score-halfway-b','score-near-victory-panel','score-victory-a','score-victory-b')),
+                     ('capacity_rejection',('session-capacity-rejected',)),('identity_storage_fault',('identity-write-rejected',)),

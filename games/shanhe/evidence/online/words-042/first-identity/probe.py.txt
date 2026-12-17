@@ -1,0 +1,130 @@
+"""Open two tabs of the throwaway page at once, as often as asked, and count how often both of
+them create an identity. When both do, the two timelines show which of two things happened:
+the second tab read the stored token after the first tab had written it and let go of the lock
+(a stale read), or the two tabs were inside the lock at the same time (the lock not exclusive).
+
+Usage: probe.py --port <port> --out <file.json> [--pairs N] [--parallel K] [--delay MS] [--jitter MS]
+"""
+import argparse
+import asyncio
+import json
+import random
+import urllib.request
+from collections import Counter
+from pathlib import Path
+from playwright.async_api import async_playwright
+
+p = argparse.ArgumentParser()
+p.add_argument('--port', type=int, required=True)
+p.add_argument('--pairs', type=int, default=200)
+p.add_argument('--parallel', type=int, default=1, help='pairs open at the same time')
+p.add_argument('--delay', type=float, default=0, help='milliseconds each tab waits before it reads the stored token')
+p.add_argument('--jitter', type=float, default=0, help='random extra wait, 0..N milliseconds, in the second tab')
+p.add_argument('--out', type=Path, required=True)
+args = p.parse_args()
+origin = f'http://127.0.0.1:{args.port}'
+
+
+def reports():
+    with urllib.request.urlopen(f'{origin}/report', timeout=30) as response:
+        return json.load(response)
+
+
+async def pair(browser, index):
+    context = await browser.new_context(locale='zh-CN', service_workers='block')
+    first, second = await context.new_page(), await context.new_page()
+    jitter = random.uniform(0, args.jitter)
+    await asyncio.gather(first.goto(f'{origin}/?pair={index}&tab=0&delay={args.delay}', wait_until='commit'),
+                         second.goto(f'{origin}/?pair={index}&tab=1&delay={args.delay + jitter:.3f}', wait_until='commit'))
+    try:
+        await asyncio.gather(first.wait_for_function('() => window.done === true', timeout=60000),
+                             second.wait_for_function('() => window.done === true', timeout=60000))
+    except Exception as error:
+        print(f'pair {index}: did not finish: {str(error)[:200]}', flush=True)
+    await context.close()
+
+
+async def open_pairs():
+    # Only this run's pairs are counted.
+    urllib.request.urlopen(urllib.request.Request(f'{origin}/reset', method='POST', data=b''), timeout=30).close()
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True,
+            args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+        queue = list(range(args.pairs))
+        async def worker():
+            while queue:
+                await pair(browser, queue.pop(0))
+        # `parallel` pairs at a time; each pair is two tabs of one fresh browser context.
+        await asyncio.gather(*(worker() for _ in range(args.parallel)))
+        await browser.close()
+
+
+def when(events, name):
+    return [e['t'] for e in events if e['ev'] == name]
+
+
+def explain(tabs):
+    """Why both tabs created an identity, from the order of the two timelines."""
+    # The tab that got the lock first is `first`; the other is `second`.
+    first, second = sorted(tabs, key=lambda tab: when(tab['events'], 'lock-acquired')[0])
+    wrote = when(first['events'], 'kept-own')
+    second_got = when(second['events'], 'lock-acquired')[0]
+    if not wrote or second_got < wrote[0]:
+        return 'inside the lock at the same time'
+    return 'second tab read nothing after the first had written and released'
+
+
+asyncio.run(open_pairs())
+data = reports()
+pairs = {}
+for report in data['reports']:
+    pairs.setdefault(report['pair'], []).append(report)
+kinds, doubled = Counter(), []
+for pair_id, tabs in sorted(pairs.items()):
+    posts = sum(len(when(tab['events'], 'post-answered')) for tab in tabs)
+    failures = [e for tab in tabs for e in tab['events'] if e['ev'] in ('failed', 'error')]
+    if len(tabs) != 2 or failures or any(tab['events'][-1]['ev'] != 'state-read' for tab in tabs):
+        kinds['incomplete'] += 1
+        continue
+    tokens = [next((e['found'] for e in tab['events'] if e['ev'] == 'read-in-lock'), None) for tab in tabs]
+    if posts == 1:
+        kinds['one identity created'] += 1
+    elif posts == 2:
+        kind = explain(tabs)
+        kinds['two created: ' + kind] += 1
+        doubled.append({'pair': pair_id, 'why': kind, 'tabs': tabs})
+    else:
+        kinds[f'{posts} created'] += 1
+# Every pair in which the second tab waited for the lock: how long after the first tab's write the
+# second tab began its work, and whether it then saw the stored token.
+handoffs = []
+for pair_id, tabs in pairs.items():
+    if len(tabs) != 2 or any(not when(tab['events'], 'lock-acquired') for tab in tabs):
+        continue
+    first, second = sorted(tabs, key=lambda tab: when(tab['events'], 'lock-acquired')[0])
+    wrote = when(first['events'], 'kept-own')
+    if not wrote:
+        continue
+    gap = when(second['events'], 'lock-acquired')[0] - wrote[0]
+    if gap <= 0:
+        continue
+    handoffs.append((gap, next((e['found'] for e in second['events'] if e['ev'] == 'read-in-lock'), None)))
+late = sorted(round(gap, 1) for gap, found in handoffs if found)
+early = sorted(round(gap, 1) for gap, found in handoffs if not found)
+print(f'second tab began {len(handoffs)} times after the first had written:')
+print(f'  saw the stored token in {len(late)}: soonest {late[:6]}, latest {late[-3:]} ms after the write')
+print(f'  saw nothing in {len(early)}: {early} ms after the write')
+summary = {'pairs': args.pairs, 'parallel': args.parallel, 'delay': args.delay, 'jitter': args.jitter,
+           'sessionsCreated': len(data['sessions']), 'reported': len(data['reports']), 'kinds': dict(kinds)}
+print(json.dumps(summary, ensure_ascii=False, indent=1))
+# One timeline of each kind that was seen, in milliseconds from the first step of the first tab.
+shown = set()
+for item in doubled:
+    if item['why'] in shown:
+        continue
+    shown.add(item['why'])
+    zero = min(e['t'] for tab in item['tabs'] for e in tab['events'])
+    print('\npair', item['pair'], '-', item['why'])
+    for tab in item['tabs']:
+        print(' tab', tab['tab'], ' '.join(f"{e['ev']}{('=found' if e.get('found') else '') if e['ev'].startswith('read') else ''}@{e['t'] - zero:.1f}" for e in tab['events'] if e['ev'] != 'start'))
+args.out.write_text(json.dumps({'summary': summary, 'doubled': doubled, 'sessions': data['sessions']}, ensure_ascii=False), encoding='utf-8')

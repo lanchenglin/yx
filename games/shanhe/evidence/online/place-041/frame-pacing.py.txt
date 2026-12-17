@@ -1,0 +1,122 @@
+"""Why a screen can be read with no laid-out label after two frames (run 200 read such a moment
+on a complete screen). Observational on the real export: part one reads the engine's frame counter
+on every animation frame, to see whether two consecutive frames can pass without the engine
+drawing; part two adds labels of its own under the game's node at arbitrary moments, the way a
+redraw adds them, waits two frames as the drivers do and reads the size back in the request after
+the wait. The label is the two-line text of a squad button in the box a button gives it; drawn, the
+engine keeps 33 for the 32 it was given (as the probe of the 041 record read). It never calls game
+code and plays no match.
+
+Usage: frame-pacing.py --port <port> --viewport WIDTHxHEIGHT --out <new directory>
+"""
+import argparse
+import json
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+# [time of the frame in ms, engine frame counter]: one row an animation frame.
+PACING = """() => new Promise(done => {
+  const rows = []; let first = 0;
+  const step = time => {
+    if (!first) first = time;
+    rows.push([Math.round((time - first) * 10) / 10, cc.director.getTotalFrames()]);
+    if (rows.length < 900) requestAnimationFrame(step); else done(rows);
+  };
+  requestAnimationFrame(step);
+})"""
+# One trial: a label of its own under the game's node, then the drivers' wait of two frames.
+ADD = """() => {
+  const game = cc.director.getScene().getChildByName('Canvas').getComponent('ShanheGame');
+  // The built game does not expose UITransform to page scripts; the game's own canvas carries the class.
+  const UITransform = game.node.getComponent('cc.UITransform').constructor;
+  const node = new cc.Node('ProbePacing'); node.layer = game.node.layer; game.node.addChild(node);
+  node.addComponent(UITransform).setContentSize(218, 116);
+  const label = node.addComponent(cc.Label); label.string = 'A1 · 35兵\\n在西本营'; label.fontSize = 32; label.lineHeight = 38;
+  label.fontFamily = 'sans-serif'; label.useSystemFont = true; label.isBold = true;
+  label.overflow = cc.Label.Overflow.SHRINK; label.enableWrapText = true;
+  return cc.director.getTotalFrames();
+}"""
+TWO_FRAMES = '() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))'
+SIZE = "() => [cc.director.getTotalFrames(), cc.director.getScene().getComponentsInChildren(cc.Label).filter(l => l.node.name === 'ProbePacing')[0].actualFontSize]"
+DROP = """() => {
+  const label = cc.director.getScene().getComponentsInChildren(cc.Label).filter(l => l.node.name === 'ProbePacing')[0];
+  if (label) { label.node.removeFromParent(); label.node.destroy(); }
+}"""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--port', type=int, default=43146)
+    parser.add_argument('--viewport', default='360x640')
+    parser.add_argument('--out', type=Path, required=True)
+    args = parser.parse_args()
+    width, height = map(int, args.viewport.split('x'))
+    args.out.mkdir(exist_ok=False, parents=True)
+    origin = f'http://127.0.0.1:{args.port}'
+    receipt = {'status': 'failed', 'viewport': {'width': width, 'height': height}, 'runtimeErrors': [], 'offOrigin': [], 'trials': [],
+               'note': 'engine pacing and label layout read on the real export; no match is played'}
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True,
+                                     args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+        context = browser.new_context(viewport={'width': width, 'height': height}, device_scale_factor=1, is_mobile=True, has_touch=True,
+                                      locale='zh-CN', service_workers='block')
+
+        def route(request):
+            url = urlsplit(request.request.url)
+            if (url.scheme == 'http' and url.netloc == urlsplit(origin).netloc) or url.scheme in ('data', 'blob'):
+                request.continue_()
+            else:
+                receipt['offOrigin'].append(request.request.url)
+                request.abort()
+
+        context.route('**/*', route)
+        page = context.new_page()
+        page.on('pageerror', lambda e: receipt['runtimeErrors'].append(str(e)[:200]))
+        page.on('console', lambda m: receipt['runtimeErrors'].append(m.text) if m.type == 'error' else None)
+        page.goto(origin, wait_until='load')
+        page.wait_for_function(f'() => !!({PROBE})()', timeout=60000)
+        page.wait_for_timeout(1500)
+        receipt['pacing'] = page.evaluate(PACING)
+        for trial in range(150):
+            page.evaluate(DROP)  # the label of the last trial goes before the next is added
+            before = page.evaluate(ADD)
+            page.evaluate(TWO_FRAMES)
+            after, size = page.evaluate(SIZE)
+            reads, later = 1, size
+            while not later and reads < 15:
+                page.evaluate(TWO_FRAMES)
+                _, later = page.evaluate(SIZE)
+                reads += 1
+            receipt['trials'].append({'before': before, 'after': after, 'ticks': after - before, 'size': size, 'reads': reads, 'later': later})
+        page.evaluate(DROP)
+        context.close()
+        browser.close()
+    frames = receipt['pacing']
+    gaps = [frames[i][0] - frames[i - 1][0] for i in range(1, len(frames))]
+    steps = [frames[i][1] - frames[i - 1][1] for i in range(1, len(frames))]
+    longest = run = 0
+    for step in steps:
+        run = run + 1 if step == 0 else 0
+        longest = max(longest, run)
+    trials = receipt['trials']
+    receipt['summary'] = {
+        'animationFrames': len(frames), 'engineTicks': frames[-1][1] - frames[0][1], 'seconds': frames[-1][0] / 1000,
+        'framesWithoutATick': sum(1 for step in steps if step == 0), 'longestRunWithoutATick': longest,
+        'gapWithoutATick': sorted({round(gap, 1) for gap, step in zip(gaps, steps) if step == 0}),
+        'gapWithATick': sorted({round(gap, 1) for gap, step in zip(gaps, steps) if step > 0}),
+        'trials': len(trials), 'noTickInTwoFrames': sum(t['ticks'] == 0 for t in trials),
+        'unlaidAfterTwoFrames': sum(t['size'] == 0 for t in trials),
+        'laidWhenDrawn': sum(t['size'] > 0 for t in trials if t['ticks'] > 0), 'drawn': sum(t['ticks'] > 0 for t in trials),
+        'mostReads': max(t['reads'] for t in trials), 'sizeWhenLaid': sorted({t['later'] for t in trials}),
+        'allLaidByTheEnd': all(t['later'] > 0 for t in trials),
+    }
+    receipt['status'] = 'passed' if not receipt['runtimeErrors'] and not receipt['offOrigin'] and receipt['summary']['allLaidByTheEnd'] else 'failed'
+    (args.out / 'receipt.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=1), encoding='utf-8')
+    print(json.dumps({k: v for k, v in receipt.items() if k not in ('pacing', 'trials')}, ensure_ascii=False))
+
+
+if __name__ == '__main__':
+    main()

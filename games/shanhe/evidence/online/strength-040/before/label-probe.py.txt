@@ -1,0 +1,109 @@
+"""How large the engine really draws the strength line under a place on the shared battlefield.
+
+The game draws every text as a Label with overflow SHRINK in a fixed box, so a line that is
+wider than its box is scaled down silently. This builds, on the real export and with the
+game's own Label settings (sans-serif, bold, 22, lineHeight 30), the lines the map code
+composes for squads sharing a place and reads back the size the engine kept and the width
+the text needs. It is a measurement of the drawing, not of a match: the match itself is
+driven by test/online-smoke.py.
+
+Usage: label-probe.py --port <port> --viewport WIDTHxHEIGHT --out <new directory>
+"""
+import argparse
+import json
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+# [line, box width]: squads listed one by one (the old code) and one figure a side (the new).
+CASES = [['我230/敌38', 120], ['我35/我5/我5', 120], ['我115/我115/敌200/敌50', 120], ['我100/我100/我100/敌100/敌100/敌100', 120],
+         ['我45', 120], ['我230/敌38', 132], ['我400/敌400', 120], ['我400/敌400', 132], ['我35/我5/我5', 132]]
+BUILD = """async cases => {
+  const game = cc.director.getScene().getChildByName('Canvas').getComponent('ShanheGame');
+  const frames = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  // The built game does not expose UITransform to page scripts; its own canvas carries the class.
+  const UITransform = game.node.getComponent('cc.UITransform').constructor;
+  const height = 40 + cases.length * 56;
+  // A direct child of the game's node: every redraw replaces only the game's own root.
+  const panel = new cc.Node('ProbePanel'); panel.layer = game.node.layer; game.node.addChild(panel);
+  panel.addComponent(UITransform).setContentSize(760, height);
+  const back = panel.addComponent(cc.Graphics); back.fillColor = new cc.Color(38, 60, 53);
+  back.roundRect(-380, -height / 2, 760, height, 16); back.fill();
+  const make = (text, width, parent) => {
+    const node = new cc.Node('Probe'); node.layer = game.node.layer; parent.addChild(node);
+    node.addComponent(UITransform).setContentSize(width, 30);
+    const label = node.addComponent(cc.Label); label.string = text; label.fontSize = 22; label.lineHeight = 30;
+    label.fontFamily = 'sans-serif'; label.useSystemFont = true; label.color = new cc.Color(255, 250, 240); label.isBold = true;
+    label.horizontalAlign = cc.Label.HorizontalAlign.CENTER; label.verticalAlign = cc.Label.VerticalAlign.CENTER;
+    return [node, label];
+  };
+  const built = cases.map(([text, width], index) => {
+    const y = height / 2 - 36 - index * 56;
+    const [node, label] = make(text, width, panel); node.setPosition(240, y);
+    label.overflow = cc.Label.Overflow.SHRINK; label.enableWrapText = true;
+    // A twin without a box tells how wide the same text is at the full size.
+    const [twin, natural] = make(text, 0, panel); twin.setPosition(40, y);
+    twin.getComponent(UITransform).setAnchorPoint(1, 0.5);
+    natural.overflow = cc.Label.Overflow.NONE; natural.horizontalAlign = cc.Label.HorizontalAlign.RIGHT;
+    return { text, width, node, label, twin, natural };
+  });
+  await frames(); await frames(); await frames();
+  return built.map(({ text, width, label, twin }) => ({ text, width, fontSize: label.fontSize, actualFontSize: label.actualFontSize,
+    naturalWidth: Math.round(twin.getComponent(UITransform).contentSize.width * 10) / 10 }));
+}"""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--port', type=int, default=43146)
+    parser.add_argument('--viewport', default='360x640')
+    parser.add_argument('--out', type=Path, required=True)
+    args = parser.parse_args()
+    width, height = map(int, args.viewport.split('x'))
+    args.out.mkdir(exist_ok=False, parents=True)
+    origin = f'http://127.0.0.1:{args.port}'
+    receipt = {'status': 'failed', 'viewport': {'width': width, 'height': height}, 'rows': [], 'runtimeErrors': [], 'offOrigin': [],
+               'note': 'labels built with the game text settings on the real export; not a match', 'port': args.port}
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True,
+                                     args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+        context = browser.new_context(viewport={'width': width, 'height': height}, device_scale_factor=1, is_mobile=True, has_touch=True,
+                                      locale='zh-CN', service_workers='block')
+
+        def route(request):
+            url = urlsplit(request.request.url)
+            if (url.scheme == 'http' and url.netloc == urlsplit(origin).netloc) or url.scheme in ('data', 'blob'):
+                request.continue_()
+            else:
+                receipt['offOrigin'].append(request.request.url)
+                request.abort()
+        context.route('**/*', route)
+        page = context.new_page()
+        page.on('pageerror', lambda e: receipt['runtimeErrors'].append(str(e)))
+        page.on('console', lambda m: receipt['runtimeErrors'].append(m.text) if m.type == 'error' else None)
+        try:
+            page.goto(origin, wait_until='commit')
+            page.wait_for_function(f'() => {{const s = ({PROBE})(); return s && s.phase === "playing";}}', timeout=60000)
+            receipt['rows'] = page.evaluate(BUILD, CASES)
+            page.screenshot(path=str(args.out / 'lines.png'))
+            frame = page.locator('#GameCanvas').bounding_box()
+            scale = min(frame['width'] / 780, frame['height'] / 1688)
+            receipt['scale'] = round(scale, 4)
+            for row in receipt['rows']:
+                row['cssPx'] = round(row['actualFontSize'] * scale, 2)
+            page.evaluate("() => cc.director.getScene().getChildByName('Canvas').getChildByName('ProbePanel').destroy()")
+            receipt['status'] = 'passed'
+        except Exception as error:
+            receipt['error'] = str(error)
+        finally:
+            (args.out / 'receipt.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+            browser.close()
+    print(json.dumps({'status': receipt['status'], 'error': receipt.get('error'), 'out': str(args.out)}, ensure_ascii=False))
+    for row in receipt['rows']:
+        print(f"  box {row['width']:>3}  {row['text']:<34} needs {row['naturalWidth']:>6}  drawn at {row['actualFontSize']} of 22  ({row.get('cssPx')} CSS px)")
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,66 @@
+--- /tmp/shanhe-words-042/stage/game/test/network-client.test.mjs	2026-12-05 01:01:55.345869591 +0800
++++ test/network-client.test.mjs	2026-12-05 03:06:49.093236162 +0800
+@@ -330,3 +330,63 @@
+   await client.connect(); await assert.rejects(client.action({ type: 'campaign', action: 'day' }), /身份失效/); assert.equal(client.hasPending, false);
+   mode = 'broken'; await assert.rejects(client.action({ type: 'campaign', action: 'day' }), /回执不完整/); assert.equal(client.hasPending, true);
+ });
++test('an identity created while another tab stored one is given back, whatever the server answers', async () => {
++  for (const answer of [() => response({ ok: true }), () => response({ ok: false, message: 'refused' }, 409), () => { throw new Error('offline'); }]) {
++    const storage = store(), calls = [];
++    const client = new NetworkClient(async (path, options) => {
++      calls.push([path, options.method, options.headers.Authorization]);
++      if (options.method === 'DELETE') return answer();
++      if (path === '/api/session') {
++        storage.setItem(NETWORK_TOKEN_KEY, 'b'.repeat(64));
++        return response({ token: 'a'.repeat(64), playerId: 'player-a' });
++      }
++      return response({ ...player(), playerId: options.headers.Authorization.slice(7) });
++    }, storage, () => 'id');
++    await client.connect();
++    // The identity this tab created goes back; the campaign is read with the one the other tab stored.
++    assert.deepEqual(calls.map(([path, method]) => `${method} ${path}`), ['POST /api/session', 'DELETE /api/session', 'GET /api/state']);
++    assert.equal(calls[1][2], `Bearer ${'a'.repeat(64)}`);
++    assert.equal(calls[2][2], `Bearer ${'b'.repeat(64)}`);
++    assert.equal(storage.getItem(NETWORK_TOKEN_KEY), 'b'.repeat(64));
++    assert.equal(client.snapshot.playerId, 'b'.repeat(64));
++  }
++});
++
++test('a creation refused or lost is no error when another tab has stored an identity by then', async () => {
++  const refusals = [
++    () => response({ ok: false, message: 'Local session capacity reached' }, 503),
++    () => response({ ok: false, message: 'Rate limit exceeded' }, 429),
++    () => response({ ok: false, message: 'anything' }, 500),
++    () => response({ token: 'too-short' }),
++    () => { throw new Error('connection reset'); },
++  ];
++  for (const refuse of refusals) {
++    const storage = store(), calls = [];
++    const client = new NetworkClient(async (path, options) => {
++      calls.push([path, options.method]);
++      if (path === '/api/session') {
++        storage.setItem(NETWORK_TOKEN_KEY, 'b'.repeat(64));
++        return refuse();
++      }
++      return response({ ...player(), playerId: options.headers.Authorization.slice(7) });
++    }, storage, () => 'id');
++    await client.connect();
++    assert.deepEqual(calls, [['/api/session', 'POST'], ['/api/state', 'GET']], 'nothing is given back when nothing was created');
++    assert.equal(storage.getItem(NETWORK_TOKEN_KEY), 'b'.repeat(64));
++    assert.equal(client.snapshot.playerId, 'b'.repeat(64));
++  }
++});
++
++test('an identity a tab keeps is never given back', async () => {
++  for (const stored of [null, 'b'.repeat(64)]) {
++    const storage = store(), calls = [];
++    if (stored) storage.setItem(NETWORK_TOKEN_KEY, stored);
++    const client = new NetworkClient(async (path, options) => {
++      calls.push([path, options.method]);
++      return path === '/api/session' ? response({ token: 'b'.repeat(64), playerId: 'player-a' }) : response(player());
++    }, storage, () => 'id');
++    await client.connect();
++    assert.equal(calls.some(([path, method]) => method === 'DELETE'), false, 'an identity already stored, or one this tab keeps, stays');
++    assert.equal(storage.getItem(NETWORK_TOKEN_KEY), 'b'.repeat(64));
++  }
++});

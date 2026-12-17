@@ -1,0 +1,80 @@
+"""How the real build looks in viewports nobody has checked yet: landscape phones, a short
+desktop window, a tablet. No input: it loads the page, waits for the campaign, reads what the
+engine thinks the frame is, and takes one screenshot per size.
+
+Usage: viewport-probe.py <port> <new output directory> <widthxheight[@dpr>] [more sizes…]
+The canvas element fills the window; SHOW_ALL fits the 780x1688 sheet inside it by height or
+width. Sizes below are CSS pixels of the sheet (design pixels times the engine scale, over the
+engine's pixel ratio).
+"""
+import json
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+FRAME = """() => {
+  const canvas = document.querySelector('#GameCanvas'), box = canvas.getBoundingClientRect();
+  const scale = Number(cc.view.getScaleX());
+  return {dpr: window.devicePixelRatio, inner: [window.innerWidth, window.innerHeight],
+          canvas: [Math.round(box.width * 100) / 100, Math.round(box.height * 100) / 100],
+          frame: [cc.view.getFrameSize().width, cc.view.getFrameSize().height],
+          window: [cc.screen.windowSize.width, cc.screen.windowSize.height],
+          scale: Math.round(scale * 10000) / 10000,
+          // The engine caps its own pixel ratio (a dense phone reads 2 here), so the sheet's CSS
+          // size comes from the frame in CSS pixels, not from window.devicePixelRatio.
+          cssPerDesignPixel: Math.round(scale * cc.view.getFrameSize().width / cc.screen.windowSize.width * 10000) / 10000,
+          sheetCss: [Math.round(780 * scale * cc.view.getFrameSize().width / cc.screen.windowSize.width), Math.round(1688 * scale * cc.view.getFrameSize().width / cc.screen.windowSize.width)],
+          twentyPixelTextInCss: Math.round(20 * scale * cc.view.getFrameSize().width / cc.screen.windowSize.width * 100) / 100};
+}"""
+
+port, out, sizes = int(sys.argv[1]), Path(sys.argv[2]), sys.argv[3:]
+out.mkdir(parents=True, exist_ok=False)
+origin = f'http://127.0.0.1:{port}'
+receipt = {'status': 'failed', 'build': f'port {port}', 'viewports': [], 'runtimeErrors': [], 'offOrigin': [], 'input': 'none'}
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True,
+                                 args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    try:
+        for size in sizes:
+            width, height = map(int, size.split('@')[0].split('x'))
+            context = browser.new_context(viewport={'width': width, 'height': height}, device_scale_factor=int(size.split('@')[1]) if '@' in size else 1,
+                                          is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+
+            def route(request):
+                url = urlsplit(request.request.url)
+                if (url.scheme == 'http' and url.netloc == urlsplit(origin).netloc) or url.scheme in ('data', 'blob'):
+                    request.continue_()
+                else:
+                    receipt['offOrigin'].append(request.request.url)
+                    request.abort()
+            context.route('**/*', route)
+            page = context.new_page()
+            page.on('pageerror', lambda e: receipt['runtimeErrors'].append(str(e)))
+            page.on('console', lambda m: receipt['runtimeErrors'].append(m.text) if m.type == 'error' else None)
+            page.goto(origin)
+            page.wait_for_function(f'() => {{const s = ({PROBE})(); return s && s.phase === "playing";}}', timeout=60000)
+            page.wait_for_timeout(400)
+            page.screenshot(path=str(out / f'{size}.png'))
+            entry = {'viewport': size, 'engine': page.evaluate(FRAME)}
+            # What a player can read: the labels the engine drew, in CSS pixels.
+            labels = page.evaluate("() => cc.director.getScene().getComponentsInChildren(cc.Label).filter(l => l.node.activeInHierarchy && l.string && l.actualFontSize > 0).map(l => l.actualFontSize)")
+            entry['labels'] = len(labels)
+            per = entry['engine']['cssPerDesignPixel']
+            entry['smallestLabelCss'] = round(min(labels) * per * 100) / 100 if labels else None
+            entry['largestLabelCss'] = round(max(labels) * per * 100) / 100 if labels else None
+            receipt['viewports'].append(entry)
+            context.close()
+        receipt['status'] = 'passed'
+    except Exception as error:
+        receipt['error'] = str(error)
+    finally:
+        (out / 'receipt.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        browser.close()
+print(receipt['status'], receipt.get('error', ''), 'errors', receipt['runtimeErrors'], 'offOrigin', receipt['offOrigin'])
+for v in receipt['viewports']:
+    e = v['engine']
+    print(f"{v['viewport']:>10}  sheet {e['sheetCss']}  scale {e['scale']}  dpr {e['dpr']}  css/design {e['cssPerDesignPixel']}"
+          f"  20px text -> {e['twentyPixelTextInCss']}px  labels {v['labels']}  smallest {v['smallestLabelCss']}px")

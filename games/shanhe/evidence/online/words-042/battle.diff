@@ -1,0 +1,149 @@
+--- /tmp/shanhe-place-041/stage/game/assets/Battle.ts	2026-12-04 23:11:50.525758941 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/assets/Battle.ts	2026-12-05 01:02:48.599458252 +0800
+@@ -170,6 +170,11 @@
+ function invalid(message: string): never {
+   throw new Error(message);
+ }
++// How a squad is named wherever the game speaks of it — on the map's buttons, in the answer to
++// an order and in the log ("A1") — never as the bare "a1" the rules keep.
++export function squadLabel(id: string): string {
++  return id.toUpperCase();
++}
+ function plain(value: unknown): Record<string, unknown> {
+   if (
+     !value ||
+@@ -333,18 +338,25 @@
+       );
+   }
+ }
+-function localEvent(
++// The sides that may read of something at these places: those taking part, and those who see every place.
++function readersOf(
+   state: BattleState,
+-  text: string,
+   nodes: string[],
+-  participants: Side[] = [],
+-): void {
+-  const audience = SIDES.filter(
++  participants: Side[],
++): Side[] {
++  return SIDES.filter(
+     (side) =>
+       participants.includes(side) ||
+       nodes.every((id) => visibleNodes(state, side).has(id)),
+   );
+-  event(state, text, audience);
++}
++function localEvent(
++  state: BattleState,
++  text: string,
++  nodes: string[],
++  participants: Side[] = [],
++): void {
++  event(state, text, readersOf(state, nodes, participants));
+ }
+ /** A versioned, detached wire snapshot. Unknown is visible:false, never stale truth.
+  * Marching enemies require BOTH endpoints visible; otherwise even route metadata
+@@ -413,7 +425,13 @@
+   state.status = "ended";
+   state.winner = winner;
+   state.reason = reason;
+-  event(state, `战斗结束：${winner}（${reason}）。`, SIDES);
++  // Each side reads its own result; the reason is told by the page that shows it.
++  for (const reader of SIDES)
++    event(
++      state,
++      `战斗结束：${winner === "draw" ? "平局" : reader === winner ? "我方获胜" : "我方落败"}。`,
++      [reader],
++    );
+ }
+ 
+ function supplyNodes(state: BattleState, side: Side): Set<string> {
+@@ -556,7 +574,7 @@
+       supplied: player.resources.food > 0,
+       hungry: 0,
+     });
+-    message = `${node.name}招募${order.count}${unit.name}，编为${slot}。`;
++    message = `${node.name}招募${order.count}${unit.name}，编为${squadLabel(slot)}。`;
+   } else {
+     const squad = state.squads.find(
+       (entry) => entry.id === order.squadId && entry.side === side,
+@@ -582,7 +600,7 @@
+             remaining: elapsed,
+           };
+         }
+-        message = `${squad.id}撤回${destination.name}。`;
++        message = `${squadLabel(squad.id)}撤回${destination.name}。`;
+       } else {
+         if (!nodeDefinition(squad.nodeId)!.neighbors.includes(destination.id))
+           return fail("只能沿相邻道路行军。");
+@@ -593,7 +611,7 @@
+           remaining: total,
+           total,
+         };
+-        message = `${squad.id}前往${destination.name}。`;
++        message = `${squadLabel(squad.id)}前往${destination.name}。`;
+       }
+     } else if (order.type === "split") {
+       if (squad.moving) return fail("行军中不能拆分。");
+@@ -618,7 +636,7 @@
+         supplied: squad.supplied,
+         hungry: squad.hungry,
+       });
+-      message = `${squad.id}拆分出${slot}。`;
++      message = `${squadLabel(squad.id)}拆分出${squadLabel(slot)}。`;
+     } else {
+       const target = state.squads.find(
+         (entry) => entry.id === order.targetId && entry.side === side,
+@@ -635,7 +653,7 @@
+       // Neither splitting nor merging resets starvation's warning/grace timer.
+       target.hungry = Math.max(target.hungry, squad.hungry);
+       state.squads = state.squads.filter((entry) => entry.id !== squad.id);
+-      message = `${squad.id}并入${target.id}。`;
++      message = `${squadLabel(squad.id)}并入${squadLabel(target.id)}。`;
+     }
+   }
+   refreshSupply(state);
+@@ -689,7 +707,7 @@
+       if (squad.moving!.remaining === 0) {
+         squad.nodeId = squad.moving!.to;
+         squad.moving = null;
+-        event(state, `${squad.id}抵达${nodeDefinition(squad.nodeId)!.name}。`, [
++        event(state, `${squadLabel(squad.id)}抵达${nodeDefinition(squad.nodeId)!.name}。`, [
+           squad.side,
+         ]);
+       }
+@@ -869,7 +887,7 @@
+ function removeEmpty(state: BattleState): void {
+   for (const squad of state.squads)
+     if (troopCount(squad.units) === 0)
+-      event(state, `${squad.id}已全军覆没。`, [squad.side]);
++      event(state, `${squadLabel(squad.id)}已全军覆没。`, [squad.side]);
+   state.squads = state.squads.filter((squad) => troopCount(squad.units) > 0);
+ }
+ function capture(state: BattleState): void {
+@@ -883,12 +901,9 @@
+     if (previous === side) continue;
+     state.nodes[node.id].owner = side;
+     state.nodes[node.id].capturedAt = state.tick;
+-    localEvent(
+-      state,
+-      `${side}占领${node.name}。`,
+-      [node.id],
+-      previous ? [previous, side] : [side],
+-    );
++    // Who took it, as each reader names the sides: their own, or the other one.
++    for (const reader of readersOf(state, [node.id], previous ? [previous, side] : [side]))
++      event(state, `${reader === side ? "我方" : "敌方"}占领${node.name}。`, [reader]);
+   }
+ }
+ function economy(state: BattleState): void {
+@@ -1046,7 +1061,7 @@
+     for (const squad of state.squads) {
+       if (squad.supplied) squad.hungry = 0;
+       else if (squad.hungry === 1)
+-        event(state, `${squad.id}补给中断，战力下降；30秒后开始损耗。`, [
++        event(state, `${squadLabel(squad.id)}补给中断，战力下降；30秒后开始损耗。`, [
+           squad.side,
+         ]);
+     }

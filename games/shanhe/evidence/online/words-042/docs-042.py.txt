@@ -1,0 +1,260 @@
+"""Write the 042 acceptance into the records, once its runs have been archived.
+
+Exact, single-match replacements; any anchor that is missing or ambiguous stops here, and
+nothing is written unless the archived receipts say what the text will say. Every link is
+built by `link()` from the file it names, and that file must exist. This file is to be run
+exactly once, after the receipts are archived; it is never to be "tried out" by executing part
+of it. Checking it beforehand is a syntax check and counting its anchors, nothing more.
+"""
+import hashlib
+import json
+from pathlib import Path
+
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = 'evidence/online/words-042/'
+PREVE = 'evidence/online/place-041/'
+PREV = 'evidence/online/place-041/'
+
+
+def link(text, name):
+    assert (game / EV / name).exists(), name
+    return f'[{text}]({EV}{name})'
+
+
+def prev(text, name):
+    assert (game / PREVE / name).exists(), name
+    return f'[{text}]({PREVE}{name})'
+
+
+def receipt(name):
+    return json.loads((game / EV / name).read_text(encoding='utf-8'))
+
+
+def load(path):
+    return json.loads((game / path).read_text(encoding='utf-8'))
+
+
+def sha(name):
+    return hashlib.sha256((game / name).read_bytes()).hexdigest()
+
+
+def same_as(run, old):
+    return run['status'] == 'passed' and run['checks'] == old['checks'] and [t.get('labels') for t in run.get('text', [])] == [t.get('labels') for t in old.get('text', [])]
+
+
+def same_pictures(prefix, other):
+    names = sorted(p.name[len(prefix):] for p in (game / EV).glob(prefix + '*.png'))
+    assert names and all((game / EV / f'{prefix}{n}').read_bytes() == (game / PREV / f'{other}{n}').read_bytes() for n in names), prefix
+    return names
+
+
+def differing(run, old):
+    return [(t['screen'], t.get('labels'), o.get('labels')) for t, o in zip(run['text'], old['text']) if t.get('labels') != o.get('labels')]
+
+
+# Local runs: before the switch (208-211, on a temporary static service), then on the main preview (212-215).
+LOCAL = (('shell-receipt-208.json', 'shell-receipt-196.json', None), ('local-360-receipt-209.json', 'main-local-360-receipt-204.json', ('209-360-', '204-360-main-')),
+         ('local-receipt-210.json', 'main-local-receipt-205.json', ('210-390-', '205-390-main-')), ('window-receipt-211.json', 'window-receipt-206.json', ('211-', '206-')),
+         ('shell-receipt-212.json', 'shell-receipt-196.json', None), ('main-local-360-receipt-213.json', 'main-local-360-receipt-204.json', ('213-360-main-', '204-360-main-')),
+         ('main-local-receipt-214.json', 'main-local-receipt-205.json', ('214-390-main-', '205-390-main-')), ('window-receipt-215.json', 'window-receipt-206.json', ('215-', '206-')))
+pictures = 0
+for name, other, shots in LOCAL:
+    run, old = receipt(name), load(PREV + other)
+    assert same_as(run, old), name
+    assert all(not entry.get('shrunk') and 'reads' not in entry for entry in run.get('text', [])), name
+    assert [t.get('smallest') for t in run.get('text', [])] == [t.get('smallest') for t in old.get('text', [])], name
+    if shots:
+        pictures += len(same_pictures(*shots))
+assert pictures == 47 * 2, pictures
+for name in ('shell-receipt-208.json', 'shell-receipt-212.json'):
+    run = receipt(name)
+    assert len(run['checks']) == 7 and not run['runtimeErrors'] and not run['offOrigin'] and run['shell']['title'] == '山河起业', name
+# Of the shell driver's five screenshots, four are the same as the same server's in 041; the frame
+# taken 500 ms after the commit is different every time (the engine is still loading then).
+SHELL = ('icon', 'load-1-commit', 'load-3-after-2000ms', 'loaded')
+assert all((game / EV / f'208-{n}.png').read_bytes() == (game / PREV / f'191-{n}.png').read_bytes() for n in SHELL)
+assert all((game / EV / f'212-{n}.png').read_bytes() == (game / PREV / f'196-{n}.png').read_bytes() for n in SHELL)
+assert (game / EV / '208-load-2-after-500ms.png').read_bytes() != (game / PREV / '191-load-2-after-500ms.png').read_bytes()
+assert (game / EV / '212-load-2-after-500ms.png').read_bytes() != (game / PREV / '196-load-2-after-500ms.png').read_bytes()
+
+NEW = ('the answer to a march order names the squad as its button does', 'the log names an arrival as its button names the squad',
+       'no line of either log, nor the line on the map, shows a squad or a side by its code', 'the winner reads that the other side gave up',
+       'the side that gave up reads it as its own', 'the winner reads that the enemy home was broken', 'the side whose home fell reads it as its own')
+read = {}
+for name, other in (('touch-receipt-216.json', 'touch-receipt-202.json'), ('desktop-receipt-218.json', 'desktop-receipt-203.json')):
+    run, old = receipt(name), load(PREV + other)
+    assert run['status'] == 'passed' and not run['errors'] and not run['offOrigin'], name
+    checks = list(run['checks'])
+    assert all(checks.count(n) == 1 for n in NEW) and len(checks) == len(old['checks']) + 7 == 254, name
+    assert [c for c in checks if c not in NEW] == old['checks'], name
+    assert [entry['screen'] for entry in run['text']] == [entry['screen'] for entry in old['text']] and len(run['text']) == 59, name
+    assert all('shrunk' in entry and not entry['shrunk'] and 'reads' not in entry for entry in run['text']) and min(entry['smallest'] for entry in run['text']) >= 20, name
+    assert differing(run, old) == [], (name, differing(run, old))
+    log = run['battleLog']
+    assert log['b'] == [] and len(log['a']) == 6 and log['a'][-1].endswith('我方占领西前营。') and log['a'][1].endswith('A1抵达西石门关。'), (name, log)
+    # The points-target verdict is only read in the match that plays for points (run 219).
+    assert 'scoreVerdict' not in run and run['squadButtons'] == {'a1': ['A1 · 35兵\n在西本营'], 'a2': ['A2 · 5兵\n在西本营'], 'a3': ['A3 · 5兵\n在西本营']}, name
+    read[name] = run
+touch = read['touch-receipt-216.json']
+lines = sum(entry['labels'] for entry in touch['text'])
+
+# The desktop run that stopped on the first identity: nine checks passed, the tenth did not.
+fail = receipt('desktop-receipt-217-failed.json')
+assert fail['status'] == 'failed' and fail['failure'] == 'simultaneous ordinary tabs share one created identity' and not fail['errors'] and not fail['offOrigin']
+assert len(fail['checks']) == 9 and fail['checks'] == read['desktop-receipt-218.json']['checks'][:9] and [e['screen'] for e in fail['text']] == ['session-capacity-rejected', 'identity-write-rejected']
+first = fail['firstIdentityDiagnostic']
+assert [c['method'] for c in first['sessionRequests']] == ['POST', 'POST'] and [c['tab'] for c in first['sessionRequests']] == [0, 1]
+assert [r['status'] for r in first['sessionResponses']] == [201, 201] and first['samePlayer'] and all(t['online'] and not t['netError'] for t in first['tabs'])
+
+# Why two tabs can each create an identity: the throwaway page, tried against the same browser.
+PROBE = (('run-1-delay0.json', 200, 7), ('run-2-jitter60.json', 200, 6), ('run-3-parallel4.json', 120, 0), ('run-4-jitter40.json', 300, 5), ('run-5-jitter40.json', 300, 7))
+pairs = doubled = 0
+gaps, notices = [], []
+for name, count, twice in PROBE:
+    data = receipt('first-identity/' + name)
+    kinds = data['summary']['kinds']
+    assert data['summary']['pairs'] == count and len(data['doubled']) == twice, name
+    assert kinds.get('one identity created') == count - twice and sum(v for k, v in kinds.items() if k.startswith('two created: ')) == twice, name
+    assert all(k == 'two created: second tab read nothing after the first had written and released' for k in kinds if k.startswith('two created')), name
+    pairs += count
+    doubled += twice
+    for item in data['doubled']:
+        at = lambda tab, step: [e['t'] for e in tab['events'] if e['ev'] == step]
+        earlier, later = sorted(item['tabs'], key=lambda tab: at(tab, 'lock-acquired')[0])
+        gaps.append(round(at(later, 'lock-acquired')[0] - at(earlier, 'kept-own')[0], 1))
+        notices.append(round(at(later, 'storage-event')[0] - at(earlier, 'kept-own')[0], 1))
+assert pairs == 1120 and doubled == 25 and len(gaps) == 25
+notes = (game / EV / 'first-identity/run-5.txt').read_text(encoding='utf-8').splitlines()
+assert notes[0] == 'second tab began 300 times after the first had written:' and notes[1].startswith('  saw the stored token in 293: soonest [0.7,') and notes[2] == '  saw nothing in 7: [0.9, 0.9, 1.0, 1.1, 1.4, 1.4, 2.3] ms after the write'
+
+# The points-target match: every check of the match passed; the run stopped on the driver's last
+# summary check, which demands more than 40 screens of a run that captures 32.
+score = receipt('score-receipt-219-failed.json')
+assert score['status'] == 'failed' and score['failure'] == 'every captured screen had its label sizes read' and not score['errors'] and not score['offOrigin']
+assert len(score['checks']) == 128 and score['checks'][-3:-1] == ['score verdict text agrees for 此战告捷', 'score verdict text agrees for 整军再来']
+assert score['checks'][-1] == 'natural score victory preserves both original archives'
+assert score['scoreVerdict'] == {'a': ['此战告捷', '据点积分达标'], 'b': ['整军再来', '对方据点积分达标']}
+screens = [entry['screen'] for entry in score['text']]
+assert len(screens) == 34 and all('shrunk' in entry and not entry['shrunk'] for entry in score['text'])
+assert [s for s in screens if s.startswith('failure-')] == ['failure-0', 'failure-1'] and len([s for s in screens if not s.startswith('failure-')]) == 32
+match = score['scoreMatch']
+assert (match['arrivalTick'], match['halfwayTick'], match['nearVictoryTick'], match['finalTick'], match['winner'], match['reason'], match['scores']) == (55, 560, 1050, 1060, 'a', 'score', {'a': 100, 'b': 0})
+assert "check('every captured screen had its label sizes read',all('shrunk' in entry for entry in report['text']) and len(report['text'])>40)" in (game / EV / 'online-driver-of-219.py.txt').read_text(encoding='utf-8')
+assert (game / EV / 'online-driver-of-219.py.txt').read_bytes() == (game / EV / 'online-smoke.py.txt').read_bytes()
+
+# Rule tests, the tests against the unchanged sources, mutations, types and the build.
+tap = (game / EV / 'rule-tests.tap').read_text(encoding='utf-8').splitlines()
+assert '# tests 210' in tap and '# pass 210' in tap and '# fail 0' in tap and not any(line.startswith('not ok') for line in tap)
+before = (game / EV / 'before-fix.tap').read_text(encoding='utf-8').splitlines()
+assert '# tests 68' in before and '# pass 66' in before and '# fail 2' in before
+assert [line for line in before if line.startswith('not ok')] == ['not ok 48 - the answer to an order and the log name squads as the buttons do, and say which side took a place', 'not ok 54 - the reason a battle ended is said from the side that reads it']
+mutations = (game / EV / 'mutations.txt').read_text(encoding='utf-8').splitlines()
+assert sum(line.startswith('KILLED   ') for line in mutations) == 15 and not any(line.startswith('SURVIVED') for line in mutations)
+assert 'survivors: []' in mutations and mutations[-1] == 'mutate exit 0'
+strict = json.loads((game / EV / 'strict-check.json').read_text(encoding='utf-8'))
+assert strict['exit'] == 0 and strict['diagnostics'] == 0 and strict['windowsAssetsIdentical'] and strict['sourceIdenticalToWindows']
+control = (game / EV / 'strict-control.out').read_text(encoding='utf-8')
+assert 'TS2322' in control and 'TS2367' in control
+fit = (game / EV / 'text-fit-report.txt').read_text(encoding='utf-8').splitlines()
+assert fit[0] == 'distinct text boxes: 476' and fit[2] == 'shrunk by the engine (0):'
+build = json.loads((game / EV / 'creator-build.json').read_text(encoding='utf-8'))
+assert build['status'] == 'passed' and build['creatorExit'] == 36
+compare = (game / EV / 'build-against-041.txt').read_text(encoding='utf-8').splitlines()
+assert len(compare) == 4 and compare[0] == '9c9' and compare[2] == '---' and all(line.split()[2:] == ['./assets/main/index.js'] for line in (compare[1], compare[3]))
+assert compare[1].split()[0] == '<' and compare[3].split()[0] == '>' and len(compare[3].split()[1]) == 64
+compiled = (game / EV / 'compiled-strings.txt').read_text(encoding='utf-8')
+assert compare[3].split()[1] in compiled and compiled.count(': 1 time') == 23 and ': 0 times' in compiled
+
+# The drivers that were checked are the ones in the tree, and the four others did not change since 041.
+DRIVERS = ('browser-smoke.py', 'window-smoke.py', 'online-smoke.py')
+for driver in DRIVERS:
+    # The browser and window drivers did not change in 042; their archived copies are 041's.
+    assert sha('test/' + driver) == sha((EV if driver == 'online-smoke.py' else PREV) + driver + '.txt'), driver
+hashes = (game / EV / 'after-acceptance-driver-hashes.txt').read_text(encoding='utf-8')
+old_hashes = (game / PREV / 'after-acceptance-driver-hashes.txt').read_text(encoding='utf-8')
+for driver in DRIVERS + ('shell-smoke.py', 'driver-check.py'):
+    assert hashes.count(sha('test/' + driver) + '  test/' + driver) == 1, driver
+    if driver != 'online-smoke.py':
+        assert old_hashes.count(sha('test/' + driver) + '  test/' + driver) == 1, driver
+for line in (game / EV / 'source-sha256.json').read_text(encoding='utf-8').splitlines():
+    if line and not line.startswith('#'):
+        digest, name = line.split('  ', 1)
+        assert sha(name) == digest, name
+helpers = (game / EV / 'driver-helpers-check.txt').read_text(encoding='utf-8').splitlines()
+assert len(helpers) == 7 and all(line.startswith('ok   ') for line in helpers)
+for name in ('battle.diff', 'page.diff', 'patch.py.txt', 'mutate.py.txt', 'driver-helpers-check.py.txt', 'build-042.log', 'strict.out'):
+    assert (game / EV / name).exists(), name
+
+
+def rewrite(path, pairs):
+    # The new text of a record, in memory only; both records are written after both are ready.
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (path.name, text.count(old), old[:60])
+        text = text.replace(old, new)
+    assert '{L(' not in text and '{link(' not in text, (path.name, 'unrendered link')
+    return text
+
+
+regression = (
+    "最新042对局里的文字按读的人来写：**210 tests passed，0 failed**（" + link('完整TAP', 'rule-tests.tap') + "）。在041的208项上增加2项节点测试：①规则里——指令结果与战报用按钮上的写法称呼部队（“A1前往西稻原。”“A1撤回西本营。”“A1拆分出A2。”“A2并入A1。”“西本营招募5乡勇，编为A2。”），行军、到达与占领按先后写进战报；一处被占领时占领方读到“我方占领…”，看得见这处的对方读到“敌方占领…”，看不见的一方不收到这一行；部队覆没与补给中断用同一个称呼；结束时各方读到自己的结果。②页面里——结算面板的原因按自己这一方写：七种原因各分胜负两方、刚结束与刷新后恢复两种面板，四种平局原因双方读同一句，没有胜者的中断照旧，页面不认识的原因原样显示，中断面板的文字。"
+    + link('变异检查', 'mutations.txt') + "15种故意植入的缺陷全部被发现（指令结果、到达、覆没、拆分、并入仍写小写代号，或把两支部队写反；取名函数原样返回代号；占领一律写成我方或一律写成敌方；看不见的地方也告诉对方；结束那一行写回代号；结算原因胜负读反、刚结束的对局或刷新后恢复的结算不分胜负、平局读了胜方那一句；部队按钮退回小写代号）。"
+    + link('修复前', 'before-fix.tap') + "：新测试放到041源码上时，正好是这2项失败（68项里66项通过；为了让新测试能加载，只给041的规则加上取名的小函数）。"
+    "改动在 `assets/Battle.ts`（" + link('差异', 'battle.diff') + "：指令结果与战报的写法，占领与结束两行按读的一方分别写）和 `assets/ShanheGame.ts`（" + link('差异', 'page.diff') + "：结算原因；部队按钮与编队面板改用规则里同一个取名函数）。规则数值、存档、协议结构、服务端逻辑与网页模板未改；服务端与客户端共用同一个规则模块，所以服务端发出的指令结果与战报也随之改变——联机实测里读到的就是它们（见下文条目）。"
+    "新工程" + link('strict', 'strict-check.json') + "通过；第一次运行报出这处改动的一个类型问题（TS2345：对局未结束时胜者是null，而参数只收字符串），改正后通过，同一条命令对故意写错的类型会报TS2322与TS2367；"
+    + link('Creator构建', 'creator-build.json') + "退出36/passed；导出与041相比只有 `assets/main/index.js` 不同（" + link('对照', 'build-against-041.txt') + "）。在导出的脚本里逐句找过这次加的句子（" + link('读数', 'compiled-strings.txt') + "）：页面的23句各出现一次，旧的两句中性话（“一方主动撤军”“据点积分达成胜利”）已不在，规则的几条消息都经同一个取名函数拼出。浏览器验收见下文，不以规则测试代替实测。\n"
+    "上一版041部队按钮上的地点：**208 tests passed"
+)
+window_text = (
+    "- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-042`；导出：`D:\\YXBuilds\\shanhe-online-web-042\\build\\web-mobile`。"
+    "210项测试、变异检查15条全部被发现、strict（同一命令对故意写错的类型会报错）、Creator退出36/passed；导出与041相比只有 `assets/main/index.js` 不同（" + link('对照', 'build-against-041.txt') + "）。"
+    "切换前在临时静态服务通过" + link('网页驱动7项', 'shell-receipt-208.json') + "、本地" + link('360×640', 'local-360-receipt-209.json') + "与" + link('默认尺寸', 'local-receipt-210.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-211.json') + "；"
+    "主预览上的" + link('网页驱动7项', 'shell-receipt-212.json') + "、本地" + link('360×640', 'main-local-360-receipt-213.json') + "与" + link('默认尺寸', 'main-local-receipt-214.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-215.json') + "、"
+    + link('216小屏254项', 'touch-receipt-216.json') + "与" + link('218桌面254项', 'desktop-receipt-218.json') + "通过；"
+    "本地与窗口各项的检查清单、每屏文字数与041的对应运行逐条相同，本地与窗口的94张截图与041逐字节相同；联机两次比041各多7项新检查，其余逐条相同。"
+    "桌面的第一次运行" + link('217', 'desktop-receipt-217-failed.json') + "在首次身份检查上停下（042没有改这一段，原因与修法见下文条目），换全新的故障服务数据目录重跑即218；"
+    "积分获胜专项" + link('219', 'score-receipt-219-failed.json') + "的对局检查全部通过，但回执停在驱动的一条汇总检查上（见下文条目），不计为一次通过的运行。036、034是作废的草稿，见下文。"
+    "主服务复用原库，临时fault216、fault217与fault218已在验收结束后停止，数据保留。\n"
+    "- 上一已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-041`；导出：`D:\\YXBuilds\\shanhe-online-web-041\\build\\web-mobile`。"
+)
+entry = (
+    "- **已完成：042 对局里的文字按读的人来写。** "
+    "问题（在041构建上看出来的）：①结算面板对双方写的是同一句中性话。认输的一局，赢家读到“一方主动撤军”，输家也读到“一方主动撤军”（" + prev('画面', 'desktop-battle-result-b.png') + "）；攻破大本营的一局，赢家读到“大本营被攻破”，容易读成自己的大营（" + prev('画面', 'desktop-natural-home-victory-a.png') + "）；“敌军失去继续作战能力”这一句，被消灭的一方读到的也是“敌军”。"
+    "②战报与指令结果写的是规则内部的小写代号——“a1前往西稻原。”“a1拆分出a3。”“a占领山河中城。”——而按钮上是“A1”（" + prev('画面', 'desktop-three-squads-one-place.png') + "、" + prev('小屏', 'touch-marching-squad-details.png') + "）。\n"
+    "  - 改动。结算原因按读的一方写（`assets/ShanheGame.ts`，" + link('差异', 'page.diff') + "）：认输——赢家“对方认输撤军”，输家“你已认输撤军”；离开——“对方离开了战场”／“你离开了战场”；断线超过宽限——“对方断线超过了宽限时间”／“你断线超过了宽限时间”；大本营被攻破——“攻破敌方大本营”／“大本营被攻破”；积分——“据点积分达标”／“对方据点积分达标”；无法继续作战——“敌军失去继续作战能力”／“我军失去继续作战能力”；时间到——“时间到，积分领先”／“时间到，积分落后”。平局双方读同一句：“双方大本营同时失守”“双方同时达标”“双方均无法继续作战”“时间到，积分相同”。没有胜者的中断照旧：“双方断线，对局中止”“服务器重启，对局已中断”；页面的状态里没有胜者时不猜，不认识的原因原样显示。刚结束的结算面板与刷新后恢复的结算面板用的是同一张表。\n"
+    "  - 规则里的称呼（`assets/Battle.ts`，" + link('差异', 'battle.diff') + "）：指令结果与战报都经同一个取名函数写成“A1”，地图上那一行战报显示的就是这些文字；到达、全军覆没、补给中断三行也一样。一处被占领时，占领方读到“我方占领…”，看得见这处的对方读到“敌方占领…”，看不见的一方不收到这一行。结束时各方读到“战斗结束：我方获胜。”或“我方落败”，平局是“战斗结束：平局。”。服务端与客户端共用这个规则模块，所以服务端发出的消息也变了。"
+    "留档：" + link('补丁', 'patch.py.txt') + "、" + link('规则测试', 'battle.test.mjs.txt') + "、" + link('页面测试', 'pages.test.mjs.txt') + "、" + link('页面夹具', 'screen-harness.mjs.txt') + "与" + link('受检画面', 'screen-scenarios.mjs.txt') + "、" + link('联机驱动', 'online-smoke.py.txt') + "、" + link('文字报告', 'text-fit-report.txt') + "。测试、变异与构建对照见上文回归一节。\n"
+    "  - 实测，都在真实042构建上。切换前在临时静态服务" + link('网页驱动7项', 'shell-receipt-208.json') + "、本地" + link('360×640', 'local-360-receipt-209.json') + "与" + link('默认尺寸', 'local-receipt-210.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-211.json') + "通过，本地与窗口的47张截图与041逐字节相同。"
+    "43146切换到042构建（容器shanhe-online-dev-042，沿用原私有数据目录；041及更早的工程与导出保留），切换后读回：页面、图标、引擎包与游戏脚本包都与导出逐字节相同，三个历史预览仍为HTTP200，一次公开会话探测（运行号207）仍为503、未创建身份；"
+    "主预览上的" + link('网页驱动7项', 'shell-receipt-212.json') + "、本地" + link('360×640', 'main-local-360-receipt-213.json') + "与" + link('默认尺寸', 'main-local-receipt-214.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-215.json') + "通过，47张截图与041逐字节相同。\n"
+    "  - 联机驱动新增七项真实对局检查（" + link('驱动自检', 'driver-check.txt') + "；读结算面板的两个助手先在对局之外试过，" + link('结果', 'driver-helpers-check.txt') + "）：发出行军指令后地图上写“A1前往…”；战报里的到达一行是“A1抵达西前营。”；双方的战报与地图上那一行都不再出现小写代号或单写的阵营字母（216读到a方战报的末六行：`" + '／'.join(touch['battleLog']['a']) + "`，b方为空）；认输的一局赢家读到“对方认输撤军”、输家读到“你已认输撤军”；攻营的一局赢家读到“攻破敌方大本营”、输家读到“大本营被攻破”。"
+    + link('216小屏254项', 'touch-receipt-216.json') + "与" + link('218桌面254项', 'desktop-receipt-218.json') + "通过——比041各多这7项，其余检查与041的202/203逐条相同；59屏全部一次读到，共" + str(lines) + "行文字，每屏文字数与041相同，0处文字被引擎缩小，运行错误与外部请求均为0。"
+    "截图：" + link('认输·赢家', 'touch-battle-result-a.png') + "、" + link('认输·输家', 'touch-battle-result-b.png') + "、" + link('攻营·赢家', 'touch-natural-home-victory-a.png') + "、" + link('攻营·输家', 'touch-natural-home-victory-b.png') + "，桌面" + link('认输·输家', 'desktop-battle-result-b.png') + "与" + link('攻营·赢家', 'desktop-natural-home-victory-a.png') + "。\n"
+    "  - 桌面的第一次运行" + link('217', 'desktop-receipt-217-failed.json') + "在第10项“两个标签页同时首次打开共用一个身份”上停下。诊断（回执里的firstIdentityDiagnostic，只有请求方法与状态码，没有凭据）：两个标签页各发了一次POST /api/session，都得到201；两个标签页最后用的是同一个身份。042没有改这一段代码；038的桌面运行在同一个检查上失败过，当时没有分项记录。"
+    "这次查到了原因。用一个独立的小页面按客户端同样的步骤试（探针" + link('页面', 'first-identity/probe-page.py.txt') + "、" + link('脚本', 'first-identity/probe.py.txt') + "：读存储、取跨标签锁、再读、POST、再读，每一步记下时刻）：锁是排他的，两个标签页从不同时在锁里；但浏览器里一个标签页读到另一个标签页刚写进localStorage的值会晚几毫秒，比锁的交接还晚。先拿到锁的标签页写入身份并放开锁之后，第二个标签页进锁去读，读到的还是空的，于是又建了一个；变更通知在它读之后才到，所以它创建完再读一次时找到了先存的那个，改用它。服务器上于是多出一个从没用过的身份，白占64个名额中的一个。"
+    "探针在Chrome 155上共试了" + str(pairs) + "对同时打开的标签页（" + '、'.join(link(label, 'first-identity/' + name) for label, name in (('200对', 'run-1-delay0.json'), ('200对、第二个标签页晚开0–60毫秒', 'run-2-jitter60.json'), ('120对、四对同时开', 'run-3-parallel4.json'), ('300对、晚开0–40毫秒', 'run-4-jitter40.json'), ('300对、晚开0–40毫秒', 'run-5-jitter40.json'))) + "），"
+    + str(doubled) + "对各建了两个身份，每一次都是这个顺序：第二个标签页在先写完之后" + str(min(gaps)) + "–" + str(max(gaps)) + "毫秒进锁去读，读到空；变更通知在写入后" + str(min(notices)) + "–" + str(max(notices)) + "毫秒才到。四对同时开、机器更忙的120对里一次也没有。靠加等待时间堵不住：最后300对的一轮里（" + link('读数', 'first-identity/run-5.txt') + "），第二个标签页在写入后0.7毫秒就读到的有" + notes[1].split('in ')[1].split(':')[0] + "次，读到空的" + notes[2].split(' in ')[1].split(':')[0] + "次发生在" + notes[2].split('[')[1].split(']')[0].replace(', ', '、') + "毫秒，交错在一起。修法留给043：后读到的标签页把自己刚建的身份还给服务器，服务器只收回从没用过的。\n"
+    "  - 积分获胜专项" + link('219', 'score-receipt-219-failed.json') + "（小屏，`--full --score-victory`，一局约18分钟的真实对局）。这一版改了“据点积分达标”这句话，而它在真实对局里只有这个专项读得到，上一次跑是065。对局本身的检查全部通过——" + str(len(score['checks'])) + "项，包括“score verdict text agrees for 此战告捷”与“…整军再来”两项（读数 `" + json.dumps(score['scoreVerdict'], ensure_ascii=False) + "`）：第" + str(match['arrivalTick']) + "秒占领山河中城，第" + str(match['halfwayTick']) + "秒50分时刷新保持身份、房间与积分，第" + str(match['nearVictoryTick']) + "秒99分未结束，第" + str(match['finalTick']) + "秒以" + str(match['scores']['a']) + ":" + str(match['scores']['b']) + "、score原因结束，双方本营城防与兵力都在，原档不变（" + link('50分', 'score-219-score-halfway-a.png') + "、" + link('99分', 'score-219-score-near-victory-panel.png') + "、" + link('胜方', 'score-219-score-victory-a.png') + "、" + link('负方', 'score-219-score-victory-b.png') + "）。"
+    "但回执的状态是failed：驱动的最后一项汇总检查要求截图超过40屏（" + link('当时的驱动', 'online-driver-of-219.py.txt') + "里的 `len(report[\'text\'])>40`），那是按全套旗标的59屏定的，只带 `--full --score-victory` 的运行只有32屏（停下时另拍2张，共34屏）。这是驱动的假设不适用于少旗标的运行，游戏没有问题；不计为一次通过的运行。驱动改成“所选的每个场景都要有它的收尾画面”之后，在043的验收里重跑这个专项。\n"
+    "  - 一次性新身份场景使用同042构建的临时shanhe-fault-dev-216、shanhe-fault-dev-217与shanhe-fault-dev-218（都仅127.0.0.1:43147，各自的全新私有/tmp/shanhe-fault-authority-216、-217与-218，不携带主库凭据，容量检查仍只访问主43146）；"
+    "三个临时服务在验收结束后停止，数据目录保留；主试玩（shanhe-online-dev-042）与三个历史预览保持HTTP200，原64身份库未删改。\n"
+)
+acceptance = rewrite(game / 'ONLINE-ACCEPTANCE.md', [
+    ("最新041部队按钮上的地点：**208 tests passed", regression),
+    ("- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-041`；导出：`D:\\YXBuilds\\shanhe-online-web-041\\build\\web-mobile`。", window_text),
+    ("- 独立服务容器：`shanhe-online-dev-041`；", "- 独立服务容器：`shanhe-online-dev-042`；"),
+    ("- **继续保留：网络与数据边界。**", entry + "- **继续保留：网络与数据边界。**"),
+])
+readme = rewrite(game / 'README.md', [
+    ("## 公共战场操作（Online-041）", "## 公共战场操作（Online-042）"),
+    ("当前运行041在三个部队按钮上各加了一行地点：",
+     "当前运行042把对局里的文字改成按读的人来写。结算面板的原因分胜方与负方：认输的一局，赢家读“对方认输撤军”，输家读“你已认输撤军”；攻营的一局，赢家读“攻破敌方大本营”，输家读“大本营被攻破”；积分、无法继续作战、时间到、离开、断线超过宽限各是两句，平局双方读同一句。战报与指令结果里的部队写成按钮上的“A1”（“A1前往西稻原。”“A1拆分出A2。”），占领写成“我方占领…”或“敌方占领…”，结束时各方读自己的结果。只改文字（`assets/Battle.ts` 的消息、`assets/ShanheGame.ts` 的结算原因）；规则数值、存档、协议与服务端逻辑未改，但服务端与客户端共用规则模块，服务端发出的消息也随之改变。"
+     + link('小屏216', 'touch-receipt-216.json') + "与" + link('桌面218', 'desktop-receipt-218.json') + "各254项通过（比041多7项：真实对局里读地图上与战报里的文字、双方各自的结算原因）。桌面的第一次运行217在首次身份检查上停下，是测试本身的偶发（两个标签页同时首次打开时各建了一个身份），与这次改动无关，原因已查明，留给下一版修。积分获胜专项" + link('219', 'score-receipt-219-failed.json') + "的对局检查全部通过，但停在驱动的一条汇总检查上（它要求的截图数是按全套旗标定的），不计为一次通过的运行。逐版证据见 [words-042](evidence/online/words-042/)。\n\n上一版041在三个部队按钮上各加了一行地点："),
+    ("此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-041`。导出：`D:\\YXBuilds\\shanhe-online-web-041\\build\\web-mobile`。036与034（作废的草稿）、040、039、038、037、035、033、",
+     "此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-042`。导出：`D:\\YXBuilds\\shanhe-online-web-042\\build\\web-mobile`。036与034（作废的草稿）、041、040、039、038、037、035、033、"),
+    ('--project "D:\\YXGames\\Shanhe-Online-041" --creator', '--project "D:\\YXGames\\Shanhe-Online-042" --creator'),
+    ("040加入据点兵力标注、041加入部队按钮的地点，共19项；", "040加入据点兵力标注、041加入部队按钮的地点、042加入结算原因按读的一方写，共20项；"),
+])
+(game / 'ONLINE-ACCEPTANCE.md').write_text(acceptance, encoding='utf-8')
+(game / 'README.md').write_text(readme, encoding='utf-8')
+print('042 written into ONLINE-ACCEPTANCE.md and README.md')

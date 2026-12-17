@@ -1,0 +1,64 @@
+"""Mutation check for the web page of the game (039): each deliberate defect must make the node
+tests fail. An entry is (name, old, new, file)."""
+import shutil, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+root = Path('/tmp/shanhe-shell-039')
+stage, mutants = root / 'stage/game', root / 'mutants'
+PAGE, ICON = 'web-template/web-mobile/index.html', 'web-template/web-mobile/favicon.svg'
+mutations = [
+    ('the tab title left to the engine', '<title>山河起业</title>', '<title>Cocos Creator | shanhe</title>', PAGE),
+    ('a boot script dropped from the page', '<script src="src/polyfills.bundle.js" charset="utf-8"> </script>', '', PAGE),
+    ('the icon linked under a name that is not shipped', 'href="favicon.svg"', 'href="icon.svg"', PAGE),
+    ('the theme colour different from the page behind the game', '<meta name="theme-color" content="#333333">', '<meta name="theme-color" content="#173e34">', PAGE),
+    ('the description says nothing', 'content="山河起业：', 'content="', PAGE),
+    ('a page language slipped in', '<html>\r\n<head>', '<html lang="zh-CN">\r\n<head>', PAGE),
+    ('the icon in a red that is not the red of the header seal', 'rx="11" fill="#a74838"/>', 'rx="11" fill="#a74837"/>', ICON),
+    ('the strokes of the icon in a white that is not the paper', '<g fill="#fffaf0">', '<g fill="#ffffff">', ICON),
+    ('the icon missing a stroke of 山', '    <rect x="42" y="26" width="6" height="24" rx="1"/>\n', '', ICON),
+]
+tests = ['test/rules.test.mjs', 'test/storage.test.mjs', 'test/archives.test.mjs', 'test/archive-storage.test.mjs', 'test/battle.test.mjs',
+         'test/network-client.test.mjs', 'test/server.test.mjs', 'test/pages.test.mjs']
+
+def read(path):
+    # The page keeps the engine's CRLF line endings; read and write it without translating them.
+    with open(path, encoding='utf-8', newline='') as handle:
+        return handle.read()
+
+
+def write(path, text):
+    with open(path, 'w', encoding='utf-8', newline='') as handle:
+        handle.write(text)
+
+
+# Every anchor must be found exactly once in the file it names, or the check proves nothing.
+for name, old, new, file in mutations:
+    assert read(stage / file).count(old) == 1, ('anchor', name)
+
+
+def run(index):
+    name, old, new, file = mutations[index]
+    mutant = mutants / f'm{index:02d}/game'
+    if mutant.exists(): shutil.rmtree(mutant.parent)
+    shutil.copytree(stage, mutant)
+    target = mutant / file
+    text = read(target)
+    assert text.count(old) == 1, (name, text.count(old))
+    write(target, text.replace(old, new))
+    run = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=128m',
+        '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--mount', f'type=bind,src={mutant},dst=/game,readonly', '-w', '/game',
+        'node:22.19.0-bookworm-slim', 'node', '--test', *tests], capture_output=True, text=True)
+    out = run.stdout + run.stderr
+    failed = [line[7:] for line in out.splitlines() if line.startswith('not ok')]
+    reason = next((line.strip()[:150] for line in out.splitlines() if 'error: ' in line), '')
+    return index, name, run.returncode != 0, failed, reason
+
+
+with ThreadPoolExecutor(2) as pool:
+    results = sorted(pool.map(run, range(len(mutations))))
+for index, name, killed, failed, reason in results:
+    print(('KILLED   ' if killed else 'SURVIVED ') + name + ' | ' + '; '.join(failed[:3]) + (' | ' + reason if reason else ''), flush=True)
+survivors = [name for _, name, killed, _, _ in results if not killed]
+print('survivors:', survivors)
+sys.exit(1 if survivors else 0)

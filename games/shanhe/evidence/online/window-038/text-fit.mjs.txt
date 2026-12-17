@@ -1,0 +1,97 @@
+import { readFile } from 'node:fs/promises';
+import { SCALE, snapshots, screen, online, lineHeightOf } from './screen-harness.mjs';
+import { campaignPages, campaignDialogViews, onlineScreens, archived, feedbackMessages, textScreens } from './screen-scenarios.mjs';
+
+// How large a text really is on screen. The game draws every text as a Label with
+// lineHeight = ceil(size * 1.4), overflow SHRINK and wrapping: whatever does not fit its
+// box is scaled down silently, so a size in the source is a ceiling, not what a player
+// reads. This estimates the size after shrinking from measured advance widths of a system
+// sans-serif (CJK ideographs and fullwidth punctuation are square, Latin letters, digits
+// and spaces are narrower) and a character-level greedy line break. It is an estimate for
+// finding candidates; the browser screenshots remain the evidence.
+
+export function advance(char) {
+  const code = char.codePointAt(0);
+  if (code === 32) return 0.28; // space
+  if ((code >= 0x2E80 && code <= 0x9FFF) || (code >= 0xF900 && code <= 0xFAFF) || (code >= 0xFF01 && code <= 0xFF60) || code === 0x3000) return 1; // CJK and fullwidth
+  if (code >= 0x2010 && code <= 0x2027) return 1; // dashes, ellipsis, curly quotes
+  if (code === 0x00B7 || code === 0x2022) return 0.5; // · •
+  if (code === 0x2039 || code === 0x203A) return 0.6; // ‹ ›
+  if (code === 0x00B1) return 0.65; // ±
+  if (code === 0x2713 || code === 0x2717) return 0.85; // ✓ ✗
+  if (code >= 0x2190 && code <= 0x21FF) return 1; // arrows
+  if (code >= 48 && code <= 57) return 0.57; // digits
+  if (code >= 65 && code <= 90) return 0.68; // uppercase
+  if (code >= 97 && code <= 122) return 0.52; // lowercase
+  return 0.4; // ASCII punctuation and the rest
+}
+
+export function lineWidth(text, size) { let width = 0; for (const char of text) width += advance(char) * size; return width; }
+
+// Line breaking as the engine does it (cocos/2d/utils/text-utils.ts fragmentText): a line
+// takes word tokens while they fit — a run of Latin letters or digits is one token, any
+// other character is one token — and a line never starts with a closing symbol; the
+// previous token is carried to the next line instead.
+const NOT_AT_LINE_START = /^[!,.:;'}\]%\?>、‘“》？。，！]/;
+function lineCount(text, size, width) {
+  let lines = 0;
+  for (const paragraph of String(text).split('\n')) {
+    const parts = paragraph.match(/[a-zA-Z0-9]+|\s|\S/g) ?? [];
+    const widths = parts.map(part => lineWidth(part, size));
+    let count = 1, start = 0, current = 0;
+    for (let i = 0; i < parts.length; i++) {
+      if (current + widths[i] > width + 0.01 && i > start) {
+        const carry = NOT_AT_LINE_START.test(parts[i]) && i - 1 > start ? 1 : 0;
+        start = i - carry;
+        current = widths.slice(start, i + 1).reduce((sum, value) => sum + value, 0);
+        count++;
+      } else current += widths[i];
+    }
+    lines += count;
+  }
+  return lines;
+}
+
+// The font size a player sees in shrink mode (cocos/2d/assembler/label/text-processing.ts
+// _calculateShrinkFont): the largest whole size not above the declared one whose wrapped
+// lines, at a line height scaled in proportion, fit the box. Returns null when the declared
+// lineHeight is not the one the game's text helper derives from this box.
+export function renderedSize(text, w, h, size, lineHeight = Math.ceil(size * 1.4)) {
+  for (let candidate = Math.floor(size); candidate >= 1; candidate--) {
+    if (lineCount(text, candidate, w) * lineHeight * candidate / size <= h + 0.01) return candidate;
+  }
+  return 1;
+}
+
+export const PHONE = 390 / 780; // scale of a 390x844 phone (SHOW_ALL is width-bound there)
+
+export function textReport() {
+  const seen = new Map();
+  for (const [name, view, dialog] of textScreens()) {
+    for (const box of view.texts) {
+      if (!box.value || (dialog ? box.layer === 'Page' : box.layer !== 'Page' && !['Notice', 'SaveWarning', 'NetworkError', 'WindowNotice'].includes(box.layer))) continue;
+      const rendered = renderedSize(box.value, box.w, box.h, box.size, lineHeightOf(box.size, box.h));
+      const key = `${box.size}|${rendered}|${box.w}x${box.h}|${box.value}`;
+      const entry = seen.get(key) ?? { value: box.value, declared: box.size, rendered, w: box.w, h: box.h, lines: lineCount(box.value, rendered, box.w), where: [] };
+      if (entry.where.length < 3 && !entry.where.includes(name)) entry.where.push(name);
+      seen.set(key, entry);
+    }
+  }
+  const all = [...seen.values()];
+  return {
+    total: all.length,
+    shrunk: all.filter(entry => entry.rendered < entry.declared - 0.25).sort((a, b) => a.rendered / a.declared - b.rendered / b.declared || a.rendered - b.rendered),
+    small: all.filter(entry => entry.rendered < 22).sort((a, b) => a.rendered - b.rendered),
+  };
+}
+
+if (process.argv[1] && process.argv[1].endsWith('text-fit.mjs')) {
+  const report = textReport();
+  const px = size => `${(size * SCALE).toFixed(1)}/${(size * PHONE).toFixed(1)}px`;
+  const show = entry => `  ${entry.declared}→${entry.rendered} (${px(entry.rendered)} at 360x640/390x844) ${entry.w}x${entry.h} ${entry.lines}行  “${entry.value.slice(0, 46)}”  [${entry.where.join(', ')}]`;
+  console.log(`distinct text boxes: ${report.total}`);
+  console.log(`\nshrunk by the engine (${report.shrunk.length}):`);
+  for (const entry of report.shrunk) console.log(show(entry));
+  console.log(`\nrendered below 22 design pixels (${report.small.length}):`);
+  for (const entry of report.small) console.log(show(entry));
+}

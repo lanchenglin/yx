@@ -1,0 +1,59 @@
+"""The two helpers the online driver gained in 042, tried apart from a match.
+
+`page_labels` and `verdict` are nested in the driver's main(), so their source is cut out of the
+file and run here against a fake page that answers as the scene does. The line that must never
+appear again (a squad or a side written as the rules keep it) is tried against the log lines of
+the real rules, positive and negative. It never opens a browser.
+
+Usage: driver-helpers-check.py <test directory of the game>
+"""
+import re
+import sys
+import textwrap
+from pathlib import Path
+
+source = (Path(sys.argv[1]) / 'online-smoke.py').read_text(encoding='utf-8')
+
+
+def helper(name):
+    start = source.index(f'        def {name}(')
+    end = source.index('\n        def ', start + 1)
+    return textwrap.dedent(source[start:end].split('\n    def ')[0] + '\n')
+
+
+bare = re.search(r"^BARE_CODE = re\.compile\((r'[^']*')\)\n", source, re.M)
+assert bare, 'the code pattern is where the check expects it'
+namespace = {'re': re}
+exec('BARE_CODE = re.compile(' + bare.group(1) + ')\n' + helper('page_labels') + helper('verdict'), namespace)
+BARE_CODE, page_labels, verdict = namespace['BARE_CODE'], namespace['page_labels'], namespace['verdict']
+
+
+class Scene:
+    def __init__(self, strings):
+        self.strings, self.asked = strings, 0
+
+    def evaluate(self, expression, *args):
+        self.asked += 1
+        assert 'activeInHierarchy' in expression and expression.endswith('.map(l=>l.string)'), expression
+        return list(self.strings)
+
+
+results = []
+# What the result panel shows, as each side reads it.
+won = Scene(['积分 100 : 0', '此战告捷', '攻破敌方大本营\n原统一档案与物资没有被消耗。', '返回大厅 · 再次约战'])
+lost = Scene(['积分 0 : 100', '整军再来', '你已认输撤军\n原统一档案与物资没有被消耗。', '已认输。'])
+drawn = Scene(['此战平局', '双方断线，对局中止\n原统一档案与物资没有被消耗。'])
+results.append(('the winner reads its title and the line under it', verdict(won) == ('此战告捷', '攻破敌方大本营')))
+results.append(('the loser reads its own', verdict(lost) == ('整军再来', '你已认输撤军')))
+results.append(('a draw is read the same', verdict(drawn) == ('此战平局', '双方断线，对局中止')))
+results.append(('a page without a result panel has neither', verdict(Scene(['积分 5 : 0', 'A1 · 45兵\n在西本营'])) == (None, None)))
+results.append(('every text of the scene is read once', page_labels(won) == won.strings and won.asked == 2))
+# The lines of the log as the rules write them now, and as they did before.
+clean = ['136秒 · A1抵达西前营。', '137秒 · 我方占领西前营。', '137秒 · 敌方占领山河中城。', '0秒 · A1拆分出A2。', '58秒 · B1已全军覆没。',
+         '0秒 · 西本营招募5乡勇，编为A2。', '239秒 · 战斗结束：我方落败。', '12秒 · 西前营—山河中城交锋。', '5秒 · A1补给中断，战力下降；30秒后开始损耗。']
+coded = ['136秒 · a1抵达西前营。', '137秒 · a占领西前营。', '0秒 · a1拆分出a2。', '58秒 · b1已全军覆没。', '239秒 · 战斗结束：a（home）。', '0秒 · 西本营招募5乡勇，编为a2。']
+results.append(('no line the rules write now is flagged', not any(BARE_CODE.search(line) for line in clean)))
+results.append(('every line the rules wrote before is flagged', all(BARE_CODE.search(line) for line in coded)))
+for name, ok in results:
+    print(('ok   ' if ok else 'FAIL ') + name)
+sys.exit(0 if all(ok for _, ok in results) else 1)

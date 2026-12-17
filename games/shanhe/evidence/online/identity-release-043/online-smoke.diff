@@ -1,0 +1,128 @@
+--- /tmp/shanhe-words-042/stage/game/test/online-smoke.py	2026-12-05 01:08:33.794567231 +0800
++++ test/online-smoke.py	2026-12-05 03:06:49.096305488 +0800
+@@ -997,6 +997,65 @@
+                     tap(page,'battle-recruit-count')  # restore five for the unchanged base scenario
+                 shot(page,'recruitment-retry-confirmed')
+             finally:page.context.unroute(origin+'/api/action',fault)
++        def given_back():
++            # The race of two tabs opening together, held still: the second tab reads nothing where
++            # the first tab's identity is stored until its own request has been answered (a tab sees
++            # another tab's write a few milliseconds late, later than the lock it waited for). What
++            # it does then is the game's own, on the disposable authority. The bearer of the
++            # identity given back stays inside that page; only statuses come out of it.
++            FULL="new Response(JSON.stringify({ok:false,message:'Local session capacity reached'}),{status:503,headers:{'Content-Type':'application/json'}})"
++            def opens_late(second,full):
++                second.add_init_script("""(() => {
++                    const KEY='shanhe.server-session.v1',trace=window.__givenBack={posts:0,created:null,givesBack:0,givenBack:null,askedAgain:null};
++                    let late=true;
++                    const read=Storage.prototype.getItem;
++                    Storage.prototype.getItem=function(key){return key===KEY&&late?null:read.call(this,key);};
++                    const send=window.fetch;
++                    window.fetch=async(input,options)=>{
++                        const path=new URL(typeof input==='string'?input:input.url,location.origin).pathname,method=options&&options.method||'GET';
++                        if(path!=='/api/session')return send(input,options);
++                        if(method==='DELETE'){
++                            trace.givesBack++;
++                            const answer=await send(input,options);
++                            trace.givenBack=answer.status;
++                            trace.askedAgain=(await send('/api/state',{headers:{Authorization:options.headers.Authorization}})).status;
++                            return answer;
++                        }
++                        trace.posts++;
++                        const answer="""+ (FULL if full else 'await send(input,options)') + """;
++                        trace.created=answer.status;
++                        late=false;
++                        return answer;
++                    };
++                })();""")
++            for full in (False,True):
++                ctx=context(0,fresh=True)
++                first=ctx.new_page();second=None
++                first.on('pageerror',lambda error:report['errors'].append(str(error)))
++                try:
++                    first.goto(origin+'/?mode=online');wait(first,'s.online && !s.netBusy')
++                    # The second tab is opened only now. A tab left blank while another tab of the same
++                    # context loads keeps that page from arriving (measured with a probe, run 224).
++                    second=ctx.new_page()
++                    second.on('pageerror',lambda error:report['errors'].append(str(error)))
++                    opens_late(second,full)
++                    second.goto(origin+'/?mode=online');wait(second,'s.online && !s.netBusy')
++                    trace=second.evaluate('() => window.__givenBack')
++                    same=snap(first)['server']['playerId']==snap(second)['server']['playerId']
++                    report.setdefault('givenBack',[]).append({'placesFull':full,**trace,'samePlayer':same,'netError':snap(second)['netError']})
++                    if not full:
++                        check('a tab that created an identity it did not keep gives it back',
++                            trace['posts']==1 and trace['created']==201 and trace['givesBack']==1 and trace['givenBack']==200)
++                        check('an identity given back no longer opens on the server',trace['askedAgain']==401)
++                        shot(second,'given-back-second-tab')
++                    else:
++                        check('a creation refused because the places are full is no error when the other tab stored an identity',
++                            trace['posts']==1 and trace['created']==503 and trace['givesBack']==0 and not snap(second)['netError'])
++                        shot(second,'shared-when-full-second-tab')
++                    check('both tabs use the identity the first tab stored'+(' (places full)' if full else ''),same and not snap(second)['netError'])
++                except Exception:
++                    shot(second or first,'given-back-failure-'+str(full));raise
++                finally:ctx.close()
+         def capacity_rejection():
+             assert origin==main_origin
+             ctx=context(0,fresh=True);page=ctx.new_page();paths=[];statuses=[]
+@@ -1067,7 +1126,7 @@
+                     session_calls.append({'method':request.method,'tab':0 if request.frame.page==p else 1})
+             def record_response(response):
+                 if response.url==origin+'/api/session':
+-                    item={'status':response.status,'tab':0 if response.request.frame.page==p else 1}
++                    item={'status':response.status,'method':response.request.method,'tab':0 if response.request.frame.page==p else 1}
+                     if response.status>=400:
+                         # Only classify a fixed public error; never record a response
+                         # body (successful responses contain bearer credentials).
+@@ -1105,8 +1164,14 @@
+                         'webLocks':page.evaluate("() => !!navigator.locks"),
+                         'storedTokenPresent':page.evaluate("() => !!localStorage.getItem('shanhe.server-session.v1')")}
+                         for page in (p,q)]}
++                # Two tabs that open together may each create an identity: a tab sees what another
++                # tab stores a few milliseconds late, later than the lock it waited for. The tab
++                # that then finds the other's identity gives its own back, so that one remains.
++                creations=[call for call in session_calls if call['method']=='POST']
++                given=[item for item in session_responses if item['method']=='DELETE' and item['status']==200]
++                report['firstIdentityDiagnostic']['givenBack']=len(creations)==2 and len(given)==1
+                 check('simultaneous ordinary tabs share one created identity',
+-                    report['firstIdentityDiagnostic']['samePlayer'] and len(session_calls)==1)
++                    report['firstIdentityDiagnostic']['samePlayer'] and (len(creations)==1 or report['firstIdentityDiagnostic']['givenBack']))
+                 days(p)
+                 wait(q,'s.day===2')
+                 p.reload();wait(p,'s.online && !s.netBusy')
+@@ -1208,6 +1273,7 @@
+                 origin=fault_origin
+                 if args.identity_storage_fault:identity_storage_fault()
+                 if args.network_faults:network_faults()
++                if args.network_faults:given_back()
+             finally:origin=main_origin
+             if args.fault_port:
+                 report['faultAuthority']={'isolated':True,'port':args.fault_port,'mainPort':args.port,
+@@ -1507,7 +1573,25 @@
+                     report['naturalMatch']={'reason':battle['reason'],'winner':battle['winner'],'tick':battle['tick'],'note':'asymmetric strong expedition versus small garrison, real inputs, no surrender'}
+                     if not args.retain_ended_room:tap(a,'room-leave');tap(b,'room-leave')
+                 if args.score_victory:score_victory_match(a,b,originals)
+-            check('every captured screen had its label sizes read',all('shrunk' in entry for entry in report['text']) and len(report['text'])>40)
++            if args.full and not (args.verify_ended_room or args.retain_ended_room):
++                ending=['player-0-connected','player-1-connected','map-targets-verified','room-waiting','room-input-empty','room-input-filled','battle-a-start','battle-b-start','battle-help',
++                    'large-command-panel','invalid-orders-explained','detached-squad-details','three-squads-one-place','marching-squad-details','connected-capture-supplied','recruitment-cost-preview',
++                    'battle-contact-a','battle-contact-b','battle-result-a','battle-result-b','archive-supplies-large-targets','archive-troops-large-targets','archive-summary-large-targets']
++                for flag,names in (('natural_victory',('window-notice-during-match','home-threat-map','home-threat-panel','natural-home-victory-a','natural-home-victory-b')),
++                    ('score_victory',('score-first-point-panel','score-halfway-a','score-halfway-b','score-near-victory-panel','score-victory-a','score-victory-b')),
++                    ('capacity_rejection',('session-capacity-rejected',)),('identity_storage_fault',('identity-write-rejected',)),
++                    ('network_faults',('online-empty-archive','uncertain-action-after-503','uncertain-action-recovered','uncertain-action-restored','given-back-second-tab','shared-when-full-second-tab')),
++                    ('journal_storage_fault',('pending-cleanup-rejected','pending-cleanup-restored')),
++                    ('ready_lock',('prepared-loadout-locked','unready-loadout-editable','playing-loadout-locked','ended-loadout-editable')),
++                    ('archive_feedback',('archive-save-unknown','archive-summary-reminder','archive-save-confirmed')),('retreat_upkeep',('retreat-food-tick',)),
++                    ('recruit_controls',('locked-cavalry-panel','single-rebuild-ready','single-rebuild-completed')),
++                    ('pending_recruit_selection',('recruitment-unknown-panel','recruitment-retry-confirmed','pending-quantity-blocked','pending-quantity-confirmed')),
++                    ('supply_cutoff',('supply-cutoff-panel','supply-cutoff-attrition')),('supply_detour',('supply-detour-camp-enabled','supply-detour-restored'))):
++                    if getattr(args,flag):ending+=list(names)
++                if args.full and args.network_faults:ending+=['recruitment-unknown-panel','recruitment-retry-confirmed']
++                captured={entry['screen'] for entry in report['text']}
++                check('every captured screen had its label sizes read',all('shrunk' in entry for entry in report['text']) and not [name for name in ending if name not in captured])
++            else:check('every captured screen had its label sizes read',all('shrunk' in entry for entry in report['text']) and len(report['text'])>40)
+             check('no text is shrunk by its box on any captured screen',all(not entry['shrunk'] for entry in report['text']))
+             check('no runtime errors',not report['errors']);check('no external requests',not report['offOrigin'])
+             report['status']='passed'
