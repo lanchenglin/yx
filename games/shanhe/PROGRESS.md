@@ -27,17 +27,18 @@
 
 - 两个联机入口在跑，都是067构建：`http://127.0.0.1:43146/?mode=online`（主试玩，匿名身份库已到64个的上限）和 `http://127.0.0.1:43152/?mode=online`（给新浏览器的第二个入口）。容器挂的是这个工作区的 `games/shanhe`、D盘上067的导出和 `/tmp` 里的两个身份数据目录，见“本机正在运行”。
 - 三个历史预览（43143、43144、43145：原单机、M1、M2）已经停了：它们是临时起的静态服务，2026-12-18核实不再应答。三份导出还在D盘，没有丢，要看时重新起静态服务就行。
-- Windows侧的工程与导出（`D:\YXGames\Shanhe-Online-0NN`、`D:\YXBuilds\shanhe-online-web-0NN`）和 `/tmp` 里的身份数据都原样保留。
+- Windows侧每一版的工程副本（`D:\YXGames\Shanhe-…`，77份）与导出（`D:\YXBuilds\shanhe-…`，78份，各版的预览）都保留，`/tmp` 里的身份数据原样保留。入库之后清了一次缓存：除了067的工程，每份工程副本里的 `library` 与 `temp`（Creator 导入和构建时自己生成的，76＋75个文件夹、41,055个文件、2.83 GiB）都删了；`Shanhe-Online-039` 的 `temp` 也留着，057起每一版的 strict 类型检查读它里面的引擎声明。源文件都在，要重建旧版时 Creator 会重新生成这两个文件夹。D盘可用空间 {D_TEXT}。
 
 **入库**
 
-- 2026-12-18按用户的要求，把从单机基线 `0b54ec02` 之后的全部变更提交到 `feat/shanhe-pvp` 并推送到origin（用户的fork `lanchenglin/yx`）：源码、服务端、测试、网页模板、文档与全部逐版证据，一万两千三百多个文件、约724MiB，最大的一个1.1MiB。`main` 没有动，upstream 没有推，没有上传平台。
+- 2026-12-18按用户的要求，把从单机基线 `0b54ec02` 之后的全部变更提交到 `feat/shanhe-pvp` 并推送到origin（用户自己的公开仓库 `lanchenglin/yx`）：源码、服务端、测试、网页模板、文档与全部逐版证据，一万两千三百多个文件、约724MiB，最大的一个1.1MiB。`main` 没有动，upstream 没有推，没有上传平台。
 - 入库前做的两件事。一是全部文件扫过一遍，没有凭据、密钥、邮箱或私人路径（[扫描结果](evidence/online/pause-20261218/credential-scan.txt)）。二是换行符：仓库设着 `core.autocrlf=true`，提交时会把CRLF改成LF；19个用CRLF的文件（17份证据里的网页、引擎页面那份夹具、网页模板的 `index.html`）在 `.gitattributes` 里标了 `-text`，入库的字节与磁盘上相同（[说明](evidence/online/pause-20261218/before-the-commit.txt)）。
 
 **恢复开发时**
 
 - 从这次提交之后的工作区开始。`/tmp/shanhe-space-067/dev/game` 与它逐文件相同，但停WSL会清空 `/tmp`，别再把它当成唯一的基线。
 - 下一个运行号550，下一个构建号068；候选见“下一轮（068，未动手）”。
+- 旧版工程副本里已经没有 `library`/`temp`（067的有）；新建一版只从上一版拷配置，不受影响。strict 用的声明在 `D:\YXGames\Shanhe-Online-039\temp\declarations`，别清。
 
 ## 阶段
 
@@ -99,7 +100,7 @@
 
 ## Git
 
-分支 `feat/shanhe-pvp`，从单机基线 `0b54ec02` 起。到2026-12-18之前，其后的M1–M5源码、服务端、测试、文档和证据全部只在工作区，没有提交、没有推送；2026-12-18按用户的要求分几个提交入库并推送到origin（用户的fork `lanchenglin/yx`），细目见上面“暂停时的状态（2026-12-18）”的“入库”。`main` 没有动，upstream 没有推，没有上传平台。入库前改了两处仓库设置：仓库的 `.gitignore` 原先忽略所有 `*.log`，047加了一条例外（`!games/*/evidence/**/*.log`），证据目录里的日志因此都进了库；仓库设着 `core.autocrlf=true`，`.gitattributes` 里给证据目录、引擎页面那份夹具和网页模板的 `index.html` 加了 `-text`，入库的字节与磁盘上相同。
+分支 `feat/shanhe-pvp`，从单机基线 `0b54ec02` 起。到2026-12-18之前，其后的M1–M5源码、服务端、测试、文档和证据全部只在工作区，没有提交、没有推送；2026-12-18按用户的要求分几个提交入库并推送到origin（用户自己的公开仓库 `lanchenglin/yx`），细目见上面“暂停时的状态（2026-12-18）”的“入库”。`main` 没有动，upstream 没有推，没有上传平台。入库前改了两处仓库设置：仓库的 `.gitignore` 原先忽略所有 `*.log`，047加了一条例外（`!games/*/evidence/**/*.log`），证据目录里的日志因此都进了库；仓库设着 `core.autocrlf=true`，`.gitattributes` 里给证据目录、引擎页面那份夹具和网页模板的 `index.html` 加了 `-text`，入库的字节与磁盘上相同。
 
 ## 下一步
 
