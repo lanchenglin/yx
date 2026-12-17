@@ -1,0 +1,27 @@
+"""Trial (mock export) against 050's main-preview runs: which screens' pictures differ, and which had a notice."""
+import json, sys
+from pathlib import Path
+W = Path('/tmp/shanhe-space-051/runs'); O = Path('/tmp/shanhe-space-050/runs')
+for now, was in (('local360-902', 'local360-327'), ('local390-903', 'local390-328'), ('window-904', 'window-337'), ('shell-901', 'shell-326')):
+    a, b = W / now, O / was
+    ra, rb = json.loads((a / 'receipt.json').read_text(encoding='utf-8')), json.loads((b / 'receipt.json').read_text(encoding='utf-8'))
+    print(f'== {now} against {was}: {len(ra["checks"])} vs {len(rb["checks"])} checks; status {ra["status"]} / {rb["status"]}')
+    if 'text' in ra:
+        ta, tb = {e['screen']: e for e in ra['text']}, {e['screen']: e for e in rb['text']}
+        assert list(ta) == list(tb), 'the screens are not the same list in the same order'
+        same, differ, noticed = 0, [], []
+        for name, ea in ta.items():
+            eb = tb[name]
+            pa, pb = a / f'{name}.png', b / f'{name}.png'
+            equal = pa.read_bytes() == pb.read_bytes()
+            same += equal
+            if not equal: differ.append(name)
+            if 'notice' in ea: noticed.append((name, ea['noticeWaitMs'], ea['notice'], len(ea['texts']), len(eb['texts']), equal))
+            la, lb = [(t, s) for t, s in ea['texts']], [(t, s) for t, s in eb['texts']]
+            if la != lb: print('   labels differ:', name, len(la), 'vs', len(lb))
+        print(f'   {same} of {len(ta)} pictures byte for byte the same; different: {differ}')
+        for n in noticed: print('   notice:', n)
+    else:
+        pa = sorted(p.name for p in a.glob('*.png')); pb = sorted(p.name for p in b.glob('*.png'))
+        print('   pictures:', [p for p in pa if p in pb and (a / p).read_bytes() == (b / p).read_bytes()] and 'some same', [p for p in pa if p not in pb or (a / p).read_bytes() != (b / p).read_bytes()])
+        print('   only now:', [p for p in pa if p not in pb], 'only then:', [p for p in pb if p not in pa])

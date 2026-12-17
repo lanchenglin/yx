@@ -1,0 +1,30 @@
+#!/bin/bash
+# 052 — a stand-in root for verify-checks.py, made of real outputs of the trial copy (patch, self-check, icons, the suite whole and
+# apart, the control before the fix); strict, the text report and the readback list are the trial's own files. The mutations file is
+# assembled by verify-dry-mutations.py after the trial runs. Usage: verify-dry.sh <trial> <stand-in root> <trial 1..N of mutations>...
+set -u
+S=/tmp/shanhe-space-052; trial="$1"; root="$2"; shift 2
+test ! -e "$root" || { echo "the stand-in root is there already: $root"; exit 1; }
+mkdir -p "$root/src" "$root/logs" "$root/readback" "$root/control" "$root/stage"
+cp "$S/src/mutate.py" "$root/src/"
+cp /tmp/shanhe-space-051/checked-stage.sha256 "$root/stage-before-the-patch.sha256"
+# the patch, on a fresh copy of the staged copy, said as checks.sh keeps it
+cp -r "$S/stage/game" "$root/stage/game"
+python3 -I "$S/src/patch.py" "$root/stage/game" > "$root/logs/patch.txt" 2>&1; echo "patch exit $?" >> "$root/logs/patch.txt"
+python3 -I "$S/src/patch-tools.py" "$root/stage/game" >> "$root/logs/patch.txt" 2>&1; echo "patch-tools exit $?" >> "$root/logs/patch.txt"
+cmp "$root/stage/game/assets/ShanheGame.ts" "$trial/game/assets/ShanheGame.ts" && cmp "$root/stage/game/test/online-smoke.py" "$trial/game/test/online-smoke.py" || { echo "the trial copy is not what the patches make"; exit 1; }
+python3 -I "$trial/game/test/driver-check.py" > "$root/logs/driver-check.txt" 2>&1; echo "driver-check exit $?" >> "$root/logs/driver-check.txt"
+/home/lan/projects/bhsp/.venv/bin/python -I "$trial/game/web-template/make-icons.py" --check > "$root/logs/icons.txt" 2>&1; echo "icons exit $?" >> "$root/logs/icons.txt"
+cp "$trial/full-after.tap" "$root/full-stage.tap"; echo "full-stage exit 0" >> "$root/full-stage.tap"
+for file in pages archives archive-storage server; do
+  $S/scratch/look/node-tests.sh "$trial/game" "$root/stage-$file-tests.tap" test/$file.test.mjs > /dev/null; echo "$file exit $?" >> "$root/stage-$file-tests.tap"
+done
+cp "$trial/full-before.tap" "$root/before-fix.tap"; echo "before-fix exit 1" >> "$root/before-fix.tap"
+for file in pages server; do
+  $S/scratch/look/node-tests.sh "$trial/game-before" "$root/control/$file-tests.tap" test/$file.test.mjs > /dev/null; echo "$file exit $?" >> "$root/control/$file-tests.tap"
+done
+cp "$trial/strict.out" "$root/strict.out"; cp "$trial/strict-control.out" "$root/strict-control.out"
+cp "$trial/text-fit-report.txt" "$root/text-fit-report.txt"
+cp "$trial/boxes.json" "$root/readback/boxes-052.json"; cp "$trial/boxes.err" "$root/readback/boxes-052.err"
+python3 -I "$S/scratch/look/verify-dry-mutations.py" "$root" "$@"
+echo "stand-in root made: $root"

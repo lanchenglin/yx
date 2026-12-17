@@ -1,0 +1,136 @@
+--- /tmp/shanhe-space-052/stage/game/test/pages.test.mjs	2026-12-06 00:48:38.881033048 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/pages.test.mjs	2026-12-06 05:26:28.057406735 +0800
+@@ -9,6 +9,7 @@
+ import {
+   SCALE, FEEDBACK_TOP, ARCHIVE_FEEDBACK_TOP, FOOTER_TOP, WIDTH, HEIGHT, overlaps, inside, overlapSize, clone, roomCodeInput,
+   snapshots, screen, online, cssSize, matchFixture, lineHeightOf, lineHeightAssignments, RESOURCE_NAMES,
++  htmlInputOf, ENGINE_TERMS, rightHtmlInputMatrix, rightHtmlInputsOfTheEngine,
+ } from './screen-harness.mjs';
+ import { campaignPages, campaignDialogViews, campaignStates, onlineScreens, textScreens, archived, feedbackMessages as MESSAGES } from './screen-scenarios.mjs';
+ import { storageMessages } from './storage-messages.mjs';
+@@ -211,16 +212,23 @@
+   // in the input from 012 to 051 (seen at 360x640 in the evidence of 012, 014, 037, 041 and 051). The labels keep the box and
+   // centre their text in it. What the engine does with them is read by roomCodeInput, a model of the built engine; the model is
+   // asked of itself below. The pictures of the build are what count in the end.
++  // From 053: the rule reads where the text is drawn, not only the box of its label. The rule of 052 read the boxes and passed while
++  // the code typed stood at the top of the input (read by pixels on the 052 export: the code 34.8 design units above the middle,
++  // the placeholder in it): the engine sets a text label to the top when it is given to an edit box whose input mode is still ANY,
++  // and a mode set later only turns wrapping off. The page sets the label to the middle again after the mode; the model keeps
++  // the alignment the engine left, and is asked of itself below: a label left at the top is read at the top.
+   const shown = roomCodeInput(online(snapshots.won, { tab: 'network', room: null, roomCode: 'UOVCRU' }));
+   const centre = box => [box.x + box.w / 2, box.y + box.h / 2];
+   const off = label => centre(label).map((side, at) => side - centre(shown)[at]);
+   const centred = label => off(label).every(side => Math.abs(side) <= 2);
+   assert.deepEqual([shown.x, shown.y, shown.w, shown.h], [44, 850, 692, 120], 'the input is where the page puts it');
+   assert.deepEqual(shown.labels.map(label => label.value), ['UOVCRU', '点击输入6位房间码'], 'the code and the placeholder are read');
++  // From 053: the rule is one function, asked of the page here and of itself below — a label left at the top must fail it.
++  const judged = (name, label) => assert.ok(centred(label), `${name} “${label.value}” is drawn ${off(label).map(Math.round)} from the centre of the input (${label.x}, ${label.y} ${label.w}x${label.h} in ${shown.x}, ${shown.y} ${shown.w}x${shown.h})`);
+   let read = 0;
+   for (const [name, label] of [['the code', shown.labels[0]], ['the placeholder', shown.labels[1]]]) {
+     read++;
+-    assert.ok(centred(label), `${name} “${label.value}” is drawn ${off(label).map(Math.round)} from the centre of the input (${label.x}, ${label.y} ${label.w}x${label.h} in ${shown.x}, ${shown.y} ${shown.w}x${shown.h})`);
++    judged(name, label);
+   }
+   assert.equal(read, 2, 'both labels read');
+   // The model of itself: a label left to the engine's default keeps only its text, where the engine sets it — the top-left corner
+@@ -232,6 +240,100 @@
+     assert.equal(centred(label), false, `${name} left to the engine's default is ${off(label).map(Math.round)} from the centre: not centred`);
+   }
+   assert.equal(Math.abs(centre(shown.labels[0])[0] - centre(shown)[0]), 1, 'the engine sets the labels 2 to the right of a box 2 narrower: one off the centre');
++  // The model of itself, 053: the code's label left at the top, as the engine leaves it, is read at the top — 34.8 above the middle,
++  // the half of what is left of the box under the text 50.4 high — and the placeholder, whose label the engine never touches, in the middle.
++  const topped = online(snapshots.won, { tab: 'network', room: null, roomCode: 'UOVCRU' });
++  topped.engine.find(node => node.name === 'RoomCodeInput').parts.find(part => 'textLabel' in part).textLabel.verticalAlign = 0;
++  const [code, placeholder] = roomCodeInput(topped).labels;
++  assert.ok(Math.abs(off(code)[1] + 34.8) < 1e-9 && Math.abs(off(code)[0] - 1) < 1e-9, `the code, its label left at the top, is read ${off(code).map(Math.round)} from the middle of the input`);
++  // Asked through the rule itself: the code left at the top fails it as it is asked of the page, the placeholder passes it.
++  judged('the placeholder', placeholder);
++  assert.throws(() => judged('the code', code), /is drawn 1,-35 from the centre/, 'the code left at the top fails the rule; the placeholder passes it');
++  // The model of the engine asked of itself, 053: an edit box of the engine, made as the page makes one, sets a text label given to
++  // it at the top while its mode is ANY, and a mode set later leaves the alignment — as was read on the 052 export.
++  const Engine = topped.engine.find(node => node.name === 'RoomCodeInput').parts.find(part => 'textLabel' in part).constructor;
++  const box = new Engine(), given = { verticalAlign: 1, enableWrapText: false };
++  box.textLabel = given;
++  assert.deepEqual([box.inputMode, given.verticalAlign, given.enableWrapText], [0, 0, true], 'a text label given to an edit box of the engine in the mode ANY is set to the top and made to wrap');
++  box.inputMode = Engine.InputMode.SINGLE_LINE;
++  assert.deepEqual([given.verticalAlign, given.enableWrapText], [0, false], 'a mode set later only turns wrapping off: the label stays at the top');
++  given.verticalAlign = 1; box._updateTextLabel(); box.inputMode = Engine.InputMode.SINGLE_LINE;
++  assert.equal(given.verticalAlign, 1, 'the alignment set after the mode holds: the engine lays the label out again and leaves it');
++});
++
++test('the engine’s HTML input lies on the input for the room code while it has the focus', () => {
++  // From 053. While an edit box has the focus the engine hides its labels and shows an HTML input of its own over the canvas, moved by
++  // a matrix from _updateMatrix. In it the centre of the view is added unscaled (edit-box-impl.ts of Creator 3.8.8), so on a page
++  // drawn smaller than its design the element lies off the box: read on the 052 export, to the right and above — outside the
++  // window at 360 wide, which the browser then scrolled to it — and nothing of what was typed was seen in the box. The page rights
++  // the matrix once the engine has set it (rightHtmlInputsOfTheEngine, made when the page loads). Here the engine's arithmetic is
++  // run as the engine writes it (HtmlInput of the harness) at the three windows of 052's readings: first as the engine leaves it,
++  // which must come out as the readings did — that is what makes the arithmetic worth trusting — and then with the page's righter.
++  // The readings on the build are what count in the end: room-input-probe.py reads the element there.
++  assert.equal(typeof rightHtmlInputsOfTheEngine, 'function', 'the page has the two functions for the HTML input of the engine (053)');
++  // The matrix as the browser wrote it out (six digits) and the rect of the element on the window, read on the 052 export; without
++  // the righting at 360 wide the window had been scrolled to the element the moment it had the focus — 195 pixels at 360x640, 192 at
++  // 360x800 —, added back to the rect here (the canvas stood at −195 and at −192 in the pictures of those readings).
++  const READ_ON_052 = {
++    desktop: { asTheEngineLeftIt: ['matrix(0.533175, 0, 0, 0.533175, 637.521, -776.82)', [639.52, 59.2, 368.96, 63.98]], byHand: ['matrix(0.533175, 0, 0, 0.533175, 455.459, -382.82)', [457.46, 453.2, 368.96, 63.98]] },
++    touch: { asTheEngineLeftIt: ['matrix(0.379147, 0, 0, 0.379147, 290.815, -796.227)', [292.82, -201.73, 262.37, 45.5]], byHand: ['matrix(0.379147, 0, 0, 0.379147, 48.6823, -272.227)', [50.68, 322.28, 262.37, 45.5]] },
++    phone: { asTheEngineLeftIt: ['matrix(0.461538, 0, 0, 0.461538, 230.308, -796.346)', [232.31, -51.73, 319.38, 55.38]], byHand: ['matrix(0.461538, 0, 0, 0.461538, 20.3078, -341.884)', [22.31, 402.73, 319.38, 55.38]] },
++  };
++  const view = online(snapshots.won, { tab: 'network', room: null, roomCode: 'UOVCRU' });
++  const middle = box => [box.x + box.w / 2, box.y + box.h / 2];
++  const near = (a, b, what, within = 0.01) => assert.ok(Math.abs(a - b) <= within, `${what}: ${a} against ${b}`);
++  // The rule of itself, asked once it is defined and of what it says: asked before, it would throw for another reason (the name not
++  // being defined yet) and so pass — which is how the rule with room for 300 went unseen in the first trial of the mutations.
++  assert.throws(() => near(0, 0.02, 'near of itself'), /near of itself: 0 against 0\.02$/, 'near of itself: a fiftieth of a pixel is not near');
++  const numbers = matrix => matrix.slice(7, -1).split(',').map(Number);
++  const sides = (a, b) => [a.x - b.x, a.y - b.y, a.w - b.w, a.h - b.h];
++  let read = 0;
++  for (const [name, terms, readings] of [['1280x900', ENGINE_TERMS.desktop, READ_ON_052.desktop], ['360x640', ENGINE_TERMS.touch, READ_ON_052.touch],
++    ['360x800 at 3', ENGINE_TERMS.phone, READ_ON_052.phone]]) {
++    read++;
++    const unit = terms.scale / terms.dpr;
++    // The engine's arithmetic as the engine leaves it comes out as the readings of 052 did.
++    const asTheEngineLeftIt = htmlInputOf(view, terms, { righted: false });
++    numbers(readings.asTheEngineLeftIt[0]).forEach((n, at) => near(numbers(asTheEngineLeftIt.transform)[at], n, `${name}: the engine’s matrix`));
++    sides(asTheEngineLeftIt.element, { x: readings.asTheEngineLeftIt[1][0], y: readings.asTheEngineLeftIt[1][1], w: readings.asTheEngineLeftIt[1][2], h: readings.asTheEngineLeftIt[1][3] })
++      .forEach((side, at) => near(side, 0, `${name}: where the engine’s element lies`, 0.02));
++    // Off the box by what the engine adds unscaled: the centre, in CSS pixels, less the unit — and its 2 CSS pixels on the left.
++    assert.deepEqual(sides(asTheEngineLeftIt.element, asTheEngineLeftIt.box).map(Math.round), [Math.round(terms.centre[0] * (1 - unit) + 2), -Math.round(terms.centre[1] * (1 - unit)), 0, 0],
++      `${name}: the engine’s element lies off the box by the centre of the view unscaled`);
++    // With the page's righter the element lies on the box, one design unit to the right — the text of the engine's labels is set that
++    // far right of the box, and the code is to stay put when the focus comes and goes — and its middle is where the code is drawn.
++    const righted = htmlInputOf(view, terms);
++    assert.deepEqual([righted.left, numbers(righted.transform).slice(0, 4)], [unit, numbers(asTheEngineLeftIt.transform).slice(0, 4)], `${name}: the scale of the element stays, its left becomes one design unit`);
++    sides(righted.element, righted.box).forEach((side, at) => near(side, at === 0 ? unit : 0, `${name}: the element on the box, side ${at}`));
++    middle(righted.element).forEach((side, at) => near(side, middle(righted.code)[at], `${name}: the text of the element where the code is drawn`));
++    // The correction made by hand on the 052 export (the evidence of 052) is this matrix; its element stood the engine's 2 CSS pixels
++    // further right, for by hand the left was not touched (the matrix was read to six digits, and made of those: a twentieth at most).
++    numbers(readings.byHand[0]).forEach((n, at) => near(numbers(righted.transform)[at], n, `${name}: the matrix righted by hand`, 0.02));
++    near(readings.byHand[1][0] - righted.element.x, 2 - unit, `${name}: by hand the element stood the engine's 2 CSS pixels further right`);
++    near(readings.byHand[1][1], righted.element.y, `${name}: by hand the element stood at the top of the box`);
++  }
++  assert.equal(read, 3, 'three windows read');
++  // The righter of itself: a string that is not a matrix of six numbers is given back as it came; at unit 1 nothing moves; otherwise
++  // the centre moves by centre * (unit − 1), and nothing else.
++  for (const other of ['none', 'translate(10px, 0px)', 'matrix(1, 0, 0, 1, 0, 0, 0)', 'matrix(a, 0, 0, 1, 0, 0)', '']) assert.equal(rightHtmlInputMatrix(other, { x: 390, y: 844 }, 0.5), other);
++  assert.equal(rightHtmlInputMatrix('matrix(1, 0, 0, 1, 5, -6)', { x: 390, y: 844 }, 1), 'matrix(1, 0, 0, 1,5,-6)', 'at unit 1 the matrix stays, as the browser writes it out');
++  assert.equal(rightHtmlInputMatrix('matrix(2, 0, 0, 3, 5, -6)', { x: 390, y: 844 }, 0.5), 'matrix(2, 0, 0, 3,-190,416)', 'the centre moves by centre * (unit − 1), the rest as it came');
++  // An edit box without the HTML input (a platform that has none) is left alone, and says so.
++  for (const without of [class {}, class { static _EditBoxImpl = class {}; }, class { static _EditBoxImpl = class { _updateMatrix = 5; }; }]) {
++    assert.equal(rightHtmlInputsOfTheEngine(without, () => 1, () => ({ x: 390, y: 844 })), false, 'nothing to right');
++  }
++  // Made once: asked twice, the engine's method is wrapped the second time no further, and runs once for each call.
++  const ran = [], Fresh = class { static _EditBoxImpl = class { _updateMatrix() { ran.push('engine'); } }; };
++  const asked = [rightHtmlInputsOfTheEngine(Fresh, () => 0.5, () => ({ x: 390, y: 844 })), rightHtmlInputsOfTheEngine(Fresh, () => 0.5, () => ({ x: 390, y: 844 }))];
++  const wrapped = Fresh._EditBoxImpl.prototype._updateMatrix;
++  new Fresh._EditBoxImpl()._updateMatrix();
++  assert.deepEqual([asked, wrapped === Fresh._EditBoxImpl.prototype._updateMatrix, ran, Fresh._EditBoxImpl.prototype.righted], [[true, true], true, ['engine'], true], 'wrapped once');
++  // The page makes it when it loads, with one design unit — the scale of the view over the device pixel ratio the engine keeps to —
++  // and the centre, half the visible size; and says in its snapshot whether it is made, for the drivers on the build.
++  const script = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
++  assert.match(script, /this\.htmlInputRighted = rightHtmlInputsOfTheEngine\(EditBox, \(\) => view\.getScaleX\(\) \/ screen\.devicePixelRatio,\n\s*\(\) => \(\{ x: view\.getVisibleSize\(\)\.width \/ 2, y: view\.getVisibleSize\(\)\.height \/ 2 \}\)\);/,
++    'the page makes the righter when it loads');
++  assert.match(script, /htmlInputRighted: this\.htmlInputRighted,/, 'the snapshot says whether it is made');
+ });
+ 
+ test('the notice of a finished match lies below the result card', () => {

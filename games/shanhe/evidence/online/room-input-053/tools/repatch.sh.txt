@@ -1,0 +1,19 @@
+#!/bin/bash
+# Restore the staged copy from 052's checked one, see that it is file for file what was there before the patch, patch it, and run
+# the page tests once into scratch/<name>/pages.tap. The copy that was there is kept under superseded/.
+# Usage: repatch.sh <name>
+set -euo pipefail
+root=/tmp/shanhe-space-053
+name=${1:?name}
+if [ -d "$root/stage/game" ]; then mv "$root/stage/game" "$root/superseded/$name-was-game"; fi
+cp -a /tmp/shanhe-space-052/stage/game "$root/stage/game"
+(cd "$root/stage/game" && find . -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum) > "$root/scratch/restored.sha256"
+cmp "$root/scratch/restored.sha256" "$root/stage-before-the-patch.sha256"
+echo "restored: identical to the copy before the patch"
+python3 -I "$root/src/patch.py" "$root/stage/game"
+mkdir -p "$root/scratch/$name"
+docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges \
+  --mount "type=bind,src=$root/stage/game,dst=/game,readonly" -w /game node:22.19.0-bookworm-slim \
+  node --test --test-reporter=tap test/pages.test.mjs > "$root/scratch/$name/pages.tap" 2>&1 || echo "pages exit $?"
+grep -n '^# tests\|^# pass\|^# fail\|^not ok' "$root/scratch/$name/pages.tap" | head -8
+awk '/^not ok/{p=1} p{print} /^  \.\.\./{if(p){exit}}' "$root/scratch/$name/pages.tap" | cut -c1-600 | head -30

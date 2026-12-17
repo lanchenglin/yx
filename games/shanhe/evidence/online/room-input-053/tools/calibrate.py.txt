@@ -1,0 +1,31 @@
+"""What ink_of (of the patched probe) reads on the pictures of the 052 export that the evidence keeps: the numbers for the cases
+of the self-check. Usage: calibrate.py <probe> <evidence readings folder>"""
+import ast, json, sys
+from PIL import Image
+sys.path.insert(0, '/dev/null')
+probe, folder = sys.argv[1], sys.argv[2]
+tree = ast.parse(open(probe, encoding='utf-8').read())
+kept = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'ink_of']
+space = {}
+exec(compile(ast.Module(body=kept, type_ignores=[]), '<ink>', 'exec'), space)
+ink_of = space['ink_of']
+WANTED = ['1-empty.png', '3-typing.png', '4-typed.png', '5-centre.png']
+for tag in sys.argv[3:]:
+    receipt = json.load(open(f'{folder}/{tag}/receipt.json', encoding='utf-8'))
+    viewport = receipt['viewport']; dpr = receipt.get('dpr') or 1
+    css = lambda device: device / dpr
+    for name in WANTED:
+        # the reading before the picture: where the canvas stood
+        stage = {'1-empty.png': 'empty', '3-typing.png': 'typing', '4-typed.png': 'typed', '5-centre.png': None}[name]
+        item = next((r for r in receipt['readings'] if r['stage'] == stage), None) if stage else next((r for r in receipt['readings'] if r['stage'].startswith('experiment centre')), None)
+        if item is None: continue
+        w = item['reading']['where']
+        cx, cy, cw, ch = w['canvas']
+        s = min(cw / 780, ch / 1688)
+        image = Image.open(f'{folder}/{tag}/{name}').convert('RGB')
+        ratio = image.width / viewport['width']
+        box = [cx + (cw - 780 * s) / 2 + 44 * s, cy + (ch - 1688 * s) / 2 + 850 * s, 692 * s, 120 * s]
+        if box[0] < 0 or box[1] < 0 or box[0] + box[2] > viewport['width'] or box[1] + box[3] > viewport['height']:
+            print(f'{tag} {name}: the box is off the window ({[round(side, 2) for side in box]}), not read'); continue
+        pixels = list(image.getdata())
+        print(f'{tag} {name} ({item["stage"]}): image {image.size}, ratio {ratio:.3f}, box {[round(side, 2) for side in box]} -> ink_of {ink_of(pixels, image.width, box, ratio)}')

@@ -1,0 +1,191 @@
+--- /tmp/shanhe-space-052/stage/game/test/driver-check.py	2026-12-06 00:48:38.920834596 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/driver-check.py	2026-12-06 05:26:28.099588056 +0800
+@@ -16,7 +16,9 @@
+ a picture and keeps what it said; the shell driver reads the web app manifest and every home-screen picture, which
+ make-icons.py makes from the tab icon (read for its names and calls like a driver, from its folder beside the template). From 052 the online driver and the reading of the input (room-input-probe.py, a driver of
+ its own) read where the two labels of the room-code input stand in its box and judge them (centred_faults); that rule is run
+-here on the readings it is known by.
++here on the readings it is known by. From 053 both read what is drawn in the input from a picture of it (ink_of) and judge it
++(ink_faults), and read the input the engine itself shows over the canvas while the input has the focus and judge it against
++the box (html_input_faults); the three are run here on the readings they are known by, among them the readings of the 052 export.
+ 
+ Usage: python3 -I games/shanhe/test/driver-check.py [driver ...]
+ Exit status 1 when a driver has an undefined name or does not parse.
+@@ -274,6 +276,117 @@
+     return faults
+ 
+ 
++# From 053. What is drawn in the room-code input, judged (ink_faults): `centre` is what ink_of read — x and y from the middle
++# of the input, in CSS pixels — or None when nothing was; the second saying says whether anything should be drawn; then what is
++# found. The first seven are ink_of on the pictures of the 052 export that its evidence keeps (ink/readings/<run>/*.png): where the
++# labels' boxes were read centred, the code typed stood 16 CSS pixels above the middle at 360x640, 23 at 1280x900 and 19 at 360x800
++# at 3; while a code was typed nothing was drawn in the box, the engine's own input lying elsewhere.
++INK_CASES = [
++    ['the placeholder of the empty input, 360x640', [0.5, -0.02], True, []],
++    ['the code in the middle, as the 052 export drew it with its label set to the middle by hand (360x800 at 3)', [0.33, 0.04], True, []],
++    ['the code the engine shows while the input has the focus, its input righted by hand on the 052 export (1280x900)', [2.0, 0.31], True, []],
++    ['the code at the top as the 052 export drew it, 360x640: 16 CSS pixels above the middle', [0.5, -16.02], True, [[0.5, -16.02]]],
++    ['the code at the top as the 052 export drew it, 1280x900', [0.5, -23.19], True, [[0.5, -23.19]]],
++    ['the code at the top as the 052 export drew it, 360x800 at 3', [0.33, -19.46], True, [[0.33, -19.46]]],
++    ['nothing drawn in the box while a code is typed, as the 052 export left it at 1280x900', None, True, ['nothing is drawn in the input']],
++    ['nothing drawn, nothing to be drawn: no placeholder is shown while a code is typed', None, False, []],
++    ['two CSS pixels either way is not found', [2, -2], True, []],
++    ['three CSS pixels off is found, either way', [-3, 0.25], True, [[-3, 0.25]]],
++]
++
++
++def picture(width, height, paper=(255, 250, 240), blocks=()):
++    """The pixels of a picture of the input for the cases of ink_of: the paper, and blocks of another tone (x, y, w, h in pixels)."""
++    rows = [[paper] * width for _ in range(height)]
++    for x, y, w, h, tone in blocks:
++        for row in range(y, y + h):
++            for column in range(x, x + w):
++                rows[row][column] = tone
++    return [tone for row in rows for tone in row]
++
++
++# ink_of on pictures made here: the paper of the input (fffaf0), the colour of the code (263c35) and that of the placeholder
++# (697568), the shade of the border of the input (f1ebdd), at one and at three pixels of the device to a CSS pixel.
++INK_OF_CASES = [
++    ['the paper alone: nothing is drawn', picture(100, 40), 100, [0, 0, 100, 40], 1, 3, None],
++    ['the border of the input, a shade a little darker than the paper, is not ink', picture(100, 40, blocks=[(0, 0, 100, 1, (241, 235, 221)), (0, 39, 100, 1, (241, 235, 221)), (0, 0, 1, 40, (241, 235, 221)), (99, 0, 1, 40, (241, 235, 221))]),
++     100, [0, 0, 100, 40], 1, 3, None],
++    ['a line of the colour of the code in the middle', picture(100, 40, blocks=[(40, 15, 20, 10, (38, 60, 53))]), 100, [0, 0, 100, 40], 1, 3, [0.0, 0.0]],
++    ['the same at the top, as the 052 export drew the code typed', picture(100, 40, blocks=[(40, 4, 20, 10, (38, 60, 53))]), 100, [0, 0, 100, 40], 1, 3, [0.0, -11.0]],
++    ['on the left, as the 051 export drew it', picture(100, 40, blocks=[(4, 15, 20, 10, (38, 60, 53))]), 100, [0, 0, 100, 40], 1, 3, [-36.0, 0.0]],
++    ['the colour of the placeholder is ink too', picture(100, 40, blocks=[(40, 15, 20, 10, (105, 117, 104))]), 100, [0, 0, 100, 40], 1, 3, [0.0, 0.0]],
++    ['a fifth darker than the paper is ink; a shade between it and the paper is not',
++     picture(100, 40, blocks=[(10, 15, 10, 10, (205, 200, 190)), (70, 15, 10, 10, (205, 205, 195))]), 100, [0, 0, 100, 40], 1, 3, [-35.0, 0.0]],
++    ['three pixels of the device to a CSS pixel: read in CSS pixels all the same', picture(300, 120, blocks=[(120, 45, 60, 30, (38, 60, 53))]), 300, [0, 0, 100, 40], 3, 3, [0.0, 0.0]],
++    ['at three, at the top', picture(300, 120, blocks=[(120, 12, 60, 30, (38, 60, 53))]), 300, [0, 0, 100, 40], 3, 3, [0.0, -11.0]],
++    ['the picture of the input set in a larger picture: read from the input, not from the picture', picture(120, 60, paper=(221, 221, 210), blocks=[(10, 10, 100, 40, (255, 250, 240)), (50, 25, 20, 10, (38, 60, 53))]), 120, [10, 10, 100, 40], 1, 3, [0.0, 0.0]],
++]
++INK_OF_CASES.append(['ink within the three CSS pixels of the edge of the input is not read',
++                     picture(100, 40, blocks=[(0, 10, 2, 20, (38, 60, 53))]), 100, [0, 0, 100, 40], 1, 3, None])
++
++
++def ink_faults_of(source: str) -> list[str]:
++    """ink_faults and ink_of of a driver on INK_CASES and INK_OF_CASES; nothing where it keeps neither."""
++    tree = ast.parse(source)
++    kept = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name in ('ink_faults', 'ink_of'))
++            or (isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'INK_OFF' for target in node.targets))]
++    if not kept:
++        return []
++    space = {}
++    exec(compile(ast.Module(body=kept, type_ignores=[]), '<ink>', 'exec'), space)
++    if 'ink_faults' not in space or 'ink_of' not in space:
++        return []  # both or nothing: a driver that keeps one of them is asked of it by its source
++    faults = []
++    for what, centre, drawn, expected in INK_CASES:
++        read = list(space['ink_faults'](centre, drawn))
++        if read != expected:
++            faults.append(f'ink_faults reads "{what}" as {read}, not as {expected}')
++    for what, pixels, width, box, ratio, inset, expected in INK_OF_CASES:
++        read = space['ink_of'](pixels, width, box, ratio, inset)
++        if read != expected:
++            faults.append(f'ink_of reads "{what}" as {read}, not as {expected}')
++    return faults
++
++
++# From 053. The input the engine itself shows over the canvas while the room-code input has the focus, against the box of the input
++# on the window, both in CSS pixels; then what is found. The first four are the readings of the 052 export
++# (evidence/online/players-eye-052/ink/ink-readings.json): the boxes are the input at its place (44, 850, 692 by 120) at each window.
++BOX_1280, BOX_360, BOX_PHONE = [455.46, 453.2, 368.96, 63.98], [48.68, 322.28, 262.37, 45.5], [20.31, 402.73, 319.38, 55.38]
++shown = lambda rect, scroll=(0, 0): {'shown': True, 'rect': list(rect), 'scroll': list(scroll)}
++HTML_CASES = [
++    ['as the engine left it at 1280x900: 184 to the right and 394 above the box', shown([639.52, 59.2, 368.96, 63.98]), BOX_1280, [[184.06, -394.0]]],
++    ['as the engine left it at 360x640: outside the window, which was scrolled 195 to it', shown([97.82, -201.73, 262.37, 45.5], (195, 0)), BOX_360,
++     [[49.14, -524.01], ['scrolled', [195, 0]]]],
++    ['as the engine left it at 360x800 at 3: outside the window, scrolled 192 to it', shown([40.31, -51.73, 319.38, 55.38], (192, 0)), BOX_PHONE,
++     [[20.0, -454.46], ['scrolled', [192, 0]]]],
++    ['righted by hand on the 052 export at 360x640: on the box but for the engine\'s 2 CSS pixels on the left', shown([50.68, 322.28, 262.37, 45.5]), BOX_360,
++     [[2.0, 0.0]]],
++    ['as the page places it from 053: one design unit to the right, under a CSS pixel and a half', shown([49.07, 322.28, 262.37, 45.5]), BOX_360, []],
++    ['at 1280x900 from 053', shown([455.99, 453.2, 368.96, 63.98]), BOX_1280, []],
++    ['no input of the engine shown while the room-code input has the focus', {'shown': False}, BOX_360, ['the engine shows no input of its own over the room-code input']],
++    ['nothing read', None, BOX_360, ['the engine shows no input of its own over the room-code input']],
++    ['two CSS pixels below the top of the box is found', shown([49.07, 324.3, 262.37, 45.5]), BOX_360, [[0.39, 2.02]]],
++    ['a size more than a CSS pixel from the box\'s is found', shown([49.07, 322.28, 260.0, 45.5]), BOX_360, [[-2.37, 0.0]]],
++    ['scrolled though it lies on the box', shown([49.07, 322.28, 262.37, 45.5], (0, 12)), BOX_360, [['scrolled', [0, 12]]]],
++]
++
++
++def html_faults_of(source: str) -> list[str]:
++    """html_input_faults of a driver on HTML_CASES; nothing where it keeps no such rule."""
++    tree = ast.parse(source)
++    kept = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'html_input_faults']
++    if not kept:
++        return []
++    space = {}
++    exec(compile(ast.Module(body=kept, type_ignores=[]), '<html>', 'exec'), space)
++    faults = []
++    for what, element, box, expected in HTML_CASES:
++        read = list(space['html_input_faults'](element, box))
++        if read != expected:
++            faults.append(f'html_input_faults reads "{what}" as {read}, not as {expected}')
++    return faults
++
++
+ # From 050, asked of the source of each tool, as no run shorter than a whole one tells: the entry of a screen keeps
+ # what the page gave each label and the size the engine drew it at (the three drivers that read labels; until 049 two
+ # versions could be compared label by label only by their pictures); the page of the tab icon is of the server's own
+@@ -300,8 +413,29 @@
+                         ("off:[l.node.position.x-t.anchorX*t.width+t.width/2,l.node.position.y-t.anchorY*t.height+t.height/2]",
+                          'the labels of the room-code input are not read for where they stand'),
+                         ("check('room input labels stand centred in its box ('+stage+')',not faults)",
+-                         'where the labels of the room-code input stand is not asked')],
+-    'room-input-probe.py': [("faults = centred_faults(reading['labels'], scale)", 'the reading of the probe is not judged by centred_faults')],
++                         'where the labels of the room-code input stand is not asked'),
++                        # From 053: what is drawn in the input is read from a picture of it and asked, three times; the input the engine shows
++                        # over the canvas while the input has the focus is read against the box and asked; the snapshot is asked for the righter.
++                        ("centre=ink_of(list(image.convert('RGB').getdata()),image.width,[0,0,box[2],box[3]],image.width/box[2])",
++                         'what is drawn in the room-code input is not read from a picture of it'),
++                        ("found=ink_faults(centre,drawn)", 'what is drawn in the room-code input is not judged by ink_faults'),
++                        ("check('what is drawn in the room-code input stands in its middle ('+stage+')',not found)",
++                         'where what is drawn in the room-code input stands is not asked'),
++                        ("found=html_input_faults(shown,box)", 'the input the engine shows over the canvas is not judged against the box'),
++                        ("check(\"the engine's own input lies on the room-code input while it has the focus\",not found)",
++                         'whether the input the engine shows over the canvas lies on the box is not asked'),
++                        ("check('the page rights the input the engine shows over the room-code input',snap(b)['htmlInputRighted'] is True)",
++                         'the snapshot is not asked whether the page rights the input the engine shows')],
++    # From 053: the probe reads what is drawn and the input of the engine, judges both, and keeps the alignment of the labels.
++    'room-input-probe.py': [("faults = centred_faults(reading['labels'], scale)", 'the reading of the probe is not judged by centred_faults'),
++                           ("centre = ink_of(list(image.convert('RGB').getdata()), image.width, [0, 0, box[2], box[3]], image.width / box[2])",
++                            'what is drawn in the room-code input is not read from a picture of it'),
++                           ('found = ink_faults(centre, drawn)', 'what is drawn in the room-code input is not judged by ink_faults'),
++                           ('found = html_input_faults(shown, box)', 'the input the engine shows over the canvas is not judged against the box'),
++                           ("report['htmlInputRighted'] = page.evaluate(PROBE).get('htmlInputRighted')", 'the probe does not keep whether the page rights the input of the engine'),
++                           ('verticalAlign:l.verticalAlign,horizontalAlign:l.horizontalAlign,lineHeight:l.lineHeight,',
++                            'the labels of the input are not read for the alignment the engine left them'),
++                           ("device_scale_factor=args.dpr", 'the window has no device pixel ratio of its own')],
+     'shell-smoke.py': [("icon_page.route('**/__icon-of-the-shell-driver'", "the page of the tab icon is not of the server's own origin"),
+                        ('await document.querySelector("img").decode()', 'the picture of the tab icon is not taken after the image is decoded'),
+                        ("const reply = await fetch(link('manifest').href);", 'the web app manifest is not fetched'),
+@@ -344,15 +478,26 @@
+         for message in centres:
+             print(f'{driver.name}: {message}')
+             failed = True
++        # From 053.
++        ink = ink_faults_of(driver.read_text(encoding='utf-8'))
++        for message in ink:
++            print(f'{driver.name}: {message}')
++            failed = True
++        html = html_faults_of(driver.read_text(encoding='utf-8'))
++        for message in html:
++            print(f'{driver.name}: {message}')
++            failed = True
+         kept = [said for there, said in KEPT.get(driver.name, []) if there not in driver.read_text(encoding='utf-8')]
+         for message in kept:
+             print(f'{driver.name}: {message}')
+             failed = True
+-        if not missing and not misused and not rule and not marks and not centres and not kept:
++        if not missing and not misused and not rule and not marks and not centres and not ink and not html and not kept:
+             print(f'{driver.name}: every loaded name is defined and every call to a function of this file fits its definition'
+                   + (f'; wrapped_faults reads the {len(RULE_CASES)} lines it is known by as written' if 'wrapped_faults' in driver.read_text(encoding='utf-8') else '')
+                   + (f'; mark_faults reads the {len(MARK_CASES)} lines it is known by as written' if 'mark_faults' in driver.read_text(encoding='utf-8') else '')
+                   + (f'; centred_faults reads the {len(CENTRE_CASES)} lines it is known by as written' if 'centred_faults' in driver.read_text(encoding='utf-8') else '')
++                  + (f'; ink_faults reads the {len(INK_CASES)} lines and ink_of the {len(INK_OF_CASES)} pictures they are known by as written' if 'ink_of' in driver.read_text(encoding='utf-8') else '')
++                  + (f'; html_input_faults reads the {len(HTML_CASES)} lines it is known by as written' if 'html_input_faults' in driver.read_text(encoding='utf-8') else '')
+                   + (f'; keeps the {len(KEPT[driver.name])} thing{"s" if len(KEPT[driver.name]) > 1 else ""} asked of its source' if driver.name in KEPT else ''))
+     return 1 if failed else 0
+ 

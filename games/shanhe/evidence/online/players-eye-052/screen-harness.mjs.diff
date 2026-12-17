@@ -1,0 +1,117 @@
+--- /tmp/shanhe-space-051/stage/game/test/screen-harness.mjs	2026-12-05 21:18:45.034675781 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/screen-harness.mjs	2026-12-06 01:32:53.475370445 +0800
+@@ -59,18 +59,20 @@
+ export const [WIDTH, HEIGHT, ORDER_PANEL_HEIGHT, ORDER_FEEDBACK_Y] = canvas.slice(1).map(Number);
+ const colorNames = [...source.match(/const C = \{([^}]*)\}/)[1].matchAll(/(\w+):/g)].map(match => match[1]);
+ for (const key of colorNames) assert.ok(COLORS[key], `recorder knows the colour ${key}`);
+-// Engine classes the room code field creates; only recorded, never laid out.
+-class Transform { setContentSize(width, height) { this.size = [width, height]; } setAnchorPoint() {} }
++// Engine classes the room code field creates. From 052 they keep what the page leaves on them — the input's box and position,
++// and for each of its two labels its text, size, alignments and overflow — for the engine lays them out by its own rule
++// (roomCodeInput below); until 051 they were only created, never laid out.
++class Transform { setContentSize(width, height) { this.size = [width, height]; } setAnchorPoint(x, y) { this.anchor = [x, y]; } }
+ class TextLabel {
+-  static HorizontalAlign = { CENTER: 1, LEFT: 0, RIGHT: 2 }; static VerticalAlign = { CENTER: 1 }; static Overflow = { SHRINK: 2 };
++  static HorizontalAlign = { CENTER: 1, LEFT: 0, RIGHT: 2 }; static VerticalAlign = { CENTER: 1 }; static Overflow = { NONE: 0, CLAMP: 1, SHRINK: 2 };
+ }
+ class RoomCodeBox { static InputMode = { SINGLE_LINE: 0 }; }
+ class TestNode {
+-  constructor(name) { this.name = name; this.children = []; this.active = true; this.layer = 0; this.isValid = true; this.handlers = []; }
++  constructor(name) { this.name = name; this.children = []; this.active = true; this.layer = 0; this.isValid = true; this.handlers = []; this.parts = []; this.position = [0, 0, 0]; }
+   addChild(child) { this.children.push(child); }
+   destroy() { this.destroyed = true; }
+-  setPosition() {}
+-  addComponent(Type) { const part = new Type(); part.node = this; return part; }
++  setPosition(x, y, z) { this.position = [x, y, z]; }
++  addComponent(Type) { const part = new Type(); part.node = this; this.parts.push(part); return part; }
+   on(event, handler) { this.handlers.push({ event, handler }); }
+ }
+ const dependencies = { ...rules, BATTLE_NODES, BATTLE_RULES, squadLabel, homeStatus, ownSquadStatus, battleRecruitReason, foeAwayNotice, loadoutLockReason,
+@@ -185,7 +187,8 @@
+ 
+ // Everything a screen may call is either the real function above or a recorder.
+ export function screen(state = snapshots.start, setup = {}) {
+-  const controls = new Map(), labels = new Map(), texts = [], rectangles = [], actions = [], switches = [], saved = [], retried = [], sent = [];
++  const controls = new Map(), labels = new Map(), texts = [], rectangles = [], lines = [], circles = [], polygons = [], engine = [], actions = [], switches = [], saved = [], retried = [], sent = [];
++  let drawn = 0; // everything is numbered as it is drawn
+   const ctx = {
+     state: clone(state), tab: 'home', selected: 'farm', region: 0, siteId: 'r1-bandit', tactic: 'steady', hits: [], root: null, ready: true,
+     online: false, serverView: null, saveError: '', toast: '', toastTime: 0, netError: '', netBusy: false, busy: null, paused: false, modal: '', auto: false,
+@@ -193,7 +196,7 @@
+     battleHelpPage: 0, archiveIndex: 0, archiveView: 'summary', draftPage: 'army', draft: null, editingCode: false, roomCode: '',
+     selectedSquad: 'a1', battleNode: 'center', battleUnit: 'militia', battleRecruitCount: 5,
+     windowSmall: false, windowDismissed: false,
+-    clock: 0, node: { layer: 0, addChild() {} }, layer: { addChild() {} }, currentLayer: 'Page',
++    clock: 0, node: { layer: 0, addChild() {} }, layer: { addChild(child) { engine.push(child); } }, currentLayer: 'Page',
+     g: new Proxy({}, { get: (target, key) => (typeof key === 'string' && ['fillColor', 'strokeColor', 'lineWidth'].includes(key) ? '' : () => {}) }),
+     color: value => value,
+     doAction(work, notify = true, command) {
+@@ -209,9 +212,20 @@
+     storage: { saveCampaign: () => ({ ok: true, profile: { archives: [] } }), saveLoadout: () => ({ ok: true, profile: { archives: [] } }),
+       startNewCampaign: () => ({ ok: true, profile: { archives: [], active: { state: rules.newGame(7) } } }),
+       selectArchive: () => ({ ok: true, profile: { archives: [sealed], loadouts: { [sealed.id]: readyLoadout }, selectedArchiveId: sealed.id } }) },
+-    rect: (x, y, w, h) => rectangles.push({ x, y, w, h, layer: ctx.currentLayer }),
+-    line() {}, circle() {}, poly() {},
+-    text: (value, x, y, size, color, w, align, h = size * 1.5) => { texts.push({ value, x, y, w, h, size, color, lineHeight: lineHeightOf(size, h), layer: ctx.currentLayer }); },
++    // From 052: everything is numbered as it is drawn, and the lines, circles and polygons are kept by the box they cover — a line
++    // with its width, a circle by its diameter, a polygon by its points — for what is drawn over what.
++    rect: (x, y, w, h) => rectangles.push({ kind: 'rect', x, y, w, h, layer: ctx.currentLayer, order: drawn++ }),
++    line: (points, color, width = 2) => {
++      const xs = points.map(point => point[0]), ys = points.map(point => point[1]);
++      lines.push({ kind: 'line', points, color, width, x: Math.min(...xs) - width / 2, y: Math.min(...ys) - width / 2, w: Math.max(...xs) - Math.min(...xs) + width, h: Math.max(...ys) - Math.min(...ys) + width, layer: ctx.currentLayer, order: drawn++ });
++    },
++    circle: (x, y, r, fill, stroke) => circles.push({ kind: 'circle', x: x - r, y: y - r, w: 2 * r, h: 2 * r, r, fill, stroke, layer: ctx.currentLayer, order: drawn++ }),
++    poly: (points, fill) => {
++      const xs = points.map(point => point[0]), ys = points.map(point => point[1]);
++      polygons.push({ kind: 'poly', points, fill, x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys), layer: ctx.currentLayer, order: drawn++ });
++    },
++    // From 052: the alignment is kept too, for where the drawn lines of a text begin (drawnWidth in text-fit.mjs).
++    text: (value, x, y, size, color, w, align = 'left', h = size * 1.5) => { texts.push({ value, x, y, w, h, size, color, align, lineHeight: lineHeightOf(size, h), layer: ctx.currentLayer, order: drawn++ }); },
+     makeLayer: name => { ctx.currentLayer = name; },
+     button: (id, label, x, y, w, h, run, style, enabled = true) => {
+       labels.set(id, label); ctx.hits.push({ id, x, y, w, h, run, enabled });
+@@ -219,9 +233,9 @@
+     hit: (id, x, y, w, h, run) => { ctx.hits.push({ id, x, y, w, h, run, enabled: true }); },
+   };
+   Object.assign(ctx, pages, setup);
+-  const view = { ctx, controls, texts, rectangles, actions, switches, saved, retried, sent,
++  const view = { ctx, controls, texts, rectangles, lines, circles, polygons, engine, actions, switches, saved, retried, sent,
+     draw() {
+-      controls.clear(); texts.length = 0; rectangles.length = 0; ctx.hits = []; ctx.currentLayer = 'Page';
++      controls.clear(); texts.length = 0; rectangles.length = 0; lines.length = 0; circles.length = 0; polygons.length = 0; engine.length = 0; drawn = 0; ctx.hits = []; ctx.currentLayer = 'Page';
+       pages.render.call(ctx);
+       // The live hit list is the truth: an overlay clears it, so page actions behind a dialog are gone.
+       for (const entry of ctx.hits) controls.set(entry.id, { ...entry, label: labels.get(entry.id) });
+@@ -229,6 +243,32 @@
+     } };
+   return view.draw();
+ }
++// How the engine lays out the two labels of the input for the room code, read in the engine built with 051 (EditBox:
++// _updateLabelPosition and _updateTextLabel): each label is given the box of the input, 2 narrower on the left, and set at the
++// top-left corner of the input, 2 to the right; the text of a single-line input does not wrap. A label whose overflow is None —
++// the engine's default — takes the size of its text instead, and so it stands where the label stands: top-left, as the builds
++// 012 to 051 drew the code and the placeholder; the width it takes is that of its text and its height 50.4, for a label of
++// 27 and for one of 32 alike (read on the 051 export by room-input-probe.py). In the page's coordinates: the input's box, and for
++// each of its labels the box its text is drawn in. The engine is not run here: the readings and the pictures of the build are
++// what count, this only reads the page as the engine leaves it.
++export function roomCodeInput(view) {
++  const input = view.engine.find(node => node.name === 'RoomCodeInput');
++  assert.ok(input, 'the input for the room code is drawn');
++  const [box, edit] = [Transform, RoomCodeBox].map(Type => input.parts.find(part => part instanceof Type));
++  assert.ok(box && edit && edit.textLabel && edit.placeholderLabel, 'the input has its box, its text and its placeholder');
++  const [w, h] = box.size, x = input.position[0] + WIDTH / 2 - w / 2, y = HEIGHT / 2 - input.position[1] - h / 2;
++  const labels = [[edit.string, edit.textLabel], [edit.placeholderLabel.string, edit.placeholderLabel]].map(([value, label]) => {
++    const { fontSize: size, horizontalAlign, verticalAlign } = label, overflow = label.overflow ?? TextLabel.Overflow.NONE;
++    const [tw, th] = [lineWidth(value, size, FONTS[0][1]), 50.4];
++    const [bw, bh] = overflow === TextLabel.Overflow.NONE ? [tw, th] : [w - 2, h];
++    const { anchor = [0.5, 0.5] } = label.node.parts.find(part => part instanceof Transform);
++    const left = x + 2 - anchor[0] * bw, top = y + (anchor[1] - 1) * bh; // the label's anchor stands at the top-left corner of the input, 2 to the right
++    return { value, overflow,
++      x: left + (horizontalAlign === TextLabel.HorizontalAlign.CENTER ? (bw - tw) / 2 : horizontalAlign === TextLabel.HorizontalAlign.RIGHT ? bw - tw : 0),
++      y: top + (verticalAlign === TextLabel.VerticalAlign.CENTER ? (bh - th) / 2 : 0), w: tw, h: th };
++  });
++  return { x, y, w, h, labels };
++}
+ // The server mode as applyServer leaves it: the view's archives and loadouts are the profile.
+ export function online(state = snapshots.won, { room = null, archives = [sealed], ...setup } = {}) {
+   const loadouts = Object.fromEntries(archives.map(archive => [archive.id, readyLoadout]));

@@ -1,0 +1,32 @@
+#!/bin/bash
+# A container of its own on 43154 serving the export of the build given, the reading with one browser against it, then the
+# container is stopped and its data directory kept. Usage: run.sh <build> <tag> <WIDTHxHEIGHT> [touch|mouse] [dpr] [plain | patched | hold]
+set -u
+build=$1; tag=$2; size=$3; mode=${4:-touch}; dpr=${5:-1}
+patched=${6:-plain}
+root=/tmp/shanhe-space-052
+G=/home/lan/projects/yx-shanhe-pvp/games/shanhe
+DEVICE=/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf
+PY=/home/lan/projects/bhsp/.venv/bin/python
+data=/tmp/shanhe-ink-data-$tag
+name=shanhe-ink-$tag
+out=$root/scratch/ink/runs/$tag
+{ test ! -e "$data" && test ! -e "$out" && ! docker container inspect "$name" >/dev/null 2>&1; } || { echo 'the data directory, the folder of the reading or the name of the container is taken' >&2; exit 2; }
+case $mode in
+  touch) input=() ;;
+  mouse) input=(--mouse) ;;
+  *) exit 'touch or mouse' ;;
+esac
+case "$patched" in plain) ;; patched) input+=(--patch) ;; hold) input+=(--patch --hold) ;; *) echo 'the sixth argument is plain, patched or hold' >&2; exit 2 ;; esac
+mkdir -m 700 "$data"
+docker run -d --rm --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+  --mount "type=bind,src=$G,dst=/game,readonly" --mount "type=bind,src=/mnt/d/YXBuilds/shanhe-online-web-$build/build/web-mobile,dst=/web,readonly" \
+  --mount "type=bind,src=$data,dst=/data" -p 127.0.0.1:43154:43154 -w /game node:22.19.0-bookworm-slim node server/main.mjs --host 0.0.0.0 --port 43154 --data /data/state.json --web-root /web > /dev/null
+for _ in $(seq 40); do curl -s -o /dev/null --max-time 2 http://127.0.0.1:43154/ && break; sleep 0.5; done
+echo "$(date +%T) container $name up, serving the $build export, data $data" >> "$root/scratch/ink/log.txt"
+FONTCONFIG_FILE="$DEVICE" "$PY" -I "$root/scratch/ink/read-ink.py" --port 43154 --viewport "$size" "${input[@]}" --dpr "$dpr" --out "$out" > "$root/scratch/ink/$tag.log" 2>&1
+status=$?
+echo "$(date +%T) $tag exit $status" >> "$root/scratch/ink/log.txt"
+docker stop "$name" > /dev/null 2>&1
+echo "$(date +%T) $name stopped" >> "$root/scratch/ink/log.txt"
+exit $status

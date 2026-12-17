@@ -1,0 +1,43 @@
+"""A stand-in root for a dry run of archive.py (online mode) once the two online runs are there: a copy of what the mode reads (the two runs with their
+receipts and pictures, the logs of the launcher, the reading of the pictures, the sheet and its tool), and a copy of the evidence of the tree as the
+draft evidence directory. The receipts are the real ones: the dry run says whether the script reads them under the names it uses, before anything is
+written into the tree. (private-contexts are not copied: only the receipt and the pictures of a run are.)
+    python3 -I archive-dry-online.py <number of the dry run>
+Then: python3 -I <root>/src/archive.py online <root> <evidence directory>
+"""
+import shutil
+import sys
+from pathlib import Path
+
+S = Path('/tmp/shanhe-space-052')
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+here = S / 'scratch' / f'archive-dry-online-{sys.argv[1]}'
+root, EV = here / 'root', here / 'evidence'
+assert not here.exists()
+shutil.copytree(game / 'evidence/online/players-eye-052', EV)
+(root / 'src').mkdir(parents=True)
+(root / 'logs').mkdir()
+for name in ('online-touch.txt', 'online-desktop.txt', 'online-runs.out'):
+    shutil.copyfile(S / 'logs' / name, root / 'logs' / name)
+for name in ('online-picture-differences.txt', 'four-faults-sheet.png', 'ink-readings.json', 'ink-readings.txt', 'ink-sheet-052.png'):
+    shutil.copyfile(S / name, root / name)
+for name in ('archive.py', 'four-faults-sheet.py'):
+    shutil.copyfile(S / 'src' / name, root / 'src' / name)
+# What the mode ink reads: the readings of the working folder (their receipts and their pictures) and the tools.
+for name in ('ink-readings.py', 'ink-sheet.py'):
+    shutil.copyfile(S / 'src' / name, root / 'src' / name)
+for name in ('read-ink.py', 'run.sh', 'ink.py', 'log.txt'):
+    (root / 'scratch/ink').mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(S / 'scratch/ink' / name, root / 'scratch/ink' / name)
+for folder in (S / 'scratch/ink/runs').iterdir():
+    (root / 'scratch/ink/runs' / folder.name).mkdir(parents=True)
+    for picture in folder.iterdir():
+        if picture.suffix in ('.json', '.png'):
+            shutil.copyfile(picture, root / 'scratch/ink/runs' / folder.name / picture.name)
+for run in ('online-touch-390', 'online-desktop-391'):
+    (root / 'runs' / run).mkdir(parents=True)
+    shutil.copyfile(S / 'runs' / run / 'receipt.json', root / 'runs' / run / 'receipt.json')
+    for picture in (S / 'runs' / run).glob('*.png'):
+        shutil.copyfile(picture, root / 'runs' / run / picture.name)
+print('stand-in root:', root, '| files:', sum(1 for p in root.rglob('*') if p.is_file()), '| evidence copy:', sum(1 for p in EV.rglob('*') if p.is_file()))
+print('then, one after the other: python3 -I', root / 'src/archive.py', 'online | ink', root, EV)

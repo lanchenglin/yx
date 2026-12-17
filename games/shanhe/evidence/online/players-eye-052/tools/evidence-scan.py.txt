@@ -1,0 +1,41 @@
+"""051 — the evidence folder as archived: no credentials, nothing private by name, sizes. Read only.
+Usage: evidence-scan.py <the evidence folder>
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+ev = Path(sys.argv[1])
+files = sorted(path for path in ev.rglob('*') if path.is_file())
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')
+TOKEN_LIKE = re.compile(r'(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{40,}(?![A-Za-z0-9_-])')  # a long run without a dot or a slash: what a token looks like
+hits, long_runs, by_name, big = [], {}, [], []
+for path in files:
+    if path.suffix == '.png':
+        continue
+    data = path.read_bytes()
+    if SECRET.search(data.decode('utf-8', 'replace')):
+        hits.append(path.relative_to(ev).as_posix())
+    for found in TOKEN_LIKE.finditer(data.decode('utf-8', 'replace')):
+        long_runs.setdefault(path.relative_to(ev).as_posix(), set()).add(found.group(0)[:12] + '…')
+    if re.search(r'private|state\.json|context', path.name, re.I):
+        by_name.append(path.relative_to(ev).as_posix())
+    big.append((len(data), path.relative_to(ev).as_posix()))
+print('files:', len(files), '| pictures:', sum(path.suffix == '.png' for path in files), '| bytes:', sum(size for size, _ in big))
+print('files with a credential pattern:', hits)
+print('files with a run of 40+ characters good for a token (first 12 shown):')
+for name, runs in sorted(long_runs.items()):
+    print('  ', name, sorted(runs)[:4])
+print('files named like something private:', by_name)
+print('the biggest:')
+for size, name in sorted(big, reverse=True)[:5]:
+    print('  ', size, name)
+for name in ('touch-receipt-363.json', 'desktop-receipt-364.json'):
+    run = json.loads((ev / name).read_text(encoding='utf-8'))
+    said = json.dumps(run, ensure_ascii=False)
+    for key in ('faultAuthority', 'identity', 'capacityRejection', 'firstIdentityDiagnostic', 'givenBack'):
+        value = run.get(key)
+        print(name, key, ':', json.dumps(value, ensure_ascii=False)[:260])
+    for word in ('private-contexts', 'shanhe-online-data-00', 'state.json', 'token', 'Bearer'):
+        print('   ', word, said.count(word))

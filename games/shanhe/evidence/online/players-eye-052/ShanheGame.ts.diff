@@ -1,0 +1,51 @@
+--- /tmp/shanhe-space-051/stage/game/assets/ShanheGame.ts	2026-12-05 21:18:45.033072466 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/assets/ShanheGame.ts	2026-12-06 01:32:53.474775801 +0800
+@@ -426,7 +426,9 @@
+       this.text(this.saveError, 34, y + 6, 22, C.ink, 712, 'left', lines === 1 ? 44 : lines * 28);
+     }
+     if (this.toast && !this.saveError && !this.modal && !this.paused && !reminder) {
+-      const y = archiveFeedback ? 1218 : this.tab === 'network' && this.serverView?.room?.battle?.status === 'playing' ? 1374 : 1320;
++      // From 052: a finished match too. Its card ends at 1354, and the notice drawn here at 1320 lay over the bottom of it and hung
++      // out below (“已认输。” on the 051 build).
++      const y = archiveFeedback ? 1218 : this.tab === 'network' && this.serverView?.room?.battle ? 1374 : 1320;
+       // Two lines at 23 hold 58 characters, and the longest message of the storage has 74: an imported campaign with
+       // the sentence of a legacy save behind it was drawn at 18. Where the notice begins at 1320 it takes a third
+       // line for such a message.
+@@ -597,8 +599,10 @@
+       this.hit(`building:${b.id}`, x - 73, y - 53, 146, 123, () => { this.selected = b.id; this.render(); });
+     });
+     this.text('点选建筑 · 安排建设', 46, 418, 21, C.deep, 300, 'left', 30);
+-    this.flag(645, 870, true);
+-    for (const [x, y] of [[259, 591], [445, 725], [367, 818]]) { this.circle(x, y - 8, 4, '#ac7a57'); this.rect(x - 4, y - 3, 8, 12, C.red, 3); }
++    // From 052: on the grass right of the granary. It stood at 645, and its pole ran down through the name “粮仓 ＋” (seen on the 051 build).
++    this.flag(700, 870, true);
++    // From 052: on the paths, between the names of the buildings — two of the three stood on the names of the farm and of the barracks.
++    for (const [x, y] of [[206, 591], [368, 725], [367, 818]]) { this.circle(x, y - 8, 4, '#ac7a57'); this.rect(x - 4, y - 3, 8, 12, C.red, 3); }
+   }
+   private tree(x: number, y: number, scale = 1) {
+     this.rect(x - 2 * scale, y, 4 * scale, 12 * scale, '#817852');
+@@ -760,7 +764,8 @@
+           x, y, 358, 168, () => { this.region = i; this.policyChoice = policy || 'civil'; this.modal = 'policy'; this.render(); }, open ? 'primary' : 'secondary', true, 22);
+       });
+     } else {
+-      const logs = this.state.logs.slice(-8).reverse();
++      // From 052: the six latest entries. Eight were drawn, and the last two reached into the three buttons under the list (seen on the 051 build).
++      const logs = this.state.logs.slice(-6).reverse();
+       logs.forEach((log, i) => {
+         const y = 648 + i * 82; this.circle(44, y + 24, 4, C.gold);
+         if (i < logs.length - 1) this.line([[44, y + 31], [44, y + 101]], C.line);
+@@ -1045,9 +1050,13 @@
+     const labelNode = new Node('Value'); labelNode.layer = this.node.layer; node.addChild(labelNode);
+     const labelTransform = labelNode.addComponent(UITransform); labelTransform.setContentSize(w - 20, h); labelTransform.setAnchorPoint(0, 1);
+     const label = labelNode.addComponent(Label); label.string = ''; label.fontSize = 32; label.color = this.color(C.ink); label.horizontalAlign = Label.HorizontalAlign.CENTER; label.verticalAlign = Label.VerticalAlign.CENTER;
++    // From 052: a label keeps the box the engine gives the labels of an edit box — the box of the input — and centres its text in
++    // it. Left to the engine's default (None) a label takes the size of its text where the engine sets it, the top-left corner of
++    // the input: so the code stood from 012 to 051.
++    label.overflow = Label.Overflow.CLAMP;
+     const placeholderNode = new Node('Placeholder'); placeholderNode.layer = this.node.layer; node.addChild(placeholderNode);
+     const placeholderTransform = placeholderNode.addComponent(UITransform); placeholderTransform.setContentSize(w - 20, h); placeholderTransform.setAnchorPoint(0, 1);
+-    const placeholder = placeholderNode.addComponent(Label); placeholder.string = '点击输入6位房间码'; placeholder.fontSize = 27; placeholder.color = this.color(C.muted); placeholder.horizontalAlign = Label.HorizontalAlign.CENTER; placeholder.verticalAlign = Label.VerticalAlign.CENTER;
++    const placeholder = placeholderNode.addComponent(Label); placeholder.string = '点击输入6位房间码'; placeholder.fontSize = 27; placeholder.color = this.color(C.muted); placeholder.horizontalAlign = Label.HorizontalAlign.CENTER; placeholder.verticalAlign = Label.VerticalAlign.CENTER; placeholder.overflow = Label.Overflow.CLAMP;
+     edit.textLabel = label; edit.placeholderLabel = placeholder; edit.inputMode = EditBox.InputMode.SINGLE_LINE;
+     node.on('text-changed', (box: EditBox) => { this.roomCode = box.string.toUpperCase(); }, this);
+     node.on('editing-did-began', () => { this.editingCode = true; }, this);

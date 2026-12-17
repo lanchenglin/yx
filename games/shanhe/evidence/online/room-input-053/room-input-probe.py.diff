@@ -1,0 +1,258 @@
+--- /tmp/shanhe-space-052/stage/game/test/room-input-probe.py	2026-12-06 00:48:38.921095971 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/room-input-probe.py	2026-12-06 05:26:28.098931151 +0800
+@@ -9,15 +9,22 @@
+ when one was not. The code typed is the sample of the page tests (UOVCRU): no room has it. Nothing is sent to the server
+ beyond what the page sends by itself when it connects.
+ 
+-Usage: python3 -I games/shanhe/test/room-input-probe.py --port 43154 --out <folder> [--viewport 360x640] [--mouse]
++From 053 it also reads, each in a picture of the input alone and by pixels (ink_of), where what is drawn in the input stands —
++the placeholder while it is empty, the code the engine shows while it has the focus, the code after — and, while the
++input has the focus, the input the engine itself shows over the canvas (its rect on the window, as the browser lays it
++out), against the box of the input (html_input_faults). --dpr gives the window a device pixel ratio of 2 or 3.
++
++Usage: python3 -I games/shanhe/test/room-input-probe.py --port 43154 --out <folder> [--viewport 360x640] [--mouse] [--dpr 1]
+ """
+ import argparse
+ import json
+ import re
+ import sys
+ import time
++from io import BytesIO
+ from pathlib import Path
+ from urllib.parse import urlsplit
++from PIL import Image
+ from playwright.sync_api import sync_playwright
+ 
+ PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+@@ -32,9 +39,19 @@
+     return {box:[own.width,own.height],labels:node.getComponentsInChildren(cc.Label).map(l=>{
+         const t=l.node.getComponent('cc.UITransform');
+         return {name:l.node.name,text:l.string,active:l.node.activeInHierarchy,fontSize:l.fontSize,overflow:l.overflow,size:[t.width,t.height],
++            verticalAlign:l.verticalAlign,horizontalAlign:l.horizontalAlign,lineHeight:l.lineHeight,
+             off:[l.node.position.x-t.anchorX*t.width+t.width/2,l.node.position.y-t.anchorY*t.height+t.height/2]};
+     })};
+ }"""
++# From 053: where the live input is put (the centre of the input in the page's design coordinates, 780 by 1688, and its size
++# there), and whether the page says it rights the input the engine shows over the canvas.
++ROOM_INPUT = r"""() => {
++    const boxes=[];
++    (function walk(x){ if(x.name==='RoomCodeInput')boxes.push(x); for(const c of x.children)walk(c); })(cc.director.getScene());
++    const node=boxes.find(n=>n.activeInHierarchy)||boxes[0]||null;
++    const size=node?.getComponent('cc.UITransform')?.contentSize;
++    return node && size ? {centre:[node.position.x+390,844-node.position.y],size:[size.width,size.height]} : null;
++}"""
+ LIVE = r"""() => {
+     const boxes=[];
+     (function walk(x){ if(x.name==='RoomCodeInput')boxes.push(x); for(const c of x.children)walk(c); })(cc.director.getScene());
+@@ -62,6 +79,93 @@
+     return faults
+ 
+ 
++# From 053: what is drawn in the room-code input is read from a picture of it, for the box of a label says nothing of where its
++# text stands: until 052 the code typed stood at the top of the input while the box of its label, which both drivers read, was
++# the box of the input (read by pixels on the 052 export: 34.8 design units above the middle). The drivers' self-check runs
++# the three rules below on the readings they are known by.
++INK_OFF = 2  # CSS pixels either way that what is drawn in the input may stand from its middle
++
++
++def ink_of(pixels, width, box, ratio, inset=3):
++    """Where what is drawn in the room-code input stands, read from a picture of it: the middle of the smallest box around the
++    pixels darker than the paper of the input, from the middle of the input, in CSS pixels (x to the right, y downwards).
++    `pixels` are the pixels of the picture in a row, each (red, green, blue), and `width` its width in pixels; `box` is the
++    input in the picture, in CSS pixels (x, y, w, h), and `ratio` the pixels of the picture to a CSS pixel; `inset` CSS pixels
++    of the edge of the input are left out, for its border and its rounded corners are not ink. The paper is the colour most
++    of what is left has; a pixel a fifth darker than the paper is ink — the colour of the code and that of the placeholder
++    both are, the shade of the border is not. None when nothing is drawn there."""
++    x, y, w, h = box
++    left, top, right, bottom = (int((side + (inset if at < 2 else -inset)) * ratio)
++                                for at, side in enumerate((x, y, x + w, y + h)))  # the first two edges move in, the last two back
++    tones = {}
++    for row in range(top, bottom):
++        for column in range(left, right):
++            tone = pixels[row * width + column]
++            tones[tone] = tones.get(tone, 0) + 1
++    if not tones:
++        return None
++    paper = sum(max(tones, key=tones.get))
++    dark = [(column, row) for row in range(top, bottom) for column in range(left, right)
++            if sum(pixels[row * width + column]) < paper * 0.8]
++    if not dark:
++        return None
++    xs, ys = [column for column, _ in dark], [row for _, row in dark]
++    return [round((min(xs) + max(xs) + 1) / 2 / ratio - x - w / 2, 2), round((min(ys) + max(ys) + 1) / 2 / ratio - y - h / 2, 2)]
++
++
++def ink_faults(centre, drawn):
++    """What is drawn in the room-code input must stand in the middle of it: `centre` is what ink_of read — x and y from the
++    middle of the input, in CSS pixels — or None when nothing was; `drawn` says whether anything should be (the placeholder
++    when the input is empty, the code after; nothing is shown of the placeholder while a code is typed). Found: nothing where
++    something should be, or more than INK_OFF CSS pixels from the middle, either way — [how far, x then y]."""
++    if centre is None:
++        return [] if not drawn else ['nothing is drawn in the input']
++    if abs(centre[0]) > INK_OFF or abs(centre[1]) > INK_OFF:
++        return [[centre[0], centre[1]]]
++    return []
++
++
++# The input the engine itself shows over the canvas while the room-code input has the focus: the element that has the focus
++# (the engine gives it the class cocosEditBox), its rect on the window in CSS pixels as the browser lays it out, and what the
++# engine wrote on it. From 053.
++HTML_INPUT = r"""() => {
++    const el=document.activeElement, shown=!!el && el.classList.contains('cocosEditBox') && getComputedStyle(el).display!=='none';
++    if(!shown)return {shown:false, focused:['INPUT','TEXTAREA'].includes(el && el.tagName), scroll:[window.scrollX,window.scrollY]};
++    const r=el.getBoundingClientRect(), s=getComputedStyle(el);
++    return {shown:true, focused:true, rect:[r.left,r.top,r.width,r.height], transform:s.transform, left:s.left, fontSize:s.fontSize,
++        fontFamily:s.fontFamily, color:s.color, textAlign:s.textAlign, letters:el.value.length, scroll:[window.scrollX,window.scrollY]};
++}"""
++
++
++def box_on_window(canvas, scale, centre, size):
++    """The box of the room-code input on the window, in CSS pixels: from where the page puts it (the centre of the input in
++    the page's design coordinates, 780 by 1688, and its size there), the bounds of the canvas and a design unit in CSS pixels
++    — the page is drawn SHOW_ALL, centred in the canvas."""
++    return [canvas['x'] + (canvas['width'] - 780 * scale) / 2 + (centre[0] - size[0] / 2) * scale,
++            canvas['y'] + (canvas['height'] - 1688 * scale) / 2 + (centre[1] - size[1] / 2) * scale, size[0] * scale, size[1] * scale]
++
++
++def html_input_faults(element, box):
++    """The input the engine itself shows over the canvas while the room-code input has the focus, against the box of the input
++    on the window, both in CSS pixels (`element` is what HTML_INPUT read; `box` what box_on_window gives). Found: no such
++    element shown while the input has the focus; its left or top edge more than a CSS pixel and a half from the box's (from
++    053 the page sets it one design unit to the right, where the engine's labels have their text: half a CSS pixel at most);
++    its size more than a CSS pixel from the box's; the window scrolled — [how far, x then y]. From 053: the engine places the
++    element by a matrix in which the centre of the view is added unscaled, so it lay 184 and 394 CSS pixels off at 1280x900
++    and outside a 360-wide window, which the browser then scrolled to (read on the 052 export); the page rights the matrix."""
++    if not element or not element.get('shown'):
++        return ['the engine shows no input of its own over the room-code input']
++    found = []
++    (x, y, w, h), (bx, by, bw, bh) = element['rect'], box
++    if abs(x - bx) > 1.5 or abs(y - by) > 1.5:
++        found.append([round(x - bx, 2), round(y - by, 2)])
++    if abs(w - bw) > 1 or abs(h - bh) > 1:
++        found.append([round(w - bw, 2), round(h - bh, 2)])
++    if any(element.get('scroll') or (0, 0)):
++        found.append(['scrolled', list(element['scroll'])])
++    return found
++
++
+ def in_two_frames(page, expression):
+     """A reading in the second animation frame from now: the client redraws on every poll, and a label has no size until the
+     engine has drawn the frame after it."""
+@@ -82,7 +186,10 @@
+     p.add_argument('--out', type=Path, required=True)
+     p.add_argument('--viewport', default='360x640', help='CSS viewport WIDTHxHEIGHT; inputs map through the real canvas bounds')
+     p.add_argument('--mouse', action='store_true', help='Use desktop mouse input instead of mobile touch')
++    p.add_argument('--dpr', type=int, default=1, help='device pixel ratio of the window: 1, 2 or 3 (the engine keeps to 2 at 3)')
+     args = p.parse_args()
++    if args.dpr not in (1, 2, 3):
++        p.error('--dpr must be 1, 2 or 3')
+     dimensions = re.fullmatch(r'(\d+)x(\d+)', args.viewport)
+     if not dimensions:
+         p.error('--viewport requires WIDTHxHEIGHT')
+@@ -90,13 +197,14 @@
+     origin = f'http://127.0.0.1:{args.port}'
+     args.out.mkdir(parents=True, exist_ok=False)
+     report = {'status': 'failed', 'readings': [], 'pictures': [], 'errors': [], 'offOrigin': [], 'viewport': {'width': width, 'height': height},
++              'dpr': args.dpr, 'ink': [], 'htmlInput': [],
+               'input': 'real browser ' + ('mouse' if args.mouse else 'touch') + '/keyboard only', 'physicalDevice': False,
+               'typed': {'letters': len(SAMPLE), 'aRoomHasIt': False}}
+     with sync_playwright() as pw:
+         browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True,
+                                      args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+         ctx = browser.new_context(viewport={'width': width, 'height': height}, is_mobile=not args.mouse, has_touch=not args.mouse, locale='zh-CN',
+-                                  service_workers='block')
++                                  service_workers='block', device_scale_factor=args.dpr)
+ 
+         def guard(route):
+             u = urlsplit(route.request.url)
+@@ -129,6 +237,39 @@
+                                    "return boxes.some(n=>n.activeInHierarchy);}", timeout=20000)
+             step('the input is on the page')
+ 
++            def ink(stage, drawn):
++                # From 053: a picture of the input alone (every pixel of the device), kept with the reading, and where what is drawn
++                # in it stands; judged by ink_faults, and kept whatever it says.
++                where = in_two_frames(page, ROOM_INPUT)
++                if not isinstance(where, dict) or 'error' in where or not where:
++                    raise AssertionError(f'the input was not read ({stage}): {str(where)[:200]}')
++                now = page.locator('#GameCanvas').bounding_box()  # as the canvas lies now, for the window may have been scrolled
++                box = box_on_window(now, scale, where['centre'], where['size'])
++                png = page.screenshot(clip={'x': box[0], 'y': box[1], 'width': box[2], 'height': box[3]})
++                (args.out / f'room-input-{stage}-box.png').write_bytes(png)
++                image = Image.open(BytesIO(png)); image.load()
++                centre = ink_of(list(image.convert('RGB').getdata()), image.width, [0, 0, box[2], box[3]], image.width / box[2])
++                found = ink_faults(centre, drawn)
++                report['ink'].append({'stage': stage, 'box': [round(side, 2) for side in box], 'centre': centre, 'faults': found,
++                                      'picture': f'room-input-{stage}-box.png', 'pixels': [image.width, image.height],
++                                      'canvas': [round(side, 2) for side in (now['x'], now['y'], now['width'], now['height'])],
++                                      'scroll': page.evaluate('() => [window.scrollX, window.scrollY]')})
++                report['pictures'].append(f'room-input-{stage}-box.png')
++                return centre
++            def html(stage):
++                # From 053: while the input has the focus, the input the engine itself shows over the canvas: where it lies on the window
++                # against the box of the input, judged by html_input_faults and kept whatever it says.
++                shown = in_two_frames(page, HTML_INPUT)
++                if not isinstance(shown, dict) or 'error' in shown:
++                    raise AssertionError(f'the input of the engine was not read ({stage}): {str(shown)[:200]}')
++                where = in_two_frames(page, ROOM_INPUT)
++                now = page.locator('#GameCanvas').bounding_box()
++                box = box_on_window(now, scale, where['centre'], where['size'])
++                found = html_input_faults(shown, box)
++                report['htmlInput'].append({'stage': stage, **{key: shown.get(key) for key in ('shown', 'focused', 'rect', 'transform', 'left', 'fontSize', 'fontFamily',
++                                                             'color', 'textAlign', 'letters', 'scroll')},
++                                           'box': [round(side, 2) for side in box], 'faults': found,
++                                           'canvas': [round(side, 2) for side in (now['x'], now['y'], now['width'], now['height'])]})
+             def read(stage, name):
+                 reading = in_two_frames(page, ROOM_LABELS)
+                 if isinstance(reading, dict) and 'error' in reading:
+@@ -142,6 +283,9 @@
+                 report['pictures'].append(f'{name}.png')
+                 # The placeholder is kept as it reads; of the code only how many letters it has.
+                 report['readings'].append({'stage': stage, 'box': reading['box'], 'faults': faults,
++                                           # From 053: what the labels hold — the alignment the engine left them.
++                                           'held': [{key: label.get(key) for key in ('verticalAlign', 'horizontalAlign', 'overflow', 'lineHeight', 'fontSize')}
++                                                    for label in reading['labels']],
+                                            'labels': [{**label, 'text': label['text'] if label['name'] == 'Placeholder' else '', 'letters': len(label['text'])}
+                                                       for label in reading['labels']]})
+ 
+@@ -149,6 +293,8 @@
+                 return in_two_frames(page, LIVE)
+ 
+             read('empty', 'room-input-empty')
++            ink('empty', True)
++            report['htmlInputRighted'] = page.evaluate(PROBE).get('htmlInputRighted')
+             # The centre of the input (44, 850, 692 by 120 in design units) takes real focus; the keyboard types the sample.
+             fx = canvas['x'] + (canvas['width'] - 780 * scale) / 2 + 390 * scale
+             fy = canvas['y'] + (canvas['height'] - 1688 * scale) / 2 + 910 * scale
+@@ -160,7 +306,11 @@
+             before = live()
+             if not before or 'error' in before:
+                 raise AssertionError('the input that owns the focus was not read')
++            html('focused')
++            ink('focused', False)
+             page.keyboard.insert_text(SAMPLE)
++            html('typing')
++            ink('typing', True)
+             page.keyboard.press('Tab')
+             # The page rebuilds its input when the editing ends: the reading waits for the new one and for the frame that draws it.
+             page.wait_for_function("""old => {
+@@ -171,6 +321,7 @@
+             }""", arg=before['id'], timeout=5000)
+             page.wait_for_timeout(150)
+             read('typed', 'room-input-filled')
++            ink('typed', True)
+             step('typed')
+             shown = [label for reading in report['readings'] if reading['stage'] == 'typed' for label in reading['labels'] if label['active']]
+             if len(shown) != 1 or shown[0]['name'] != 'Value' or shown[0]['letters'] != len(SAMPLE):
+@@ -187,7 +338,10 @@
+     report['checkedAt'] = time.strftime('%Y-%m-%d %H:%M:%S')
+     (args.out / 'receipt.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+     print(json.dumps({'status': report['status'], 'centred': report.get('centred'), 'readings': len(report['readings']),
+-                      'faults': [reading['faults'] for reading in report['readings']], 'failure': report.get('failure', '')}, ensure_ascii=False))
++                      'faults': [reading['faults'] for reading in report['readings']],
++                      'ink': [[reading['stage'], reading['centre']] for reading in report['ink']],
++                      'htmlInput': [[reading['stage'], reading['faults']] for reading in report['htmlInput']],
++                      'failure': report.get('failure', '')}, ensure_ascii=False))
+     return 0 if report['status'] == 'read' else 1
+ 
+ 

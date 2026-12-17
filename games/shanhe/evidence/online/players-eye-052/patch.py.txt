@@ -1,0 +1,356 @@
+"""052 — the patch of the page and of the tests that read it: four faults of the 051 build that a player sees, each with the
+rule that grows with it.
+
+1. The chronicle's record (征程记录) drew the eight latest entries in eight rows where six fit above the three buttons under
+   the list: the last row lay across the buttons and the one before it reached into their top edge. The page draws the six
+   latest. Rule: on every checked screen no text reaches into a control it does not belong to — read by the lines the engine
+   draws (their width at the size drawn, from where the alignment sets them) and by the height of the text's box, since a
+   longer text fills it — with the chronicle's record late in a campaign among the screens.
+2. Two of the three villagers of the village stood on the names of the farm and of the barracks, and the pole of the flag of the
+   village ran through “粮仓 ＋” — all drawn after the names. The villagers walk the paths between the names; the flag stands on
+   the grass right of the granary. Rule: nothing the village draws after the names stands on a name (the villagers with their
+   heads, the flag with its cloth), read by the box each covers.
+3. The code typed into the input for the room code, and its placeholder, stood top-left in the box from 012 to 051: the engine
+   sets the two labels of an edit box at the top-left corner of its box and gives them its size, and a label left to the engine's
+   default overflow (None) takes the size of its text instead. The labels keep the box (Clamp) and centre their text in it, as
+   the page meant them to. Rule: both are centred in the input, read by a model of what the built engine does with them
+   (roomCodeInput in the harness); the model is asked of itself.
+4. The notice of a finished match lay over the bottom of the result card and hung out below it (“已认输。” painted from 1320
+   over a card that ends at 1354). A finished match takes the lowest place above the footer, as a match in progress does.
+   Rule: the notice covers no panel of the page between the map and the footer.
+
+    python3 -I patch.py <game directory>        (a copy of 051's staged copy, file for file)
+
+Every replacement must find its anchor exactly once; the script stops before writing anything if one does not.
+"""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1])
+page = game / 'assets/ShanheGame.ts'
+harness = game / 'test/screen-harness.mjs'
+fit = game / 'test/text-fit.mjs'
+scenarios = game / 'test/screen-scenarios.mjs'
+tests = game / 'test/pages.test.mjs'
+for path in (page, harness, fit, scenarios, tests):
+    assert path.is_file(), path
+assert 'this.state.logs.slice(-8).reverse();' in page.read_text(encoding='utf-8') and 'drawnWidth' not in fit.read_text(encoding='utf-8'), 'patched already'
+
+
+def once(text, was, now, where):
+    assert text.count(was) == 1, (where, text.count(was), was[:70])
+    return text.replace(was, now)
+
+
+# The page ---------------------------------------------------------------------------------------------
+source = page.read_text(encoding='utf-8')
+
+# 1. Six rows, from 648 to 1126; the buttons under the list begin at 1192.
+source = once(source, "      const logs = this.state.logs.slice(-8).reverse();\n",
+              "      // From 052: the six latest entries. Eight were drawn, and the last two reached into the three buttons under the list (seen on the 051 build).\n"
+              "      const logs = this.state.logs.slice(-6).reverse();\n", 'ShanheGame.ts: the rows of the record')
+
+# 2. The villagers: two of the three stood on the names of the farm and of the barracks (they are drawn after the names, and the
+#    red body came out over “农田” and “兵营”). They walk the same paths, between the names now: the gaps at x=190–222 and 352–384.
+source = once(source,
+              "    for (const [x, y] of [[259, 591], [445, 725], [367, 818]]) { this.circle(x, y - 8, 4, '#ac7a57'); this.rect(x - 4, y - 3, 8, 12, C.red, 3); }\n",
+              "    // From 052: on the paths, between the names of the buildings — two of the three stood on the names of the farm and of the barracks.\n"
+              "    for (const [x, y] of [[206, 591], [368, 725], [367, 818]]) { this.circle(x, y - 8, 4, '#ac7a57'); this.rect(x - 4, y - 3, 8, 12, C.red, 3); }\n",
+              'ShanheGame.ts: where the villagers stand')
+#    The flag of the village stood at 645, and its pole ran down through “粮仓 ＋”. On the grass right of the granary now, past the
+#    tree at 684: its pole from 870 up to 815, its cloth from 701 to 729.
+source = once(source, "    this.flag(645, 870, true);\n",
+              "    // From 052: on the grass right of the granary. It stood at 645, and its pole ran down through the name “粮仓 ＋” (seen on the 051 build).\n"
+              "    this.flag(700, 870, true);\n", 'ShanheGame.ts: where the flag of the village stands')
+
+# 3. The two labels of the input keep the box the engine gives them (the box of the input) and centre their text in it.
+source = once(source, "label.horizontalAlign = Label.HorizontalAlign.CENTER; label.verticalAlign = Label.VerticalAlign.CENTER;\n",
+              "label.horizontalAlign = Label.HorizontalAlign.CENTER; label.verticalAlign = Label.VerticalAlign.CENTER;\n"
+              "    // From 052: a label keeps the box the engine gives the labels of an edit box — the box of the input — and centres its text in\n"
+              "    // it. Left to the engine's default (None) a label takes the size of its text where the engine sets it, the top-left corner of\n"
+              "    // the input: so the code stood from 012 to 051.\n"
+              "    label.overflow = Label.Overflow.CLAMP;\n", 'ShanheGame.ts: the label of the code')
+source = once(source, "placeholder.verticalAlign = Label.VerticalAlign.CENTER;\n",
+              "placeholder.verticalAlign = Label.VerticalAlign.CENTER; placeholder.overflow = Label.Overflow.CLAMP;\n", 'ShanheGame.ts: the label of the placeholder')
+
+# 4. The notice of a finished match takes the lowest place above the footer, as the notice of a match in progress does.
+source = once(source,
+              "      const y = archiveFeedback ? 1218 : this.tab === 'network' && this.serverView?.room?.battle?.status === 'playing' ? 1374 : 1320;\n",
+              "      // From 052: a finished match too. Its card ends at 1354, and the notice drawn here at 1320 lay over the bottom of it and hung\n"
+              "      // out below (“已认输。” on the 051 build).\n"
+              "      const y = archiveFeedback ? 1218 : this.tab === 'network' && this.serverView?.room?.battle ? 1374 : 1320;\n",
+              'ShanheGame.ts: where the notice of a finished match is painted')
+
+# The harness --------------------------------------------------------------------------------------------
+recorded = harness.read_text(encoding='utf-8')
+# What the page leaves on the classes of the engine is kept: the input's box and position, each label's text, size, alignments and
+# overflow. Until 051 they were only created, never laid out.
+recorded = once(recorded,
+                "// Engine classes the room code field creates; only recorded, never laid out.\n"
+                "class Transform { setContentSize(width, height) { this.size = [width, height]; } setAnchorPoint() {} }\n"
+                "class TextLabel {\n"
+                "  static HorizontalAlign = { CENTER: 1, LEFT: 0, RIGHT: 2 }; static VerticalAlign = { CENTER: 1 }; static Overflow = { SHRINK: 2 };\n"
+                "}\n"
+                "class RoomCodeBox { static InputMode = { SINGLE_LINE: 0 }; }\n"
+                "class TestNode {\n"
+                "  constructor(name) { this.name = name; this.children = []; this.active = true; this.layer = 0; this.isValid = true; this.handlers = []; }\n"
+                "  addChild(child) { this.children.push(child); }\n"
+                "  destroy() { this.destroyed = true; }\n"
+                "  setPosition() {}\n"
+                "  addComponent(Type) { const part = new Type(); part.node = this; return part; }\n"
+                "  on(event, handler) { this.handlers.push({ event, handler }); }\n"
+                "}\n",
+                "// Engine classes the room code field creates. From 052 they keep what the page leaves on them — the input's box and position,\n"
+                "// and for each of its two labels its text, size, alignments and overflow — for the engine lays them out by its own rule\n"
+                "// (roomCodeInput below); until 051 they were only created, never laid out.\n"
+                "class Transform { setContentSize(width, height) { this.size = [width, height]; } setAnchorPoint(x, y) { this.anchor = [x, y]; } }\n"
+                "class TextLabel {\n"
+                "  static HorizontalAlign = { CENTER: 1, LEFT: 0, RIGHT: 2 }; static VerticalAlign = { CENTER: 1 }; static Overflow = { NONE: 0, CLAMP: 1, SHRINK: 2 };\n"
+                "}\n"
+                "class RoomCodeBox { static InputMode = { SINGLE_LINE: 0 }; }\n"
+                "class TestNode {\n"
+                "  constructor(name) { this.name = name; this.children = []; this.active = true; this.layer = 0; this.isValid = true; this.handlers = []; this.parts = []; this.position = [0, 0, 0]; }\n"
+                "  addChild(child) { this.children.push(child); }\n"
+                "  destroy() { this.destroyed = true; }\n"
+                "  setPosition(x, y, z) { this.position = [x, y, z]; }\n"
+                "  addComponent(Type) { const part = new Type(); part.node = this; this.parts.push(part); return part; }\n"
+                "  on(event, handler) { this.handlers.push({ event, handler }); }\n"
+                "}\n", 'screen-harness.mjs: the classes of the engine')
+recorded = once(recorded,
+                "  const controls = new Map(), labels = new Map(), texts = [], rectangles = [], actions = [], switches = [], saved = [], retried = [], sent = [];\n",
+                "  const controls = new Map(), labels = new Map(), texts = [], rectangles = [], lines = [], circles = [], polygons = [], engine = [], actions = [], switches = [], saved = [], retried = [], sent = [];\n"
+                "  let drawn = 0; // everything is numbered as it is drawn\n", 'screen-harness.mjs: what a screen keeps')
+recorded = once(recorded,
+                "    clock: 0, node: { layer: 0, addChild() {} }, layer: { addChild() {} }, currentLayer: 'Page',\n",
+                "    clock: 0, node: { layer: 0, addChild() {} }, layer: { addChild(child) { engine.push(child); } }, currentLayer: 'Page',\n",
+                'screen-harness.mjs: the nodes the page adds to the layer')
+recorded = once(recorded,
+                "    rect: (x, y, w, h) => rectangles.push({ x, y, w, h, layer: ctx.currentLayer }),\n"
+                "    line() {}, circle() {}, poly() {},\n"
+                "    text: (value, x, y, size, color, w, align, h = size * 1.5) => { texts.push({ value, x, y, w, h, size, color, lineHeight: lineHeightOf(size, h), layer: ctx.currentLayer }); },\n",
+                "    // From 052: everything is numbered as it is drawn, and the lines, circles and polygons are kept by the box they cover — a line\n"
+                "    // with its width, a circle by its diameter, a polygon by its points — for what is drawn over what.\n"
+                "    rect: (x, y, w, h) => rectangles.push({ kind: 'rect', x, y, w, h, layer: ctx.currentLayer, order: drawn++ }),\n"
+                "    line: (points, color, width = 2) => {\n"
+                "      const xs = points.map(point => point[0]), ys = points.map(point => point[1]);\n"
+                "      lines.push({ kind: 'line', points, color, width, x: Math.min(...xs) - width / 2, y: Math.min(...ys) - width / 2, w: Math.max(...xs) - Math.min(...xs) + width, h: Math.max(...ys) - Math.min(...ys) + width, layer: ctx.currentLayer, order: drawn++ });\n"
+                "    },\n"
+                "    circle: (x, y, r, fill, stroke) => circles.push({ kind: 'circle', x: x - r, y: y - r, w: 2 * r, h: 2 * r, r, fill, stroke, layer: ctx.currentLayer, order: drawn++ }),\n"
+                "    poly: (points, fill) => {\n"
+                "      const xs = points.map(point => point[0]), ys = points.map(point => point[1]);\n"
+                "      polygons.push({ kind: 'poly', points, fill, x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys), layer: ctx.currentLayer, order: drawn++ });\n"
+                "    },\n"
+                "    // From 052: the alignment is kept too, for where the drawn lines of a text begin (drawnWidth in text-fit.mjs).\n"
+                "    text: (value, x, y, size, color, w, align = 'left', h = size * 1.5) => { texts.push({ value, x, y, w, h, size, color, align, lineHeight: lineHeightOf(size, h), layer: ctx.currentLayer, order: drawn++ }); },\n",
+                'screen-harness.mjs: the recorders')
+recorded = once(recorded,
+                "  const view = { ctx, controls, texts, rectangles, actions, switches, saved, retried, sent,\n"
+                "    draw() {\n"
+                "      controls.clear(); texts.length = 0; rectangles.length = 0; ctx.hits = []; ctx.currentLayer = 'Page';\n",
+                "  const view = { ctx, controls, texts, rectangles, lines, circles, polygons, engine, actions, switches, saved, retried, sent,\n"
+                "    draw() {\n"
+                "      controls.clear(); texts.length = 0; rectangles.length = 0; lines.length = 0; circles.length = 0; polygons.length = 0; engine.length = 0; drawn = 0; ctx.hits = []; ctx.currentLayer = 'Page';\n",
+                'screen-harness.mjs: the view')
+# How the engine lays out the two labels of the input.
+recorded = once(recorded,
+                "}\n// The server mode as applyServer leaves it: the view's archives and loadouts are the profile.\n",
+                "}\n"
+                "// How the engine lays out the two labels of the input for the room code, read in the engine built with 051 (EditBox:\n"
+                "// _updateLabelPosition and _updateTextLabel): each label is given the box of the input, 2 narrower on the left, and set at the\n"
+                "// top-left corner of the input, 2 to the right; the text of a single-line input does not wrap. A label whose overflow is None —\n"
+                "// the engine's default — takes the size of its text instead, and so it stands where the label stands: top-left, as the builds\n"
+                "// 012 to 051 drew the code and the placeholder; the width it takes is that of its text and its height 50.4, for a label of\n"
+                "// 27 and for one of 32 alike (read on the 051 export by room-input-probe.py). In the page's coordinates: the input's box, and for\n"
+                "// each of its labels the box its text is drawn in. The engine is not run here: the readings and the pictures of the build are\n"
+                "// what count, this only reads the page as the engine leaves it.\n"
+                "export function roomCodeInput(view) {\n"
+                "  const input = view.engine.find(node => node.name === 'RoomCodeInput');\n"
+                "  assert.ok(input, 'the input for the room code is drawn');\n"
+                "  const [box, edit] = [Transform, RoomCodeBox].map(Type => input.parts.find(part => part instanceof Type));\n"
+                "  assert.ok(box && edit && edit.textLabel && edit.placeholderLabel, 'the input has its box, its text and its placeholder');\n"
+                "  const [w, h] = box.size, x = input.position[0] + WIDTH / 2 - w / 2, y = HEIGHT / 2 - input.position[1] - h / 2;\n"
+                "  const labels = [[edit.string, edit.textLabel], [edit.placeholderLabel.string, edit.placeholderLabel]].map(([value, label]) => {\n"
+                "    const { fontSize: size, horizontalAlign, verticalAlign } = label, overflow = label.overflow ?? TextLabel.Overflow.NONE;\n"
+                "    const [tw, th] = [lineWidth(value, size, FONTS[0][1]), 50.4];\n"
+                "    const [bw, bh] = overflow === TextLabel.Overflow.NONE ? [tw, th] : [w - 2, h];\n"
+                "    const { anchor = [0.5, 0.5] } = label.node.parts.find(part => part instanceof Transform);\n"
+                "    const left = x + 2 - anchor[0] * bw, top = y + (anchor[1] - 1) * bh; // the label's anchor stands at the top-left corner of the input, 2 to the right\n"
+                "    return { value, overflow,\n"
+                "      x: left + (horizontalAlign === TextLabel.HorizontalAlign.CENTER ? (bw - tw) / 2 : horizontalAlign === TextLabel.HorizontalAlign.RIGHT ? bw - tw : 0),\n"
+                "      y: top + (verticalAlign === TextLabel.VerticalAlign.CENTER ? (bh - th) / 2 : 0), w: tw, h: th };\n"
+                "  });\n"
+                "  return { x, y, w, h, labels };\n"
+                "}\n"
+                "// The server mode as applyServer leaves it: the view's archives and loadouts are the profile.\n", 'screen-harness.mjs: roomCodeInput')
+
+# How wide the lines of a text are as the engine draws them.
+measured = fit.read_text(encoding='utf-8')
+measured = once(measured, "export function textReport() {\n",
+                "// How wide the lines of a text are as the engine draws them, and where they begin: the widest line at the size drawn,\n"
+                "// set by the alignment inside the box. The height is the box's own, for a longer text would fill it. A test reads\n"
+                "// with it whether a text reaches a control (pages.test.mjs, from 052).\n"
+                "export function drawnWidth(box, font = NOTO) {\n"
+                "  const size = drawnSize(box.value, box.w, box.h, box.size, lineHeightOf(box.size, box.h), font);\n"
+                "  const width = Math.min(box.w, Math.max(0, ...wrappedLines(box.value, size, box.w, font).map(line => lineWidth(line, size, font))));\n"
+                "  return { x: box.align === 'center' ? box.x + (box.w - width) / 2 : box.align === 'right' ? box.x + box.w - width : box.x, y: box.y, w: width, h: box.h, size };\n"
+                "}\n\n"
+                "export function textReport() {\n", 'text-fit.mjs: drawnWidth')
+
+# The record late in a campaign, when more has happened than the page has room to tell.
+listed = scenarios.read_text(encoding='utf-8')
+listed = once(listed,
+              "    ['chronicle records', snapshots.firstRegion, { tab: 'chronicle', chroniclePage: 'logs' }, ['chronicle:regions', 'chronicle:logs', 'rewind'], 2],\n",
+              "    ['chronicle records', snapshots.firstRegion, { tab: 'chronicle', chroniclePage: 'logs' }, ['chronicle:regions', 'chronicle:logs', 'rewind'], 2],\n"
+              "    // From 052: the record late in a campaign, with more entries than the page has rows (the rows nearest the buttons).\n"
+              "    ['chronicle records late in the campaign', snapshots.beforeFinal, { tab: 'chronicle', chroniclePage: 'logs' }, ['chronicle:regions', 'chronicle:logs', 'rewind', 'instructions', 'reset'], 2],\n",
+              'screen-scenarios.mjs: the record late in a campaign')
+
+# The tests --------------------------------------------------------------------------------------------
+checked = tests.read_text(encoding='utf-8')
+checked = once(checked, "  SCALE, FEEDBACK_TOP, ARCHIVE_FEEDBACK_TOP, FOOTER_TOP, WIDTH, HEIGHT, overlaps, inside, overlapSize, clone,\n",
+               "  SCALE, FEEDBACK_TOP, ARCHIVE_FEEDBACK_TOP, FOOTER_TOP, WIDTH, HEIGHT, overlaps, inside, overlapSize, clone, roomCodeInput,\n", 'pages.test.mjs: what the harness gives')
+checked = once(checked, "import { renderedSize, drawnSize, textReport, lineWidth, wrappedLines, FONTS, scaled } from './text-fit.mjs';\n",
+               "import { renderedSize, drawnSize, drawnWidth, textReport, lineWidth, wrappedLines, FONTS, scaled } from './text-fit.mjs';\n", 'pages.test.mjs: the import')
+checked = once(checked,
+               "    assert.equal(overlaps(band, control), false, `home double trouble: the band covers ${id}`);\n"
+               "  }\n"
+               "});\n",
+               "    assert.equal(overlaps(band, control), false, `home double trouble: the band covers ${id}`);\n"
+               "  }\n"
+               "});\n"
+               "\n"
+               "test('no text reaches into a control on any checked screen', () => {\n"
+               "  // From 052. The chronicle's record drew its last two lines across the three buttons under it (on the 051 build: eight rows where\n"
+               "  // six fit). A text is read by the lines the engine draws — their width at the size drawn, from where the alignment sets them — and by\n"
+               "  // the height of its box, since a longer text fills it; it must not reach into a control it is not inside of. The tags of the map\n"
+               "  // places and the strength written under a battlefield place lie over their own areas by design; a dialog covers the page under it;\n"
+               "  // the window notice covers everything but its own button.\n"
+               "  const MAPS = ['site:', 'battle-node:'];\n"
+               "  let read = 0, screens = 0, late;\n"
+               "  for (const [name, view, dialog] of textScreens()) {\n"
+               "    screens++;\n"
+               "    if (name === 'chronicle records late in the campaign') late = view;\n"
+               "    const notice = view.texts.some(box => box.layer === 'WindowNotice');\n"
+               "    for (const box of view.texts) {\n"
+               "      if (notice ? box.layer !== 'WindowNotice' : dialog && box.layer === 'Page') continue;\n"
+               "      const drawn = drawnWidth(box);\n"
+               "      for (const [id, control] of view.controls) {\n"
+               "        if (notice ? id !== 'window-continue' : MAPS.some(family => id.startsWith(family))) continue;\n"
+               "        read++;\n"
+               "        assert.ok(!overlaps(drawn, control) || inside(drawn, control), `${name}${dialog ? ' (dialog)' : ''}: “${box.value.slice(0, 24)}” reaches into ${id} (${drawn.x}, ${drawn.y} ${drawn.w}x${drawn.h})`);\n"
+               "      }\n"
+               "    }\n"
+               "  }\n"
+               "  assert.ok(screens > 150 && read > 20000, `${screens} screens, ${read} texts read against controls`);\n"
+               "  // The model is asked of itself: where a text begins follows its alignment.\n"
+               "  const box = { value: '四十二地已统一。', x: 100, y: 200, w: 600, h: 40, size: 28, align: 'left' };\n"
+               "  const alone = drawnWidth(box);\n"
+               "  assert.equal(alone.x, 100, 'a text on the left begins at the left of its box');\n"
+               "  assert.equal(alone.w, lineWidth(box.value, alone.size), 'as wide as its line');\n"
+               "  for (const [align, begins] of [['center', 100 + (600 - alone.w) / 2], ['right', 700 - alone.w]]) {\n"
+               "    assert.equal(drawnWidth({ ...box, align }).x, begins, `a text on the ${align} begins ${begins}`);\n"
+               "  }\n"
+               "  assert.deepEqual([drawnWidth({ ...box, h: 90 }).h, drawnWidth({ ...box, value: '字'.repeat(60) }).w <= 600], [90, true], 'the height of its box, never wider than its box');\n"
+               "  // … and a text the engine draws a size larger than written is read at that size (232, where the written size would read 224).\n"
+               "  assert.deepEqual([drawnWidth({ ...box, h: 60 }).size, drawnWidth({ ...box, h: 60 }).w], [29, lineWidth(box.value, 29)], 'read at the size drawn');\n"
+               "  assert.ok(late.texts.some(box => box.align === 'center') && late.texts.some(box => box.align === 'left'), 'the recorder keeps where each text is set');\n"
+               "  const rows = view => view.texts.filter(box => box.layer === 'Page' && box.x === 66 && box.w === 665).map(box => box.value);\n"
+               "  assert.equal(rows(late).length, 6, 'the record draws six rows, above the buttons');\n"
+               "  // Of more entries than rows, the newest six: the first row is the last entry.\n"
+               "  const entries = Array.from({ length: 9 }, (_, at) => `第${at + 1}日 · 第${at + 1}条。`);\n"
+               "  assert.deepEqual(rows(screen({ ...snapshots.start, logs: entries }, { tab: 'chronicle', chroniclePage: 'logs' })), entries.slice(-6).reverse(), 'the newest six, read from the newest');\n"
+               "});\n"
+               "\n"
+               "test('nothing the village draws after the names of its buildings stands on a name', () => {\n"
+               "  // From 052. The villagers and the flag of the village are drawn after the names, and two of the three villagers stood on the\n"
+               "  // names of the farm and of the barracks (a red body over “农田” and over “兵营”) and the pole of the flag ran through “粮仓 ＋”\n"
+               "  // (seen on the 051 build). Everything drawn after the last name is read by the box it covers — a villager's body, his head, the\n"
+               "  // pole with its width, the cloth — and may not reach a name, whichever building is selected.\n"
+               "  const names = rules.BUILDINGS.map(building => building.name);\n"
+               "  for (const [name, state, selected] of [['first day', snapshots.start, 'farm'], ['mid campaign', snapshots.firstRegion, 'barracks'], ['unified', snapshots.won, 'hall']]) {\n"
+               "    const view = screen(state, { tab: 'home', selected });\n"
+               "    // The names are the 130 by 30 boxes of the village; the subtitle of the page and the title of the card begin with a name too.\n"
+               "    const labels = view.texts.filter(box => box.layer === 'Page' && box.w === 130 && box.h === 30 && names.some(n => box.value.startsWith(n)));\n"
+               "    assert.equal(labels.length, rules.BUILDINGS.length, `${name}: every building is named`);\n"
+               "    const after = [...view.rectangles, ...view.circles, ...view.lines, ...view.polygons].filter(shape => shape.layer === 'Page' && shape.order > labels.at(-1).order);\n"
+               "    const counted = (kind, is) => after.filter(shape => shape.kind === kind && is(shape)).length;\n"
+               "    // A pole is 55 long and 3 wide; the box it covers is 58 by 3.\n"
+               "    assert.deepEqual([counted('rect', shape => shape.w === 8 && shape.h === 12), counted('circle', shape => shape.r === 4 && shape.w === 8),\n"
+               "      counted('line', shape => shape.color === '#675d49' && shape.w === 3 && shape.h === 58), counted('poly', () => true)],\n"
+               "      [3, 3, 1, 1], `${name}: three villagers with their heads, and one flag`);\n"
+               "    for (const shape of after) for (const box of labels) {\n"
+               "      assert.equal(overlaps(shape, box), false, `${name}: a ${shape.kind} drawn over the village stands on “${box.value}” (${shape.x}, ${shape.y} ${shape.w}x${shape.h})`);\n"
+               "    }\n"
+               "  }\n"
+               "});\n"
+               "\n"
+               "test('the room code and its placeholder are centred in the input box', () => {\n"
+               "  // From 052. The engine sets the two labels of an edit box at the top-left corner of its box and gives them its size; a label left\n"
+               "  // to the engine's default overflow (None) takes the size of its text instead, and so the code and the placeholder stood top-left\n"
+               "  // in the input from 012 to 051 (seen at 360x640 in the evidence of 012, 014, 037, 041 and 051). The labels keep the box and\n"
+               "  // centre their text in it. What the engine does with them is read by roomCodeInput, a model of the built engine; the model is\n"
+               "  // asked of itself below. The pictures of the build are what count in the end.\n"
+               "  const shown = roomCodeInput(online(snapshots.won, { tab: 'network', room: null, roomCode: 'UOVCRU' }));\n"
+               "  const centre = box => [box.x + box.w / 2, box.y + box.h / 2];\n"
+               "  const off = label => centre(label).map((side, at) => side - centre(shown)[at]);\n"
+               "  const centred = label => off(label).every(side => Math.abs(side) <= 2);\n"
+               "  assert.deepEqual([shown.x, shown.y, shown.w, shown.h], [44, 850, 692, 120], 'the input is where the page puts it');\n"
+               "  assert.deepEqual(shown.labels.map(label => label.value), ['UOVCRU', '点击输入6位房间码'], 'the code and the placeholder are read');\n"
+               "  let read = 0;\n"
+               "  for (const [name, label] of [['the code', shown.labels[0]], ['the placeholder', shown.labels[1]]]) {\n"
+               "    read++;\n"
+               "    assert.ok(centred(label), `${name} “${label.value}” is drawn ${off(label).map(Math.round)} from the centre of the input (${label.x}, ${label.y} ${label.w}x${label.h} in ${shown.x}, ${shown.y} ${shown.w}x${shown.h})`);\n"
+               "  }\n"
+               "  assert.equal(read, 2, 'both labels read');\n"
+               "  // The model of itself: a label left to the engine's default keeps only its text, where the engine sets it — the top-left corner\n"
+               "  // of the input, 2 to the right; the engine's 2 to the right is kept for a label that holds its box too.\n"
+               "  const bare = online(snapshots.won, { tab: 'network', room: null, roomCode: 'UOVCRU' });\n"
+               "  for (const node of [...bare.engine, ...bare.engine.flatMap(added => added.children)]) for (const part of node.parts) if ('horizontalAlign' in part) delete part.overflow;\n"
+               "  for (const [name, label] of [['the code'], ['the placeholder']].map(([name], at) => [name, roomCodeInput(bare).labels[at]])) {\n"
+               "    assert.deepEqual([label.overflow, label.x, label.y, label.h], [0, shown.x + 2, shown.y, 50.4], `${name} left to the engine's default stands at the top-left of the input, 50.4 high`);\n"
+               "    assert.equal(centred(label), false, `${name} left to the engine's default is ${off(label).map(Math.round)} from the centre: not centred`);\n"
+               "  }\n"
+               "  assert.equal(Math.abs(centre(shown.labels[0])[0] - centre(shown)[0]), 1, 'the engine sets the labels 2 to the right of a box 2 narrower: one off the centre');\n"
+               "});\n"
+               "\n"
+               "test('the notice of a finished match lies below the result card', () => {\n"
+               "  // From 052. During a match the notice takes the lowest place above the footer, for the orders end at 1374. A finished match is\n"
+               "  // painted on the same field, with its card from 1044 to 1354, and the notice went back to 1320: on the 051 build “已认输。” lay\n"
+               "  // over the bottom of the result card and hung out below it (touch-battle-result-b.png of run 363). The notice, and the band it\n"
+               "  // is painted on, may cover nothing the page paints under the map.\n"
+               "  const { match, finished } = onlineScreens();\n"
+               "  for (const [name, room] of [['won', match({ phase: 'ended', battle: finished })], ['lost', match({ side: 'b', phase: 'ended', battle: finished })],\n"
+               "    ['a room without a result', match({ phase: 'ended', battle: null, reason: 'server restart' })]]) {\n"
+               "    const view = online(snapshots.won, { tab: 'network', room, toast: '已认输。' });\n"
+               "    const notice = feedbackSurfaces(view, '已认输。');\n"
+               "    assert.ok(notice.y >= FEEDBACK_TOP && notice.y + notice.h <= FOOTER_TOP, `${name}: the notice stays above the footer`);\n"
+               "    // With a card under the map the notice takes the lowest place above the footer; without one, where every page has it.\n"
+               "    assert.deepEqual([notice.x, notice.y, notice.w, notice.h], [32, room.battle ? 1374 : 1320, 716, 68], `${name}: where the notice is painted, the band of two lines`);\n"
+               "    // Under the map a finished match paints its card, and a room without a result nothing.\n"
+               "    const panels = view.rectangles.filter(box => box.layer === 'Page' && box.w >= 500 && box.h >= 40 && box.y >= 700 && box.y < FOOTER_TOP);\n"
+               "    assert.deepEqual(panels.map(panel => [panel.x, panel.y, panel.w, panel.h]), room.battle ? [[24, 1044, 732, 310]] : [], `${name}: what the page paints under the map`);\n"
+               "    for (const panel of panels) assert.equal(overlaps(notice, panel), false, `${name}: the notice covers a panel of the page (${panel.x}, ${panel.y} ${panel.w}x${panel.h})`);\n"
+               "  }\n"
+               "});\n", 'pages.test.mjs: the rules')
+# The wrap test of 049 reads the record eight entries at a time: six now, the six rows the page draws.
+checked = once(checked, "  // The chronicle shows the last eight entries (665 wide, 24). As it was, in the font the game is played in:\n",
+               "  // The chronicle shows the last six entries (665 wide, 24; eight until 052). As it was, in the font the game is played in:\n", 'pages.test.mjs: what the record shows')
+checked = once(checked,
+               "  for (let at = 0; at < entries.length; at += 8) {\n"
+               "    const shown = entries.slice(at, at + 8), drawn = logsOf(shown.map(asWritten));\n"
+               "    assert.equal(drawn.length, 8, `eight entries from the ${at}th`);\n"
+               "    // The chronicle reads from the newest.\n"
+               "    for (const [index, text] of drawn.entries()) {\n"
+               "      const entry = shown[7 - index], [first] = text.value.split('\\n');\n",
+               "  // From 052: six entries at a time, the six rows the page draws.\n"
+               "  for (let at = 0; at < entries.length; at += 6) {\n"
+               "    const shown = entries.slice(at, at + 6), drawn = logsOf(shown.map(asWritten));\n"
+               "    assert.equal(drawn.length, 6, `six entries from the ${at}th`);\n"
+               "    // The chronicle reads from the newest.\n"
+               "    for (const [index, text] of drawn.entries()) {\n"
+               "      const entry = shown[5 - index], [first] = text.value.split('\\n');\n", 'pages.test.mjs: the record six entries at a time')
+
+for path, text in ((page, source), (harness, recorded), (fit, measured), (scenarios, listed), (tests, checked)):
+    path.write_text(text, encoding='utf-8')
+print('052 patch: the record draws six rows; the villagers and the flag off the names; the input centres its text; the notice of a finished match below the card')
+print('052 tests: no text reaches into a control; nothing drawn after the names stands on a name; the room code is centred; the notice lies below the card')

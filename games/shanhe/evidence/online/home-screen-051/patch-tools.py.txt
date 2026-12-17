@@ -1,0 +1,120 @@
+"""051 — the patch of the test tools: the local driver (a notice is waited out before a picture is taken, and kept in the
+entry of its screen), the shell driver (it reads the web app manifest and every home-screen picture: written whole, its
+text is src/shell-smoke.txt), and the self-check of the drivers (it reads make-icons.py too, and asks of each source what
+051 added). Applied to a copy that has patch.py's shell already.
+
+    python3 -I patch-tools.py <game directory>
+
+Every replacement must find its anchor exactly once, and the shell driver must be the file of 050; the script stops before
+writing anything if one does not.
+"""
+import hashlib
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1])
+here = Path(__file__).resolve().parent
+SHELL_OF_050 = 'f7ac2836372459c18801a9da40908d3df071bc7b0a7ac3b296381ce62e881570'
+assert (game / 'web-template/make-icons.py').is_file() and 'rel="manifest"' in (game / 'web-template/web-mobile/index.html').read_text(encoding='utf-8'), 'patch.py first'
+
+
+def once(text, was, now, where):
+    assert text.count(was) == 1, (where, text.count(was), was[:70])
+    return text.replace(was, now)
+
+
+# ------------------------------------------------------------------ A. the local driver: a picture at rest
+driver = (game / 'test/browser-smoke.py').read_text(encoding='utf-8')
+driver = once(driver, "import re\nfrom pathlib import Path\n", "import re\nimport time\nfrom pathlib import Path\n", 'browser-smoke.py: time')
+driver = once(driver, r'''        def shot_on(on, name):
+            on.screenshot(path=str(args.out / f'{name}.png'))
+''', r'''        def shot_on(on, name):
+            # From 051 a notice the page is still showing is read here, waited out and kept in the entry: the picture is taken
+            # at rest. Until 050 a notice (3.5 seconds after a purchase, 5 after a load) was in a picture by when the driver
+            # got there: the full campaign's full-region-3, -5 and -6 differed between two runs in the strip of the notice
+            # alone, and read 66 or 67 labels. A management screen has no clock (auto off), so the wait changes nothing else.
+            # The notice is not drawn while a modal is open, the page is paused or a save is refused, and in a battle or with
+            # auto on the wait would change the screen: none of these is waited for.
+            notice = on.evaluate(f'() => {{const s = ({PROBE})(); return s && s.toast && !s.modal && !s.paused && !s.saveError && !s.auto && s.phase !== "battle" ? s.toast : null;}}')
+            waited = 0
+            if notice:
+                started = time.monotonic()
+                on.wait_for_function(f'() => {{const s = ({PROBE})(); return !!s && !s.toast;}}', timeout=20000)
+                waited = round((time.monotonic() - started) * 1000)
+            on.screenshot(path=str(args.out / f'{name}.png'))
+''', 'browser-smoke.py: the capture at rest')
+driver = once(driver, r'''                if not sizes:
+                    raise AssertionError('no label was laid out when the sizes were read')
+''', r'''                if not sizes:
+                    raise AssertionError('no label was laid out when the sizes were read')
+                if notice and any(s[0].replace('\n', '') == notice.replace('\n', '') for s in sizes):
+                    raise AssertionError(f'the notice is still drawn on {name}: {notice}')
+''', 'browser-smoke.py: the notice gone from the labels')
+driver = once(driver, r'''                         'texts': [[s[0], s[2]] for s in sizes]}
+                if reads > 1:
+''', r'''                         'texts': [[s[0], s[2]] for s in sizes]}
+                if notice:
+                    entry['notice'] = notice
+                    entry['noticeWaitMs'] = waited
+                if reads > 1:
+''', 'browser-smoke.py: the entry keeps the notice')
+driver = once(driver, r'''            check('every captured screen had its label sizes read', all('shrunk' in entry for entry in receipt['text']) and len(receipt['text']) > 25)
+''', r'''            check('every captured screen had its label sizes read', all('shrunk' in entry for entry in receipt['text']) and len(receipt['text']) > 25)
+            check('a notice that was showing when a screen was captured is gone from the labels read on it, and what it said is kept',
+                  all('noticeWaitMs' in entry and entry['notice'].replace('\n', '') not in [text.replace('\n', '') for text, _ in entry['texts']]
+                      for entry in receipt['text'] if 'notice' in entry))
+''', 'browser-smoke.py: the closing check')
+
+# ------------------------------------------------------------------ B. the shell driver, written whole
+shell_path = game / 'test/shell-smoke.py'
+assert hashlib.sha256(shell_path.read_bytes()).hexdigest() == SHELL_OF_050, 'the shell driver is not the file of 050'
+shell = (here / 'shell-smoke.txt').read_text(encoding='utf-8')
+shell = (here / 'shell-smoke.txt').read_text(encoding='utf-8')
+# The page script of 050, as it was: every line of it is in the new one but the one that now asks a helper whether the icon
+# is of the page's own origin (the new script was typed by hand from the old one, and a bracket was dropped once).
+def script_of(source):
+    start = source.index('SHELL = """') + len('SHELL = """')
+    return source[start:source.index('"""', start)].split('\n')
+CHANGED = "    icon: icon ? { href: icon.getAttribute('href'), type: icon.type, sameOrigin: new URL(icon.href).origin === location.origin, served } : null };"
+assert [line for line in script_of(shell_path.read_text(encoding='utf-8')) if line not in script_of(shell)] == [CHANGED], 'a line of the page script of 050 is not in the new one'
+assert shell.count("icon_page.route('**/__icon-of-the-shell-driver'") == 1 and shell.count('await document.querySelector("img").decode()') == 1
+
+# ------------------------------------------------------------------ C. the self-check of the drivers
+KEPT_LOCAL = r'''    'browser-smoke.py': [("'texts': [[s[0], s[2]] for s in sizes]", 'the entry of a screen does not keep what each label says and the size it was drawn at'),
+                        ("on.wait_for_function(f'() => {{const s = ({PROBE})(); return !!s && !s.toast;}}', timeout=20000)",
+                         'a notice still showing is not waited out before the picture is taken'),
+                        ("entry['notice'] = notice", 'what the notice said is not kept in the entry of its screen'),
+                        ("!s.saveError && !s.auto && s.phase !== \"battle\" ? s.toast : null",
+                         'a notice is waited for in a battle or with auto on, where the page changes while the driver waits'),
+                        ("if notice and any(s[0].replace('\\n', '') == notice.replace('\\n', '') for s in sizes):",
+                         'a notice still drawn when the labels of its screen are read is not refused'),
+                        ("'noticeWaitMs' in entry and entry['notice'].replace('\\n', '') not in [text.replace('\\n', '') for text, _ in entry['texts']]",
+                         'the run does not end with every screen that had a notice read without it')],
+'''
+
+check = (game / 'test/driver-check.py').read_text(encoding='utf-8')
+check = once(check, "of the source (KEPT): no run shorter than a whole one would tell.\n",
+             "of the source (KEPT): no run shorter than a whole one would tell. From 051 the local driver waits a notice out before it takes\n"
+             "a picture and keeps what it said; the shell driver reads the web app manifest and every home-screen picture, which\n"
+             "make-icons.py makes from the tab icon (read for its names and calls like a driver, from its folder beside the template).\n", 'driver-check.py: what it says of itself')
+check = once(check, "DEFAULTS = ('browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'shell-smoke.py', 'wrap-readback.py')",
+             "DEFAULTS = ('browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'shell-smoke.py', 'wrap-readback.py',\n"
+             "            '../web-template/make-icons.py')", 'driver-check.py: the tools it reads')
+check = once(check, "# itself first and keeps the rule of an amount pushed off its measure.\n",
+             "# itself first and keeps the rule of an amount pushed off its measure. From 051, asked the same way: the local driver waits a\n"
+             "# notice out before a picture and keeps what it said; the shell driver fetches the web app manifest and decodes every home-screen\n"
+             "# picture before it reads it.\n", 'driver-check.py: the comment on KEPT')
+check = once(check, "    'browser-smoke.py': [(\"'texts': [[s[0], s[2]] for s in sizes]\", 'the entry of a screen does not keep what each label says and the size it was drawn at')],\n",
+             KEPT_LOCAL, 'driver-check.py: KEPT of the local driver')
+check = once(check, "                       ('await document.querySelector(\"img\").decode()', 'the picture of the tab icon is not taken after the image is decoded')],\n",
+             "                       ('await document.querySelector(\"img\").decode()', 'the picture of the tab icon is not taken after the image is decoded'),\n"
+             "                       (\"const reply = await fetch(link('manifest').href);\", 'the web app manifest is not fetched'),\n"
+             "                       ('await image.decode();', 'a home-screen picture is not decoded before it is read'),\n"
+             "                       ('pictures.push({ kind: one.kind', 'what the home-screen pictures show is not kept')],\n", 'driver-check.py: KEPT of the shell driver')
+
+# Everything matched: write.
+(game / 'test/browser-smoke.py').write_text(driver, encoding='utf-8')
+shell_path.write_text(shell, encoding='utf-8')
+(game / 'test/driver-check.py').write_text(check, encoding='utf-8')
+print('browser-smoke.py 5 replacements; shell-smoke.py written whole; driver-check.py 5 replacements')
+print(f'051 patched the tools of the tests in {game}')

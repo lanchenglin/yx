@@ -1,0 +1,35 @@
+"""052 — the words an agent wrote between its tool calls (its text blocks only: no tool output, no picture), so that a review whose final
+message never came can be read back without opening the whole transcript. Read only.
+Usage: transcript-texts.py <the transcript> [how many of the last text blocks] [how many characters of each]"""
+import json
+import sys
+from pathlib import Path
+
+path, count, width = Path(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 40, int(sys.argv[3]) if len(sys.argv) > 3 else 500
+texts, reads, errors = [], 0, []
+with path.open(encoding='utf-8', errors='replace') as kept:
+    for line in kept:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        message = entry.get('message') if isinstance(entry, dict) else None
+        if not isinstance(message, dict):
+            if isinstance(entry, dict) and entry.get('type') in ('error', 'system'):
+                errors.append(str(entry)[:200])
+            continue
+        content = message.get('content')
+        if isinstance(content, str) and message.get('role') == 'assistant' and content.strip():
+            texts.append(content)
+        elif isinstance(content, list):
+            for block in content:
+                if isinstance(block, dict) and block.get('type') == 'text' and block.get('text', '').strip():
+                    texts.append(block['text'])
+                elif isinstance(block, dict) and block.get('type') == 'tool_use' and block.get('name') == 'Read':
+                    reads += 1
+print(f'text blocks: {len(texts)}; Read calls: {reads}; errors: {len(errors)}')
+for error in errors[-3:]:
+    print('  error:', error[:160])
+for index, text in enumerate(texts[-count:]):
+    flat = ' '.join(text.split())
+    print(f'--- {len(texts) - count + index + 1} ({len(text)} chars): {flat[:width]}{"…" if len(flat) > width else ""}')

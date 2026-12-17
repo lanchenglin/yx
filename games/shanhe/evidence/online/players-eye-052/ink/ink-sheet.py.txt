@@ -1,0 +1,38 @@
+"""052 — a sheet of the room-code input as the 052 build draws it: typing (the input has the focus) and typed (Tab pressed), in three windows, without
+and with the correction made by hand. The pages whole, each 300 CSS pixels wide, so that it is seen where the letters typed went. Needs Pillow.
+Usage: ink-sheet.py <folder of the readings> <out.png> <ink-readings.json>
+"""
+import json
+import sys
+from PIL import Image, ImageDraw, ImageFont
+
+folder, out, readings = sys.argv[1], sys.argv[2], json.load(open(sys.argv[3], encoding='utf-8'))
+COLUMNS = (('052-f-1280x900-plain', '1280×900, without the correction'), ('052-f-360x640-plain', '360×640, without'), ('052-f-360x800-plain', '360×800 at 3, without'),
+           ('052-e-1280x900-patched', '1280×900, correction by hand'), ('052-e-360x640-patched', '360×640, correction by hand'), ('052-e-360x800-hold', '360×800 at 3, correction by hand'))
+ROWS = (('3-typing.png', 'typing — the input has the focus'), ('4-typed.png', 'typed — Tab pressed, the input rebuilt'))
+WIDTH, LEFT, TOP, GAP, CELL = 300, 16, 34, 14, 700
+font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', 13)
+bold = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 14)
+by_tag = {run['tag']: run for run in readings}
+sheet = Image.new('RGB', (LEFT + len(COLUMNS) * (WIDTH + GAP), TOP + len(ROWS) * (CELL + GAP)), (30, 46, 42))
+draw = ImageDraw.Draw(sheet)
+draw.text((LEFT, 8), 'The room-code input on the 052 build: while typing (top) and after typing (bottom). The engine draws its own HTML input over the canvas while the input has the focus.', fill=(240, 235, 221), font=bold)
+for column, (tag, said) in enumerate(COLUMNS):
+    run = by_tag[tag]
+    dpr, (w, h) = run['windowDpr'], (1280, 900) if run['viewport'].startswith('1280') else (360, 800) if run['windowDpr'] == 3 else (360, 640)
+    x = LEFT + column * (WIDTH + GAP)
+    for row, (picture, row_said) in enumerate(ROWS):
+        with Image.open(f'{folder}/{tag}/{picture}') as source:
+            page = source.convert('RGB')
+        assert page.size == (w * dpr, h * dpr), (tag, picture, page.size)
+        page = page.resize((WIDTH, round(h * WIDTH / w)), Image.LANCZOS)
+        y = TOP + row * (CELL + GAP)
+        draw.text((x, y), said, fill=(255, 214, 120), font=bold)
+        draw.text((x, y + 18), row_said, fill=(200, 210, 200), font=font)
+        sheet.paste(page, (x, y + 38))
+        # The box of the input as it was in that picture (CSS pixels; the window may have been scrolled by then), 2 wide.
+        item = next(picture_ for picture_ in run['pictures'] if picture_['picture'] == picture)
+        box = run['box'] if item['moved'] is None else [side + item['moved'][index % 2] for index, side in enumerate(run['box'])]
+        draw.rectangle((x + box[0] * WIDTH / w, y + 38 + box[1] * WIDTH / w, x + box[2] * WIDTH / w, y + 38 + box[3] * WIDTH / w), outline=(255, 90, 70), width=2)
+sheet.save(out)
+print(out, sheet.size)

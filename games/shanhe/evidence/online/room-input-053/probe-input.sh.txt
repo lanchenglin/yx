@@ -1,0 +1,38 @@
+#!/bin/bash
+# 053 — the reading of the room-code input on an export: a container of its own on 43154 (the export given, a new data
+# directory; the server is the tree's), the probe with one browser against it, then the container is stopped and its data
+# directory kept. The reading is taken before the landing, on the export as it was before the fix (052's) and on the one of 053.
+# From 053 the probe also reads what is drawn in the input by pixels and the input the engine shows while the input has the
+# focus; the fifth argument gives the device pixel ratio of the window.
+# Usage: probe-input.sh <build the container serves> <tag of this reading> <WIDTHxHEIGHT> [touch|mouse] [dpr]
+set -u
+build=$1; tag=$2; size=$3; mode=${4:-touch}; dpr=${5:-1}
+root=/tmp/shanhe-space-053
+G=/home/lan/projects/yx-shanhe-pvp/games/shanhe
+DEVICE=/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf
+PY=/home/lan/projects/bhsp/.venv/bin/python
+data=/tmp/shanhe-probe-data-$tag
+name=shanhe-probe-$tag
+out=$root/runs/input-probe-$tag
+{ test $# -ge 3 && test $# -le 5; } || { echo "three to five arguments: <build> <tag> <WIDTHxHEIGHT> [touch|mouse] [dpr]"; exit 2; }
+case $mode in
+  touch) input=() ;;
+  mouse) input=(--mouse) ;;
+  *) echo 'touch or mouse'; exit 2 ;;
+esac
+case $dpr in 1|2|3) ;; *) echo 'dpr 1, 2 or 3'; exit 2 ;; esac
+{ test ! -e "$data" && test ! -e "$out"; } || { echo "the data directory or the output is there already: $data, $out"; exit 2; }
+! docker container inspect "$name" >/dev/null 2>&1 || { echo "a container of that name is there: $name"; exit 2; }
+mkdir -m 700 "$data"
+docker run -d --rm --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+  --mount "type=bind,src=$G,dst=/game,readonly" --mount "type=bind,src=/mnt/d/YXBuilds/shanhe-online-web-$build/build/web-mobile,dst=/web,readonly" \
+  --mount "type=bind,src=$data,dst=/data" -p 127.0.0.1:43154:43154 -w /game node:22.19.0-bookworm-slim node server/main.mjs --host 0.0.0.0 --port 43154 --data /data/state.json --web-root /web > /dev/null
+for _ in $(seq 40); do curl -s -o /dev/null --max-time 2 http://127.0.0.1:43154/ && break; sleep 0.5; done
+echo "$(date '+%H:%M:%S') probe container $name up (HTTP $(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:43154/)), serving the $build export at $size, $mode, dpr $dpr, data $data" >> "$root/logs/input-probe.txt"
+FONTCONFIG_FILE="$DEVICE" "$PY" -I "$root/stage/game/test/room-input-probe.py" --port 43154 --viewport "$size" "${input[@]}" --dpr "$dpr" --out "$out" > "$root/logs/input-probe-$tag.log" 2>&1
+status=$?
+echo "$tag exit $status $(tail -n 1 "$root/logs/input-probe-$tag.log" | cut -c1-900)" >> "$root/logs/input-probe.txt"
+docker stop "$name" > /dev/null 2>&1
+echo "$name stopped" >> "$root/logs/input-probe.txt"
+tail -n 3 "$root/logs/input-probe.txt" | cut -c1-1200
+exit $status

@@ -1,0 +1,30 @@
+"""052 — the sentences of an interrupted review agent's working notes that mention a doubt or a fault (by keyword), each once. Read only.
+Usage: transcript-doubts.py <the transcript> [how many characters of each sentence]"""
+import json
+import re
+import sys
+
+path = sys.argv[1]
+width = int(sys.argv[2]) if len(sys.argv) > 2 else 420
+KEYS = re.compile(r'\b(issue|overlap|cross|reach|under (?:the|a) button|clipp|cut off|wrong|misalign|inconsisten|unreadable|contrast|defect|fault|problem|collid|straddle|bleed|overlap|too close|touch(?:es|ing)? the|not cent|off-cent|garbl|mismatch|odd|strange|suspicious|doubt|check this|verify)\w*', re.I)
+seen, sentences = set(), []
+with open(path, encoding='utf-8', errors='replace') as kept:
+    for line in kept:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        message = entry.get('message') if isinstance(entry, dict) else None
+        content = message.get('content') if isinstance(message, dict) else None
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if isinstance(block, dict) and block.get('type') == 'thinking' and block.get('thinking') and block['thinking'] not in seen:
+                seen.add(block['thinking'])
+                for sentence in re.split(r'(?<=[。！？.!?])\s+|\*\*', block['thinking']):
+                    flat = ' '.join(sentence.split())
+                    if KEYS.search(flat) and flat not in sentences and 'Fine.' != flat:
+                        sentences.append(flat)
+print(f'distinct notes: {len(seen)}; sentences with a doubt word: {len(sentences)}')
+for sentence in sentences:
+    print(' *', sentence[:width] + ('…' if len(sentence) > width else ''))

@@ -1,0 +1,166 @@
+"""052 — the record scripts and the memory script amended after the pictures of the 052 build were read by ink: fix ③ is half a fix, and the HTML input
+the engine draws over the canvas while the input has the focus lies far from the box. Every replacement must match exactly once.
+    python3 -I patch-docs-ink.py
+"""
+from pathlib import Path
+
+source = Path(__file__).resolve().parent
+OLD_TITLE = '按玩家眼光看截图：村里的小人与旗子、征程记录、房间码输入框、结算提示条四处修掉'
+NEW_TITLE = '按玩家眼光看截图：村里的小人与旗子、征程记录、结算提示条三处修掉，房间码输入框修了一半'
+
+
+def swap(name, old, new):
+    path = source / name
+    text = path.read_text(encoding='utf-8')
+    assert text.count(old) == 1, (name, text.count(old), old[:70])
+    path.write_text(text.replace(old, new), encoding='utf-8')
+
+
+# ------------------------------------------------------------------ 2b: the pictures of the online runs against 051's, and what a box can tell
+swap('docs-052-part2b.py',
+     "# The pictures that differ in the input alone are the two of the lobby; those under the map alone show the notice of a finished match over the card; those in the\n"
+     "# village alone are home screens. The others go beyond one place: timing is in them (the clock of the room, the code made anew, the numbers of the battle).\n"
+     "for kind, entry in (('touch', TOUCH), ('desktop', DESKTOP)):\n"
+     "    assert PLACES_OF[kind]['input'] <= ['room-input-empty', 'room-input-filled'] and PLACES_OF[kind]['under the map'] <= ['battle-result-a', 'battle-result-b'], (kind, PLACES_OF[kind])\n",
+     "# The pictures that differ in the input alone are the two of the lobby. The home screens differ in the village alone: the box of their difference is the village\n"
+     "# whole, the same for each. No picture differs under the map alone by what this version moved: the boxes there are small (numbers of the moment under the map),\n"
+     "# and the notice of the finished match, moved in 052, is in battle-result-b, which goes beyond one place (the numbers of the match differ too). The pictures\n"
+     "# classed with the village on a battle screen are small boxes that fall in that rectangle: numbers of the moment. The others go beyond one place: timing is\n"
+     "# in them (the clock of the room, the code made anew, the numbers of the battle).\n"
+     "HOME = ['given-back-second-tab', 'pending-cleanup-rejected', 'pending-cleanup-restored', 'player-0-connected', 'player-1-connected', 'shared-when-full-second-tab',\n"
+     "        'uncertain-action-after-503', 'uncertain-action-recovered', 'uncertain-action-restored']\n"
+     "VILLAGE_PX = {'touch': (108, 219, 309, 330), 'desktop': (539, 308, 821, 464)}  # the village of the page, (202, 578, 526, 292) in design units, in the two pictures\n"
+     "SMALL_BOXES = {kind: [(name, box, where) for name, box, where in ONLINE_PICTURES[kind] if where in ('village', 'under the map') and box != VILLAGE_PX[kind]] for kind in ('touch', 'desktop')}\n"
+     "for kind, entry in (('touch', TOUCH), ('desktop', DESKTOP)):\n"
+     "    assert PLACES_OF[kind]['input'] == ['room-input-empty', 'room-input-filled'], (kind, PLACES_OF[kind]['input'])\n"
+     "    assert sorted(name for name, box, where in ONLINE_PICTURES[kind] if box == VILLAGE_PX[kind] and where == 'village') == HOME, kind\n"
+     "    assert all(box[2] - box[0] < 40 and box[3] - box[1] < 16 for name, box, where in SMALL_BOXES[kind]), (kind, SMALL_BOXES[kind])\n"
+     "    assert ('battle-result-b', (44, 85, 316, 547), 'beyond') in ONLINE_PICTURES['touch'] and ('battle-result-b', (449, 120, 831, 769), 'beyond') in ONLINE_PICTURES['desktop']\n")
+
+# ------------------------------------------------------------------ 3: the paragraphs of the change
+swap('docs-052-part3.py', '村里的小人与旗子、征程记录、房间码输入框、结算提示条四处修掉，各带一条规则：',
+     '村里的小人与旗子、征程记录、结算提示条三处修掉，房间码输入框修了一半，各带一条规则：')
+swap('docs-052-part3.py', '所以居中之后中心偏右1个设计单位）。④对局结束后的提示条也画在1374',
+     '所以居中之后中心偏右1个设计单位）——占位文字因此居中；输入的房间码只有左右居中、上下仍在框的上沿，因为引擎的 textLabel 一被赋值就把它设成顶对齐（见下面“没解决的”⓪）。④对局结束后的提示条也画在1374')
+swap('docs-052-part3.py', '房间码与占位文字两个标签离输入框中心的偏移都不超过2个设计单位。自检：',
+     '房间码与占位文字两个标签离输入框中心的偏移都不超过2个设计单位——读的是两个标签的框，没有读框里的字（053改成读字）。自检：')
+swap('docs-052-part3.py', '360×640触控与1280×900鼠标各读一次，都读作居中（[051的读数]',
+     '360×640触控与1280×900鼠标各读一次，标签的框都读作居中（框里的字：占位文字居中，输入的房间码仍在框的上沿；[051的读数]')
+
+# ------------------------------------------------------------------ 4: the online runs and the bullets
+swap('docs-052-part4.py',
+     "    parts = [f'{len(places[place])}张{said}（{\"、\".join(places[place])}）' for place, said in (('village', '只在村子里'), ('input', '只在输入框里'), ('under the map', '只在地图下面')) if places[place]]\n"
+     "    beyond, words = places['beyond'], BEYOND_WORDS[kind]\n"
+     "    if beyond:\n"
+     "        parts.append(f'{len(beyond)}张不止一处（{\"、\".join(beyond)}），其中{len(words)}张两次运行读到的文字本来就不同（房间的倒计时、随机生成的房号、对局走到那一刻的数字）')\n"
+     "    return f'{total}张里{same}张逐字节相同，{len(changed)}张不同：' + '；'.join(parts)\n",
+     "    places, small = PLACES_OF[kind], SMALL_BOXES[kind]\n"
+     "    home = [name for name, box, where in ONLINE_PICTURES[kind] if box == VILLAGE_PX[kind]]\n"
+     "    others, words = len(changed) - len(home) - len(places['input']), BEYOND_WORDS[kind]\n"
+     "    # ...the home screens (the box of their difference is the village whole) and the two of the lobby (in the input alone); the others go beyond what a box can\n"
+     "    # tell: numbers of the moment, the code of the room made anew, the numbers of the match — battle-result-b among them, with the notice moved in 052 in its box.\n"
+     "    return (f'{total}张里{same}张逐字节相同，{len(changed)}张不同：{len(home)}张的差别正好是村子那一块（家园屏：{\"、\".join(home)}）；'\n"
+     "            f'{len(places[\"input\"])}张只在输入框里（{\"、\".join(places[\"input\"])}）；其余{others}张只凭像素差的范围分不清是哪一类——对局的数字与倒计时、服务器给的房号本来就不同'\n"
+     "            f'（{\"、\".join(places[\"beyond\"])}，其中{len(words)}张两次运行读到的文字不同），被工具归到村子或地图下面的{len(small)}张是落在那一块里的小数字（{\"、\".join(name for name, _, _ in small)}）；'\n"
+     "            f'battle-result-b也在其中（对局数字不同，这一版挪动的提示条那处在它的范围里）')\n")
+swap('docs-052-part4.py', '联机驱动比051多2项（输入框的两个标签居中，空输入与输入之后各一项）', '联机驱动比051多2项（输入框两个标签的框的位置，空输入与输入之后各一项）')
+swap('docs-052-part4.py', '两个标签都是输入框的框（690×120）、中心偏右1个设计单位；',
+     '两个标签都是输入框的框（690×120）、中心偏右1个设计单位——读的是标签的框，不是框里的字（字在哪里见下面“没解决的”⓪）；')
+swap('docs-052-part4.py', '村子的那几屏是这一版改的（小人与旗子）；输入框两屏是这一版改的（字挪到中间）；地图下面那一屏是这一版改的（提示条挪到卡片下面）。',
+     '这一版在联机画面上改了三处：家园屏里的村子（小人与旗子）、输入框两屏（标签的框挪到中间）、结算画面的提示条（看图：小屏与桌面的battle-result-b上它已在结算卡片下面，离下面的分段按钮约2个设计单位；房间码的字还在框的上沿，见下面“没解决的”⓪）。')
+swap('docs-052-part4.py',
+     '输入框的两个标签居中（360×640触控与1280×900鼠标各读一次，[图]({E}input/room-input-051-against-052.png)），提示条在结算卡片下面（联机小屏与桌面各一张）。输入框只在无头Chrome里量过：真机浏览器聚焦时弹出键盘、页面被顶上去之后它是什么样，量不了。',
+     '输入框两个标签的框居中（360×640触控与1280×900鼠标各读一次，[图]({E}input/room-input-051-against-052.png)；框里的字见下面“没解决的”⓪），提示条在结算卡片下面（联机小屏与桌面各一张）。输入框只在无头Chrome里量过：真机浏览器聚焦时弹出键盘、页面被顶上去之后它是什么样，量不了；聚焦时引擎的HTML输入条不在输入框上，这一条在无头Chrome里量到了（三种尺寸，见下面）。')
+swap('docs-052-part4.py', 'f"  - 没解决的，如实写：①审读提出、核过之后不改的：',
+     'f"  - 没解决的，如实写：⓪验收都通过之后按像素读052构建上的截图，又看到两处，都在房间码输入框上，053最先做：{INK_HALF}{INK_HTML}（二十次读数都在052导出上、各一个浏览器对一个只服务导出的容器：[读数]({E}ink/ink-readings.txt)、[图]({E}ink/ink-sheet-052.png)、[工具]({E}ink/read-ink.py.txt)）。另：引擎的像素比取窗口的，窗口为3时它取2（画面按2倍渲染）。①审读提出、核过之后不改的：')
+swap('docs-052-part4.py', 'f"- **已完成：052 按玩家眼光看截图：村里的小人与旗子、征程记录、房间码输入框、结算提示条四处修掉。** 问题：',
+     'f"- **已完成：052 按玩家眼光看截图：村里的小人与旗子、征程记录、结算提示条三处修掉，房间码输入框修了一半。** 问题：')
+swap('docs-052-part4.py', '对局结束后的提示条压在结算卡片下沿上（[前后对照]({E}four-faults-051-against-052.png)）。",',
+     '对局结束后的提示条压在结算卡片下沿上（[前后对照]({E}four-faults-051-against-052.png)）。验收都通过之后按像素读052构建上的截图，看到输入框那一处只修了一半，另看到聚焦时引擎自己画的输入条不在框上——读数、原因与试过的改法见下面“没解决的”⓪，053最先修。",')
+swap('docs-052-part4.py', '输入框的两个标签设CLAMP（引擎把标签摆在输入框左上角，不设overflow就缩成文字贴在那里）；对局结束后提示条也画在1374（[差异]({E}ShanheGame.ts.diff)）。',
+     '输入框的两个标签设CLAMP（引擎把标签摆在输入框左上角，不设overflow就缩成文字贴在那里；占位文字因此居中，输入的房间码只有左右居中——引擎在赋文字标签时把它设成顶对齐）；对局结束后提示条也画在1374（[差异]({E}ShanheGame.ts.diff)）。')
+swap('docs-052-part4.py', '联机驱动读输入框两个标签的位置并问居中（多2项；', '联机驱动读输入框两个标签的框的位置并问它居中（多2项；读的是框，不是字；')
+
+# ------------------------------------------------------------------ 5: the four records
+P5 = 'docs-052-part5.py'
+swap(P5, '按玩家眼光看截图修掉四处看得见的缺陷（052）', '按玩家眼光看截图修掉三处看得见的缺陷、房间码输入框修了一半（052）')
+swap(P5, '按玩家眼光看截图修掉四处缺陷 | 进行中 |', '按玩家眼光看截图修掉三处缺陷、输入框修了一半 | 进行中 |')
+swap(P5, '修掉四处：①', '修掉三处、输入框修了一半：①')
+swap(P5, '——两个标签设CLAMP，文字居中；', '——两个标签设CLAMP，标签的框居中：占位文字居中，输入的房间码只有左右居中（引擎在赋文字标签时把它设成顶对齐）；')
+swap(P5, "{link('052导出', 'input-052-touch-receipt.json')}：居中）。", "{link('052导出', 'input-052-touch-receipt.json')}：标签的框居中；框里的字见下面）。")
+swap(P5, '    "- 没解决的：结算画面同时有重试带时',
+     '    f"- 没解决的（最先两处053就做）：输入框只修了一半——输入的房间码上下还在框的上沿；聚焦时引擎自己画的HTML输入条不在输入框上（1280×900落在右上角的资源栏里，手机尺寸落在屏幕上沿之外、页面被滚过去；从012起）——两处的读数与试过的改法见 [ONLINE-ACCEPTANCE.md](ONLINE-ACCEPTANCE.md) 与 [读数]({E}ink/ink-readings.txt)、[图]({E}ink/ink-sheet-052.png)；结算画面同时有重试带时')
+swap(P5, '输入框两个标签居中、提示条在卡片下面）', '输入框两个标签的框居中、提示条在卡片下面；框里的字与聚焦时的样子见“没解决的”）')
+# The candidates of the next version: two come first, the others move down by two.
+for old, token in (('"- 候选一，再对052构建的截图', '@@A@@'), ('"- 候选二，结算画面同时有重试带时', '@@B@@'), ('"- 候选三，审读里列为候选的几处小处', '@@C@@'), ('"- 候选四，联机驱动下一次有新检查时', '@@D@@'),
+                   ('"- 候选五，窗口驱动与联机驱动截图前等提示消失', '@@E@@'), ('"- 候选六（小），网页驱动与窗口驱动在某一项检查失败时', '@@F@@'), ('"- 候选七，词被拆在两行没有规则看得出', '@@G@@'),
+                   ('"- 候选八，军备政策条目在5位日期下的折行', '@@H@@'), ('"- 候选九（小），规则写的“将耗尽当前可用预算”', '@@I@@'), ('"- 候选十（小），联机驱动里其余“按位置找文字”的读法', '@@J@@')):
+    swap(P5, old, token)
+for token, new in (('@@A@@', '"- 候选三，再对053构建的截图'), ('@@B@@', '"- 候选四，结算画面同时有重试带时'), ('@@C@@', '"- 候选五，审读里列为候选的几处小处'),
+                   ('@@D@@', '"- 候选六，联机驱动这一次有新检查（输入框的两处），拿改过的驱动在052构建上跑一遍修复前对照（052只有探针读了输入框，联机驱动本身没有在051构建上跑过）。'),
+                   ('@@E@@', '"- 候选七，窗口驱动与联机驱动截图前等提示消失'), ('@@F@@', '"- 候选八（小），网页驱动与窗口驱动在某一项检查失败时'),
+                   ('@@G@@', '"- 候选九，词被拆在两行没有规则看得出'), ('@@H@@', '"- 候选十，军备政策条目在5位日期下的折行'), ('@@I@@', '"- 候选十一（小），规则写的“将耗尽当前可用预算”'),
+                   ('@@J@@', '"- 候选十二（小），联机驱动里其余“按位置找文字”的读法')):
+    swap(P5, token, new)
+swap(P5, '粮仓在高等级村里有两面绿旗。",', '粮仓在高等级村里有两面绿旗；纪事的征程记录里同一句话连着出现（052的截图上第163、163、162、161日四条都是“5名攻城车入列…”），要不要把相邻的同句并成一条。",')
+swap(P5, '    "- 候选三，再对053构建的截图',
+     '    "- 候选一（最先做），房间码输入框：输入的房间码上下还在框的上沿——引擎的 textLabel 一被赋值就把它设成顶对齐（那时 inputMode 还是 ANY），页面先赋 textLabel、后设 inputMode。改成先设 inputMode 再赋 textLabel（或赋完把 verticalAlign 设回中间）。规则“the room code and its placeholder are centred in the input box”改成读字：夹具要照引擎的做法建模（赋 textLabel 时 inputMode 是 ANY 就顶对齐），字的位置由标签的框与对齐算出；自检问“字还在上沿”这种情形。",\n'
+     '    "- 候选二（同上），输入的时候引擎自己画的HTML输入条不在输入框上：1280×900落在右上角的资源栏里，手机尺寸落在屏幕上沿之外，页面随后被滚过去（从012起）。改法已在真实构建上手动试过——引擎的 `_updateMatrix` 算完之后把视图中心乘(缩放−1)补进它的平移（包在原型上，页面重建的输入框也都用得上），三种尺寸都落在输入框上、页面不再滚。053把它做进页面；联机驱动与探针在聚焦时读这个元素的框（像素比1与3各一次），自检拿052构建上的读数逐条问。",\n'
+     '    "- 候选三，再对053构建的截图')
+# (the count of the lines as 051's record left them stays eleven: it is of the lines replaced, not of those that replace them)
+swap(P5, '`-after-052-a`、`-after-052-b` 也保留。\', \'PROGRESS.md 探针数据\')',
+     '`-after-052-a`、`-after-052-b` 也保留；验收之后按像素读输入框的二十个临时容器（同样只在43154、各一个全新的数据目录 `/tmp/shanhe-ink-data-*`）都已停止，数据目录保留。\', \'PROGRESS.md 探针数据\')')
+swap(P5, '当前运行052按玩家眼光看截图：村里的小人与旗子、征程记录、房间码输入框、结算提示条四处修掉。', '当前运行052按玩家眼光看截图：村里的小人与旗子、征程记录、结算提示条三处修掉，房间码输入框修了一半。')
+swap(P5, '输入框的两个标签设CLAMP而居中，对局结束后提示条也画在1374；', '输入框的两个标签设CLAMP（占位文字居中；输入的房间码只有左右居中、上下还在框的上沿，053修），对局结束后提示条也画在1374；')
+swap(P5, '输入框这一条在真实引擎上读了前后（051导出上偏左上，052导出上居中）；',
+     '输入框这一条在真实引擎上读了前后（051导出上偏左上；052导出上标签的框居中，字只修了一半；聚焦时引擎自己画的输入条不在框上——见[读数]({E}ink/ink-readings.txt)）；')
+swap(P5, "                         '再去问页面。变异里“只少问”的那种在正确页面上看不见，要写成“问错”。']\n",
+     "                         '再去问页面。变异里“只少问”的那种在正确页面上看不见，要写成“问错”。',\n"
+     "                         '',\n"
+     "                         '读数读的是框还是字（《山河起业》052）：规则、探针与驱动的检查读的都是输入框两个标签的“框”（居中、偏右1个设计单位），全绿；'\n"
+     "                         '验收通过之后按像素读截图，才看到框里的字还在上沿，聚焦时引擎自己画的HTML输入条根本不在框上——而聚焦的样子此前没有任何驱动截过图。'\n"
+     "                         '做法：改了看得见的地方，验收通过之后还要按像素读一遍（墨迹在不在它该在的框里），操作进行中的那一刻（聚焦、拖动、动画）也要截一张；'\n"
+     "                         '读数读的是节点还是画面，写记录时要说清。']\n")
+
+# ------------------------------------------------------------------ the memory script
+M = 'memory-052.py'
+swap(M, 'Online-052“' + OLD_TITLE + '”', 'Online-052“' + NEW_TITLE + '”')
+swap(M, 'Online-052（' + OLD_TITLE + '，各带一条规则）', 'Online-052（' + NEW_TITLE + '，各带一条规则）')
+swap(M, '——两个标签设 `Label.Overflow.CLAMP`，保留框并居中（引擎给的框左边窄2又右移2，居中后仍偏右1个设计单位）；',
+     '——两个标签设 `Label.Overflow.CLAMP`，标签的框保留并居中（引擎给的框左边窄2又右移2，居中后仍偏右1个设计单位）；**但只修了一半**：占位文字居中，'
+     '输入的房间码只有左右居中、上下还在框的上沿（引擎的 textLabel 一被赋值就把它设成顶对齐，那时 inputMode 还是 ANY）；聚焦时引擎自己画的HTML输入条也不在输入框上'
+     '（1280×900落在右上角的资源栏里，手机尺寸落在屏幕上沿之外并把页面滚过去，从012起）——都是验收通过后按像素读截图才发现的（`evidence/online/players-eye-052/ink/`），'
+     '两处的改法已在真实构建上手动试过，053最先做；')
+swap(M, "    '- 下一版候选（053，未动手，清单已写进 PROGRESS.md 的“下一轮”）：①再对052构建的截图按玩家的眼光看一遍，桌面尺寸的那一半补上（052的审读被网关打断、'\n"
+        "    '没有交报告），每处候选先在放大图、像素与源码里核过再定；②结算画面同时有重试带时，带（1320到1440）仍盖住结算卡片下沿34个单位（052只挪了提示条）；'\n"
+        "    '③审读里列为候选的几处小处要不要改、先量（地图底排兵力贴边约1个CSS像素、“…完成42/点…”“…加入6/位码房间…”数字与量词拆行、编辑器“拥有 6500”'\n"
+        "    '对页眉“6,500”、提示“点选建筑 · 安排建设”第一个字压树尖、“城/地/领地/据点”用词不一、粮仓在高等级村里有两面绿旗）；④联机驱动下次有新检查时，'\n"
+        "    '拿改过的驱动在上一版构建上跑修复前对照；⑤窗口驱动与联机驱动截图前等提示消失（联机的对局里页面自己在走，等多久要另定）；⑥（小）网页/窗口驱动'\n"
+        "    '失败时退出码非0、自检遇到不存在的文件给一行说明；⑦词被拆在两行没有规则看得出（只会对遇不到的文字报）；⑧军备政策5位日期下的折行、存档拼接里'\n"
+        "    '的孤字与行首标点（都玩家遇不到）；⑨（小）“将耗尽/超过仓储上限”多理由并段、估算器恰好等宽的容差；⑩（小）联机驱动其余按位置找文字的容差、'\n"
+        "    '读回清单按离框边取（052的晚期征程记录是另加的一屏）。053 从 `/tmp/shanhe-space-052/stage/game` 拷暂存副本。'))\n",
+     "    '- 下一版候选（053，未动手，清单已写进 PROGRESS.md 的“下一轮”）：①（最先做）房间码输入框的两处——输入的房间码上下还在框的上沿（引擎的 textLabel 一被赋值就设成顶对齐，'\n"
+     "    '那时 inputMode 还是 ANY；先设 inputMode 再赋 textLabel，或赋完把 verticalAlign 设回1），规则改成读字（夹具照引擎的做法建模）；②聚焦时引擎自己画的HTML输入条不在输入框上'\n"
+     "    '（从012起）：引擎的 _updateMatrix 把视图中心没乘缩放就加上去，改法（在原型上包一层）已在三种尺寸上手动试过，053做进页面，联机驱动与探针在聚焦时读它的框（像素比1与3）；'\n"
+     "    '③联机驱动有新检查，拿改过的驱动在052构建上跑修复前对照；④再对053构建的截图按玩家的眼光看一遍并补上桌面尺寸，操作进行中的那一刻（聚焦、动画）也截图；'\n"
+     "    '⑤结算画面同时有重试带时，带（1320到1440）仍盖住结算卡片下沿34个单位；⑥审读里列为候选的几处小处先量再定（地图底排兵力贴边约1个CSS像素、“…完成42/点…”“…加入6/位码房间…”'\n"
+     "    '数字与量词拆行、编辑器“拥有 6500”对页眉“6,500”、提示“点选建筑 · 安排建设”第一个字压树尖、“城/地/领地/据点”用词不一、粮仓在高等级村里有两面绿旗、'\n"
+     "    '征程记录里相邻的同句要不要并成一条）；⑦窗口驱动与联机驱动截图前等提示消失；⑧（小）网页/窗口驱动失败时退出码非0、自检遇到不存在的文件给一行说明；'\n"
+     "    '⑨词被拆在两行没有规则看得出；⑩军备政策5位日期下的折行、存档拼接里的孤字与行首标点；⑪（小）“将耗尽/超过仓储上限”多理由并段、估算器恰好等宽的容差；'\n"
+     "    '⑫（小）联机驱动其余按位置找文字的容差、读回清单按离框边取；⑬（待你定）引擎的像素比取窗口的、窗口为3时取2。053 从 `/tmp/shanhe-space-052/stage/game` 拷暂存副本。'))\n")
+swap(M, "    '问“这一块里有没有不同的像素”会误报（联机页同一区域是别的内容，输入框的墨迹与村子的旗杆在850到870之间重叠）。'\n",
+     "    '问“这一块里有没有不同的像素”会误报（联机页同一区域是别的内容，输入框的墨迹与村子的旗杆在850到870之间重叠）。'\n"
+     "    '⑩**读数读的是节点还是画面要分清**：规则、探针、驱动的检查读的都是输入框标签的“框”，全绿；验收通过后按像素读截图才看到框里的字还在上沿、'\n"
+     "    '聚焦时引擎的输入条根本不在框上（从012起，没有驱动在聚焦时截过图）。做法：改了看得见的地方，验收通过后再按像素读一遍（墨迹在不在它该在的框里），'\n"
+     "    '操作进行中的那一刻（聚焦、拖动、动画）也要截一张；记录里写明读数读的是什么。⑪**引擎的 EditBox 有两处坑**：textLabel 的 setter 在 inputMode 还是 ANY 时'\n"
+     "    '把标签设成顶对齐；网页上它的HTML输入条把视图中心没乘缩放就加上去（偏移=中心×(1−缩放/像素比)）。'\n")
+swap(M, '052 用了 43150 放这一版导出、43154 给读输入框的五个探针容器；', '052 用了 43150 放这一版导出、43154 给读输入框的五个探针容器与验收后按像素读输入框的二十个临时容器（数据目录 /tmp/shanhe-ink-data-* 也保留）；')
+# The first line of the index: the candidates. (Its title had been changed already by the second replacement above, which was not foreseen: the script
+# stopped there, after every replacement before it had been made; the last two were made by hand, as written here.)
+swap(M, '053未动手（候选：再对052的截图按玩家眼光看一遍并补上桌面尺寸、结算画面的重试带仍盖住卡片下沿、审读里的几处小处先量再定、联机驱动下次在上一版构建上跑修复前对照、窗口驱动与联机驱动截图前等提示、网页/窗口驱动失败时退出码非0、自检遇到不存在的文件给一行说明、词被拆在两行没有规则看得出、军备政策5位日期下的折行、存档拼接里的孤字与行首标点、估算器恰好等宽的容差、联机驱动其余按位置找文字的容差、“将耗尽/超过仓储上限”多理由并段、读回清单按离框边取）；',',
+     '053未动手（最先做输入框的两处，候选：联机驱动在052构建上跑修复前对照、再对053的截图按玩家眼光看一遍并补上桌面尺寸、结算画面的重试带仍盖住卡片下沿、审读里的几处小处先量再定、征程记录相邻同句并条、窗口驱动与联机驱动截图前等提示、网页/窗口驱动失败时退出码非0、自检遇到不存在的文件给一行说明、词被拆在两行没有规则看得出、军备政策5位日期下的折行、存档拼接里的孤字与行首标点、估算器恰好等宽的容差、联机驱动其余按位置找文字的容差、“将耗尽/超过仓储上限”多理由并段、读回清单按离框边取、引擎像素比窗口为3时取2待你定）；',')
+swap(M, 'Online-052（' + NEW_TITLE + '，各带一条规则）', 'Online-052（' + NEW_TITLE + '——字只有左右居中、聚焦时引擎的输入条不在框上，各带一条规则）')
+# ------------------------------------------------------------------ the order of the parts (made by hand after the script stopped above)
+swap('make-docs.py', "for name in ('1', '2', '2b', '3b', '3', '4', '5'))", "for name in ('1', '2', '2b', '3b', '3c', '3', '4', '5'))")
+swap('make-docs.py', '"""Join the parts of docs-052.py, in the order they read each other\'s names: 1, 2, 2b, 3b, 3, 4, 5.', '"""Join the parts of docs-052.py, in the order they read each other\'s names: 1, 2, 2b, 3b, 3c, 3, 4, 5.')
+print('the record scripts and the memory script amended')

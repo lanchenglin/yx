@@ -1,0 +1,46 @@
+// 052 — a probe, not a test: on every screen the page tests inspect (and the chronicle record late in a campaign), which texts' ink —
+// the lines as the engine draws them, estimated as the text report estimates them — crosses the edge of a control. Read only.
+import { textScreens } from '/game/test/screen-scenarios.mjs';
+import { screen, snapshots, overlaps, inside, overlapSize, lineHeightOf } from '/game/test/screen-harness.mjs';
+import { drawnSize, wrappedLines, FONTS, lineWidth } from '/game/test/text-fit.mjs';
+
+const NOTO = FONTS[0][1];
+const withAlign = (state, setup) => {
+  const view = screen(state, setup), draw = view.ctx.text;
+  view.ctx.text = (value, x, y, size, color, w, align = 'left', h = size * 1.5) => { draw(value, x, y, size, color, w, align, h); view.texts.at(-1).align = align; };
+  return view.draw();
+};
+// Where the lines of a text are drawn: the size the engine draws it at, the lines it breaks into, centred in its box as the label is.
+const ink = box => {
+  const drawn = drawnSize(box.value, box.w, box.h, box.size, lineHeightOf(box.size, box.h), NOTO);
+  const lines = wrappedLines(box.value, drawn, box.w, NOTO);
+  const height = lines.length * lineHeightOf(box.size, box.h) * drawn / box.size, width = Math.max(0, ...lines.map(line => lineWidth(line, drawn, NOTO)));
+  const x = box.align === 'center' ? box.x + (box.w - width) / 2 : box.align === 'right' ? box.x + box.w - width : box.x;
+  return { x, y: box.y + (box.h - height) / 2, w: width, h: height, lines: lines.length, drawn };
+};
+const crossing = (a, b) => overlaps(a, b) && !inside(a, b) && !inside(b, a);
+const screens = [...textScreens()].map(([name, view, dialog]) => [name, withAlign(view.ctx.state, Object.fromEntries(Object.entries(view.ctx).filter(([key]) => !['state', 'hits', 'node', 'layer', 'g', 'storage', 'clock'].includes(key) && typeof view.ctx[key] !== 'function'))), dialog]);
+for (const [label, state] of [['firstRegion', snapshots.firstRegion], ['beforeFinal', snapshots.beforeFinal], ['won', snapshots.won]])
+  screens.push([`chronicle records late (${label})`, withAlign(state, { tab: 'chronicle', chroniclePage: 'logs' }), false]);
+let withFaults = 0, faults = 0;
+const byControl = new Map();
+for (const [name, view, dialog] of screens) {
+  const layers = new Set(view.texts.map(box => box.layer));
+  const surface = layers.has('WindowNotice') ? 'WindowNotice' : dialog ? null : 'Page';
+  const found = [];
+  for (const box of view.texts) {
+    if (surface ? box.layer !== surface : box.layer === 'Page') continue;
+    const rect = ink(box);
+    for (const [id, control] of view.controls) if (crossing(rect, control)) found.push({ box, rect, id, control, shared: overlapSize(rect, control) });
+  }
+  if (!found.length) continue;
+  withFaults++; faults += found.length;
+  console.log(`\n${name}${dialog ? ' (dialog)' : ''}: ${found.length}  layers ${[...layers].join(',')}`);
+  for (const { box, rect, id, control, shared } of found) {
+    const kind = id.replace(/[:"].*$/, ':…');
+    byControl.set(kind, (byControl.get(kind) ?? 0) + 1);
+    console.log(`  “${box.value.replace(/\n/g, '⏎').slice(0, 30)}” ink [${rect.x.toFixed(0)},${rect.y.toFixed(0)} ${rect.w.toFixed(0)}x${rect.h.toFixed(0)} ${rect.lines}行${rect.drawn}号 ${box.layer}] × ${id} [${control.x},${control.y} ${control.w}x${control.h}] shared ${shared.w.toFixed(0)}x${shared.h.toFixed(0)}`);
+  }
+}
+console.log(`\nscreens: ${screens.length}; with ink crossing a control: ${withFaults}; crossings: ${faults}`);
+console.log('by kind of control:', Object.fromEntries([...byControl].sort((a, b) => b[1] - a[1])));

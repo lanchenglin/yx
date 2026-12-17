@@ -1,0 +1,25 @@
+"""The verdicts of mutate-build.py (its functions shell_ok and driver_verdict, taken from its source), replayed on the receipts of the askings that were kept:
+with the exit status each driver has (the shell driver 0, the local driver 1) and — to see that the verdict can say no — with the status the second asking
+expected of the local driver (0)."""
+import ast
+import json
+from pathlib import Path
+
+ROOT = Path('/tmp/shanhe-space-051')
+source = (ROOT / 'src/mutate-build.py').read_text(encoding='utf-8')
+tree = ast.parse(source)
+wanted = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('shell_ok', 'driver_verdict')]
+constants = [node for node in tree.body if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id in ('LABELS_READ', 'SHELL', 'APPLE', 'MANIFEST', 'FETCHED', 'PICTURES')]
+ns = {}
+exec('\n\n'.join(ast.get_source_segment(source, node) for node in constants + wanted), ns)
+SHELL = ns['SHELL']
+stops = {name: (check, before) for name, change, check, before in SHELL}
+for folder, numbers in (('superseded/mutate-build-1', range(351, 357)), ('superseded/mutate-build-2', range(365, 371))):
+    said = []
+    for number in numbers:
+        got = json.loads((ROOT / folder / f'receipt-{number}.json').read_text(encoding='utf-8'))
+        if number == numbers[-1]:
+            said.append(('driver', ns['driver_verdict'](True, 1, got)[0], 'with exit 0, as the second asking expected: ' + str(ns['driver_verdict'](True, 0, got)[0])))
+        else:
+            said.append(('shell', SHELL[number - numbers[0]][0], ns['shell_ok'](0, got, *stops[SHELL[number - numbers[0]][0]])))
+    print(folder, said)

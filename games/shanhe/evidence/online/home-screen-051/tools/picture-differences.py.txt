@@ -1,0 +1,83 @@
+"""Where the pictures of the runs of 051 differ from those of 050's runs of the same kind: the box of the differing pixels of each picture
+that is not the same bytes (x0, y0, x1, y1 from the top-left; the size of the pictures at the head of each run). Read after the runs;
+nothing of the browsers' private contexts is looked at.
+
+    The online runs (touch and desktop): also whether that picture differed between 050's run and 049's, where nothing of the online pages
+    had changed (nothing of them changed in 051 either; the online driver is 050's).
+    The local runs: the pictures that are not 050's bytes are the screens where 050's driver took the picture with a notice showing and
+    051's waited for it — on the 051 export (the temporary static service, the main preview after the switch) and, with the same drivers, on
+    the 050 export —; the splash of the shell driver, by when it was taken; the picture of the home-screen icon, which is new.
+
+    <interpreter with Pillow> -I picture-differences.py <output file> [<the working folder, for a dry run on a copy of it>]
+"""
+import sys
+from pathlib import Path
+from PIL import Image, ImageChops
+
+root = Path(sys.argv[2]) if len(sys.argv) == 3 else Path('/tmp/shanhe-space-051')
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+online = game / 'evidence/online'
+was_050, was_049 = online / 'shortage-list-050', online / 'text-at-marks-049'
+ONLINE = (('touch', 'online-touch-363', 'touch-receipt-339.json', 'touch-'), ('desktop', 'online-desktop-364', 'desktop-receipt-340.json', 'desktop-'))
+# [run, where it ran, prefix of 050's pictures, how many pictures]
+LOCAL = (('local360-342', 'the 051 export on the temporary static service', '327-360-', 22), ('local390-343', 'the 051 export on the temporary static service', '328-390-', 22),
+         ('campaign-345', 'the 051 export on the temporary static service', '330-campaign-', 35), ('campaign-346', 'the 051 export on the temporary static service, once more', '330-campaign-', 35),
+         ('local360-349', 'the 050 export on the temporary static service, the drivers of 051', '327-360-', 22),
+         ('campaign-350', 'the 050 export on the temporary static service, the drivers of 051', '330-campaign-', 35),
+         ('local360-359', 'the main preview after the switch', '335-360-main-', 22), ('local390-360', 'the main preview after the switch', '336-390-main-', 22),
+         ('campaign-362', 'the main preview after the switch', '338-campaign-main-', 35), ('shell-341', 'the 051 export on the temporary static service', '326-', 6),
+         ('shell-050driver-348', "050's shell driver on the 051 export", '326-', 5), ('shell-358', 'the main preview after the switch', '334-', 6))
+
+
+def box(a, b):
+    if a.size != b.size:
+        return 'another size'
+    found = ImageChops.difference(a, b).getbbox()
+    return 'the same bytes' if found is None else str(found)
+
+
+def said_sizes(sizes):
+    return ', '.join(f'{width}x{height}' for width, height in sorted(sizes))
+
+
+def opened(folder, name):
+    return Image.open(folder / name).convert('RGB')
+
+
+out = sys.argv[1]
+assert not Path(out).exists() and len(sys.argv) in (2, 3), out
+lines = ["# Where the pictures of the runs of 051 differ from those of 050's runs of the same kind: the box of the differing pixels of each picture that",
+         '# is not the same bytes (x0, y0, x1, y1 from the top-left; the size of the pictures at the head of each run).',
+         "# Online: whether that picture also differed between 050's run and 049's, where nothing of the online pages had changed. Nothing of the online",
+         "# pages changed in 051 either, and the online driver is 050's: what differs is when in the battle the picture was taken.",
+         '# Local: the pictures that are not 050\'s bytes are the screens where 050\'s driver took the picture with a notice showing and 051\'s waited for it',
+         "# (the driver takes the picture first and reads the labels two frames on; the notice shows for 3.5 seconds); the shell driver's splash, by when it",
+         "# was taken; the picture of the home-screen icon, which is new. Every run of the local and of the shell driver is listed; the runs of the window driver",
+         "# are not. What each screen was read as is in the receipts. Made with PIL's",
+         '# ImageChops.difference().getbbox() after the runs.']
+for kind, run, before_receipt, prefix in ONLINE:
+    now = {name: name for name in sorted(p.name for p in (root / 'runs' / run).glob('*.png'))}  # in the run's folder a picture has its screen's name alone
+    before = {name[len(prefix):]: name for name in sorted(p.name for p in was_050.glob(prefix + '*.png'))}
+    assert sorted(now) == sorted(before) and len(now) == 65, (len(now), len(before))
+    # (the picture of the window notice is not of the viewport's size; every picture is compared with 050's of the same name, and must have its size)
+    changed = [screen for screen in sorted(now) if (root / 'runs' / run / now[screen]).read_bytes() != (was_050 / before[screen]).read_bytes()]
+    lines.append(f"{kind} (051's run against 050's {before_receipt[len(prefix) + len('receipt-'):-5]}): {len(now)} pictures ({said_sizes({Image.open(root / 'runs' / run / name).size for name in now.values()})}), "
+                 f'{len(now) - len(changed)} the same bytes, {len(changed)} not')
+    for screen in changed:
+        now_box = box(opened(root / 'runs' / run, now[screen]), opened(was_050, before[screen]))
+        then = box(opened(was_050, before[screen]), opened(was_049, before[screen]))  # every picture of 050's run has one of 049's under the same name
+        lines.append(f'  {screen[:-4]}  051/050 {now_box}  050/049 {then}')
+for run, where, prefix, many in LOCAL:
+    now = {name: name for name in sorted(p.name for p in (root / 'runs' / run).glob('*.png'))}
+    before = {name[len(prefix):]: name for name in sorted(p.name for p in was_050.glob(prefix + '*.png'))}
+    assert len(now) == many and not set(now) - set(before) - {'home-screen-icon.png'} and not set(before) - set(now), (run, sorted(set(now) ^ set(before)))
+    changed = [screen for screen in sorted(now) if screen in before and (root / 'runs' / run / now[screen]).read_bytes() != (was_050 / before[screen]).read_bytes()]
+    new = [screen for screen in sorted(now) if screen not in before]
+    lines.append(f'{run} ({where}; against 050\'s pictures {prefix}…): {len(now)} pictures ({said_sizes({Image.open(root / 'runs' / run / name).size for name in now.values()})}), '
+                 f'{len(now) - len(changed) - len(new)} the same bytes, {len(changed)} not, {len(new)} new')
+    for screen in changed:
+        lines.append(f'  {screen[:-4]}  051/050 {box(opened(root / "runs" / run, now[screen]), opened(was_050, before[screen]))}')
+    for screen in new:
+        lines.append(f'  {screen[:-4]}  new in 051')
+Path(out).write_text('\n'.join(lines) + '\n', encoding='utf-8')
+print('\n'.join(line for line in lines if not line.startswith('  ')))

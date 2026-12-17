@@ -1,0 +1,105 @@
+--- /tmp/shanhe-space-051/stage/game/test/driver-check.py	2026-12-05 21:18:45.860820550 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/driver-check.py	2026-12-06 01:32:53.515353917 +0800
+@@ -14,7 +14,9 @@
+ (wrap-readback.py) is read for its names and calls like a driver; and what each tool's source must keep is asked
+ of the source (KEPT): no run shorter than a whole one would tell. From 051 the local driver waits a notice out before it takes
+ a picture and keeps what it said; the shell driver reads the web app manifest and every home-screen picture, which
+-make-icons.py makes from the tab icon (read for its names and calls like a driver, from its folder beside the template).
++make-icons.py makes from the tab icon (read for its names and calls like a driver, from its folder beside the template). From 052 the online driver and the reading of the input (room-input-probe.py, a driver of
++its own) read where the two labels of the room-code input stand in its box and judge them (centred_faults); that rule is run
++here on the readings it is known by.
+ 
+ Usage: python3 -I games/shanhe/test/driver-check.py [driver ...]
+ Exit status 1 when a driver has an undefined name or does not parse.
+@@ -26,7 +28,7 @@
+ from pathlib import Path
+ 
+ HERE = Path(__file__).resolve().parent
+-DEFAULTS = ('browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'shell-smoke.py', 'wrap-readback.py',
++DEFAULTS = ('browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'room-input-probe.py', 'shell-smoke.py', 'wrap-readback.py',
+             '../web-template/make-icons.py')
+ 
+ 
+@@ -233,6 +235,45 @@
+     return faults
+ 
+ 
++# The rule of the labels of the room-code input (centred_faults of the online driver and of room-input-probe.py) on the
++# readings it is known by: the label's name, what it shows, whether it is shown, and the centre of its box from the centre
++# of the input in design units (x right, y up); the scale is a design unit in CSS pixels at 360 wide, where the 051 export
++# was read by room-input-probe.py on 2026-12-06. Each case is [what it shows, the labels as read, the scale, what is found].
++SCALE = 0.3791
++code = lambda name, text, shown, off: {'name': name, 'text': text, 'active': shown, 'off': off}
++kept = [code('Value', 'UOVCRU', True, [1, 0]), code('Placeholder', '点击输入6位房间码', False, [1, 0])]
++CENTRE_CASES = [
++    ['as the page keeps them from 052: the box of the input, which the engine sets 2 to the right of one 2 narrower', kept, SCALE, []],
++    ['the code as the 051 export left it, read by the probe: the size of its text at the top-left corner of the input',
++     [code('Value', 'UOVCRU', True, [-279.94, 34.8]), kept[1]], SCALE,
++     [['Value', 'UOVCRU', round(-279.94 * SCALE, 2), round(34.8 * SCALE, 2)]]],
++    ['the placeholder as the 051 export left it, read by the probe',
++     [code('Value', '', False, [1, 0]), code('Placeholder', '点击输入6位房间码', True, [-228.51, 34.8])], SCALE,
++     [['Placeholder', '点击输入6位房间码', round(-228.51 * SCALE, 2), round(34.8 * SCALE, 2)]]],
++    ['one design unit and a half off: under one CSS pixel at 360 wide', [code('Value', 'UOVCRU', True, [1.5, 0])], SCALE, []],
++    ['two CSS pixels off is found', [code('Value', 'UOVCRU', True, [5.3, 0])], SCALE, [['Value', 'UOVCRU', round(5.3 * SCALE, 2), 0.0]]],
++    ['off upwards, at 390 wide', [code('Value', 'UOVCRU', True, [0, -12])], 0.5, [['Value', 'UOVCRU', 0.0, -6.0]]],
++    ['a label that is not shown is not read, wherever it stands', [code('Value', 'UOVCRU', False, [-279.94, 34.8])], SCALE, []],
++    ['nothing read', None, SCALE, []],
++]
++
++
++def centre_faults_of(source: str) -> list[str]:
++    """centred_faults of a driver on CENTRE_CASES; nothing where it reads each as written, or keeps no such rule."""
++    tree = ast.parse(source)
++    kept = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'centred_faults']
++    if not kept:
++        return []
++    space = {}
++    exec(compile(ast.Module(body=kept, type_ignores=[]), '<centre>', 'exec'), space)
++    faults = []
++    for what, reading, scale, expected in CENTRE_CASES:
++        read = list(space['centred_faults'](reading, scale))
++        if read != expected:
++            faults.append(f'centred_faults reads "{what}" as {read}, not as {expected}')
++    return faults
++
++
+ # From 050, asked of the source of each tool, as no run shorter than a whole one tells: the entry of a screen keeps
+ # what the page gave each label and the size the engine drew it at (the three drivers that read labels; until 049 two
+ # versions could be compared label by label only by their pictures); the page of the tab icon is of the server's own
+@@ -253,7 +294,14 @@
+                         ("'noticeWaitMs' in entry and entry['notice'].replace('\\n', '') not in [text.replace('\\n', '') for text, _ in entry['texts']]",
+                          'the run does not end with every screen that had a notice read without it')],
+     'window-smoke.py': [("'texts': [[s[0], s[2]] for s in sizes]", 'the entry of a screen does not keep what each label says and the size it was drawn at')],
+-    'online-smoke.py': [("'texts':[[s[0],s[2]] for s in sizes]", 'the entry of a screen does not keep what each label says and the size it was drawn at')],
++    # From 052: the labels of the room-code input are read for where they stand, and that is asked of the run; the reading of the
++    # probe is judged by the same rule.
++    'online-smoke.py': [("'texts':[[s[0],s[2]] for s in sizes]", 'the entry of a screen does not keep what each label says and the size it was drawn at'),
++                        ("off:[l.node.position.x-t.anchorX*t.width+t.width/2,l.node.position.y-t.anchorY*t.height+t.height/2]",
++                         'the labels of the room-code input are not read for where they stand'),
++                        ("check('room input labels stand centred in its box ('+stage+')',not faults)",
++                         'where the labels of the room-code input stand is not asked')],
++    'room-input-probe.py': [("faults = centred_faults(reading['labels'], scale)", 'the reading of the probe is not judged by centred_faults')],
+     'shell-smoke.py': [("icon_page.route('**/__icon-of-the-shell-driver'", "the page of the tab icon is not of the server's own origin"),
+                        ('await document.querySelector("img").decode()', 'the picture of the tab icon is not taken after the image is decoded'),
+                        ("const reply = await fetch(link('manifest').href);", 'the web app manifest is not fetched'),
+@@ -292,14 +340,19 @@
+         for message in marks:
+             print(f'{driver.name}: {message}')
+             failed = True
++        centres = centre_faults_of(driver.read_text(encoding='utf-8'))
++        for message in centres:
++            print(f'{driver.name}: {message}')
++            failed = True
+         kept = [said for there, said in KEPT.get(driver.name, []) if there not in driver.read_text(encoding='utf-8')]
+         for message in kept:
+             print(f'{driver.name}: {message}')
+             failed = True
+-        if not missing and not misused and not rule and not marks and not kept:
++        if not missing and not misused and not rule and not marks and not centres and not kept:
+             print(f'{driver.name}: every loaded name is defined and every call to a function of this file fits its definition'
+                   + (f'; wrapped_faults reads the {len(RULE_CASES)} lines it is known by as written' if 'wrapped_faults' in driver.read_text(encoding='utf-8') else '')
+                   + (f'; mark_faults reads the {len(MARK_CASES)} lines it is known by as written' if 'mark_faults' in driver.read_text(encoding='utf-8') else '')
++                  + (f'; centred_faults reads the {len(CENTRE_CASES)} lines it is known by as written' if 'centred_faults' in driver.read_text(encoding='utf-8') else '')
+                   + (f'; keeps the {len(KEPT[driver.name])} thing{"s" if len(KEPT[driver.name]) > 1 else ""} asked of its source' if driver.name in KEPT else ''))
+     return 1 if failed else 0
+ 

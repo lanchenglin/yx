@@ -1,0 +1,161 @@
+"""052 — writes mutate.py from 051's: its list carried over whole (every anchor of it is still found once in the patched
+copy) and the mutations of 052 added: of the page (the six rows of the record, the place of the villagers and of the flag,
+the two labels of the input that keep their box, the place of the notice of a finished match), of the tests that read it
+(the rule of a text reaching into a control and the model it reads with, the rule of the village, the rule of the input
+and its self-check, the rule of the notice) and of the harness (what it records and how it numbers it, the model of the
+engine's layout of the input)."""
+import re
+from pathlib import Path
+
+text = Path('/tmp/shanhe-space-051/src/mutate.py').read_text(encoding='utf-8')
+
+
+def swap(old, new):
+    global text
+    assert text.count(old) == 1, (text.count(old), old[:70])
+    text = text.replace(old, new)
+
+
+swap('"""051 — mutations of the page, of the web shell, of the page tests and of the tools of the tests. The list of 050 is\n'
+     'carried over whole. Each is applied alone to a copy of the\n',
+     '"""052 — mutations of the page, of the web shell, of the page tests and of the tools of the tests. The list of 051 is\n'
+     'carried over whole. Each is applied alone to a copy of the\n')
+swap("Left out on purpose of 051, as the checks cannot tell them from the patch:",
+     "Of 052: the page — the record with eight rows again, with seven, read from the oldest; a villager on the name of the\n"
+     "farm again, on that of the barracks, two units on the edge of a name; the flag of the village where it stood, four\n"
+     "units into the name of the granary; the label of the code, that of the placeholder, left to the engine's default; the\n"
+     "notice of a finished match at 1320 again. The tests — the rule asking for seven rows; reading the page under a dialog;\n"
+     "reading a text by its box; over the tags of the map too; where a text begins and the size drawn asked of the model\n"
+     "wrongly; the recorder asked of the alignment it keeps, wrongly; the newest six read from the oldest in what the rule asks;\n"
+     "the record read eight entries at a time again; the record late in the campaign not among the screens; the names of the\n"
+     "village read without their shape; what was drawn before the names read too; the rule of the village without the heads,\n"
+     "without the pole of the flag, without its cloth, asking two cloths; the rule of the input asking the placeholder alone,\n"
+     "with room for 300, its model not asked of a label left to the engine's default, asking the place of the input wrongly; the\n"
+     "rule of the notice reading the text and not the band, without the panels of the page, over a card 340 high. The\n"
+     "harness and the measure — the drawn width of a text taken from the left of its box, read at the written size, with\n"
+     "the height of one line; the recorder not keeping the alignment of a text, not numbering what it records, keeping no\n"
+     "circle, no line, no polygon, no node, not keeping where a node is set nor the anchor of one; the model of the input\n"
+     "reading every label as the box of the input, as its text, without the engine's 2 to the right, setting the labels at\n"
+     "the middle of the height of the input; a line read without its width; a circle read by its centre. The tools, asked of\n"
+     "the drivers' self-check — centred_faults, in the online driver and in the probe alike: with room for 300, asking the\n"
+     "left side alone, reading a label that is not shown, not scaling, without what a label shows —, the labels of the input\n"
+     "not read for where they stand, where they stand not asked, the reading of the probe not judged.\n"
+     "\n"
+     "Left out on purpose of 052, as the checks cannot tell them from the patch: the rule of the notice asked of a won\n"
+     "match alone (the lost one is drawn by the same lines: a page changed under the one is changed under the other); the\n"
+     "rule of the input asked of an empty input (the label of the code is empty there: nothing to centre).\n"
+     "\n"
+     "Left out on purpose of 051, as the checks cannot tell them from the patch:")
+
+GAME, TESTS, FIT, HARNESS, SCENARIOS = 'assets/ShanheGame.ts', 'test/pages.test.mjs', 'test/text-fit.mjs', 'test/screen-harness.mjs', 'test/screen-scenarios.mjs'
+ROWS = 'const logs = this.state.logs.slice(-6).reverse();'
+WALK = '[[206, 591], [368, 725], [367, 818]]'
+SHAPES = '[...view.rectangles, ...view.circles, ...view.lines, ...view.polygons]'
+MODEL = 'const [bw, bh] = overflow === TextLabel.Overflow.NONE ? [tw, th] : [w - 2, h];'
+OF_052 = [
+    # 052: the page
+    ['the record eight rows again', GAME, ROWS, 'const logs = this.state.logs.slice(-8).reverse();', 'pages'],
+    ['the record seven rows', GAME, ROWS, 'const logs = this.state.logs.slice(-7).reverse();', 'pages'],
+    ['the record read from the oldest', GAME, ROWS, 'const logs = this.state.logs.slice(-6);', 'pages'],
+    ['a villager on the name of the farm again', GAME, WALK, '[[259, 591], [368, 725], [367, 818]]', 'pages'],
+    ['a villager on the name of the barracks again', GAME, WALK, '[[206, 591], [445, 725], [367, 818]]', 'pages'],
+    ['a villager two units on the edge of a name', GAME, WALK, '[[221, 591], [368, 725], [367, 818]]', 'pages'],
+    ['the flag of the village where it stood', GAME, 'this.flag(700, 870, true);', 'this.flag(645, 870, true);', 'pages'],
+    ['the flag of the village four units into the name of the granary', GAME, 'this.flag(700, 870, true);', 'this.flag(678, 870, true);', 'pages'],
+    ["the label of the code left to the engine's default", GAME, '    label.overflow = Label.Overflow.CLAMP;\n', '', 'pages'],
+    ["the label of the placeholder left to the engine's default", GAME, ' placeholder.overflow = Label.Overflow.CLAMP;', '', 'pages'],
+    ['the notice of a finished match at 1320 again', GAME, "this.tab === 'network' && this.serverView?.room?.battle ? 1374 : 1320;",
+     "this.tab === 'network' && this.serverView?.room?.battle?.status === 'playing' ? 1374 : 1320;", 'pages'],
+    # 052: the tests — the rule of a text reaching into a control
+    ['the rule asking for seven rows', TESTS, "assert.equal(rows(late).length, 6, 'the record draws six rows, above the buttons');",
+     "assert.equal(rows(late).length, 7, 'the record draws six rows, above the buttons');", 'pages'],
+    ['the rule reading the page under a dialog', TESTS, "if (notice ? box.layer !== 'WindowNotice' : dialog && box.layer === 'Page') continue;",
+     "if (notice ? box.layer !== 'WindowNotice' : false) continue;", 'pages'],
+    ['the rule reading a text by its box, not by its lines', TESTS, 'const drawn = drawnWidth(box);', 'const drawn = box;', 'pages'],
+    ['the rule over the tags of the map too', TESTS, "const MAPS = ['site:', 'battle-node:'];", 'const MAPS = [];', 'pages'],
+    ['the model of where a text begins asked of itself wrongly', TESTS, "[['center', 100 + (600 - alone.w) / 2], ['right', 700 - alone.w]]", "[['center', 100], ['right', 100]]", 'pages'],
+    ['the model of the size drawn asked of itself wrongly', TESTS, "[29, lineWidth(box.value, 29)], 'read at the size drawn'", "[28, lineWidth(box.value, 28)], 'read at the size drawn'", 'pages'],
+    ['the recorder asked of the alignment it keeps, wrongly', TESTS,
+     "assert.ok(late.texts.some(box => box.align === 'center') && late.texts.some(box => box.align === 'left'),", "assert.ok(late.texts.every(box => box.align === 'center'),", 'pages'],
+    ['the newest six read from the oldest in what the rule asks', TESTS, "entries.slice(-6).reverse(), 'the newest six, read from the newest');",
+     "entries.slice(-6), 'the newest six, read from the newest');", 'pages'],
+    ['the record read eight entries at a time again', TESTS, 'for (let at = 0; at < entries.length; at += 6) {', 'for (let at = 0; at < entries.length; at += 8) {', 'pages'],
+    ['the record late in the campaign not among the screens', SCENARIOS,
+     "    ['chronicle records late in the campaign', snapshots.beforeFinal, { tab: 'chronicle', chroniclePage: 'logs' }, ['chronicle:regions', 'chronicle:logs', 'rewind', 'instructions', 'reset'], 2],\n", '', 'pages'],
+    # 052: the tests — the rule of the village
+    ['the village rule reading the names without their shape', TESTS, 'box.w === 130 && box.h === 30 && names.some', 'names.some', 'pages'],
+    ['the village rule reading what was drawn before the names too', TESTS, "shape.layer === 'Page' && shape.order > labels.at(-1).order);", "shape.layer === 'Page');", 'pages'],
+    ['the village rule without the heads', TESTS, SHAPES, '[...view.rectangles, ...view.lines, ...view.polygons]', 'pages'],
+    ["the village rule without the pole of the flag", TESTS, SHAPES, '[...view.rectangles, ...view.circles, ...view.polygons]', 'pages'],
+    ["the village rule without the cloth of the flag", TESTS, SHAPES, '[...view.rectangles, ...view.circles, ...view.lines]', 'pages'],
+    ['the village rule asking two cloths', TESTS, '      [3, 3, 1, 1], `${name}: three villagers with their heads, and one flag`);',
+     '      [3, 3, 1, 2], `${name}: three villagers with their heads, and one flag`);', 'pages'],
+    # 052: the tests — the rule of the input
+    ['the rule of the input asking the placeholder alone', TESTS, "[['the code', shown.labels[0]], ['the placeholder', shown.labels[1]]]) {", "[['the placeholder', shown.labels[1]]]) {", 'pages'],
+    ['the rule of the input with room for 300', TESTS, 'const centred = label => off(label).every(side => Math.abs(side) <= 2);', 'const centred = label => off(label).every(side => Math.abs(side) <= 300);', 'pages'],
+    ["the model of the input not asked of a label left to the engine's default", TESTS, "if ('horizontalAlign' in part) delete part.overflow;", 'if (false) delete part.overflow;', 'pages'],
+    ['the rule of the input asking the place of the input wrongly', TESTS,
+     "assert.deepEqual([shown.x, shown.y, shown.w, shown.h], [44, 850, 692, 120], 'the input is where the page puts it');",
+     "assert.deepEqual([shown.x, shown.y, shown.w, shown.h], [44, 910, 692, 120], 'the input is where the page puts it');", 'pages'],
+    # 052: the tests — the rule of the notice
+    ['the rule of the notice reading the text, not the band', TESTS, "const notice = feedbackSurfaces(view, '已认输。');", "const notice = view.texts.find(box => box.value === '已认输。');", 'pages'],
+    ['the rule of the notice without the panels of the page', TESTS, 'box.w >= 500 && box.h >= 40 && box.y >= 700 && box.y < FOOTER_TOP);', 'box.w >= 5000);', 'pages'],
+    ['the rule of the notice over a card 340 high', TESTS, 'room.battle ? [[24, 1044, 732, 310]] : []', 'room.battle ? [[24, 1044, 732, 340]] : []', 'pages'],
+    # 052: the measure and the harness
+    ['the drawn width of a text taken from the left of its box', FIT,
+     "return { x: box.align === 'center' ? box.x + (box.w - width) / 2 : box.align === 'right' ? box.x + box.w - width : box.x,", 'return { x: box.x,', 'pages'],
+    ['the drawn width read at the written size', FIT, 'const size = drawnSize(box.value, box.w, box.h, box.size, lineHeightOf(box.size, box.h), font);', 'const size = box.size;', 'pages'],
+    ['the drawn width with the height of one line', FIT, 'y: box.y, w: width, h: box.h, size };', 'y: box.y, w: width, h: size * 1.4, size };', 'pages'],
+    ['the recorder not keeping the alignment of a text', HARNESS, 'size, color, align, lineHeight:', 'size, color, lineHeight:', 'pages'],
+    ['the recorder not numbering what it records', HARNESS, 'rectangles.push({ kind: \'rect\', x, y, w, h, layer: ctx.currentLayer, order: drawn++ }),',
+     'rectangles.push({ kind: \'rect\', x, y, w, h, layer: ctx.currentLayer }),', 'pages'],
+    ['the recorder keeping no circle', HARNESS, "circles.push({ kind: 'circle',", "void ({ kind: 'circle',", 'pages'],
+    ['the recorder keeping no line', HARNESS, "lines.push({ kind: 'line',", "void ({ kind: 'line',", 'pages'],
+    ['the recorder keeping no polygon', HARNESS, "polygons.push({ kind: 'poly',", "void ({ kind: 'poly',", 'pages'],
+    ['the recorder keeping no node', HARNESS, 'layer: { addChild(child) { engine.push(child); } }', 'layer: { addChild() {} }', 'pages'],
+    ['the recorder not keeping where a node is set', HARNESS, 'setPosition(x, y, z) { this.position = [x, y, z]; }', 'setPosition() {}', 'pages'],
+    ['the recorder not keeping the anchor of a node', HARNESS, 'setAnchorPoint(x, y) { this.anchor = [x, y]; }', 'setAnchorPoint() {}', 'pages'],
+    ['the model of the input reading every label as the box of the input', HARNESS, MODEL, 'const [bw, bh] = [w - 2, h];', 'pages'],
+    ['the model of the input reading every label as its text', HARNESS, MODEL, 'const [bw, bh] = [tw, th];', 'pages'],
+    ["the model of the input without the engine's 2 to the right", HARNESS, 'const left = x + 2 - anchor[0] * bw,', 'const left = x - anchor[0] * bw,', 'pages'],
+    ['the model of the input setting the labels at the middle of the height of the input', HARNESS, 'top = y + (anchor[1] - 1) * bh;', 'top = y + (anchor[1] - 0.5) * bh;', 'pages'],
+    ['a line read without its width', HARNESS,
+     'x: Math.min(...xs) - width / 2, y: Math.min(...ys) - width / 2, w: Math.max(...xs) - Math.min(...xs) + width, h: Math.max(...ys) - Math.min(...ys) + width,',
+     'x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys),', 'pages'],
+    ['a circle read by its centre', HARNESS, 'x: x - r, y: y - r, w: 2 * r, h: 2 * r, r,', 'x, y, w: 0, h: 0, r,', 'pages'],
+]
+groups = [('    # 052: the page\n', 'the page'), ('    # 052: the tests\n', 'the tests'), ('    # 052: the measure and the harness\n', 'the tools')]  # each head ends the line: an entry glued to a comment is an entry lost (two were, on a development copy)
+assert len({entry[0] for entry in OF_052}) == len(OF_052), 'a name twice'
+assert all(len(entry) == 5 and entry[4] == 'pages' and entry[2] != entry[3] for entry in OF_052)
+lines = []
+current = None
+for entry in OF_052:
+    kind = 'the page' if entry[1] == GAME else 'the tools' if entry[1] in (FIT, HARNESS) else 'the tests'
+    if kind != current:
+        lines.append([head for head, name in groups if name == kind][0])
+        current = kind
+    lines.append('    [' + ', '.join(repr(part) for part in entry) + '],\n')
+swap("]\nDRIVERS = ['test/browser-smoke.py', 'test/online-smoke.py', 'test/window-smoke.py']\n", ''.join(lines) + "]\nDRIVERS = ['test/browser-smoke.py', 'test/online-smoke.py', 'test/window-smoke.py']\n")
+# 052: the tools, asked of the drivers' self-check — the rule of the input in the online driver and in the probe alike, and what each keeps
+CENTRE_DRIVERS = ['test/online-smoke.py', 'test/room-input-probe.py']
+CENTRE_MUTATIONS = [
+    ['the rule of the input with room for 300', 'if abs(css[0]) > 1 or abs(css[1]) > 1:', 'if abs(css[0]) > 300 or abs(css[1]) > 300:'],
+    ['the rule of the input asking the left side alone', 'if abs(css[0]) > 1 or abs(css[1]) > 1:', 'if abs(css[0]) > 1:'],
+    ['the rule of the input reading a label that is not shown', "        if not label['active']:\n            continue\n", ''],
+    ['the rule of the input not scaling', "css = [round(side * scale, 2) for side in label['off']]", "css = [round(side, 2) for side in label['off']]"],
+    ['what a label shows not kept', "faults.append([label['name'], label['text'][:12], *css])", "faults.append([label['name'], '', *css])"],
+]
+KEPT_OF_052 = [
+    ['the labels of the input not read for where they stand', 'test/online-smoke.py', 'off:[l.node.position.x-t.anchorX*t.width+t.width/2,l.node.position.y-t.anchorY*t.height+t.height/2]', 'off:[0,0]', 'driver'],
+    ['where the labels of the input stand not asked', 'test/online-smoke.py', "check('room input labels stand centred in its box ('+stage+')',not faults)", "check('room input labels stand centred in its box ('+stage+')',True)", 'driver'],
+    ['the reading of the probe not judged', 'test/room-input-probe.py', "faults = centred_faults(reading['labels'], scale)", 'faults = []', 'driver'],
+]
+RULE_HEAD = "for driver in DRIVERS:\n    for [name, old, new] in RULE_MUTATIONS:\n        MUTATIONS.append([f'{Path(driver).name}: {name}', driver, old, new, 'driver'])\n"
+emitted = ('CENTRE_DRIVERS = ' + repr(CENTRE_DRIVERS) + '\nCENTRE_MUTATIONS = [\n' + ''.join('    ' + repr([n, o, w]) + ',\n' for n, o, w in CENTRE_MUTATIONS) + ']\n'
+           + RULE_HEAD + "for driver in CENTRE_DRIVERS:\n    for [name, old, new] in CENTRE_MUTATIONS:\n        MUTATIONS.append([f'{Path(driver).name}: {name}', driver, old, new, 'driver'])\n"
+           + 'KEPT_OF_052 = [\n' + ''.join('    ' + repr(entry) + ',\n' for entry in KEPT_OF_052) + ']\n'
+           + 'for entry in KEPT_OF_052:\n    MUTATIONS.append(entry)\n')  # a list of its own, by name: verify-checks.py counts what ran from the lists it can read
+swap(RULE_HEAD, emitted)
+
+Path('/tmp/shanhe-space-052/src/mutate.py').write_text(text, encoding='utf-8')
+print('mutate.py written:', len(re.findall(r"^    \['", text, re.M)), 'entries by anchor;', len(OF_052), 'of 052;', 6, 'files changed whole')

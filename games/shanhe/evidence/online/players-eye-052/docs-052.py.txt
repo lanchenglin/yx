@@ -1,0 +1,1139 @@
+"""Write the 052 acceptance into the three records (and passages into the workflow document), once its runs
+have been archived.
+
+Every number the text carries is read here from the archived receipts, and what the text says is asserted before a
+word is written. The replacements are exact: a passage is found by the way its line begins, and must be found once;
+the records are written only after all four texts are ready and every link in them resolves.
+
+    python -I docs-052.py           reads everything and writes nothing in the tree: what it would write is kept
+                                     under /tmp/shanhe-space-052/records-after/, to be read before the writing.
+    python -I docs-052.py --write   writes the records, then copies this file into the evidence as it ran.
+
+To be run with --write exactly once, after the local and the online evidence is archived, with the interpreter that
+has Pillow not needed: the boxes of the differing pixels are read from the files picture-differences.py wrote. (Made
+of parts, written one after another and joined: the tests, the mutations, the types, the build and the reading on the
+build; the readings of the input and the local runs; the online runs, the switch and the landing; what the texts say,
+read from the runs; the regression paragraphs; the bullets; the four records and the writing.)
+"""
+import hashlib
+import json
+import re
+import shutil
+import sys
+from collections import Counter
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EVdir = game / 'evidence/online/players-eye-052'
+EV = 'evidence/online/players-eye-052/'
+PREV = 'evidence/online/home-screen-051/'
+PREVdir = game / PREV
+EXPORT = Path('/mnt/d/YXBuilds/shanhe-online-web-052/build/web-mobile')
+AFTER = ROOT / 'records-after'
+WRITE = sys.argv[1:] == ['--write']
+assert WRITE or not sys.argv[1:], 'no argument, or --write'
+RULES = ['no text reaches into a control on any checked screen', 'nothing the village draws after the names of its buildings stands on a name',
+         'the room code and its placeholder are centred in the input box', 'the notice of a finished match lies below the result card']
+WRAP_RULE = 'no wrapped text leaves one word alone on its last line, breaks an amount or starts a line with a closing mark on any captured screen'
+AT_REST = 'a notice that was showing when a screen was captured is gone from the labels read on it, and what it said is kept'
+MARK_RULE = 'every sentence the page breaks at a mark is drawn on the lines the page measured, each line but the last ending with a mark, on every captured screen'
+TAIL = ['no text is shrunk by its box on any captured screen', WRAP_RULE, MARK_RULE, 'no runtime errors', 'no external requests']  # the last five checks of a run of the local driver
+SECRET = re.compile(r'(?i)bearer\s+[a-f0-9]{64}|eyJ[A-Za-z0-9_-]{10,}')  # a session of this server is 64 hex characters
+CENTRED_EMPTY, CENTRED_TYPED = 'room input labels stand centred in its box (empty)', 'room input labels stand centred in its box (typed)'
+
+
+def link(text, name):
+    assert (EVdir / name).is_file(), name
+    return f'[{text}]({EV}{name})'
+
+
+def receipt(name):
+    return json.loads((EVdir / name).read_text(encoding='utf-8'))
+
+
+def was(name):
+    return json.loads((PREVdir / name).read_text(encoding='utf-8'))
+
+
+def read(name):
+    return (EVdir / name).read_text(encoding='utf-8')
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def tap(name, tests, passing=None):
+    # The counts at the end of a TAP file: as many tests as `tests`, as many passing as `passing` (all by default).
+    lines = read(name).splitlines()
+    counts = {line.split()[1]: int(line.split()[2]) for line in lines if line.startswith(('# tests ', '# pass ', '# fail '))}
+    assert counts == {'tests': tests, 'pass': tests if passing is None else passing, 'fail': 0 if passing is None else tests - passing}, (name, counts)
+    return lines
+
+
+def failures(lines):
+    return {int(line.split()[2]): line.split(' - ', 1)[1] for line in lines if line.startswith('not ok ')}
+
+
+def said_alike(now_name, was_name):
+    # Two runs of a test file said the same, but for the durations and the number of the node process.
+    clean = lambda name: [re.sub(r'\(node:\d+\)', '(node)', line) for line in read(name).splitlines() if 'duration_ms' not in line]
+    return clean(now_name) == clean(was_name)
+
+
+def findings(entry):
+    return [kind for kind in ('alone', 'split', 'marks', 'elsewhere') if entry.get(kind)]
+
+
+def screens(run):
+    # What is read of every screen, in order: its name, how many labels, the smallest size among them.
+    return [(entry['screen'], entry['labels'], entry['smallest']) for entry in run.get('text', [])]
+
+
+def texts_kept(run):
+    # The entry of a screen keeps what the page gave each label and the size the engine drew it at: as many as labels, and the smallest
+    # of them is the smallest the entry names.
+    return all(len(entry.get('texts', [])) == entry['labels'] and (not entry['labels'] or min(size for _, size in entry['texts']) == entry['smallest'])
+               for entry in run.get('text', []))
+
+
+def notices(run):
+    # From 051: the screens where a notice was showing when the driver came to capture them, what it said and how long the driver waited for it.
+    return [(entry['screen'], entry['notice'], entry['noticeWaitMs']) for entry in run.get('text', []) if 'notice' in entry]
+
+
+def at_rest(run):
+    # Every screen that had a notice was read without it, and the driver waited for it.
+    return all('noticeWaitMs' in entry and entry['notice'].replace('\n', '') not in [text.replace('\n', '') for text, _ in entry['texts']]
+               for entry in run.get('text', []) if 'notice' in entry)
+
+
+def local(run, checks):
+    # A run of the local driver that passed with `checks` checks, drew no text shrunk by its box, kept the texts of every screen, shows no fault of the
+    # rules, captured every screen at rest, ran without an error and asked nothing outside its origin.
+    return (run['status'] == 'passed' and len(run['checks']) == checks and run['checks'][-6:-5] == [AT_REST] and run['checks'][-5:] == TAIL
+            and not run.get('errors') and not run.get('runtimeErrors') and not run['offOrigin'] and texts_kept(run) and len(run.get('text', [])) > 25
+            and all(not entry.get('shrunk') and 'reads' not in entry and not findings(entry) for entry in run.get('text', [])) and at_rest(run))
+
+
+def shell(run, checks):
+    # A run of the shell driver that passed with `checks` checks, without an error and without an outside request.
+    return run['status'] == 'passed' and len(run['checks']) == checks and not run.get('runtimeErrors') and not run['offOrigin']
+
+
+def differences(now, before):
+    # The screens on which `now` and the run it is set against do not read the same: the screen, what that run read, what `now` read.
+    return [(t['screen'], o['labels'], t['labels']) for t, o in zip(now.get('text', []), before.get('text', []))
+            if (t['screen'], t['labels'], t['smallest']) != (o['screen'], o['labels'], o['smallest'])]
+
+
+def apart(now, before):
+    # Of the screens where two runs read another count of labels, what one has on the screen and the other has not.
+    found = []
+    for t, o in zip(now.get('text', []), before.get('text', [])):
+        mine, theirs = Counter(text for text, _ in t['texts']), Counter(text for text, _ in o['texts'])
+        if t['labels'] != o['labels']:
+            found.append((t['screen'], sorted((mine - theirs).elements()), sorted((theirs - mine).elements())))
+    return found
+
+
+def once(text, was_, now, where):
+    assert text.count(was_) == 1, (where, text.count(was_), was_[:70])
+    return text.replace(was_, now)
+
+
+def line_at(text, begins, where):
+    # The one line that begins so, and its place.
+    lines = text.split('\n')
+    found = [at for at, line in enumerate(lines) if line.startswith(begins)]
+    assert len(found) == 1, (where, begins, len(found))
+    return lines, found[0]
+
+
+def pictures(folder, prefix):
+    # The pictures of a run in a folder of evidence, by the name the driver gave them.
+    return {name[len(prefix):]: name for name in sorted(p.name for p in folder.glob(prefix + '*.png'))}
+
+
+def run_number(name):
+    return re.search(r'-(\d+)\.json$', name).group(1)
+
+
+# ------------------------------------------------------------------ the tests
+FULL, PAGES, ARCHIVES, STORAGE, BATTLE, RULES_N, CLIENT, SERVER = 236, 39, 21, 29, 48, 35, 27, 20
+tap('rule-tests.tap', FULL)
+pages = tap('stage/pages-tests.tap', PAGES)
+tap('stage/archives-tests.tap', ARCHIVES); tap('stage/archive-storage-tests.tap', STORAGE); tap('battle-tests.tap', BATTLE); tap('rules-tests.tap', RULES_N); tap('network-client-tests.tap', CLIENT)
+tap('stage/server-tests.tap', SERVER)
+before = tap('before-fix.tap', FULL, FULL - 4)
+assert list(failures(before).values()) == RULES and sorted(failures(before)) == [125, 126, 127, 128], failures(before)
+before_pages = tap('before/pages-tests.tap', PAGES, PAGES - 4)
+assert list(failures(before_pages).values()) == RULES and sorted(failures(before_pages)) == [3, 4, 5, 6], failures(before_pages)
+tap('before/server-tests.tap', SERVER)
+# The tests of the page and of the server as the landing ran them on the workspace are those of the staged copy, word for word.
+assert said_alike('pages-tests.tap', 'stage/pages-tests.tap') and said_alike('server-tests.tap', 'stage/server-tests.tap'), 'the tests of the workspace and of the staged copy differ'
+# The suite is what it was in 051, test for test, but for four tests of the page more: the third to the sixth of its file.
+named = lambda lines: [line.split(' - ', 1)[1] for line in lines if line.startswith(('ok ', 'not ok '))]
+now_named = named(read('rule-tests.tap').splitlines())
+was_named = named((PREVdir / 'rule-tests.tap').read_text(encoding='utf-8').splitlines())
+# (The files are run at once, and their tests come in the TAP as each file ends; fourteen tests stand under a describe. The four are looked for by name.)
+assert len(was_named) == 218 and len(now_named) == 222 and now_named.count(RULES[0]) == 1, (len(was_named), len(now_named))
+AT = now_named.index(RULES[0])
+assert now_named[AT:AT + 4] == RULES and now_named[:AT] == was_named[:AT] and now_named[AT + 4:] == was_named[AT:], 'the suite names another test than 051, but for the four'
+assert [int(line.split()[1]) for line in read('rule-tests.tap').splitlines() if line.startswith('ok ') and line.split(' - ', 1)[1] in RULES] == [125, 126, 127, 128]
+verdict = read('checks.log').rstrip().splitlines()
+assert verdict[-3:] == ['23 of 23 steps as expected', 'verify exit 0', 'checks.sh exit 0'], verdict[-3:]
+
+
+def said_ok(lines):
+    # What was said of each step that was as expected, without its 'ok'.
+    return [line[len('ok       '):] for line in lines if line.startswith('ok       ')]
+
+
+oks = said_ok(verdict)
+assert len(oks) == 23 and not any(line.startswith('NOT AS') or 'NOT AS EXPECTED' in line for line in verdict), (len(oks), oks[:1])
+assert oks[0].endswith('file for file') and oks[3].startswith('icons.txt: the four pictures are what the tab icon makes') and oks[2].endswith('make-icons.py 0); exit 0'), oks[:4]
+assert oks[9].startswith('before-fix.tap: 4 fail of 236, and they are the 4 expected') and oks[13] == 'mutations.txt: 259 of 259 mutations seen (259 in the list); not seen: []', oks[9:14]
+# The formal checks ran once; the verifier was tried five times before on stand-in roots before it read the real output (kept under superseded/).
+driver = read('driver-check.txt').splitlines()
+TOOLS = ['browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'room-input-probe.py', 'shell-smoke.py', 'wrap-readback.py', 'make-icons.py']
+KEPT = {name: f'keeps the {count} thing{"s" if count > 1 else ""} asked of its source' for name, count in (('browser-smoke.py', 6), ('online-smoke.py', 3), ('window-smoke.py', 1), ('room-input-probe.py', 1), ('shell-smoke.py', 5), ('wrap-readback.py', 2))}
+assert len(driver) == 8 and [line.split(':')[0] for line in driver[:7]] == TOOLS and driver[7] == 'driver-check exit 0', driver
+assert all(KEPT[name] in line for line, name in zip(driver, TOOLS) if name in KEPT) and 'keeps the' not in driver[6], driver
+assert all('wrapped_faults reads the 23 lines it is known by as written' in line for line in driver[:3]), driver
+assert 'mark_faults reads the 10 lines it is known by as written' in driver[0] and 'wrapped_faults' not in driver[3] and 'wrapped_faults' not in driver[4] and 'wrapped_faults' not in driver[5], driver
+assert all('centred_faults reads the 8 lines it is known by as written' in line for line in (driver[1], driver[3])) and not any('centred_faults' in line for line in (driver[0], driver[2], driver[4], driver[5], driver[6])), driver
+# The self-check and the icon check as the landing ran them on the workspace are those of the staged copy.
+assert read('workspace-driver-check.txt') == read('driver-check.txt') and read('workspace-icons-check.txt') == read('icons-check.txt')
+icons = read('icons-check.txt').splitlines()
+PICTURE_FILES = ['apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']
+assert [line.split(':')[0] for line in icons] == PICTURE_FILES + ['icons exit 0'] and all('the file is what this makes' in line for line in icons[:4]), icons
+# The page, the manifest and the pictures are 051's (they are among the files that did not change: said below).
+for name in ('web-template/web-mobile/index.html', 'web-template/web-mobile/manifest.json', 'web-template/make-icons.py'):
+    assert (game / name).read_bytes() == (PREVdir / (name + '.txt')).read_bytes(), name
+assert [sha(game / 'web-template/web-mobile' / name) for name in PICTURE_FILES] == [sha(PREVdir / 'web-template/web-mobile' / name) for name in PICTURE_FILES]
+# The page of the game as accepted is what the evidence holds, and what the patch made of 051's.
+CHANGED_FILES = ('assets/ShanheGame.ts', 'test/screen-harness.mjs', 'test/text-fit.mjs', 'test/screen-scenarios.mjs', 'test/pages.test.mjs', 'test/online-smoke.py', 'test/driver-check.py', 'test/room-input-probe.py')
+for name in CHANGED_FILES:
+    assert (game / name).read_bytes() == (EVdir / (name + '.txt')).read_bytes(), name
+PAGE = (game / 'assets/ShanheGame.ts').read_text(encoding='utf-8')
+WAS_PAGE = Path('/tmp/shanhe-space-051/stage/game/assets/ShanheGame.ts').read_text(encoding='utf-8')
+for old in ('const logs = this.state.logs.slice(-8).reverse();', 'this.flag(645, 870, true);', '[[259, 591], [445, 725], [367, 818]]',
+            "this.serverView?.room?.battle?.status === 'playing' ? 1374 : 1320"):
+    assert old not in PAGE, old  # what the five places were in 051
+assert PAGE.count('const logs = this.state.logs.slice(-6).reverse();') == 1 and PAGE.count('this.flag(700, 870, true);') == 1, 'the record, the flag'
+assert PAGE.count('for (const [x, y] of [[206, 591], [368, 725], [367, 818]]) { this.circle(x, y - 8, 4, \'#ac7a57\'); this.rect(x - 4, y - 3, 8, 12, C.red, 3); }') == 1, 'the villagers'
+assert PAGE.count('label.overflow = Label.Overflow.CLAMP;') == 1 and PAGE.count('placeholder.overflow = Label.Overflow.CLAMP;') == 1, 'the labels of the input'
+assert PAGE.count("this.tab === 'network' && this.serverView?.room?.battle ? 1374 : 1320") == 1, 'the notice of a finished match'
+
+# ------------------------------------------------------------------ the mutations
+text = read('mutations.txt')
+lines = text.rstrip().splitlines()
+numbered = [line for line in lines if re.match(r'^\d+ .+: (?:NOT SEEN|seen) by ', line)]
+MUTATIONS = 259
+assert len(numbered) == MUTATIONS and not any('NOT SEEN' in line for line in numbered) and lines[-2:] == [f'{MUTATIONS} of {MUTATIONS} mutations seen ({MUTATIONS} in the list); not seen: []', 'mutations exit 0'], lines[-2:]
+assert lines[1] == f'{MUTATIONS} mutations; every anchor found once' and lines[0] == f'mutate.py {sha(EVdir / "mutate.py.txt")}', lines[:2]
+asked = Counter(re.search(r': seen by ([a-z+]+)(?: — |$)', line).group(1) for line in numbered)
+assert asked == {'pages': 178, 'pages+storage': 2, 'storage': 1, 'driver': 67, 'icons': 8, 'pages+icons': 2, 'server': 1} and sum(asked.values()) == MUTATIONS, asked
+names = [line.split(' ', 1)[1].rsplit(': seen by ', 1)[0] for line in numbered]
+# 1 to 159 are 051's list, in its order.
+was_numbered = [line for line in (PREVdir / 'mutations.txt').read_text(encoding='utf-8').rstrip().splitlines() if re.match(r'^\d+ .+: (?:NOT SEEN|seen) by ', line)]
+assert len(was_numbered) == 195 and names[:159] == [line.split(' ', 1)[1].rsplit(': seen by ', 1)[0] for line in was_numbered][:159], 'the first 159 are not 051\'s'
+# The 100 of 052, in the order of the list: the page, its harness and its tests from 160 to 210; the rule of the three drivers from 211 to 240; the rule
+# of the labels of the input, asked of the online driver and of the probe, from 241 to 250; what the tools must keep, from 251 to 253; six files changed
+# whole from 254 to 259.
+OF_052 = [
+    ('the page', ['the record eight rows again', 'the record seven rows', 'the record read from the oldest',
+                  'a villager on the name of the farm again', 'a villager on the name of the barracks again', 'a villager two units on the edge of a name',
+                  'the flag of the village where it stood', 'the flag of the village four units into the name of the granary',
+                  'the label of the code left to the engine\'s default', 'the label of the placeholder left to the engine\'s default',
+                  'the notice of a finished match at 1320 again']),
+    ('the rules of the page', ['the rule asking for seven rows', 'the rule reading the page under a dialog', 'the rule reading a text by its box, not by its lines', 'the rule over the tags of the map too',
+                               'the model of where a text begins asked of itself wrongly', 'the model of the size drawn asked of itself wrongly', 'the recorder asked of the alignment it keeps, wrongly',
+                               'the newest six read from the oldest in what the rule asks', 'the record read eight entries at a time again', 'the record late in the campaign not among the screens',
+                               'the village rule reading the names without their shape', 'the village rule reading what was drawn before the names too', 'the village rule without the heads',
+                               'the village rule without the pole of the flag', 'the village rule without the cloth of the flag', 'the village rule asking two cloths',
+                               'the rule of the input asking the placeholder alone', 'the rule of the input with room for 300', 'the model of the input not asked of a label left to the engine\'s default',
+                               'the rule of the input asking the place of the input wrongly',
+                               'the rule of the notice reading the text, not the band', 'the rule of the notice without the panels of the page', 'the rule of the notice over a card 340 high']),
+    ('the harness', ['the drawn width of a text taken from the left of its box', 'the drawn width read at the written size', 'the drawn width with the height of one line',
+                     'the recorder not keeping the alignment of a text', 'the recorder not numbering what it records', 'the recorder keeping no circle', 'the recorder keeping no line',
+                     'the recorder keeping no polygon', 'the recorder keeping no node', 'the recorder not keeping where a node is set', 'the recorder not keeping the anchor of a node']),
+    ('the model of the input', ['the model of the input reading every label as the box of the input', 'the model of the input reading every label as its text',
+                                'the model of the input without the engine\'s 2 to the right', 'the model of the input setting the labels at the middle of the height of the input']),
+    ('a line and a circle', ['a line read without its width', 'a circle read by its centre']),
+]
+MINE = list(range(160, 211))
+assert [names[number - 1] for number in MINE] == [name for _, listed in OF_052 for name in listed], [names[number - 1] for number in MINE]
+assert sum(len(listed) for _, listed in OF_052) == 51
+DRIVERS_RULE = ['the rule without its words', 'the rule without its width', 'without the marks at the start of a line', 'without the broken amounts', 'the rule on a paragraph of one line too',
+                'the last line not cleared of its closing marks', 'the width of the first line read for the last', 'no semicolon among the marks', 'no colon among the marks', 'lines that spell something else read all the same']
+assert all(names[210 + at * 10:220 + at * 10] == [f'{tool}: {rule}' for rule in DRIVERS_RULE] for at, tool in enumerate(('browser-smoke.py', 'online-smoke.py', 'window-smoke.py'))), 'the rule of the three drivers'
+CENTRE = ['the rule of the input with room for 300', 'the rule of the input asking the left side alone', 'the rule of the input reading a label that is not shown', 'the rule of the input not scaling', 'what a label shows not kept']
+assert all(names[240 + at * 5:245 + at * 5] == [f'{tool}: {rule}' for rule in CENTRE] for at, tool in enumerate(('online-smoke.py', 'room-input-probe.py'))), 'the rule of the labels of the input'
+KEPT_THREE = ['the labels of the input not read for where they stand', 'where the labels of the input stand not asked', 'the reading of the probe not judged']
+assert names[250:253] == KEPT_THREE, names[250:253]
+WHOLE = ['a byte of the 192 picture changed', 'a byte of the Apple picture changed', 'the maskable picture the plain 512 one', 'the plain 512 picture the maskable one', 'the Apple picture the 192 one', 'the tab icon in another red']
+assert names[253:] == WHOLE, names[253:]
+assert len(names) == MUTATIONS == 159 + 100 and len(set(names)) == MUTATIONS - 4, len(set(names))  # two of 050's are named once and asked of each of three drivers
+MINE_BY = Counter(re.search(r': seen by ([a-z+]+)', numbered[number - 1]).group(1) for number in range(160, MUTATIONS + 1))
+assert MINE_BY == {'pages': 51, 'driver': 43, 'icons': 4, 'pages+icons': 2}, MINE_BY
+MINUTES = round(((ROOT / 'mutations.txt').stat().st_mtime - (ROOT / 'control/server-tests.tap').stat().st_mtime) / 60)
+assert 8 <= MINUTES <= 25, MINUTES
+
+# ------------------------------------------------------------------ the types, the build, the reading on the build
+strict = json.loads(read('strict-check.json'))
+assert strict['exit'] == 0 and strict['diagnostics'] == 0 and strict['pageIs052s'] and strict['otherAssetsAre051s'] and strict['windowsAssetsIdentical'], strict
+assert strict['files'] == ['ShanheGame.ts', 'Rules.ts', 'Archives.ts', 'ArchiveStorage.ts', 'CampaignStorage.ts', 'NetworkClient.ts', 'Battle.ts', 'BattleStatus.ts', 'SheetFit.ts'] and strict['typescript'] == '5.9.2'
+unchanged = read('unchanged-since-051.txt')
+assert unchanged.startswith('# The files of the workspace that are byte for byte what they were in 051\'s staged copy') and 'One file was added in 052 (test/room-input-probe.py).' in unchanged, unchanged[:200]
+UNCHANGED = [line.split('  ', 1)[1] for line in unchanged.splitlines() if not line.startswith('#')]
+assert len(UNCHANGED) == 58 - 7 and all((game / name).read_bytes() == (Path('/tmp/shanhe-space-051/stage/game') / name).read_bytes() for name in UNCHANGED), len(UNCHANGED)
+build = json.loads(read('creator-build.json'))
+assert build['status'] == 'passed' and build['creatorExit'] == 36 and build['version'] == '3.8.8' and build['project'].endswith('Shanhe-Online-052'), build
+was_export, now_export = read('export-051.sha256').splitlines(), read('export-052.sha256').splitlines()  # not `was` and `now`: helpers are so called
+assert len(was_export) == 32 and len(now_export) == 32, (len(was_export), len(now_export))
+names_was, names_now = [line.split()[1] for line in was_export], [line.split()[1] for line in now_export]
+assert sorted(names_now) == sorted(names_was), names_now
+# By name: a file may be sorted in among the others from one build to the next, and line against line would set other files against each other.
+digest_of = [{line.split()[1]: line.split()[0] for line in lines} for lines in (was_export, now_export)]
+changed = [name for name in names_now if digest_of[0][name] != digest_of[1][name]]
+assert changed == ['./assets/main/index.js'], changed
+# Each list is what is on disk now, file for file; the page of the export is the template's; the engine bundle is 051's.
+for listed, folder in ((was_export, Path('/mnt/d/YXBuilds/shanhe-online-web-051/build/web-mobile')), (now_export, EXPORT)):
+    assert all(line.split()[0] == sha(folder / line.split()[1]) for line in listed), f'the export in {folder} is not the one that was fingerprinted'
+for name in ('manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'index.html', 'favicon.svg'):
+    assert (EXPORT / name).read_bytes() == (game / 'web-template/web-mobile' / name).read_bytes(), name
+assert (EXPORT / 'cocos-js/_virtual_cc-Bp5iGE8z.js').read_bytes() == Path('/mnt/d/YXBuilds/shanhe-online-web-051/build/web-mobile/cocos-js/_virtual_cc-Bp5iGE8z.js').read_bytes(), 'the engine bundle differs from 051\'s'
+# The Windows project: its assets and its template are the workspace's; what 051's project had is 051's.
+project = Path('/mnt/d/YXGames/Shanhe-Online-052')
+assert sorted(p.relative_to(project / 'build-templates').as_posix() for p in (project / 'build-templates').rglob('*') if p.is_file()) == sorted('web-mobile/' + name for name in ('favicon.svg', 'index.html', 'manifest.json') + tuple(PICTURE_FILES))
+assert all(p.read_bytes() == (game / 'web-template' / p.relative_to(project / 'build-templates')).read_bytes() for p in (project / 'build-templates').rglob('*') if p.is_file())
+for part in ('settings', 'profiles', 'package.json', 'tsconfig.json'):
+    was_path, now_path = Path('/mnt/d/YXGames/Shanhe-Online-051') / part, project / part
+    files = lambda base: sorted(p.relative_to(base) for p in base.rglob('*') if p.is_file()) if base.is_dir() else [Path('')]
+    assert files(was_path) == files(now_path) and all((was_path / f).read_bytes() == (now_path / f).read_bytes() for f in files(was_path)), part
+build_log = read('build-052.log')
+assert 'Creator 36; static Web-mobile checks passed' in build_log and 'build exit' not in build_log, build_log[-300:]
+reading = read('wrap-reading-noto.log')
+was_reading = (PREVdir / 'wrap-reading-noto.log').read_text(encoding='utf-8')
+SUMMARY = re.compile(r'^1235 texts, 2038 paragraphs, 2211 lines read on http://127\.0\.0\.1:\d+ in Noto Sans SC: (.*)$', re.M)
+WAS_SUMMARY = re.compile(r'^1233 texts, 2036 paragraphs, 2209 lines read on http://127\.0\.0\.1:\d+ in Noto Sans SC: (.*)$', re.M)
+assert re.search(SUMMARY, reading)[1] == re.search(WAS_SUMMARY, was_reading)[1] and reading.startswith("the tool's canary: ") and reading.rstrip().splitlines()[-1] == 'readback exit 0', reading[-900:]
+boxes, was_boxes = json.loads(read('wrap-boxes.json')), json.loads((PREVdir / 'wrap-boxes.json').read_text(encoding='utf-8'))
+assert sorted(boxes) == ['boxes', 'fonts'] and len(boxes['boxes']) == 1235 and len(was_boxes['boxes']) == 1233 and boxes['fonts'] == was_boxes['fonts'], 'the list of texts for the readback'
+key = lambda box: json.dumps(box, ensure_ascii=False, sort_keys=True)
+assert [key(box) for box in boxes['boxes'][:65]] == [key(box) for box in was_boxes['boxes'][:65]] and [key(box) for box in boxes['boxes'][67:]] == [key(box) for box in was_boxes['boxes'][65:]], 'the list is not 051\'s with two more'
+assert all(box['where'] == ['chronicle records late in the campaign'] for box in boxes['boxes'][65:67]) and boxes['boxes'][65]['text'].startswith('第162日 · ') and boxes['boxes'][66]['text'].startswith('第161日 · '), 'the two more'
+marked = sum('marks' in box for box in boxes['boxes'])
+assert marked == 770 and sum(bool(box.get('met')) for box in boxes['boxes']) == 637, (marked,)
+hashes = read('after-acceptance-driver-hashes.txt')
+for name in ('browser-smoke.py', 'window-smoke.py', 'shell-smoke.py', 'wrap-readback.py'):
+    assert hashes.count(f'{sha(game / "test" / name)}  test/{name}') == 1 and (PREVdir / 'after-acceptance-driver-hashes.txt').read_text(encoding='utf-8').count(f'{sha(game / "test" / name)}  test/{name}') == 1, name
+for name in ('online-smoke.py', 'driver-check.py', 'room-input-probe.py'):
+    assert hashes.count(f'{sha(game / "test" / name)}  test/{name}') == 1 and (PREVdir / 'after-acceptance-driver-hashes.txt').read_text(encoding='utf-8').count(f'{sha(game / "test" / name)}  test/{name}') == 0, name
+assert hashes.count(f'{sha(game / "web-template/make-icons.py")}  web-template/make-icons.py') == 1 and len(hashes.rstrip().splitlines()) == 17 and sum(line.startswith('#') for line in hashes.splitlines()) == 9
+
+# ------------------------------------------------------------------ the readings of the input, before the landing
+# Three readings, each before the landing: room-input-probe.py with one browser against a container of its own on 43154 — on the 051 export, and on the 052
+# export at 360x640 (touch) and at 1280x900 (mouse). The real page in a browser, nothing off its origin. What is read of a label: whether it is shown, its
+# size, and `off`, the centre of its box from the centre of the input in design units (x right, y up).
+INPUT = (('input-051-receipt.json', 'input-051-', 'input-051.log', '051', 360, 640), ('input-052-touch-receipt.json', 'input-052-touch-', 'input-052-touch.log', '052', 360, 640),
+         ('input-052-desktop-receipt.json', 'input-052-desktop-', 'input-052-desktop.log', '052', 1280, 900))
+READINGS = {}
+for name, prefix, log, build, width, height in INPUT:
+    reading = receipt(name)
+    after = build == '052'
+    assert reading['status'] == 'read' and reading['centred'] is after and reading['errors'] == [] and reading['offOrigin'] == [] and not SECRET.search(json.dumps(reading, ensure_ascii=False)), name
+    assert reading['viewport'] == {'width': width, 'height': height} and reading['typed'] == {'letters': 6, 'aRoomHasIt': False} and reading['scale'] == (0.5332 if width == 1280 else 0.3791), name
+    assert reading['input'] == ('real browser mouse/keyboard only' if width == 1280 else 'real browser touch/keyboard only') and reading['physicalDevice'] is False, name
+    assert [stage['stage'] for stage in reading['readings']] == ['empty', 'typed'] and reading['pictures'] == ['room-input-empty.png', 'room-input-filled.png'] and len(pictures(EVdir, prefix)) == 2, name
+    # What the launcher was told at the end of the reading: the status line of the probe, as its log ends.
+    # What the probe said at the end, as its log ends: the status, how many readings, whether centred, the faults of each reading.
+    said = {'status': 'read', 'centred': after, 'readings': len(reading['readings']), 'faults': [stage['faults'] for stage in reading['readings']], 'failure': ''}
+    assert read(log).rstrip().splitlines()[-1] == json.dumps(said, ensure_ascii=False), name
+    READINGS[build, width] = {}
+    for stage in reading['readings']:
+        empty = stage['stage'] == 'empty'
+        assert stage['box'] == [692, 120] and [label['name'] for label in stage['labels']] == ['Value', 'Placeholder'] and [label['overflow'] for label in stage['labels']] == [int(after), int(after)], name
+        # The empty input shows its placeholder (27), the typed one its code (32): one label shown, the other not. The code is not written in the receipt: the
+        # probe blanks the text of the label that holds it and keeps its length (`letters`); the sample it typed was UOVCRU.
+        assert [label['text'] for label in stage['labels']] == ['', '点击输入6位房间码'] and [label['letters'] for label in stage['labels']] == [0 if empty else 6, 9], name
+        shown = [label for label in stage['labels'] if label['active']]
+        hidden = [label for label in stage['labels'] if not label['active']]
+        assert len(shown) == 1 and len(hidden) == 1 and shown[0]['name'] == ('Placeholder' if empty else 'Value') and shown[0]['fontSize'] == (27 if empty else 32), name
+        assert [round(side, 2) for side in shown[0]['off']] == ([1, 0] if after else [-228.51, 34.8] if empty else [-279.94, 34.8]), name
+        size_drawn = [round(side, 2) for side in shown[0]['size']]
+        # From 052 the label shown keeps the box of the input; before, it took the size of its text (50.4 high: a line as the engine measures it).
+        assert size_drawn == [690, 120] if after else size_drawn[1] == 50.4 and size_drawn[0] < 300, (name, size_drawn)
+        assert [round(side, 2) for side in hidden[0]['size']] == [690, 120] and [round(side, 2) for side in hidden[0]['off']] == [1, 0], name  # a label not shown keeps the box it was given
+        # The faults are in CSS pixels, at the scale the probe measured (the receipt keeps four figures of it): the reading of 051 is as the probe found it.
+        assert stage['faults'] == ([] if after else [['Placeholder', '点击输入6位房间码', -86.64, 13.19]] if empty else [['Value', 'UOVCRU', -106.14, 13.19]]), name
+        READINGS[build, width][stage['stage']] = (shown[0], stage['faults'][0][2:] if stage['faults'] else [round(side * reading['scale'], 2) for side in shown[0]['off']])
+assert sorted(READINGS) == [('051', 360), ('052', 360), ('052', 1280)], sorted(READINGS)
+OLD_CODE, OLD_PLACE = READINGS['051', 360]['typed'][1], READINGS['051', 360]['empty'][1]
+assert OLD_CODE == [-106.14, 13.19] and OLD_PLACE == [-86.64, 13.19] and READINGS['052', 360]['typed'][1] == READINGS['052', 360]['empty'][1] == [0.38, 0.0] and READINGS['052', 1280]['typed'][1] == READINGS['052', 1280]['empty'][1] == [0.53, 0.0]
+said = read('input-probe.log').rstrip().splitlines()
+UP = 'probe container shanhe-probe-{tag} up (HTTP 200), serving the {build} export, data /tmp/shanhe-probe-data-{tag}'
+assert len(said) == 9 and [said[at] for at, tag, build in ((0, 'before-051-a', '051'), (1, 'before-051-b', '051'), (2, 'before-051-c', '051'), (3, 'after-052-a', '052'), (6, 'after-052-b', '052'))] == [UP.format(tag=tag, build=build) for at, tag, build in
+                                                                          ((0, 'before-051-a', '051'), (1, 'before-051-b', '051'), (2, 'before-051-c', '051'), (3, 'after-052-a', '052'), (6, 'after-052-b', '052'))], said
+assert said[4].startswith('after-052-a exit 0 {"status": "read", "centred": true, ') and said[7].startswith('after-052-b exit 0 {"status": "read", "centred": true, ') and said[5] == 'shanhe-probe-after-052-a stopped' and said[8] == 'shanhe-probe-after-052-b stopped', said[4:]
+# The two first readings on the 051 export never settled (the page was asked for a class the build does not have) and, stopped at 150 seconds, wrote no receipt:
+# the first said nothing, the second had got as far as the input; both logs are kept. (The launcher of those three first readings wrote its "up" line alone: it
+# was made to write the exit and the stop with the reading that came after.)
+HUNG = [read(f'superseded/input-probe-{tag}.log') for tag in ('before-051-a', 'before-051-b')]
+assert HUNG[0] == '' and HUNG[1].rstrip().splitlines()[-1].endswith(' the input is on the page'), [log[-300:] for log in HUNG]
+
+# ------------------------------------------------------------------ the local runs
+# Each run of 052 against the run of 051 it stands for: the same kind of driver at the same place — on the temporary static service of the export, and on the main
+# preview after the switch. The drivers of the shell, of the game and of the window are 051's, hash for hash: a run checks what 051's checked, reads the same
+# labels at the same sizes (but for the two rows of the record that are not drawn), and its pictures are 051's bytes but where the village is drawn and where
+# the record is drawn.
+# [run, receipt here, prefix here, receipt of 051, prefix of 051]
+STATIC = (('shell-377', 'shell-receipt-377.json', '377-', 'shell-receipt-341.json', '341-'), ('local360-378', 'local-360-receipt-378.json', '378-360-', 'local-360-receipt-342.json', '342-360-'),
+          ('local390-379', 'local-receipt-379.json', '379-390-', 'local-receipt-343.json', '343-390-'), ('window-380', 'window-receipt-380.json', '380-', 'window-receipt-344.json', '344-'),
+          ('campaign-381', 'campaign-receipt-381.json', '381-campaign-', 'campaign-receipt-345.json', '345-campaign-'),
+          ('campaign-382', 'campaign-again-receipt-382.json', '382-campaign-again-', 'campaign-again-receipt-346.json', '346-campaign-again-'))
+MAIN = (('shell-384', 'main-shell-receipt-384.json', '384-main-', 'main-shell-receipt-358.json', '358-main-'), ('local360-385', 'main-local-360-receipt-385.json', '385-360-main-', 'main-local-360-receipt-359.json', '359-360-main-'),
+        ('local390-386', 'main-local-receipt-386.json', '386-390-main-', 'main-local-receipt-360.json', '360-390-main-'), ('window-387', 'main-window-receipt-387.json', '387-main-', 'main-window-receipt-361.json', '361-main-'),
+        ('campaign-388', 'main-campaign-receipt-388.json', '388-campaign-main-', 'main-campaign-receipt-362.json', '362-campaign-main-'),
+        ('campaign-389', 'main-campaign-again-receipt-389.json', '389-campaign-again-main-', 'main-campaign-receipt-362.json', '362-campaign-main-'))
+COUNT = {'shell': 11, 'local360': 62, 'local390': 62, 'window': 21, 'campaign': 153}
+PROBE_NUMBER = 383  # the run number of the one public session probe of the switch
+PREFIX = {run: prefix for run, _, prefix, _, _ in STATIC + MAIN}  # the prefix of the pictures of a run of 052 in the evidence
+RECEIPT_OF = {run: name for run, name, *_ in STATIC + MAIN}
+SCREENS = {'local360': 29, 'local390': 29, 'window': 7, 'campaign': 83}
+# The screens of the local driver where the home is drawn with the names of its buildings (the village: the villagers and the flag moved).
+VILLAGE = ['home-initial', 'home-regional-power', 'home-upgraded', 'invalid-save-with-legacy', 'invalid-save']
+VILLAGE_SIZES = {390: '(101, 289, 364, 435)', 360: '(108, 219, 309, 330)', 1280: '(539, 308, 821, 464)'}  # the box of the differing pixels at the width of the picture
+RECORD = '(20, 570, 365, 645)'  # completion-guidance: the two rows that are not drawn and the bottom of the list
+RULES_PAGE = (game / 'assets/Rules.ts').read_text(encoding='utf-8')
+SIEGE = '5名攻城车入列；驻军无日耗，出征另需粮草。'
+FARM, MILITIA, ORDER, SAVED = '农田2级开工，需1日。', '5名乡勇入列；驻军无日耗，出征另需粮草。', '望溪堡治安升至70，属地收入增加。', '练习配置已保存，原档物资未扣除。联机需独立完成服务器成长。'
+LOCAL_NOTICES = [('home-upgraded', FARM), ('army', MILITIA), ('first-region-conquered', ORDER)]  # the three a run at 360x640 or at the default size always meets
+CAMPAIGN_SURE = LOCAL_NOTICES + [('saved-expedition', SAVED)]  # met in every campaign run of the driver since 051
+POLICY = '赤川州施行民生政策。民生：本州粮税+50%，其他采集也+25%；青岚政策亦影响家园。不增加储量或仓容。'
+KNOWN_NOTICES = {FARM, MILITIA, ORDER, SAVED, SIEGE, POLICY}
+assert '名${unit.name}入列；驻军无日耗，出征另需粮草。' in RULES_PAGE and '攻城车' in RULES_PAGE, 'the notice, as the rule writes it'
+
+
+def window(run):
+    # A run of the window driver: 21 checks, in the same order; seven screens; no fault of the rules.
+    return (run['status'] == 'passed' and len(run['checks']) == 21 and len(run.get('text', [])) == 7 and not run.get('errors') and not run.get('runtimeErrors') and not run['offOrigin']
+            and texts_kept(run) and all(not entry.get('shrunk') and 'reads' not in entry and not findings(entry) for entry in run['text']))
+
+
+def texts_apart(now, before):
+    # The screens on which two runs of one kind of driver do not read the same labels at the same sizes.
+    return [t['screen'] for t, o in zip(now.get('text', []), before.get('text', [])) if (t['screen'], t.get('texts'), t['smallest']) != (o['screen'], o.get('texts'), o['smallest'])]
+
+
+def where_read(name):
+    # What picture-differences.py read straight from the pictures in the folders of the runs, after the runs: of each run, the pictures that are not 051's
+    # bytes and the box of the differing pixels of each.
+    rows, head = {}, None
+    lines = read(name).splitlines()
+    headed = [line for line in lines if line.startswith('# ')]
+    assert lines[:len(headed)] == headed and len(headed) >= 5, name  # the heading lines come first, and only there
+    for line in lines[len(headed):]:
+        if line.startswith('  '):
+            screen, said = line[2:].split('  052/051 ')
+            assert head is not None and screen not in rows[head], line
+            rows[head][screen] = said
+        else:
+            head = line.split(' ')[0]
+            assert head not in rows, head
+            rows[head] = {}
+    return rows
+
+
+RUNS, NOTICES, PICTURES_APART = {}, {}, {}  # of each run: its pictures that are not 051's bytes, by screen, with the box of each
+for group, table, differences_file in (('static', STATIC, 'static-picture-differences.txt'), ('main', MAIN, 'main-picture-differences.txt')):
+    where = where_read(differences_file)
+    assert sorted(where) == sorted(run for run, *_ in table), (differences_file, sorted(where))
+    for run, name, prefix, before_name, before_prefix in table:
+        now, before = receipt(name), was(before_name)
+        kind = run.split('-')[0]
+        assert not SECRET.search(json.dumps(now, ensure_ascii=False)) and now.get('viewport') == before.get('viewport') and before['status'] == 'passed' and not now.get('errors'), name
+        assert now['checks'] == before['checks'], name
+        mine, theirs = pictures(EVdir, prefix), pictures(PREVdir, before_prefix)
+        assert sorted(mine) == sorted(theirs), (name, sorted(set(mine) ^ set(theirs)))
+        changed = [screen[:-4] for screen in sorted(mine) if (EVdir / mine[screen]).read_bytes() != (PREVdir / theirs[screen]).read_bytes()]
+        assert list(where[run]) == changed, (name, list(where[run]), changed)
+        boxes = where[run]
+        if kind == 'shell':
+            assert shell(now, 11) and now['shell'] == before['shell'] and now['iconDrawn'] == before['iconDrawn'] and now['homeScreenIconDrawn'] == before['homeScreenIconDrawn'], name
+            # The splash, by when it was taken; the loaded page is the home, with the village.
+            assert changed == ['load-2-after-500ms', 'load-3-after-2000ms', 'loaded'] or changed == ['load-3-after-2000ms', 'loaded'], (name, changed)
+            assert boxes['loaded'] == VILLAGE_SIZES[390] and boxes['load-3-after-2000ms'] == VILLAGE_SIZES[390], (name, boxes)
+            RUNS[group, kind] = (run, name, len(mine), changed)
+            PICTURES_APART[run] = (changed, boxes)
+            continue
+        if kind == 'window':
+            assert window(now) and window(before) and screens(now) == screens(before) and changed == ['portrait', 'sideways-after-going-on', 'small-phone'], (name, changed)
+            assert boxes['portrait'] == VILLAGE_SIZES[390] and boxes['sideways-after-going-on'] == '(378, 133, 500, 201)' and boxes['small-phone'] == '(96, 195, 274, 293)', (name, boxes)
+            RUNS[group, kind] = (run, name, len(mine), changed)
+            PICTURES_APART[run] = (changed, boxes)
+            continue
+        assert local(now, COUNT[kind]) and len(now.get('text', [])) == SCREENS[kind] == len(before.get('text', [])), name
+        assert [entry['screen'] for entry in now['text']] == [entry['screen'] for entry in before['text']] and [entry['smallest'] for entry in now['text']] == [entry['smallest'] for entry in before['text']], name
+        width = 360 if kind == 'local360' else 390
+        assert changed == (['completion-guidance'] if kind == 'campaign' else []) + ['desktop'] + VILLAGE + ['save-refused'], (name, changed)
+        # The desktop size draws the home too: the same box, set where the game stands in the window.
+        assert all(boxes[screen] == VILLAGE_SIZES[width] for screen in VILLAGE + ['save-refused']) and boxes['desktop'] == VILLAGE_SIZES[1280], (name, boxes)
+        found = differences(now, before)
+        if kind == 'campaign':
+            # The record draws six rows, not eight: the two oldest are not drawn (the last of them said what the sixth says).
+            assert found == [('completion-guidance', 54, 52)] and apart(now, before) == [('completion-guidance', [], ['第160日 · ' + SIEGE, '第161日 · ' + SIEGE])], (name, found, apart(now, before))
+            assert boxes['completion-guidance'] == RECORD, (name, boxes)
+        else:
+            assert not found and not apart(now, before), (name, found)
+        met = notices(now)
+        # On which screens a notice is still showing when the driver comes is a matter of timing: every one waited for is a notice the game writes, and it is gone
+        # from the labels and from the picture of its screen. The screens a run always meets are read and waited for here.
+        assert all(notice == dict(LOCAL_NOTICES)[screen] for screen, notice, _ in met if screen in dict(LOCAL_NOTICES)) and all(notice in KNOWN_NOTICES for _, notice, _ in met), (name, met)
+        if kind == 'campaign':
+            assert [(screen, notice) for screen, notice, _ in met if screen in dict(CAMPAIGN_SURE)] == CAMPAIGN_SURE, (name, met)
+        else:
+            assert sorted(screen for screen, _, _ in met if screen in dict(LOCAL_NOTICES)) == sorted(screen for screen, _ in LOCAL_NOTICES), (name, met)
+        assert all(wait > 2500 for screen, _, wait in met if screen in dict(CAMPAIGN_SURE)) and all(wait < 3900 for _, _, wait in met), (name, met)
+        RUNS[group, kind] = (run, name, len(mine), changed, found, met)
+        NOTICES[group, kind] = met
+        PICTURES_APART[run] = (changed, boxes)
+# What the launchers wrote: a run's line (how many checks passed), then the hour they were done.
+for group, launcher, last in (('static', 'local-static.log', 'local static done'), ('main', 'local-main.log', 'local main done')):
+    said, logged = read(launcher).rstrip().splitlines(), [run for run, *_ in (STATIC if group == 'static' else MAIN) if not run.startswith('campaign')]
+    assert len(said) == len(logged) + 1 and said[-1].startswith(last + ' '), (launcher, said)
+    assert all(line == f"{run} exit 0 passed {COUNT[run.split('-')[0]]} checks" for line, run in zip(said, logged)), launcher
+for launcher, number, tag in (('campaign-static.log', 381, 'static'), ('campaign-static-again.log', 382, 'static-again'), ('campaign-main.log', 388, 'main'), ('campaign-main-again.log', 389, 'main-again')):
+    said = read(launcher).rstrip().splitlines()
+    assert said[0] == f"campaign-{number} exit 0 passed {COUNT['campaign']} checks {SCREENS['campaign']} screens" and len(said) == 2 and said[1].startswith(f'campaign {tag} done '), (launcher, said)
+# What the two wrappers wrote: the hour they were done, the nine lines of their launchers, and (appended by the command that ran them) the exit status.
+for launcher, first_run, wrapper in (('static-runs.log', 377, 'static-runs.sh exit 0'), ('main-runs.log', 384, 'main-runs.sh exit 0')):
+    said = read(launcher).rstrip().splitlines()
+    assert len(said) == 11 and said[0].startswith('static runs done ' if first_run == 377 else 'main runs done ') and said[-1] == wrapper, (launcher, said)
+    assert [said[at] for at in (1, 2, 3, 4, 6, 8)] == [f'{run} exit 0 passed {COUNT[kind]} checks' + (f' {SCREENS[kind]} screens' if kind == 'campaign' else '')
+                                                   for run, kind in ((f'shell-{first_run}', 'shell'), (f'local360-{first_run + 1}', 'local360'), (f'local390-{first_run + 2}', 'local390'), (f'window-{first_run + 3}', 'window'),
+                                                                     (f'campaign-{first_run + 4}', 'campaign'), (f'campaign-{first_run + 5}', 'campaign'))], (launcher, said)
+# The two campaigns against each other, on the static service and on the main preview: a screen at rest is the same picture and reads the same (the tool's
+# reading of each pair is kept: campaign-repeat-static.txt, campaign-repeat-main.txt).
+CAMPAIGN_PICTURES = None
+for first, second, said_file in (('campaign-381', 'campaign-382', 'campaign-repeat-static.txt'), ('campaign-388', 'campaign-389', 'campaign-repeat-main.txt')):
+    a, b = receipt(RECEIPT_OF[first]), receipt(RECEIPT_OF[second])
+    assert local(b, COUNT['campaign']) and screens(a) == screens(b) and [(e['screen'], e.get('texts')) for e in a['text']] == [(e['screen'], e.get('texts')) for e in b['text']], second
+    mine, hers = pictures(EVdir, PREFIX[first]), pictures(EVdir, PREFIX[second])
+    assert sorted(mine) == sorted(hers) and not [screen for screen in mine if (EVdir / mine[screen]).read_bytes() != (EVdir / hers[screen]).read_bytes()], second
+    assert CAMPAIGN_PICTURES in (None, len(mine)), len(mine)
+    CAMPAIGN_PICTURES = len(mine)
+    met_a, met_b = notices(a), notices(b)
+    # The same screens with a notice, saying the same; every notice a notice the game writes.
+    assert [(s, n) for s, n, _ in met_a] == [(s, n) for s, n, _ in met_b] and all(notice in KNOWN_NOTICES for _, notice, _ in met_b), (second, met_a, met_b)
+    said = read(said_file).rstrip().splitlines()
+    assert said[1] == f'pictures: {len(mine)} of {len(mine)} byte for byte the same; different: []' and said[2] == f'entries whose labels and sizes read the same: {len(a["text"])} of {len(a["text"])}' and said[-2] == 'the same screens with a notice, saying the same: True', said[1:3]
+# ...and on the main preview after the switch: the same labels as on the static service, the same pictures (the splash of the shell driver excepted: by when it was taken).
+for kind in ('shell', 'local360', 'local390', 'window', 'campaign'):
+    main_run, static_run = RUNS['main', kind], RUNS['static', kind]
+    main_receipt, static_receipt = receipt(main_run[1]), receipt(static_run[1])
+    if kind != 'shell':
+        assert screens(main_receipt) == screens(static_receipt) and not texts_apart(main_receipt, static_receipt), kind
+    apart_pictures = [screen for screen in pictures(EVdir, PREFIX[main_run[0]]) if (EVdir / pictures(EVdir, PREFIX[main_run[0]])[screen]).read_bytes() != (EVdir / pictures(EVdir, PREFIX[static_run[0]])[screen]).read_bytes()]
+    assert not apart_pictures or (kind == 'shell' and set(apart_pictures) <= {'load-2-after-500ms.png'}), (kind, apart_pictures)
+SHELL_SPLASH = sorted({screen for group in ('static', 'main') for screen in RUNS[group, 'shell'][3] if screen == 'load-2-after-500ms'})
+assert all(set(RUNS[group, 'shell'][3]) <= {'load-2-after-500ms', 'load-3-after-2000ms', 'loaded'} for group in ('static', 'main'))
+
+# ------------------------------------------------------------------ the online runs
+READY = '已准备，等待对手。'
+CLOCK = re.compile(r'^\d+:\d+ / \d+分$')  # the clock of the room, as the driver reads it on the panel
+KIND_ONLINE = {'touch': '小屏', 'desktop': '桌面'}
+
+
+def passed(run):
+    # An online run that passed: so it says, and nothing of a failure is kept.
+    return run['status'] == 'passed' and not run.get('failure') and not run.get('error')
+
+
+# [kind, receipt here, prefix here, receipt of 051]
+ONLINE = (('touch', 'touch-receipt-390.json', 'touch-', 'touch-receipt-363.json'), ('desktop', 'desktop-receipt-391.json', 'desktop-', 'desktop-receipt-364.json'))
+CENTRED_AT = (58, 69)  # where the two new checks stand in the list of a run's checks: after the placeholder of the empty input, after the code that survives a redraw
+
+
+def online(kind, name, prefix_now, before_name):
+    # The online driver changed: it reads where the two labels of the room-code input stand and asks that those shown are centred (two checks more); it takes no
+    # picture otherwise. A run of 052 reads as 051's did, but where a clock of the room or the notice the page shows once "准备" is pressed was showing in one of
+    # the two, and its pictures are 051's bytes but where the page draws otherwise.
+    run, before = receipt(name), was(before_name)
+    assert passed(run) and not run.get('errors') and texts_kept(run) and run['viewport'] == before['viewport'], name
+    assert not [entry for entry in run['text'] if entry.get('shrunk')] and not run.get('runtimeErrors') and not SECRET.search(json.dumps(run, ensure_ascii=False)), name
+    checks = list(run['checks'])
+    assert len(checks) == len(before['checks']) + 2 and checks[CENTRED_AT[0]] == CENTRED_EMPTY and checks[CENTRED_AT[1]] == CENTRED_TYPED, name
+    assert checks[:CENTRED_AT[0]] + checks[CENTRED_AT[0] + 1:CENTRED_AT[1]] + checks[CENTRED_AT[1] + 1:] == before['checks'], name
+    # What was read of the labels of the input, twice: those shown centred in its box (one design unit right of the centre), no fault found; the code is not written out.
+    read_ = run['roomInput']
+    assert [entry['stage'] for entry in read_] == ['empty', 'typed'] and [entry['faults'] for entry in read_] == [[], []], name
+    for entry in read_:
+        assert [(label['name'], label['active'], [round(side, 2) for side in label['off']]) for label in entry['labels']] == [('Value', entry['stage'] == 'typed', [1, 0]), ('Placeholder', entry['stage'] == 'empty', [1, 0])], (name, entry)
+        assert [label['text'] for label in entry['labels']] == ['6 letters' if entry['stage'] == 'typed' else '0 letters', '点击输入6位房间码'], name
+    assert [entry['screen'] for entry in run['text']] == [entry['screen'] for entry in before['text']] and len(run['text']) == 65, name
+    found = differences(run, before)
+    entries = {entry['screen']: entry for entry in run['text']}
+    was_entries = {entry['screen']: entry for entry in before['text']}
+    for screen, o, t in found:
+        mine, theirs = Counter(text for text, _ in entries[screen]['texts']), Counter(text for text, _ in was_entries[screen]['texts'])
+        apart_ = list((mine - theirs).elements()) + list((theirs - mine).elements())
+        clocks = sorted(text for text in apart_ if CLOCK.match(text))
+        # A screen reads another count of labels only where a clock of the room, or the notice the page shows once "准备" is pressed, was showing in one of the two runs.
+        assert abs(t - o) == 1 and all(CLOCK.match(text) or text == READY for text in apart_) and (len(clocks) % 2 == 0 or apart_ == [READY]), (name, screen, apart_)
+    assert not any(entry.get(kind_) for entry in run['text'] for kind_ in ('alone', 'split', 'marks', 'elsewhere')), name
+    mine, theirs = pictures(EVdir, prefix_now), pictures(PREVdir, prefix_now)
+    assert sorted(mine) == sorted(theirs), (name, sorted(set(mine) ^ set(theirs)))
+    changed = [screen for screen in sorted(mine) if (EVdir / mine[screen]).read_bytes() != (PREVdir / theirs[screen]).read_bytes()]
+    was_labels = sum(entry['labels'] for entry in before['text'])
+    assert sum(entry['labels'] for entry in run['text']) == was_labels + sum(t - o for _, o, t in found), name
+    return run, len(run['checks']), len(run['text']), sum(entry['labels'] for entry in run['text']), min(entry['smallest'] for entry in run['text']), len(mine) - len(changed), len(mine), changed, found, was_labels
+
+
+TOUCH = online('touch', *ONLINE[0][1:])
+DESKTOP = online('desktop', *ONLINE[1][1:])
+assert TOUCH[1] == DESKTOP[1] == 271 and TOUCH[2] == DESKTOP[2] == 65 and TOUCH[4] == DESKTOP[4] == 19, (TOUCH[1:5], DESKTOP[1:5])
+assert TOUCH[3] == TOUCH[9] + sum(t - o for _, o, t in TOUCH[8]) and DESKTOP[3] == DESKTOP[9] + sum(t - o for _, o, t in DESKTOP[8])
+assert len(TOUCH[8]) <= 1 and len(DESKTOP[8]) <= 1, (TOUCH[8], DESKTOP[8])
+# What the launcher wrote of each run: a container of its own with a new private data directory, the run, the container stopped.
+for kind, run, number in (('touch', TOUCH[0], 390), ('desktop', DESKTOP[0], 391)):
+    said = read(f'online-{kind}.log')
+    assert said.count(f'fault container shanhe-fault-dev-{number} up (HTTP 200), serving the 052 export, data /tmp/shanhe-fault-authority-{number}') == 1 and said.count(' stopped\n') == 1, kind
+    assert f'online-{kind}-{number} exit 0 passed {len(run["checks"])} checks' in said and not re.search(r'(?i)bearer\s+\S{16,}', said), kind
+# What picture-differences.py read straight from the pictures in the folders of the runs, after the runs: of each picture that is not 051's bytes, the box of the
+# differing pixels and the one place of the page that holds it (village, input, under the map), or that it goes beyond.
+DIFFERENCES = read('online-picture-differences.txt').splitlines()
+headed = [line for line in DIFFERENCES if line.startswith('# ')]
+assert DIFFERENCES[:len(headed)] == headed and len(headed) >= 7, 'online-picture-differences.txt'
+ONLINE_PICTURES, picture_kind = {}, None
+for line in DIFFERENCES[len(headed):]:
+    if line.startswith(('touch (', 'desktop (')):
+        picture_kind = line.split(' ')[0]
+        assert picture_kind not in ONLINE_PICTURES, line
+        ONLINE_PICTURES[picture_kind] = []
+    else:
+        found = re.match(r'^  (\S+)  052/051 \((\d+), (\d+), (\d+), (\d+)\)  (village|input|under the map|beyond)$', line)
+        assert found and picture_kind, line
+        ONLINE_PICTURES[picture_kind].append((found.group(1), tuple(int(found.group(at)) for at in range(2, 6)), found.group(6)))
+assert sorted(ONLINE_PICTURES) == ['desktop', 'touch'] and sorted(name + '.png' for name, _, _ in ONLINE_PICTURES['touch']) == TOUCH[7] and sorted(name + '.png' for name, _, _ in ONLINE_PICTURES['desktop']) == DESKTOP[7]  # the file names the screens, the receipts the files (battle-help-1.png before battle-help.png there)
+PLACES_OF = {kind: {place: [name for name, _, where in ONLINE_PICTURES[kind] if where == place] for place in ('village', 'input', 'under the map', 'beyond')} for kind in ONLINE_PICTURES}
+# The pictures that differ in the input alone are the two of the lobby. The home screens differ in the village alone: the box of their difference is the village
+# whole, the same for each. No picture differs under the map alone by what this version moved: the boxes there are small (numbers of the moment under the map),
+# and the notice of the finished match, moved in 052, is in battle-result-b, which goes beyond one place (the numbers of the match differ too). The pictures
+# classed with the village on a battle screen are small boxes that fall in that rectangle: numbers of the moment. The others go beyond one place: timing is
+# in them (the clock of the room, the code made anew, the numbers of the battle).
+HOME = ['given-back-second-tab', 'pending-cleanup-rejected', 'pending-cleanup-restored', 'player-0-connected', 'player-1-connected', 'shared-when-full-second-tab',
+        'uncertain-action-after-503', 'uncertain-action-recovered', 'uncertain-action-restored']
+VILLAGE_PX = {'touch': (108, 219, 309, 330), 'desktop': (539, 308, 821, 464)}  # the village of the page, (202, 578, 526, 292) in design units, in the two pictures
+OTHER_BOXES = {kind: [(name, box, where) for name, box, where in ONLINE_PICTURES[kind] if where in ('village', 'under the map') and box != VILLAGE_PX[kind]] for kind in ('touch', 'desktop')}
+SMALL = lambda box: box[2] - box[0] < 40 and box[3] - box[1] < 16
+for kind, entry in (('touch', TOUCH), ('desktop', DESKTOP)):
+    assert PLACES_OF[kind]['input'] == ['room-input-empty', 'room-input-filled'], (kind, PLACES_OF[kind]['input'])
+    assert sorted(name for name, box, where in ONLINE_PICTURES[kind] if box == VILLAGE_PX[kind] and where == 'village') == HOME, kind
+    # ...all small but one: on the desktop run the panel of the locked cavalry differs under the map by the notice of '准备' (read by 052's run, not by 051's).
+    assert all(SMALL(box) or (kind, name, box) == ('desktop', 'locked-cavalry-panel', (475, 583, 805, 646)) for name, box, where in OTHER_BOXES[kind]), (kind, OTHER_BOXES[kind])
+    assert ('battle-result-b', (44, 85, 316, 547), 'beyond') in ONLINE_PICTURES['touch'] and ('battle-result-b', (449, 120, 831, 769), 'beyond') in ONLINE_PICTURES['desktop']
+    for name in PLACES_OF[kind]['village'] + PLACES_OF[kind]['beyond']:
+        read_on = [text for entry_ in entry[0]['text'] if entry_['screen'] == name for text, _ in entry_['texts']]
+        assert read_on, (kind, name)  # a screen the driver read
+
+
+def read_on(run, screen):
+    return [text for entry in run['text'] if entry['screen'] == screen for text, _ in entry['texts']]
+
+
+# Of the pictures that go beyond one place: in which the two runs read other words (a clock, the code of the room, numbers of the battle as it went), and in
+# which they read the same words and the page draws otherwise in more than one place or by a notice that came or went between the picture and the reading.
+BEYOND_WORDS = {kind: [name for name, _, where in ONLINE_PICTURES[kind] if where == 'beyond' and read_on(entry[0], name) != read_on(was(name_), name)]
+                for (kind, entry), (_, _, _, name_) in zip((('touch', TOUCH), ('desktop', DESKTOP)), ONLINE)}
+
+
+def untimed(value):
+    if isinstance(value, dict):
+        return {key: untimed(item) for key, item in value.items() if not key.endswith('Tick')}
+    return [untimed(item) for item in value] if isinstance(value, list) else value
+
+
+def apart_leaves(now, before, path=''):
+    # Where two readings differ, once the keys that end in a tick of the clock are left out: the place of each, what each says.
+    now, before = untimed(now), untimed(before)
+    if isinstance(now, dict) and isinstance(before, dict):
+        assert set(now) == set(before), (path, sorted(set(now) ^ set(before)))
+        return [leaf for key in sorted(now) for leaf in apart_leaves(now[key], before[key], key if not path else path + '.' + key)]
+    if isinstance(now, list) and isinstance(before, list) and len(now) == len(before):
+        return [leaf for mine, theirs in zip(now, before) for leaf in apart_leaves(mine, theirs, path)]
+    return [] if now == before else [(path, now, before)]
+
+
+KEPT_OUT = ('text', 'checks', 'battleLog', 'inputTiming', 'roomInput')  # the texts of the screens; the list of checks; the log of the battle and the input timing, in milliseconds; the reading of the input, which no receipt of 051 has
+TIMED = {'retreatUpkeep.foodAfter', 'retreatUpkeep.foodBefore', 'supplyMatch.troopsAtRecovery', 'naturalMatch.tick'}  # read at another moment of the battle
+ONLINE_APART = {kind: apart_leaves({key: value for key, value in run.items() if key not in KEPT_OUT}, {key: value for key, value in was(name).items() if key not in KEPT_OUT})
+                for kind, run, name in (('touch', TOUCH[0], ONLINE[0][3]), ('desktop', DESKTOP[0], ONLINE[1][3]))}
+# The online driver reads the labels of the input as it never did: that reading (roomInput) is in the receipt of 052 and in none of 051's; every other leaf
+# that differs is a reading taken at another moment of the battle.
+assert all(path in TIMED for kind in ONLINE_APART for path, _, _ in ONLINE_APART[kind]), ONLINE_APART
+assert sorted(set(was(ONLINE[0][3])) ^ set(TOUCH[0])) == ['roomInput'] and sorted(set(was(ONLINE[1][3])) ^ set(DESKTOP[0])) == ['roomInput']
+
+
+def tick_apart(now, before, path=''):
+    # The keys that end in a tick of the clock and say another tick.
+    found = []
+    if isinstance(now, dict) and isinstance(before, dict):
+        for key, value in now.items():
+            if key.endswith('Tick'):
+                if value != before.get(key):
+                    found.append(key if not path else path + '.' + key)
+            elif key in before:
+                found += tick_apart(value, before.get(key), key if not path else path + '.' + key)
+    elif isinstance(now, list) and isinstance(before, list):
+        for mine, theirs in zip(now, before):
+            found += tick_apart(mine, theirs, path)
+    return found
+
+
+ONLINE_RUNS = (('touch', TOUCH[0], ONLINE[0][3]), ('desktop', DESKTOP[0], ONLINE[1][3]))
+TICKS_APART = {kind: tick_apart(run, was(name)) for kind, run, name in ONLINE_RUNS}
+LOG_APART = {kind: [run[key] != was(name)[key] for key in ('battleLog', 'inputTiming')] for kind, run, name in ONLINE_RUNS}
+
+# ------------------------------------------------------------------ the switch, the landing
+SERVED = ['index.html', 'favicon.svg', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'cocos-js/_virtual_cc-Bp5iGE8z.js', 'assets/main/index.js', 'application.js']
+switch = read('switch-readback.txt').splitlines()
+assert len(switch) == 32 and not SECRET.search(read('switch-readback.txt')), (len(switch),)
+assert switch[0] == '# Read back from the main preview (127.0.0.1:43146, container shanhe-online-dev-052) after the switch, compared with the 052 export on disk: sha256 of what is served and of the file.', switch[0]
+assert switch[18] == '# The second entrance (127.0.0.1:43152, container shanhe-online-fresh-052), the same 052 export; its identity library is not probed.', switch[18]
+# What each entrance serves is the export, file for file: the page, the tab icon, the manifest and the four pictures among them.
+assert [line.split('  ')[2] for line in switch[1:11]] == SERVED and [line.split('  ')[2] for line in switch[19:29]] == SERVED, switch[1:11] + switch[19:29]
+assert all(line.startswith('same  ') and line.split('  ')[1] == sha(EXPORT / line.split('  ')[2]) for line in switch[1:11] + switch[19:29]), 'what is served is not the export'
+assert switch[11:18] == ['historical preview 43143 → HTTP 200', 'historical preview 43144 → HTTP 200', 'historical preview 43145 → HTTP 200', 'GET /api/state without a bearer → HTTP 401',
+                         'DELETE /api/session without a bearer → HTTP 401', 'GET / without query (the same-version local practice) → HTTP 200',
+                         f"POST /api/session (the one public session probe of this switch, run number {PROBE_NUMBER}) → HTTP 503; no identity was created and the answer's body was not read"], switch[11:18]
+assert switch[29:31] == ['GET /api/state without a bearer → HTTP 401', 'GET / without query (the same-version local practice) → HTTP 200'], switch[29:31]
+assert switch[31].startswith('# What the game server says of the kinds of file 051 adds, as the 052 export serves them (the main preview): manifest.json → 200 application/json; ') \
+    and 'apple-touch-icon.png → 200 image/png ' in switch[31] and 'icon-maskable-512.png → 200 image/png ' in switch[31] and switch[31].endswith('the 192 picture comes with the nosniff header (1 is expected): 1'), switch[31]
+landed = read('land.log').rstrip().splitlines()
+assert landed[-2].startswith('landed ') and landed[-1] == 'land.sh exit 0' and "the workspace before the patch: 58 of 58 files of the pristine copy are 051's; others: []" in landed, landed[-2:]
+# The exit status of the suite on the workspace is printed by grep, after the name of its file.
+assert all(any(line.startswith(what) or line.endswith(':' + what) for line in landed) for what in ('driver-check exit 0', 'icons exit 0', 'workspace-full exit 0', 'pages exit 0', 'server exit 0', 'battle exit 0', 'rules exit 0', 'network-client exit 0')), landed[-16:]
+assert read('workspace-against-stage.txt').strip() == '' and read('restage-difference.txt').strip() == '' and read('workspace-before-the-patch.txt').strip() == ''
+assert read('workspace-driver-check.txt') == read('driver-check.txt') and read('workspace-icons-check.txt') == read('icons-check.txt')
+
+# ------------------------------------------------------------------ what the texts say, read from the runs
+E = EV
+KIND_SAID = {'shell': '网页驱动', 'local360': '360×640本地', 'local390': '默认尺寸本地', 'window': '窗口驱动', 'campaign': '全程战役'}
+BEFORE = {item[0]: item[3] for item in STATIC + MAIN}  # the receipt of 051 that each run of 052 stands for
+# The campaign's final state is 051's but for the ids a campaign is given when it is made.
+IDS = {'activeCampaignId', 'archives', 'savedLoadouts', 'selectedArchiveId'}
+for group in ('static', 'main'):
+    now, before = receipt(RUNS[group, 'campaign'][1]), was(BEFORE[RUNS[group, 'campaign'][0]])
+    assert {key for key in now['final'] if now['final'][key] != before['final'].get(key)} == IDS and set(now['final']) == set(before['final']), group
+
+
+def with_ids_of(run, other):
+    # The final state of a campaign, with the ids the campaign and its archive were given when it was made written as those of another run's.
+    text = json.dumps(run['final'], ensure_ascii=False, sort_keys=True)
+    theirs = [archive[key] for archive in other['final']['archives'] for key in ('id', 'campaignId')] + [other['final']['activeCampaignId']]
+    for mine, theirs_ in zip([archive[key] for archive in run['final']['archives'] for key in ('id', 'campaignId')] + [run['final']['activeCampaignId']], theirs):
+        text = text.replace(mine, theirs_)
+    return json.loads(text)
+
+
+WAS_FINAL = was(BEFORE[RUNS['static', 'campaign'][0]])['final']
+CAMPAIGN_FINAL = [receipt(name)['final'] for name in (RUNS['static', 'campaign'][1], RECEIPT_OF['campaign-382'], RUNS['main', 'campaign'][1], RECEIPT_OF['campaign-389'])]
+assert all(with_ids_of({'final': state}, {'final': CAMPAIGN_FINAL[0]}) == CAMPAIGN_FINAL[0] for state in CAMPAIGN_FINAL[1:]) \
+    and all(with_ids_of({'final': state}, {'final': WAS_FINAL}) == WAS_FINAL for state in CAMPAIGN_FINAL), 'the final state of the campaigns, apart from their ids'
+
+
+def local_notices_said(group, kind):
+    return '、'.join(f'{screen}（“{notice}”，等了{wait / 1000:.1f}秒）' for screen, notice, wait in NOTICES[group, kind])
+
+
+def left_said(waits):
+    # How long was left of a notice when the driver came: one figure when the least and the most are the same.
+    low, high = min(waits) / 1000, max(waits) / 1000
+    return f'{low:.2f}' if low == high else f'{low:.2f}到{high:.2f}'
+
+
+def campaign_notices_said(group, kind):
+    # The four screens a campaign always meets, with what each waited; then, notice by notice, the other screens where one was still showing when the driver came.
+    sure = [(screen, wait) for screen, _, wait in NOTICES[group, kind] if screen in dict(CAMPAIGN_SURE)]
+    said = '、'.join(f'{screen}等了{wait / 1000:.1f}秒' for screen, wait in sure)
+    late = [(screen, notice, wait) for screen, notice, wait in NOTICES[group, kind] if screen not in dict(CAMPAIGN_SURE)]
+    for notice in dict.fromkeys(one for _, one, _ in late):
+        waits = [(screen, wait) for screen, one, wait in late if one == notice]
+        said += f'，另在{len(waits)}屏（{"、".join(screen for screen, _ in waits)}）遇到“{notice}”（驱动到的时候它只剩{left_said([wait for _, wait in waits])}秒）'
+    return said
+
+
+def pictures_said(group):
+    # What the pictures of the runs of a group are against 051's runs of the same kind, counted from the files.
+    said = []
+    run, name, total, changed = RUNS[group, 'shell']
+    said.append(f'网页驱动{run_number(name)}的{total}张里{total - len(changed)}张与051的对应张逐字节相同，不同的是{len(changed)}张（{"、".join(changed)}）')
+    for kind in ('local360', 'local390', 'window', 'campaign'):
+        run, name, total, changed = RUNS[group, kind][:4]
+        said.append(f'{KIND_SAID[kind]}{run_number(name)}的{total}张里{total - len(changed)}张逐字节相同，不同的是{len(changed)}屏（{"、".join(changed)}）')
+    return '；'.join(said) + '。'
+
+
+PICTURES_TEXT = {group: pictures_said(group) for group in ('static', 'main')}
+REST = (f"静止下来的画面在每一次运行里都一样：全程战役381与382（切换前）、388与389（主预览）的{CAMPAIGN_PICTURES}张截图两两逐字节相同、{SCREENS['campaign']}屏的标签与字号逐屏相同"
+        f"（[读数]({E}campaign-repeat-static.txt)、[读数]({E}campaign-repeat-main.txt)）；主预览上的六次与切换前的对应运行标签逐屏相同、截图逐字节相同"
+        + (f"（网页驱动的启动画面{'、'.join(SHELL_SPLASH)}除外，它由截到的迟早决定）" if SHELL_SPLASH else '') + "。")
+LOCAL_LATE = [wait for kind in ('local360', 'local390') for group in ('static', 'main') for _s, _n, wait in NOTICES[group, kind]]
+assert LOCAL_LATE and all(2500 < wait < 3900 for wait in LOCAL_LATE), LOCAL_LATE
+# The four a campaign always meets were waited for in every campaign run; the two rows of the record that are not drawn are the only difference of labels.
+assert all([(screen, notice) for screen, notice, _ in NOTICES[group, 'campaign'] if screen in dict(CAMPAIGN_SURE)] == CAMPAIGN_SURE for group in ('static', 'main'))
+
+# ------------------------------------------------------------------ the reading on the build
+NEW = json.loads(read('wrap-reading-noto.json'))
+WAS_READING = json.loads((PREVdir / 'wrap-reading-noto.json').read_text(encoding='utf-8'))
+assert {key: value for key, value in NEW.items() if key not in ('origin', 'scriptSha256', 'texts', 'paragraphs', 'lines', 'detail')} == {key: value for key, value in WAS_READING.items() if key not in ('origin', 'scriptSha256', 'texts', 'paragraphs', 'lines', 'detail')}, 'the reading on the 052 build is not 051\'s but for the two texts more'
+assert NEW['texts'] == 1235 and NEW['paragraphs'] == 2038 and NEW['lines'] == 2211 and not NEW['shrunk'] and not NEW['drawnDiffer'] and not NEW['linesDiffer'] and not NEW['amounts'] and not NEW['recut'], 'shrunk, or another size, or broken elsewhere, or an amount off its measure, or cut again'
+assert len(NEW['orphans']) == 8 and len(NEW['marks']) == 26 and len(NEW['unmarked']) == 6 and not any(x.get('met') for x in NEW['orphans'] + NEW['marks'] + NEW['unmarked'])
+assert NEW['scriptSha256'] == sha(EXPORT / 'assets/main/index.js') and NEW['font'] == 'Noto Sans SC' and not NEW['fontMeasuredOnPage']['astray']
+assert NEW['canary'] == {'asked': '一二三四五六，一二三四五六七八九十。', 'marks': [10, 150], 'given': '一二三四五六，\n一二三四五六七八九十。', 'drawn': 10, 'lines': ['一二三四五六，', '一二三四五六七八九十。']}
+BROKEN = sum('given' in x and '\n' in x['given'] for x in NEW['detail'])
+MORE = [x for x in NEW['detail'] if x not in WAS_READING['detail']]
+assert BROKEN == 758 and len(MORE) == 2 and all(x['where'] == ['chronicle records late in the campaign'] and x['text'].startswith(day) for x, day in zip(MORE, ('第162日 · ', '第161日 · '))), (BROKEN, [x['text'][:12] for x in MORE])
+# The detail holds one entry for each text box (1233 on 051's build, 1235 on 052's); the texts the engine breaks are 758 on both.
+assert len(WAS_READING['detail']) == 1233 and len(NEW['detail']) == 1235 and sum('given' in x and '\n' in x['given'] for x in WAS_READING['detail']) == 758
+
+# ------------------------------------------------------------------ the regression paragraphs and the bullets
+
+# ------------------------------------------------------------------ the input as the 052 build draws it, read by ink (readings of a working folder, archived)
+# Twenty readings on the 052 export, each one browser against a container of its own: the input empty, with the focus, after Tab; six of them are cited
+# (read with the tool and the launcher as archived): without the correction and with it, for each of three windows. What is said here is computed from
+# ink/ink-readings.json, which ink-readings.py made from the receipts and the pictures; the numbers are asserted as they are used.
+INK = json.loads(read('ink/ink-readings.json'))
+assert len(INK) == 20 and sum(run['cited'] for run in INK) == 6 and all(run['engineDpr'] == min(run['windowDpr'], 2) for run in INK)
+CITED_INK = {run['tag']: run for run in INK if run['cited']}
+PLAIN = [CITED_INK[tag] for tag in ('052-f-1280x900-plain', '052-f-360x640-plain', '052-f-360x800-plain')]
+BY_HAND = [CITED_INK[tag] for tag in ('052-e-1280x900-patched', '052-e-360x640-patched', '052-e-360x800-hold')]
+WINDOW_SAID = ('1280×900', '360×640', '360×800（像素比3，引擎取2）')
+assert [run['windowDpr'] for run in PLAIN] == [1, 1, 3] and [run['windowDpr'] for run in BY_HAND] == [1, 1, 3] and all(run['corrected'] == 'none' for run in PLAIN) and all(run['corrected'] == 'by hand' for run in BY_HAND)
+
+
+def g(value):
+    return f'{value:g}'
+
+
+def said_box(box):
+    return f'x {g(box[0])}..{g(box[2])}、y {g(box[1])}..{g(box[3])}'
+
+
+def said_rows(found):
+    assert isinstance(found, list) and len(found) == 5, found
+    return f'y {g(found[2])}..{g(found[3])}'
+
+
+def middle_of(run, found):
+    assert isinstance(found, list) and abs((found[2] + found[3]) / 2 - (run['box'][1] + run['box'][3]) / 2) <= 1.5, (run['tag'], found)
+    return f'y {g(found[2])}..{g(found[3])}（框的中心{g((run["box"][1] + run["box"][3]) / 2)}）'
+
+
+def of(run, stage):
+    # ...a stage of a change tried is named with what was tried after a colon.
+    return next(picture['ink'] for picture in run['pictures'] if picture['stage'] == stage or picture['stage'].startswith(stage + ':'))
+
+
+# Without the correction: where the HTML input of the engine lies while the input has the focus — what its code comes to, the centre of the view added
+# unscaled —, whether the window was scrolled, and that no letter typed is inside the box.
+plain_said = []
+for window, run in zip(WINDOW_SAID, PLAIN):
+    at_once, later, right, up = run['element'][0], run['element'][1], run['withoutTheCorrection'][0], -run['withoutTheCorrection'][1]
+    assert abs(run['off'][0][1] + up) <= 0.6 and run['off'][0][0] - right <= 0.6 and of(run, 'typing') is None, run['tag']
+    scrolled = run['scrolled']
+    assert (scrolled == [0, 0]) == (run is PLAIN[0]) and abs((run['off'][1][1]) + up) <= 0.6, (run['tag'], scrolled)
+    # `moved`: where the canvas was when the picture of that reading was taken (0, 0 when nothing had scrolled): the browser brings a focused input into view at once.
+    moved = next(picture['moved'] for picture in run['pictures'] if picture['stage'] == 'focused at once')
+    assert moved is not None and moved == [-scrolled[0], -scrolled[1]] and (moved != [0, 0]) == (scrolled != [0, 0]), (run['tag'], moved, scrolled)
+    said = f'{window}：聚焦时引擎的输入条在{said_box([at_once[0], at_once[1], at_once[0] + at_once[2], at_once[1] + at_once[3]])}，对输入框（{said_box(run["box"])}）偏右{g(run["off"][0][0])}、偏上{g(up)}个CSS像素'
+    said += (f'——聚焦的一刻浏览器就把它滚进了窗口（窗口向右滚了{g(scrolled[0])}像素），它仍在屏幕上沿之外；0.9秒后还是在那里' if scrolled != [0, 0] else '；页面没有滚动')
+    plain_said.append(said)
+INK_PLAIN = '；'.join(plain_said) + '。这些都是引擎代码算出来的数（它把视图的中心(390, 844)没乘缩放就加了进去：偏移正是中心×(1−缩放)），把它自己的 `_updateMatrix` 手动再调一次得到的还是同一个矩阵；三次里输入的字都不在输入框里。'
+# With the correction by hand — after the engine has placed its element, the centre is added again scaled and taken away unscaled, on the prototype,
+# so that an input rebuilt by the page has it too —: the element lies over the box, the window is not scrolled, the letters typed are inside the box.
+hand_said = []
+for window, run in zip(WINDOW_SAID, BY_HAND):
+    element = run['element'][0]
+    assert run['off'][0][0] <= 2.01 and abs(run['off'][0][1]) <= 0.15 and run['scrolled'] == [0, 0], run['tag']
+    hand_said.append(f'{window}：{said_box([element[0], element[1], element[0] + element[2], element[1] + element[3]])}，右偏{g(run["off"][0][0])}（引擎给它的2个CSS像素左边距），页面不再滚动，输入的字在框里、上下居中（墨迹 {middle_of(run, of(run, "typing"))}）')
+INK_BY_HAND = '把引擎的方法包一层——它算完之后把视图中心乘(缩放−1)补进它的平移，改在原型上，页面每次重建的输入框也都用得上——再读：' + '；'.join(hand_said) + '。'
+# What the engine holds of the labels, and where the code typed stands: in the upper part of the box in every reading; with verticalAlign set to 1
+# on the label, in the middle (the last reading keeps it at 1 on every frame until the picture is taken: the page rebuilds the input at every render).
+assert all(run['valueAlign'] in (0, None) for run in INK) and all(run['labelsRead'] for run in PLAIN + BY_HAND)
+align_said = []
+for window, run in zip(WINDOW_SAID, BY_HAND):
+    typed, centre = of(run, 'typed'), of(run, 'experiment centre')
+    assert typed[2] < run['box'][1] + 0.25 * (run['box'][3] - run['box'][1]) and run['inTheMiddleAfterOne'], run['tag']
+    align_said.append(f'{window}：{said_rows(typed)}→{said_rows(centre)}')
+INK_HALF = ('(a) 输入的房间码上下还在框的上沿——占位文字已居中，房间码只有左右居中（三个窗口里墨迹都在框的上沿：'
+            + '、'.join(f'{window}：{said_rows(of(run, "typed"))}' for window, run in zip(WINDOW_SAID, PLAIN)) + '）。'
+            '原因在引擎：输入框的 `textLabel` 一被赋值它就调用 `_updateTextLabel`，那时 `inputMode` 还是 ANY（默认），标签被设成顶对齐；页面先赋 `textLabel`、后设 `inputMode`，'
+            '而 `inputMode` 的 setter 只把折行关回去。052的规则、探针与联机驱动读的都是两个标签的框，没有读框里的字。改法在真实构建上试过：在显示房间码的标签上把 `verticalAlign` 设成1，'
+            '墨迹就到了中间（' + '；'.join(align_said) + '）。页面每次渲染都重建这个输入框，改在标签上的东西只活到下一次渲染。')
+INK_HTML = ('(b) 输入的时候，引擎自己画的HTML输入条不在输入框上（从012起就这样；没有驱动在聚焦时截过图）：' + INK_PLAIN + '改法在真实构建上试过：' + INK_BY_HAND)
+
+# ------------------------------------------------------------------ the regression paragraphs and the bullets
+N_OF = {group: len(listed) for group, listed in OF_052}
+assert sum(N_OF.values()) == 51
+TRIALS = sorted(p.name for p in (EVdir / 'superseded/trials-of-the-mutations').iterdir())
+DRIES = 5  # the rehearsals of the verifier on stand-in roots made of the trial outputs (scratch/verify-dry-1..5 of the working folder; their tools are in the evidence)
+A = [
+    f"最新052按玩家眼光看截图：村里的小人与旗子、征程记录、结算提示条三处修掉，房间码输入框修了一半，各带一条规则：**{FULL} tests passed，0 failed**（[完整TAP]({E}rule-tests.tap)）。在051的232项上增加4项页面节点测试（[页面测试]({E}stage/pages-tests.tap)从35项到{PAGES}项，新的是文件里第3到第6项；[档案测试{ARCHIVES}项]({E}stage/archives-tests.tap)、[对局测试{BATTLE}项]({E}battle-tests.tap)、[规则测试{RULES_N}项]({E}rules-tests.tap)、[网络客户端{CLIENT}项]({E}network-client-tests.tap)、[存档测试{STORAGE}项]({E}stage/archive-storage-tests.tap)与[服务端测试{SERVER}项]({E}stage/server-tests.tap)的文件未改）。规则数值、对局协议与服务端代码未改；游戏脚本改了5处（[差异]({E}ShanheGame.ts.diff)）；测试这边改了页面的夹具（[差异]({E}screen-harness.mjs.diff)）、文字的测量（[差异]({E}text-fit.mjs.diff)）与场景（[差异]({E}screen-scenarios.mjs.diff)）；工具这边联机驱动与驱动的自检各改一处（[差异]({E}online-smoke.py.diff)、[差异]({E}driver-check.py.diff)），新添读输入框的探针 [room-input-probe.py]({E}test/room-input-probe.py.txt)。网页模板、主屏幕图标与网页清单是051的，逐字节没动。",
+    f"起因是把051的截图按玩家的眼光逐张看了一遍。手机尺寸的72张（联机小屏363的65张与窗口驱动的7张）由一个审读看过，交了报告；桌面尺寸的65张由另一个审读看过，它读到390宽的本地画面时被网关的502打断两次、没有交报告，候选是从它的工作笔记里读回的（[报告]({E}review/the-report-of-the-review.md)）。审读提出的每一处候选，再在放大图、像素与源码里各核一遍：真是缺陷的四处——①村里的小人画在名字之后，三个里两个站在“农田 N”“兵营 N”的名字上，旗杆从“粮仓 ＋”的名字里穿下去；②纪事页的征程记录画最近8条，晚期的战役里后两条压在列表下面三个按钮上；③联机入口的房间码输入框，字与占位文字贴在框的左上角；④对局结束后的提示条压在结算卡片下沿上、还伸出卡片下面一截（[四处的前后对照]({E}four-faults-051-against-052.png)；[051上的四处放大]({E}review/)）。其余核过不改的与列为候选的，写在下面“没解决的”里。",
+    f"改动（[差异]({E}ShanheGame.ts.diff)）。①征程记录只画最近6条（`slice(-6)`）：每条占82，第一条在648，最后一条到1126，三个按钮从1192起；多出来的条数不画，最新的一条仍在最上。②两个小人挪到名字之间的路上（[206, 591]、[368, 725]；第三个[367, 818]本来就在攻城工坊与市场之间）；旗子从(645, 870)挪到(700, 870)，粮仓名字右边的草地上、河边。③输入框的两个标签设 `overflow = CLAMP`：引擎把输入框的标签摆在框的左上角（右移2），内容尺寸设成框的大小；标签若保持引擎默认的overflow（None），就被改成它文字的尺寸，于是文字贴在左上角——从012到051都是这样；设成CLAMP则保留框，文字按 horizontalAlign 与 verticalAlign 居中（引擎给的框左边窄2、又右移2，所以居中之后中心偏右1个设计单位）——占位文字因此居中；输入的房间码只有左右居中、上下仍在框的上沿，因为引擎的 textLabel 一被赋值就把它设成顶对齐（见下面“没解决的”⓪）。④对局结束后的提示条也画在1374：原先只有对局进行中（`battle.status === 'playing'`）才在1374，结束后回到1320，而结算卡片从1044到1354；现在只要房间里有对局（`room.battle`），结束没有都在1374。",
+    f"测试。页面测试多4项（文件里第3到第6项；[差异]({E}pages.test.mjs.diff)），每条规则都先问自己一遍：①“{RULES[0]}”：每一屏每一个文字盒，按引擎画出来的行读——画出来的行宽、起点随对齐方式、高度取文字盒的（字多会把盒子填满）——不得伸进它不在其中的控件；地图自己的 `site:`/`battle-node:` 标签、被对话框盖住的页面、窗口提示例外；读了150屏以上、20000处以上（测试自己断言的下限）。自检：左对齐的字从盒子左边起、宽等于一行；居中与右对齐的起点各差半个余量与整个余量；高度取盒高、宽不超过盒宽；盒高60时画成29号、按29号量宽；记录里既有居中的也有左对齐的文字；记录画6行；9条里取最新6条、从最新读起。②“{RULES[1]}”：名字是130×30的文字盒（页面副标题与卡片标题虽然也以名字开头，尺寸不同，不算）；名字之后画的所有形状（夹具现在记下线、圆、多边形与每个形状的序号）按覆盖盒读，不得压到任何名字——第一天、战役中期、统一之后三种村子，各选一座建筑。自检：数出3个身体、3个头、1根3×58的旗杆、1面旗布。③“{RULES[2]}”：输入框在(44, 850)、692×120；房间码与占位文字两个标签离输入框中心的偏移都不超过2个设计单位——读的是两个标签的框，没有读框里的字（053改成读字）。自检：把记录到的标签overflow删掉，模型读出两个标签在(46, 850)、高50.4、不居中；引擎给的框左边窄2又右移2，居中后仍偏右1。④“{RULES[3]}”：赢了、输了、没有结果的房间三种；提示带在[32, room.battle ? 1374 : 1320, 716, 68]，不压地图下面的面板（结算卡片是[24, 1044, 732, 310]，没有结果的房间没有面板）。",
+    f"测试工具（[补丁]({E}patch-tools.py.txt)）。①夹具（[差异]({E}screen-harness.mjs.diff)）：记录器多记线、圆、多边形（各带覆盖盒）与每个形状的序号；`TestNode` 记部件与位置，`setAnchorPoint` 可用，`addComponent` 把部件压进节点；`roomCodeInput(view)` 是输入框在引擎里的模型——按标签的overflow（没记就是引擎默认的None）、对齐与锚点算出两个标签画在哪里；标签高50.4，来自051导出上的真机读数（原先猜40，不对）。[text-fit.mjs]({E}text-fit.mjs.diff) 多 `drawnWidth`；[场景]({E}screen-scenarios.mjs.diff) 多一屏“晚期的征程记录”。②联机驱动（[差异]({E}online-smoke.py.diff)）：`room_labels` 多读每个标签的位置（`off`：标签盒的中心离输入框中心的偏移，设计单位；取 UITransform 要用类名字符串 `'cc.UITransform'`——`cc.UITransform` 这个全局在构建里不存在，探针前两次就是栽在这里）；空输入与输入之后各问一次“room input labels stand centred in its box”（多2项检查，容差1个CSS像素）；读数记在回执的 `roomInput` 里，房间码只记长度。③驱动的自检（[差异]({E}driver-check.py.diff)）多读 room-input-probe.py（7个工具）；`centred_faults` 这条规则拿8条已知读数逐条问，联机驱动与探针都问；联机驱动源码里必须留着的从1样到3样（读位置、问居中、原有的texts），探针1样。④新工具 [room-input-probe.py]({E}test/room-input-probe.py.txt)：一个浏览器对一个只服务导出的容器，打开联机入口、读一次（空的），点一下输入框、敲UOVCRU、Tab，再读一次（输入之后）；每次读两个标签显示没有、字号、overflow、尺寸、位置，并各截一张图；读完两种状态就退出0，不论居中没有——判定在自检的8条读数里。",
+    f"[变异检查]({E}mutations.txt)：{MUTATIONS}种故意植入的缺陷全部被发现——051的159条原样保留，这一版100条：页面{N_OF['the page']}条（记录又画8条、画7条、从最旧读起；小人回到农田与兵营的名字上、离名字边缘2个单位；旗子回到原处、插进粮仓名字4个单位；两个标签交回引擎默认；结束对局的提示回到1320），规则{N_OF['the rules of the page']}条（要7行、读对话框下面的页面、按行读文字而不按盒、把地图的标签也算进去、两个自检问错自己、对齐问错、最新六条从最旧读、一次读8条、晚期记录不在场景里；村子的规则不带名字的形状、把名字之前画的也算进去、不要头、不要旗杆、不要旗布、要两面旗布；输入框只问占位文字、容差300、不问交给引擎默认的标签、问错输入框的位置；提示的规则读文字不读带、不管页面的面板、压住340高的卡片），夹具{N_OF['the harness']}条（画出来的宽度取盒子左边、按写入字号读、高度取一行；对齐与序号没记；不记圆、线、多边形、节点、位置、锚点），输入框的模型{N_OF['the model of the input']}条（每个标签都读成输入框的框、都读成它的文字、不要引擎的右移2、设在高度正中），线与圆各{N_OF['a line and a circle'] // 2}条；三个驱动的折行规则30条（每个10条，问的是自检）；输入框的规则10条（联机驱动与探针各5条：容差300、只问左边、读没有显示的标签、不乘缩放、标签显示什么不留）；工具须保留的3条；文件整个换掉6条（四张主屏幕图各改一处、标签图标换一种红）。整遍约{MINUTES}分钟。写的时候先在草稿副本上把单子问过{len(TRIALS)}遍（[留档]({E}superseded/trials-of-the-mutations/)），查出的都是问法自己的毛病：只“少问”的变异在正确页面上看不见，改成了“问错”；生成的列表里分组注释行少了换行，两条被粘进注释里丢了；`extend` 加进去的三条判定脚本数不到，改成有名字的列表。判定脚本本身先在{DRIES}个替身根上空跑过（替身根用试跑的真实输出搭成，[工具]({E}tools/verify-dry.sh.txt)）才去读正式检查的输出，正式检查一遍23步全对。",
+    f"[修复前对照]({E}before-fix.tap)：051的页面配上052的测试，{FULL}项里正好4项失败——就是上面四条规则（[页面单跑]({E}before/pages-tests.tap){PAGES}项里这4项）；[服务端测试]({E}before/server-tests.tap){SERVER}项都过（服务端代码没改）。输入框这一条另外在真实引擎上读了前后（都在落地之前，各对一个只服务导出的容器）：051导出上，占位文字的中心在输入框中心左边{-OLD_PLACE[0]}、上面{OLD_PLACE[1]}个CSS像素，输入的房间码左边{-OLD_CODE[0]}、上面{OLD_CODE[1]}（360宽；设计单位里是−228.51、+34.8与−279.94、+34.8），显示出来的那个标签缩成它文字的大小（高50.4）；052导出上两个标签都是输入框的框（690×120），中心偏右1个设计单位，360×640触控与1280×900鼠标各读一次，标签的框都读作居中（框里的字：占位文字居中，输入的房间码仍在框的上沿；[051的读数]({E}input-051-receipt.json)、[052的读数]({E}input-052-touch-receipt.json)、[1280×900]({E}input-052-desktop-receipt.json)；[前后图]({E}input/room-input-051-against-052.png)）。这是对照，不是验收失败。",
+    f"052导出（[对照]({E}build-against-051.txt)）：32个文件，名字与051相同，只有 `assets/main/index.js` 不同——这一版改了页面脚本；strict照每一版问了一遍（[读数]({E}strict-check.json)，它的对照仍是那两处故意写错的类型，位置随提示条那两行挪到533与540）。在052导出上读回（[读数]({E}wrap-reading-noto.json)）：Noto Sans SC下{NEW['texts']}个文本盒（{NEW['paragraphs']}段、{NEW['lines']}行），比051多2个——晚期征程记录的两行；缩字0、字号不同0、断行不同0、金额离开量词0，其余每一项都与051的读数相同。",
+]
+CREATOR = build
+
+CW, CC, CL, CS = COUNT['window'], COUNT['campaign'], COUNT['local360'], COUNT['shell']
+# ------------------------------------------------------------------ the online runs, as the texts say of them
+def labels_said(kind, entry, before):
+    # What a run read on its screens against 051's run: the same count of labels everywhere, but where a notice was still showing in one of the two.
+    found = entry[8]
+    if not found:
+        return f"{KIND_ONLINE[kind]}{entry[2]}屏每屏标签数都与051的{before}逐屏相同（共{entry[3]}个）"
+    apart_said = '、'.join(f"{screen}读到{t}个、051是{o}个" for screen, o, t in found)
+    more = sum(t - o for _, o, t in found)
+    return f"{KIND_ONLINE[kind]}{entry[2]}屏里除{apart_said}外，每屏标签数都与051的{before}逐屏相同（共{entry[3]}个，{'比051多' if more > 0 else '比051少'}{abs(more)}个）"
+
+
+SAID_OF = {'retreatUpkeep.foodBefore': '撤军前库存的粮', 'retreatUpkeep.foodAfter': '撤军后库存的粮', 'supplyMatch.troopsAtRecovery': '补给恢复那一刻的兵力', 'naturalMatch.tick': '自然分出胜负的那一刻'}
+APART = [(kind, leaf) for kind in ('touch', 'desktop') for leaf in sorted(ONLINE_APART[kind], key=lambda leaf: list(SAID_OF).index(leaf[0]))]  # as a reader meets them in a battle
+APART_SAID = ('跟着对局走的' + str(len(APART)) + '处读数（' + '；'.join(f"{KIND_ONLINE[kind]}的{SAID_OF[path]}，052是{mine}、051是{theirs}" for kind, (path, mine, theirs) in APART) + '）') if APART else ''
+# What else is apart in the receipts of the online runs: the log of the battle and the input timing (not compared: in milliseconds, of the battle as it went), the readings that end in a tick.
+TIMED_PARTS = [said for said, apart in (('对局日志', any(flag[0] for flag in LOG_APART.values())), ('输入计时的毫秒数', any(flag[1] for flag in LOG_APART.values()))) if apart]
+TICKS_SAID = '、'.join(f"{KIND_ONLINE[kind]}{len(TICKS_APART[kind])}处" for kind in ('touch', 'desktop') if TICKS_APART[kind])
+TIMED_PARTS += [f'以Tick结尾的计时项（{TICKS_SAID}）'] if TICKS_SAID else []
+RECEIPTS_SAID = (('两次回执里除了texts与新添的roomInput，其余读数与051的相同，只差' + '、'.join(TIMED_PARTS) + (f'，和{APART_SAID}' if APART else '') + '。') if TIMED_PARTS
+                 else '两次回执里除了texts与新添的roomInput，其余读数与051的逐项相同。')
+NOT_NOW = len(TOUCH[7]) + len(DESKTOP[7])
+
+
+def online_pictures_said(kind, entry):
+    # Of the pictures of a run against 051's: how many are the same bytes; the home screens (the box of their difference is the village whole); the two of the
+    # lobby (in the input alone); then those a box cannot sort: numbers of the moment (small boxes on battle screens, under the map or in the rectangle of the
+    # village), the notice of '准备' shown in one run alone, and the rest, which go beyond one place — timing is in them (the clock of the room, the code made
+    # anew, the numbers of the match; battle-result-b among them, with the notice moved in 052 in its box).
+    same, total, changed = entry[5], entry[6], entry[7]
+    places, other = PLACES_OF[kind], OTHER_BOXES[kind]
+    home = sorted(name for name, box, where in ONLINE_PICTURES[kind] if box == VILLAGE_PX[kind])
+    small = [name for name, box, where in other if SMALL(box)]
+    notices = [(name, box) for name, box, where in other if not SMALL(box)]
+    words = BEYOND_WORDS[kind]
+    assert notices == ([('locked-cavalry-panel', (475, 583, 805, 646))] if kind == 'desktop' else [])
+    said = [f'{len(home)}张的差别正好是村子那一块（家园屏：{"、".join(home)}）', f'{len(places["input"])}张只在输入框里（{"、".join(places["input"])}）',
+            f'其余{len(changed) - len(home) - len(places["input"])}张只凭像素差的范围分不清是哪一类：被工具归到村子或地图下面的{len(small)}张是落在那一块里的小数字（{"、".join(sorted(small))}）']
+    if notices:
+        said.append('桌面locked-cavalry-panel地图下面的那一片是点“准备”后页面显示3.5秒的提示（见下面）')
+    said.append(f'{"、".join(places["beyond"])}这{len(places["beyond"])}张的范围不止一处（对局的数字与倒计时、服务器给的房号本来就不同，其中{len(words)}张两次运行读到的文字不同），battle-result-b也在其中（对局数字不同，这一版挪动的提示条那处在它的范围里）')
+    return f'{total}张里{same}张逐字节相同，{len(changed)}张不同：' + '；'.join(said)
+
+READY_KINDS = [kind for kind, entry in (('touch', TOUCH), ('desktop', DESKTOP)) if entry[8]]
+READY_MORE = {kind: t - o for kind, entry in (('touch', TOUCH), ('desktop', DESKTOP)) for _screen, o, t in entry[8]}
+READY_WHERE = '、'.join(KIND_ONLINE[kind] for kind in READY_KINDS) + '的locked-cavalry-panel' if READY_KINDS else ''
+READY_SAID = (f"——差的是点“准备”后页面显示3.5秒的提示“{READY}”在不在（{READY_WHERE}；{'、'.join(KIND_ONLINE[kind] + ('上052的运行读到了它、051的没有' if READY_MORE[kind] > 0 else '上051的运行读到了它、052的没有') for kind in READY_KINDS)}；联机驱动截图前仍不等提示，047与050的记录里记过同一屏的这种时机差别）"
+              if READY_KINDS else '')
+READY_LEFT = (('；这一版' + '、'.join(f"{KIND_ONLINE[kind]}的locked-cavalry-panel比051的对应运行{'多' if READY_MORE[kind] > 0 else '少'}读1个标签" for kind in READY_KINDS) + '，就是这一种时机差别') if READY_KINDS else '；这一版两次联机运行每屏的标签数都与051的对应运行相同，没有遇到')
+
+B = [
+    f"  - 实测，都在真实052构建上。切换前在临时静态服务通过{link(f'网页驱动{CS}项', 'shell-receipt-377.json')}、本地{link('360×640', 'local-360-receipt-378.json')}与{link('默认尺寸', 'local-receipt-379.json')}各{CL}项、{link(f'窗口驱动{CW}项', 'window-receipt-380.json')}、{link(f'全程战役{CC}项', 'campaign-receipt-381.json')}（{link('又跑了一遍', 'campaign-again-receipt-382.json')}，{CC}项），主预览上的{link(f'网页驱动{CS}项', 'main-shell-receipt-384.json')}、本地{link('360×640', 'main-local-360-receipt-385.json')}与{link('默认尺寸', 'main-local-receipt-386.json')}各{CL}项、{link(f'窗口驱动{CW}项', 'main-window-receipt-387.json')}、{link(f'全程战役{CC}项', 'main-campaign-receipt-388.json')}（{link('又一遍', 'main-campaign-again-receipt-389.json')}），联机{link(f'390小屏{TOUCH[1]}项', 'touch-receipt-390.json')}与{link(f'391桌面{DESKTOP[1]}项', 'desktop-receipt-391.json')}。检查清单：网页驱动、本地、窗口驱动与全程战役与051相同，联机驱动比051多2项（输入框两个标签的框的位置，空输入与输入之后各一项）。每屏最小字号都与051的对应运行逐屏相同（本地各{SCREENS['local360']}屏，窗口{SCREENS['window']}屏，全程战役{SCREENS['campaign']}屏，联机各{TOUCH[2]}屏）。标签：全程战役的completion-guidance一屏52个，051的对应运行是54个——少的是不再画的两行（“第160日 · …”与另一条“第161日 · …”）；本地与窗口的其余每屏、联机的每屏标签数、文字与字号都与051逐屏相同（联机那边的时机差别见下面“联机”）。提示仍是051的做法（截图前等它消失）：切换前360×640本地378在3屏等到提示——{local_notices_said('static', 'local360')}；默认尺寸379同样这三屏；全程战役381在{len(NOTICES['static', 'campaign'])}屏——{campaign_notices_said('static', 'campaign')}；主预览上的385、386同样这三屏，388同样那四屏。全程战役里除这四屏之外哪几屏还带着提示由时机定，每次运行不尽相同。截图对051的对应运行——切换前：{PICTURES_TEXT['static']}主预览上：{PICTURES_TEXT['main']}本地与全程战役里不同的是村子所在的那几屏（home-initial、home-upgraded、home-regional-power、invalid-save、invalid-save-with-legacy、save-refused；像素差的范围每屏相同：默认尺寸(101, 289, 364, 435)，360宽(108, 219, 309, 330)）与桌面尺寸那一屏(539, 308, 821, 464)，全程战役另有completion-guidance一屏(20, 570, 365, 645)；窗口驱动是portrait、sideways-after-going-on、small-phone三屏；网页驱动是load-3-after-2000ms与loaded（村子）和时机性的load-2-after-500ms；其余逐字节相同（[逐张的像素差范围]({E}static-picture-differences.txt)、[主预览上]({E}main-picture-differences.txt)）。{REST}",
+    f"  - 修复前。输入框在051导出上的读数见上（{link('探针', 'input-051-receipt.json')}，落地之前；前两次读数没有结算——页面被问到一个构建里没有的类——被150秒的超时停掉，没有回执，日志留档）。联机驱动本身没有在051构建上跑过：它的新检查只在真实的052构建上通过，规则（centred_faults）在自检里拿051导出上的读数问过（[读数]({E}driver-check.txt)）。这是对照，不是验收失败。",
+    f"  - 新检查会不会失败，在改过的工具上问过（[变异检查]({E}mutations.txt)第211到253条）：自检的折行规则在三个驱动上各被改坏10处（没有词、没有宽度、行首不带标点、金额被拆、单行的段落也读、末行不清标点、首行的宽当末行的、没有分号、没有冒号、读出别的行也算对），输入框的规则在联机驱动与探针上各被改坏5处（容差放到300、只问左边、读没有显示的标签、不乘缩放、标签显示什么不留），自检都报了出来；联机驱动里“读位置”“问居中”与探针里“判定”三句话各被拿掉一次，自检说它少留了东西。改过的构建这一版没有问（见上一条）。",
+    f"  - 联机。联机驱动改了（多读两个标签的位置、多2项检查）。两次验收（{link('小屏390', 'touch-receipt-390.json')}、{link('桌面391', 'desktop-receipt-391.json')}）各{TOUCH[1]}项（051的363、364各269项），各{TOUCH[2]}屏；新加的两项（“{CENTRED_EMPTY}”“{CENTRED_TYPED}”）都通过，回执 `roomInput` 里每次运行两处读数的faults都是空的，两个标签都是输入框的框（690×120）、中心偏右1个设计单位——读的是标签的框，不是框里的字（字在哪里见下面“没解决的”⓪）；{labels_said('touch', TOUCH, 363)}，{labels_said('desktop', DESKTOP, 364)}{READY_SAID}；每屏最小字号都与051的对应运行逐屏相同（最小{TOUCH[4]}），四类断行问题0处；{RECEIPTS_SAID}截图对051的对应运行——小屏{online_pictures_said('touch', TOUCH)}；桌面{online_pictures_said('desktop', DESKTOP)}（[逐张的像素差范围与所在]({E}online-picture-differences.txt)）。这一版在联机画面上改了三处：家园屏里的村子（小人与旗子）、输入框两屏（标签的框挪到中间）、结算画面的提示条（看图：小屏与桌面的battle-result-b上它已在结算卡片下面，离下面的分段按钮约2个设计单位；房间码的字还在框的上沿，见下面“没解决的”⓪）。",
+    f"  - 量不到的部分，如实写：三处修复与输入框修了的那一半在真机上的样子——没有手机，无头Chrome不是它。量到的只有截图与读数：三个小人站在名字之间的路上、旗子在粮仓名字右边（[360×640]({E}378-360-home-initial.png)与[390×844]({E}379-390-home-initial.png)），输入框两个标签的框居中（360×640触控与1280×900鼠标各读一次，[图]({E}input/room-input-051-against-052.png)；框里的字见下面“没解决的”⓪），提示条在结算卡片下面（联机小屏与桌面各一张）。输入框只在无头Chrome里量过：真机浏览器聚焦时弹出键盘、页面被顶上去之后它是什么样，量不了；聚焦时引擎的HTML输入条不在输入框上，这一条在无头Chrome里量到了（三种尺寸，见下面）。桌面尺寸的截图这一版只看了一半：审读没有交报告（被网关打断），052构建上的桌面截图只有像素差范围与回执里的文字核过，没有再逐张看过。",
+    f"  - 没解决的，如实写：⓪验收都通过之后按像素读052构建上的截图，又看到两处，都在房间码输入框上，053最先做：{INK_HALF}{INK_HTML}（二十次读数都在052导出上、各一个浏览器对一个只服务导出的容器：[读数]({E}ink/ink-readings.txt)、[图]({E}ink/ink-sheet-052.png)、[工具]({E}ink/read-ink.py.txt)）。另：引擎的像素比取窗口的，窗口为3时它取2（画面按2倍渲染）。①审读提出、核过之后不改的：提醒状态下目标行是24号单行、不画状态行（设计如此；“目”字底横还在，不是裁切）；出征编辑器的深色带第一行上面6个设计单位、末行下面2个（没有裁切）；对局中的提示条画在1374、上下各约2个CSS像素（画到不能再低，设计如此）。②列为候选、下一轮再看的：结算画面同时有重试带时，带（1320到1440）仍盖住卡片下沿34个单位（这一版只挪了提示条）；地图底排据点下的兵力贴着面板底边约1个CSS像素；“…完成42”换行“点…”、“…加入6”换行“位码房间…”（数字与量词被拆在两行，是已知的“词被拆在两行”）；编辑器“拥有 6500”对页眉“6,500”；提示“点选建筑 · 安排建设”第一个字压在树尖上；360宽下296px的内容列与32px的深色边；“城/地/领地/据点”用词不一；粮仓在高等级村里有两面绿旗。③联机驱动没有在051构建上跑过——新检查的修复前对照只有探针的读数；桌面尺寸的截图没有逐张看过（见上一条）。④窗口驱动与联机驱动截图前仍不等提示（联机的对局里页面自己在走，等多久要另外定{READY_LEFT}）；⑤网页驱动与窗口驱动在某一项检查失败时退出码仍是0（本地驱动与联机驱动失败时是1）；驱动的自检遇到不存在的文件时以回溯停下；⑥词被拆在两行没有规则看得出（052导出上的读回除那两行外与051逐项相同）；军备政策条目在5位日期下“…战力+4”换行“%，…”（玩家遇不到）；存档代码拼不出来的拼接里有8处孤字、26处行首标点（玩家遇不到）；“将耗尽当前可用预算”“费用超过仓储上限”在理由超过四行时仍走并段；估算器在“一行恰好与框同宽”时会与引擎差一个字；联机驱动其余“按位置找文字”的容差没有收紧；读回清单按“离框边多近”取；⑦主屏幕图标与网页清单在真机上的效果没有量过（051起）。",
+    f"  - 43146与43152都切换到052构建（容器shanhe-online-dev-052与shanhe-online-fresh-052，各自沿用原数据目录；051及更早的工程与导出保留），切换后读回（[读数]({E}switch-readback.txt)）：两个入口的页面、标签图标、清单、四张主屏幕图标、引擎包与游戏脚本包都与导出逐字节相同（各10个文件），三个历史预览仍为HTTP200，不带凭据读战况与不带凭据还回身份都是401，一次公开会话探测（运行号{PROBE_NUMBER}，只探43146）仍为503、未创建身份，43152的库没有被探测。",
+    f"  - 一次性新身份场景使用同052构建的临时shanhe-fault-dev-390与shanhe-fault-dev-391（都仅127.0.0.1:43147，各自的全新私有/tmp/shanhe-fault-authority-390与-391，不携带主库凭据，容量检查仍只访问主43146）；切换前的本地驱动用只读的临时静态服务43150（052导出），读输入框的探针用43154上的五个容器（各一个全新的数据目录/tmp/shanhe-probe-data-*，051导出三个、052导出两个）。这些临时服务在验收结束后停止，数据目录保留；主试玩（shanhe-online-dev-052）、它原来的64个身份、第二个入口（shanhe-online-fresh-052）与三个历史预览保持HTTP200，原身份库未删改。",
+]
+assert len(B) == 8
+P = [
+    f"- **已完成：052 按玩家眼光看截图：村里的小人与旗子、征程记录、结算提示条三处修掉，房间码输入框修了一半。** 问题：051的截图逐张看过之后，四处是玩家一眼看得到的缺陷——村里两个小人站在“农田”“兵营”的名字上、旗杆穿过“粮仓”的名字；征程记录画8条，晚期压在下面三个按钮上；房间码与占位文字贴在输入框左上角（从012起）；对局结束后的提示条压在结算卡片下沿上（[前后对照]({E}four-faults-051-against-052.png)）。验收都通过之后按像素读052构建上的截图，看到输入框那一处只修了一半，另看到聚焦时引擎自己画的输入条不在框上——读数、原因与试过的改法见下面“没解决的”⓪，053最先修。",
+    f"  - 改动。记录只画最近6条；小人挪到名字之间的路上、旗子挪出粮仓的名字；输入框的两个标签设CLAMP（引擎把标签摆在输入框左上角，不设overflow就缩成文字贴在那里；占位文字因此居中，输入的房间码只有左右居中——引擎在赋文字标签时把它设成顶对齐）；对局结束后提示条也画在1374（[差异]({E}ShanheGame.ts.diff)）。规则数值、对局协议、服务端代码未改。",
+    f"  - 测试。页面测试多4项（四条规则，各带自检；全套{FULL}项）：[修复前对照]({E}before-fix.tap)正好4项失败；[变异检查]({E}mutations.txt){MUTATIONS}种全部被发现。",
+    B[0],
+    f"  - 测试工具。夹具多记形状、序号、位置与对齐，输入框有了它在引擎里的模型（[差异]({E}screen-harness.mjs.diff)）；联机驱动读输入框两个标签的框的位置并问它居中（多2项；读的是框，不是字；[差异]({E}online-smoke.py.diff)）；驱动的自检多读探针、逐条问输入框的规则（[补丁]({E}patch-tools.py.txt)、[差异]({E}driver-check.py.diff)）；新工具[room-input-probe.py]({E}test/room-input-probe.py.txt)在051与052两个导出上读输入框。",
+    f"  - 导出与读回。32个文件，只有游戏脚本包不同（[对照]({E}build-against-051.txt)）；读回[{NEW['texts']}个文本盒]({E}wrap-reading-noto.json)，比051多晚期征程记录的两行，其余逐项相同。",
+    B[1], B[2], B[3], B[4], B[5], B[6], B[7],
+]
+
+# ------------------------------------------------------------------ the acceptance record
+acc_path = game / 'ONLINE-ACCEPTANCE.md'
+acc = acc_path.read_text(encoding='utf-8')
+assert acc.count('当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-051`') == 1 and '最新051主屏幕图标与网页清单、本地驱动截图前等提示消失' in acc, 'the record is not as 051 left it'
+assert acc.count('更新时间：2026-12-05。') == 1, acc[:400]
+acc = once(acc, '更新时间：2026-12-05。', '更新时间：2026-12-06。', 'ONLINE-ACCEPTANCE.md 更新时间')
+lines_, at = line_at(acc, '最新051主屏幕图标与网页清单、本地驱动截图前等提示消失', 'ONLINE-ACCEPTANCE.md')
+lines_[at] = '上一版051' + lines_[at][len('最新051'):]
+lines_[at:at] = A + B
+acc = '\n'.join(lines_)
+lines_, at = line_at(acc, '- 另一个联机入口（051构建、', 'ONLINE-ACCEPTANCE.md')
+lines_[at] = once(lines_[at], '（051构建、', '（052构建、', 'the second entrance').replace('shanhe-online-fresh-051', 'shanhe-online-fresh-052')
+acc = '\n'.join(lines_)
+CURRENT = (f"- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-052`；导出：`D:\\YXBuilds\\shanhe-online-web-052\\build\\web-mobile`。{FULL}项测试、变异检查{MUTATIONS}条全部被发现、strict（同一命令对故意写错的类型会报错）、"
+           f"Creator退出36/passed；导出与051相比只有游戏脚本包不同（[对照]({E}build-against-051.txt)）。切换前在临时静态服务通过{link(f'网页驱动{CS}项', 'shell-receipt-377.json')}、"
+           f"本地{link('360×640', 'local-360-receipt-378.json')}与{link('默认尺寸', 'local-receipt-379.json')}各{CL}项、{link(f'窗口驱动{CW}项', 'window-receipt-380.json')}、{link(f'全程战役{CC}项', 'campaign-receipt-381.json')}；"
+           f"主预览上{link(f'网页驱动{CS}项', 'main-shell-receipt-384.json')}、本地{link('360×640', 'main-local-360-receipt-385.json')}与{link('默认尺寸', 'main-local-receipt-386.json')}各{CL}项、{link(f'窗口驱动{CW}项', 'main-window-receipt-387.json')}、"
+           f"{link(f'全程战役{CC}项', 'main-campaign-receipt-388.json')}；联机{link(f'390小屏{TOUCH[1]}项', 'touch-receipt-390.json')}与{link(f'391桌面{DESKTOP[1]}项', 'desktop-receipt-391.json')}。每屏最小字号都与051的对应运行逐屏相同；"
+           f"静止下来的画面在每一次运行里都一样（{CAMPAIGN_PICTURES}张全程战役截图两遍逐字节相同）。逐版证据见 [players-eye-052]({E})。")
+lines_, at = line_at(acc, '- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-051`；导出：`D:\\YXBuilds\\shanhe-online-web-051\\build\\web-mobile`。', 'ONLINE-ACCEPTANCE.md')
+lines_[at] = '- 上一已完成双尺寸验收的Windows副本' + lines_[at][len('- 当前运行、已完成双尺寸验收的Windows副本'):]
+lines_[at:at] = [CURRENT]
+acc = '\n'.join(lines_)
+lines_, at = line_at(acc, '- 独立服务容器：`shanhe-online-dev-051`；', 'ONLINE-ACCEPTANCE.md')
+lines_[at] = once(lines_[at], '`shanhe-online-dev-051`', '`shanhe-online-dev-052`', 'the container')
+acc = '\n'.join(lines_)
+lines_, at = line_at(acc, '- **已完成：051 主屏幕图标与网页清单、本地驱动截图前等提示消失', 'ONLINE-ACCEPTANCE.md')
+lines_[at:at] = P
+acc = '\n'.join(lines_)
+assert acc.count('- **已完成：052 ') == 1 and '最新052' in acc and acc.count('上一版051主屏幕图标与网页清单、本地驱动截图前等提示消失') == 1 and acc.count('当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-052`') == 1
+assert acc.count(B[0]) == 2 and acc.count(B[6]) == 2, (acc.count(B[0]), acc.count(B[6]))
+
+# ------------------------------------------------------------------ PROGRESS.md
+progress_path = game / 'PROGRESS.md'
+progress = progress_path.read_text(encoding='utf-8')
+lines_ = progress.split('\n')
+assert sum(line.startswith(prefix) for line in lines_ for prefix in ('更新：2026-12-05，Online-051 ', '## 当前运行 Online-051（已验收）', '## 下一轮（052，未动手）')) == 3
+lines_ = [once(line, '更新：2026-12-05，Online-051 已完成双尺寸验收并写入记录', '更新：2026-12-06，Online-052 已完成双尺寸验收并写入记录', 'PROGRESS.md 更新') if line.startswith('更新：2026-12-05，Online-051 ') else line for line in lines_]
+lines_ = [once(line, '当前运行版本051已通过双尺寸实测', '当前运行版本052已通过双尺寸实测', 'PROGRESS.md 一句话') if line.startswith('单机42点成长') else line for line in lines_]
+lines_ = [once(line, '页面声明了主屏幕图标与网页清单（051）；', '页面声明了主屏幕图标与网页清单（051），按玩家眼光看截图修掉三处看得见的缺陷、房间码输入框修了一半（052）；', 'PROGRESS.md 一句话 052') if line.startswith('单机42点成长') else line for line in lines_]
+lines_ = [once(line, '、主屏幕图标与网页清单 | 进行中 |', '、主屏幕图标与网页清单、按玩家眼光看截图修掉三处缺陷、输入框修了一半 | 进行中 |', 'PROGRESS.md M5') if line.startswith('| M5 |') else line for line in lines_]
+progress = '\n'.join(lines_)
+lines_, at = line_at(progress, '## 当前运行 Online-051（已验收）', 'PROGRESS.md')
+lines_[at] = '## 当前运行 Online-052（已验收）'
+assert lines_[at + 1] == '' and [line[:5] for line in lines_[at + 2:at + 6]] == ['- 改动：', '- 已通过', '- 修复前', '- 没解决'] and lines_[at + 6].startswith('- 字体这一条') \
+    and lines_[at + 7].startswith('- 量不到的部分') and lines_[at + 8].startswith('- 上一版050：') and lines_[at + 9].startswith('- 仍未改'), lines_[at + 2:at + 10]
+CURRENT_BULLETS = [
+    f"- 改动：把051的截图按玩家的眼光逐张看过（手机尺寸的72张由一个审读看过并交了报告；桌面尺寸的那个被网关打断、没有交报告，候选从它的工作笔记里读回），候选逐条在放大图、像素与源码里核过，修掉三处、输入框修了一半：①村里的小人画在名字之后，两个站在“农田”“兵营”的名字上、旗杆穿过“粮仓”的名字——小人挪到名字之间的路上，旗子挪出名字；②纪事页的征程记录画最近8条，晚期压在下面三个按钮上——改画最近6条；③联机入口的房间码与占位文字贴在输入框左上角（引擎把标签摆在左上角，不设overflow就缩成文字贴在那里，从012起）——两个标签设CLAMP，标签的框居中：占位文字居中，输入的房间码只有左右居中（引擎在赋文字标签时把它设成顶对齐）；④对局结束后的提示条压在结算卡片下沿上——也画在1374。各带一条页面规则（都先问自己一遍）。规则数值、对局协议、服务端代码未改。",
+    f"- 已通过：工作区[全套{FULL}项]({E}rule-tests.tap)（比051多4项页面节点测试——[页面{PAGES}项]({E}pages-tests.tap)；[服务端{SERVER}项]({E}server-tests.tap)未改）、[修复前对照]({E}before-fix.tap)（052的规则放到051的页面上，正好4项失败）、[变异检查]({E}mutations.txt)（{MUTATIONS}种缺陷全部被发现）、新工程[strict]({E}strict-check.json)（游戏脚本改了5处；对照仍报出那两处故意写错的类型）、[图标检查]({E}icons-check.txt)、[Creator构建]({E}creator-build.json)（退出36/passed；导出比051只有游戏脚本包不同）；真实构建上的[网页驱动{CS}项]({E}shell-receipt-377.json)、本地[360×640]({E}local-360-receipt-378.json)与[默认尺寸]({E}local-receipt-379.json)各{CL}项、[窗口驱动{CW}项]({E}window-receipt-380.json)、[全程战役{CC}项]({E}campaign-receipt-381.json)，主预览上各一次（[网页]({E}main-shell-receipt-384.json)、[360×640]({E}main-local-360-receipt-385.json)、[默认尺寸]({E}main-local-receipt-386.json)、[窗口]({E}main-window-receipt-387.json)、[全程战役]({E}main-campaign-receipt-388.json)），联机[小屏{TOUCH[1]}项]({E}touch-receipt-390.json)与[桌面{DESKTOP[1]}项]({E}desktop-receipt-391.json)；真实构建上读回[{NEW['texts']}个文本盒]({E}wrap-reading-noto.json)，比051多晚期征程记录的两行，其余逐项相同。证据在 [players-eye-052]({E})。",
+    f"- 修复前的对照：052的规则放到051的页面上正好4项失败（上面四条）；输入框在051导出上由探针读过（{link('051导出', 'input-051-receipt.json')}：占位文字偏左86.64、上13.19个CSS像素，房间码偏左106.14；{link('052导出', 'input-052-touch-receipt.json')}：标签的框居中；框里的字见下面）。联机驱动本身没有在051构建上跑过——新检查只在真实的052构建上通过，规则在自检里拿051导出的读数问过。这是对照，不是验收失败。",
+    f"- 没解决的（最先两处053就做）：输入框只修了一半——输入的房间码上下还在框的上沿；聚焦时引擎自己画的HTML输入条不在输入框上（1280×900落在右上角的资源栏里，手机尺寸落在屏幕上沿之外、页面被滚过去；从012起）——两处的读数与试过的改法见 [ONLINE-ACCEPTANCE.md](ONLINE-ACCEPTANCE.md) 与 [读数]({E}ink/ink-readings.txt)、[图]({E}ink/ink-sheet-052.png)；结算画面同时有重试带时，带仍盖住卡片下沿34个单位（这一版只挪了提示条）；联机驱动没有在051构建上跑过；桌面尺寸的截图没有逐张看过（审读被网关打断）；审读里的几处小处列为候选（地图底排兵力贴边、数字与量词拆行、编辑器“拥有 6500”、提示第一个字压树尖、用词不一、粮仓两面旗）；窗口驱动与联机驱动截图前仍不等提示；词被拆在两行没有规则看得出；军备政策条目在5位日期下的折行（玩家遇不到）；存档代码拼不出来的拼接里有8处孤字、26处行首标点（玩家遇不到）；“将耗尽当前可用预算”“费用超过仓储上限”在理由超过四行时仍走并段；估算器在“一行恰好与框同宽”时会与引擎差一个字；联机驱动其余“按位置找文字”的容差没有收紧；网页驱动与窗口驱动检查失败时退出码仍是0；驱动的自检遇到不存在的文件时以回溯停下；主屏幕图标与网页清单在真机上是什么样没有量过。",
+]
+lines_[at + 2:at + 6] = CURRENT_BULLETS
+assert lines_[at + 6].startswith('- 字体这一条') and lines_[at + 7].startswith('- 量不到的部分') and lines_[at + 8].startswith('- 上一版050：'), lines_[at + 6:at + 9]
+lines_[at + 7] = "- 量不到的部分：三处修复与输入框修了的那一半在真机上的样子——没有手机，量不了；量到的只有无头Chrome里的截图与读数（小人与旗子的位置、输入框两个标签的框居中、提示条在卡片下面；框里的字与聚焦时的样子见“没解决的”）。输入框只在无头Chrome里量过，真机浏览器聚焦时弹出键盘之后它是什么样，量不了。主屏幕图标与网页清单在真机上的效果（051起）同样没有量过。字体只在这台Windows机器的无头Chrome与Edge上量过；有界面的窗口、手机、Mac与其他Linux没有量，浏览器改过字体设置时也可能不同。"
+lines_[at + 8] = once(lines_[at + 8], '- 上一版050：', "- 上一版051：主屏幕图标与网页清单、本地驱动截图前等提示消失，[home-screen-051](evidence/online/home-screen-051/)；050：", 'PROGRESS.md 上一版')
+progress = '\n'.join(lines_)
+lines_, at = line_at(progress, '## 下一轮（052，未动手）', 'PROGRESS.md 下一轮')
+lines_[at] = '## 下一轮（053，未动手）'
+end = at + 2
+while end < len(lines_) and lines_[end].startswith('- '):
+    end += 1
+assert lines_[at + 1] == '' and end - (at + 2) == 11 and lines_[end - 1].startswith('- 需要你定的')  # the eleven lines as 051's record left them; thirteen replace them, (end - (at + 2), lines_[end - 1][:20])
+lines_[at + 2:end] = [
+    "- 候选一（最先做），房间码输入框：输入的房间码上下还在框的上沿——引擎的 textLabel 一被赋值就把它设成顶对齐（那时 inputMode 还是 ANY），页面先赋 textLabel、后设 inputMode。改成先设 inputMode 再赋 textLabel（或赋完把 verticalAlign 设回中间）。规则“the room code and its placeholder are centred in the input box”改成读字：夹具要照引擎的做法建模（赋 textLabel 时 inputMode 是 ANY 就顶对齐），字的位置由标签的框与对齐算出；自检问“字还在上沿”这种情形。",
+    "- 候选二（同上），输入的时候引擎自己画的HTML输入条不在输入框上：1280×900落在右上角的资源栏里，手机尺寸落在屏幕上沿之外，页面随后被滚过去（从012起）。改法已在真实构建上手动试过——引擎的 `_updateMatrix` 算完之后把视图中心乘(缩放−1)补进它的平移（包在原型上，页面重建的输入框也都用得上），三种尺寸都落在输入框上、页面不再滚。053把它做进页面；联机驱动与探针在聚焦时读这个元素的框（像素比1与3各一次），自检拿052构建上的读数逐条问。",
+    "- 候选三，再对053构建的截图按玩家的眼光看一遍，桌面尺寸的那一半补上（052的审读被网关打断、没有交报告）：052构建上的桌面截图只有像素差范围与回执里的文字核过。看的时候每一处候选都在放大图、像素与源码里核过再定改不改。",
+    "- 候选四，结算画面同时有重试带时，带（1320到1440）仍盖住结算卡片下沿34个单位：052只挪了提示条。可以把带也挪到卡片下面，或给这种画面另排版面。",
+    "- 候选五，审读里列为候选的几处小处，要不要改、先量：地图底排据点下的兵力贴着面板底边约1个CSS像素；“…完成42”换行“点…”、“…加入6”换行“位码房间…”（数字与量词拆行）；编辑器“拥有 6500”对页眉“6,500”；提示“点选建筑 · 安排建设”第一个字压在树尖上；“城/地/领地/据点”用词不一；粮仓在高等级村里有两面绿旗；纪事的征程记录里同一句话连着出现（052的截图上第163、163、162、161日四条都是“5名攻城车入列…”），要不要把相邻的同句并成一条。",
+    "- 候选六，联机驱动这一次有新检查（输入框的两处），拿改过的驱动在052构建上跑一遍修复前对照（052只有探针读了输入框，联机驱动本身没有在051构建上跑过）。",
+    "- 候选七，窗口驱动与联机驱动截图前等提示消失：051只改了本地驱动。联机的对局里页面自己在走（倒计时、补给），等多久要另外定" + (f"{READY_LEFT}。" if READY_KINDS else "。"),
+    "- 候选八（小），网页驱动与窗口驱动在某一项检查失败时退出码仍是0（本地驱动与联机驱动失败时是1）；驱动的自检遇到清单里不存在的文件时以回溯停下，不是一行说明。",
+    "- 候选九，词被拆在两行没有规则看得出（“来源不”换行“足”这一类）：引擎在任意两个字之间断开，没有一张表说一个词到哪里为止。052导出上的读回（[读数](evidence/online/players-eye-052/wrap-reading-noto.json)）除新增的两行外与051逐项相同：玩家遇得到的文字里引擎自己断开的614处都在标点之后、两个字之间0处。做不做看以后加不加新文字。",
+    "- 候选十，军备政策条目在5位日期下的折行（“…全军基础战力+4”换行“%，六州…”）：玩家遇不到；要管只能改措辞或版面，先量再定。存档代码拼不出来的拼接里的8处孤字、26处行首标点同样玩家遇不到，要不要把两类分开列再定。",
+    "- 候选十一（小），规则写的“将耗尽当前可用预算”“费用超过仓储上限”在理由超过四行时仍走并段：16种形状里没有遇到，先量有没有再定。估算器在“一行恰好与框同宽”时会与引擎差一个字（049到052没有遇到）。",
+    "- 候选十二（小），联机驱动里其余“按位置找文字”的读法要不要也收到1像素；读回清单里的条目按“离框边多近”取，改了版面的文字要另外取（052的晚期征程记录就是另加的一屏）；其余带数字的单行框按真实对局的大小再放一遍、全程战役中途的画面留档，也还没有做。",
+    "- 需要你定的（定之前不动）：主试玩身份库已满的处理方式；小屏正文整体字号；页面是否声明 `lang`（051的网页清单里也没有写）；启动画面；对手的宽限余额是否显示；045的后台报到是否合意；桌面窗口里要不要做宽屏版面（1280×900的窗口里游戏是居中的竖版一竖条，约占三分之一宽，按780×1688的竖版设计）；主屏幕图标与网页清单在手机上看过之后要不要改；村里的旗子052起站在粮仓名字右边、河边上，要不要再挪；引擎的像素比取窗口的，窗口为3时它取2（画面按2倍渲染），要不要跟着设备走。",
+]
+progress = '\n'.join(lines_)
+lines_ = progress.split('\n')
+for begins, old_, now_ in (('| `http://127.0.0.1:43146/?mode=online` |', '当前试玩（051构建；', '当前试玩（052构建；'),
+                           ('| `http://127.0.0.1:43146/?mode=online` |', '`shanhe-online-dev-051`', '`shanhe-online-dev-052`'),
+                           ('| `http://127.0.0.1:43152/?mode=online` |', '同一051构建的第二个联机入口', '同一052构建的第二个联机入口'),
+                           ('| `http://127.0.0.1:43152/?mode=online` |', '`shanhe-online-fresh-051`', '`shanhe-online-fresh-052`')):
+    found = [place for place, line in enumerate(lines_) if line.startswith(begins)]
+    assert len(found) == 1, (begins, len(found))
+    lines_[found[0]] = once(lines_[found[0]], old_, now_, 'PROGRESS.md ' + begins)
+found = [place for place, line in enumerate(lines_) if line.startswith('- 43152 是为此另起的一个入口')]
+assert len(found) == 1 and lines_[found[0]].count('停掉容器 `shanhe-online-fresh-051`') == 1, lines_[found[0]][-120:]
+lines_[found[0]] = once(lines_[found[0]], '停掉容器 `shanhe-online-fresh-051`', '停掉容器 `shanhe-online-fresh-052`', 'PROGRESS.md 43152')
+found = [place for place, line in enumerate(lines_) if line.startswith('- 临时服务已全部停止')]
+assert len(found) == 1 and lines_[found[0]].count('`-339`、`-340`、`-363`、`-364` 保留在磁盘') == 1 and lines_[found[0]].count('（43147、43150、43151、43153关闭）') == 1, lines_[found[0]][-260:]
+lines_[found[0]] = once(once(lines_[found[0]], '`-339`、`-340`、`-363`、`-364` 保留在磁盘', '`-339`、`-340`、`-363`、`-364`、`-390`、`-391` 保留在磁盘', 'PROGRESS.md 临时服务'),
+                         '（43147、43150、43151、43153关闭）', '（43147、43150、43151、43153、43154关闭）', 'PROGRESS.md 临时端口')
+lines_[found[0]] = once(lines_[found[0]], '保留在磁盘，没有服务在读。', '保留在磁盘，没有服务在读；读房间码输入框的探针容器（仅127.0.0.1:43154）的五个数据目录 `/tmp/shanhe-probe-data-before-051-a`、`-before-051-b`、`-before-051-c`、`-after-052-a`、`-after-052-b` 也保留；验收之后按像素读输入框的二十个临时容器（同样只在43154、各一个全新的数据目录 `/tmp/shanhe-ink-data-*`）都已停止，数据目录保留。', 'PROGRESS.md 探针数据')
+found = [place for place, line in enumerate(lines_) if line.startswith('- Windows工程 `D:\\YXGames\\Shanhe-Online-051`')]
+assert len(found) == 1 and lines_[found[0]].count('050及更早的工程与导出均保留') == 1
+lines_[found[0]] = once(once(lines_[found[0]], '`D:\\YXGames\\Shanhe-Online-051`', '`D:\\YXGames\\Shanhe-Online-052`', 'PROGRESS.md 工程'), '`D:\\YXBuilds\\shanhe-online-web-051\\build\\web-mobile`', '`D:\\YXBuilds\\shanhe-online-web-052\\build\\web-mobile`', 'PROGRESS.md 导出')
+lines_[found[0]] = once(lines_[found[0]], '050及更早的工程与导出均保留', '051及更早的工程与导出均保留', 'PROGRESS.md 保留')
+progress = '\n'.join(lines_)
+assert 'Online-051（已验收）' not in progress and '版本051已通过' not in progress and '下一轮（052' not in progress, 'PROGRESS.md still names 051 as current'
+
+# ------------------------------------------------------------------ README
+readme_path = game / 'README.md'
+readme = readme_path.read_text(encoding='utf-8')
+README_NOW = (f"当前运行052按玩家眼光看截图：村里的小人与旗子、征程记录、结算提示条三处修掉，房间码输入框修了一半。051的截图逐张看过（手机尺寸的72张有审读报告，桌面尺寸的被网关打断），候选逐条在放大图、像素与源码里核过："
+              f"村里两个小人站在“农田”“兵营”的名字上、旗杆穿过“粮仓”的名字；征程记录画8条、晚期压在下面三个按钮上；房间码与占位文字贴在输入框左上角（引擎把标签摆在左上角，不设overflow就缩成文字贴在那里）；"
+              f"对局结束后的提示条压在结算卡片下沿上。现在记录只画最近6条，小人挪到名字之间的路上、旗子挪出名字，输入框的两个标签设CLAMP（占位文字居中；输入的房间码只有左右居中、上下还在框的上沿，053修），对局结束后提示条也画在1374；各带一条页面规则（都先问自己一遍）。"
+              f"输入框这一条在真实引擎上读了前后（051导出上偏左上；052导出上标签的框居中，字只修了一半；聚焦时引擎自己画的输入条不在框上——见[读数]({E}ink/ink-readings.txt)）；两次全程战役的{CAMPAIGN_PICTURES}张截图逐字节相同。真机上的样子这里量不了。"
+              f"逐版证据见 [players-eye-052]({E})；052导出比051只有游戏脚本包不同，[读回]({E}wrap-reading-noto.json)比051多晚期征程记录的两行。")
+readme = once(readme, '## 公共战场操作（Online-051）', '## 公共战场操作（Online-052）', 'README 标题')
+readme = once(readme, '\n当前运行051主屏幕图标与网页清单、本地驱动截图前等提示消失。', '\n' + README_NOW + '\n\n上一版051主屏幕图标与网页清单、本地驱动截图前等提示消失。', 'README 当前')
+readme = once(readme, '此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-051`。导出：`D:\\YXBuilds\\shanhe-online-web-051\\build\\web-mobile`。036与034（作废的草稿）、050、049、048、047、046',
+              '此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-052`。导出：`D:\\YXBuilds\\shanhe-online-web-052\\build\\web-mobile`。036与034（作废的草稿）、051、050、049、048、047、046', 'README 副本')
+readme = once(readme, '--project "D:\\YXGames\\Shanhe-Online-051"', '--project "D:\\YXGames\\Shanhe-Online-052"', 'README 构建命令')
+readme = once(readme, '051加入页面钉到字节、网页清单与四张主屏幕图标的文件头（断言加在已有的“网页”一项里），共35项；',
+              '051加入页面钉到字节、网页清单与四张主屏幕图标的文件头（断言加在已有的“网页”一项里），052加入文字不伸进控件、名字之后的形状不压名字、房间码居中、结算提示在卡片下面四项（各带自检），共39项；', 'README 页面测试')
+readme = once(readme, '网页驱动另读网页清单与四张主屏幕图标，共11项）。字体配置',
+              '网页驱动另读网页清单与四张主屏幕图标，共11项；052起联机驱动另读房间码输入框两个标签的位置并问居中，共271项）。字体配置', 'README 驱动')
+assert 'Online-051）' not in readme and '当前运行051' not in readme, 'README still names 051 as current'
+
+# ------------------------------------------------------------------ the workflow document
+workflow_path = game.parents[1] / 'docs/yx/new-game-workflow.zh-CN.md'
+workflow = workflow_path.read_text(encoding='utf-8')
+lines_, at = line_at(workflow, '工具的源码里“留着”不等于“在做”（《山河起业》051）', 'workflow 051')
+assert not any('《山河起业》052' in line for line in lines_), 'the workflow document tells of 052 already'
+lines_[at + 1:at + 1] = ['',
+                         '截图要按玩家的眼光读（《山河起业》052）：驱动、规则、变异都全绿的一版，截图逐张看过还是找出四处一眼可见的缺陷——小人站在建筑的名字上、'
+                         '记录压在按钮上、输入框的字贴在左上角、提示条压在卡片下沿。做法：把上一版的截图交给只看图的审读（给它截图、回执里的文字和裁图工具，'
+                         '不带结论），它交回的每一处候选再由主会话在放大图、像素与源码里各核一遍——审读把小人的红身体看成“红色感叹号标记”，核过才知道是什么。'
+                         '审读可能中途断掉：它的工作笔记要及时从记录里读回，报告落成文件再往下走。改完拿改过的构建截图对照，修掉的和没修的要分清。',
+                         '',
+                         '夹具对引擎的模仿要用真机读数校准（《山河起业》052）：页面测试的夹具是引擎的模型，模型里每个猜出来的数（标签多高、锚点在哪、'
+                         'overflow默认是什么）都要拿真实构建上的读数对一遍——猜标签高40，真机读出来是50.4。读真机的脚本自己也会错（问构建里没有的全局，'
+                         '读数永远不结算）：读数要把异常作为结果带回来，别让一次读取挂死整遍。规则带自检：先问模型自己（把overflow删掉，它应当读出“不居中”），'
+                         '再去问页面。变异里“只少问”的那种在正确页面上看不见，要写成“问错”。',
+                         '',
+                         '读数读的是框还是字（《山河起业》052）：规则、探针与驱动的检查读的都是输入框两个标签的“框”（居中、偏右1个设计单位），全绿；'
+                         '验收通过之后按像素读截图，才看到框里的字还在上沿，聚焦时引擎自己画的HTML输入条根本不在框上——而聚焦的样子此前没有任何驱动截过图。'
+                         '做法：改了看得见的地方，验收通过之后还要按像素读一遍（墨迹在不在它该在的框里），操作进行中的那一刻（聚焦、拖动、动画）也要截一张；'
+                         '读数读的是节点还是画面，写记录时要说清。']
+workflow = '\n'.join(lines_)
+
+# ------------------------------------------------------------------ every link resolves, then the writing
+ORIGINALS = {path: path.read_bytes() for path in (acc_path, readme_path, progress_path, workflow_path)}
+NEW = ((acc_path, acc), (readme_path, readme), (progress_path, progress), (workflow_path, workflow))
+links = 0
+for path, text in NEW:
+    assert not SECRET.search(text), path
+    for target in re.findall(r'\]\(([^)]+)\)', text):
+        if re.match(r'^(https?:|mailto:|#)', target):
+            continue
+        links += 1
+        where = EVdir / target[len(EV):].split('#')[0] if target.startswith(EV) else path.parent / target.split('#')[0]
+        assert where.exists(), (path.name, target)
+print(f'{links} local links resolve')
+if not WRITE:
+    # What would be written is kept under the working folder, to be read before the writing.
+    AFTER.mkdir(exist_ok=True)
+    for path, text in NEW:
+        target = AFTER / path.name
+        assert not target.exists(), f'{target} is there already (move it to superseded/ first)'
+        target.write_text(text, encoding='utf-8')
+    print('read: nothing written in the tree; the four texts as they would be are under', AFTER)
+else:
+    for path, text in NEW:
+        assert path.read_bytes() == ORIGINALS[path], f'{path.name} changed while this ran'
+        path.write_text(text, encoding='utf-8')
+    shutil.copyfile(Path(__file__).resolve(), EVdir / 'docs-052.py.txt')
+    print('052 written into ONLINE-ACCEPTANCE.md, README.md, PROGRESS.md and the workflow document;', links, 'links')

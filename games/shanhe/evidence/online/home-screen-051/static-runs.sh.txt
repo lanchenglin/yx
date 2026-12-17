@@ -1,0 +1,36 @@
+#!/bin/bash
+# 051 — on the two temporary static services, one after another. Local practice only: no identity, no server.
+#  On the 051 export (43150), with the drivers of the staged copy: the four local runs (the shell, 360x640, the default
+#  size, the window driver), then the full campaign twice — a screen is captured at rest from 051, so two runs must give
+#  the same pictures and the same labels —; and the shell driver of 050 (the tree's, not landed yet), which does not look
+#  at what 051 adds and passes with its seven checks.
+#  On the 050 export (43151): the shell driver of 051 must stop on its check of the manifest (the reading before the
+#  fix of the tool); the local driver of 051 at 360x640 and through the whole campaign must pass there as well — the
+#  page is 050's —, with every notice waited out.
+# Usage: static-runs.sh
+set -u
+root=/tmp/shanhe-space-051
+G=$root/stage/game
+T=/home/lan/projects/yx-shanhe-pvp/games/shanhe/test     # the tree: 050's tools until the landing
+export FONTCONFIG_FILE="/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf"
+PY=/home/lan/projects/bhsp/.venv/bin/python
+test -d "$G" && test ! -e "$root/runs/shell-341"
+"$root/src/local.sh" 43150 static 341 "$G" > "$root/logs/local-static.out" 2>&1
+echo "local.sh exit $?" >> "$root/logs/local-static.out"
+"$root/src/campaign.sh" 43150 static 345 "$G" > "$root/logs/campaign-static.out" 2>&1
+echo "campaign.sh exit $?" >> "$root/logs/campaign-static.out"
+"$root/src/campaign.sh" 43150 static-again 346 "$G" > "$root/logs/campaign-static-again.out" 2>&1
+echo "campaign.sh exit $?" >> "$root/logs/campaign-static-again.out"
+one() { # number name driver directory of the driver port arguments of the driver...
+  local number=$1 name=$2 driver=$3 D=$4 port=$5; shift 5
+  test ! -e "$root/runs/$name-$number"
+  $PY -I "$D/$driver" --port "$port" "$@" --out "$root/runs/$name-$number" > "$root/logs/$name-$number.log" 2>&1
+  echo "$name-$number exit $?" >> "$root/logs/static-apart.txt"
+}
+: > "$root/logs/static-apart.txt"
+one 347 shell shell-smoke.py "$G/test" 43151
+one 348 shell-050driver shell-smoke.py "$T" 43150
+one 349 local360 browser-smoke.py "$G/test" 43151 --viewport 360x640
+one 350 campaign browser-smoke.py "$G/test" 43151 --full-campaign --viewport 390x844
+date '+static runs done %H:%M:%S' >> "$root/logs/static-apart.txt"
+cut -c1-200 "$root/logs/local-static.txt" "$root/logs/campaign-static.txt" "$root/logs/campaign-static-again.txt" "$root/logs/static-apart.txt" 2>/dev/null

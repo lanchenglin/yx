@@ -1,0 +1,25 @@
+// 052 — a probe, not a test: on every screen the page tests inspect (and the chronicle record late in a campaign), which text boxes cross the
+// edge of a control (overlap it without lying inside it, and without holding it inside themselves). Read only.
+import { textScreens, campaignPages } from '/game/test/screen-scenarios.mjs';
+import { screen, snapshots, overlaps, inside, overlapSize } from '/game/test/screen-harness.mjs';
+
+const crossing = (text, control) => overlaps(text, control) && !inside(text, control) && !inside(control, text);
+const screens = [...textScreens()];
+for (const [label, state] of [['firstRegion', snapshots.firstRegion], ['beforeFinal', snapshots.beforeFinal], ['won', snapshots.won]])
+  screens.push([`chronicle records late (${label})`, screen(state, { tab: 'chronicle', chroniclePage: 'logs' }), false]);
+let screensWithFaults = 0, faults = 0;
+const kinds = new Map();
+for (const [name, view, dialog] of screens) {
+  const found = [];
+  for (const text of view.texts) for (const [id, control] of view.controls) if (crossing(text, control)) found.push({ text, id, control, shared: overlapSize(text, control) });
+  if (!found.length) continue;
+  screensWithFaults++; faults += found.length;
+  console.log(`\n${name}${dialog ? ' (dialog)' : ''}: ${found.length}`);
+  for (const { text, id, control, shared } of found) {
+    const key = `${id.replace(/[:"].*$/, ':…')} layer ${text.layer}`;
+    kinds.set(key, (kinds.get(key) ?? 0) + 1);
+    console.log(`  “${text.value.replace(/\n/g, '⏎').slice(0, 34)}” [${text.x},${text.y} ${text.w}x${text.h} ${text.layer}] × ${id} [${control.x},${control.y} ${control.w}x${control.h}] shared ${shared.w}x${shared.h}`);
+  }
+}
+console.log(`\nscreens: ${screens.length}; with a text crossing a control: ${screensWithFaults}; crossings: ${faults}`);
+console.log('by kind of control:', Object.fromEntries([...kinds].sort((a, b) => b[1] - a[1])));

@@ -1,0 +1,63 @@
+#!/bin/bash
+# 052 — bring the staged copy into the workspace, and prove it is the one the checks ran on.
+#  1. the staged copy is left where the checks ran on it, and is staged a second time, apart (051's copy and the
+#     two patches): the two must be the same, file for file;
+#  2. the files of the workspace that the staged copy has are 051's checked ones before anything is done to them;
+#  3. patch the workspace (the same two patches) and compare it with the staged copy file for file — the files the
+#     patches add (test/room-input-probe.py) is in both —;
+#  4. run the driver self-check, make-icons.py --check and the whole suite on the workspace.
+set -eu
+root=/tmp/shanhe-space-052
+game=/home/lan/projects/yx-shanhe-pvp/games/shanhe
+image=node:22.19.0-bookworm-slim
+tests='test/rules.test.mjs test/storage.test.mjs test/archives.test.mjs test/archive-storage.test.mjs test/battle.test.mjs test/network-client.test.mjs test/server.test.mjs test/pages.test.mjs'
+fingerprint() { (cd "$1" && find . -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum); }
+run='docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges'
+
+test -d "$root/stage/game"
+fingerprint "$root/stage/game" > "$root/checked-stage.sha256"
+test ! -e "$root/stage-again"
+cp -r /tmp/shanhe-space-051/stage/game "$root/stage-again"
+python3 -I "$root/src/patch.py" "$root/stage-again"
+python3 -I "$root/src/patch-tools.py" "$root/stage-again"
+fingerprint "$root/stage-again" > "$root/restaged.sha256"
+echo "files that differ between the checked and the restaged copy (none is expected):"
+diff "$root/checked-stage.sha256" "$root/restaged.sha256" | awk '$1 ~ /^[<>]$/ {print $3}' | sort -u | tee "$root/restage-difference.txt"
+test ! -s "$root/restage-difference.txt"
+python3 -I "$root/stage/game/test/driver-check.py"
+
+# The workspace before the patch: for every file of the pristine copy, the workspace's is that one.
+test ! -e "$root/workspace-before"
+mkdir "$root/workspace-before"
+fingerprint "$game" > "$root/workspace-before/all.sha256"
+python3 -I - "$root" "$game" <<'PY'
+import sys
+from pathlib import Path
+root, game = Path(sys.argv[1]), Path(sys.argv[2])
+was = dict(line.split('  ', 1)[::-1] for line in (root / 'stage-before-the-patch.sha256').read_text(encoding='utf-8').splitlines())
+now = dict(line.split('  ', 1)[::-1] for line in (root / 'workspace-before/all.sha256').read_text(encoding='utf-8').splitlines())
+other = sorted(name for name, sha in was.items() if now.get(name) != sha)
+(root / 'workspace-before/not-051.txt').write_text(''.join(f'{name}  staged {was[name][:16]}  workspace {str(now.get(name))[:16]}\n' for name in other), encoding='utf-8')
+print(f'the workspace before the patch: {len(was) - len(other)} of {len(was)} files of the pristine copy are 051\'s; others: {other}')
+assert not other, other
+PY
+# A copy of the four folders the patches touch, as they are before the landing: to put back by hand if a patch were to stop halfway (nothing of the tree is committed).
+for folder in assets server test web-template; do cp -r "$game/$folder" "$root/workspace-before/$folder"; done
+echo "the four folders as they are before the landing are copied under workspace-before/ ($(find "$root/workspace-before" -type f ! -path '*/__pycache__/*' | wc -l) files with the two lists)"
+python3 -I "$root/src/patch.py" "$game"
+python3 -I "$root/src/patch-tools.py" "$game"
+echo "workspace against the staged copy (files only the workspace has are not listed; any difference would be a 'differ' line):"
+diff -rq "$root/stage/game" "$game" | grep -v "^Only in $game" > "$root/workspace-against-stage.txt" || true
+cat "$root/workspace-against-stage.txt"
+test ! -s "$root/workspace-against-stage.txt"
+python3 -I "$game/test/driver-check.py" > "$root/workspace-driver-check.txt" 2>&1
+echo "driver-check exit $?" >> "$root/workspace-driver-check.txt"
+/home/lan/projects/bhsp/.venv/bin/python -I "$game/web-template/make-icons.py" --check > "$root/workspace-icons.txt" 2>&1
+echo "icons exit $?" >> "$root/workspace-icons.txt"
+cat "$root/workspace-driver-check.txt" "$root/workspace-icons.txt" | cut -c1-200
+
+$run --mount "type=bind,src=$game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap $tests > "$root/workspace-full.tap" 2>&1
+echo "workspace-full exit $?" >> "$root/workspace-full.tap"
+for file in pages server battle rules network-client; do $run --mount "type=bind,src=$game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap test/$file.test.mjs > "$root/workspace-$file.tap" 2>&1; echo "$file exit $?" >> "$root/workspace-$file.tap"; done
+grep -n '^# tests\|^# pass\|^# fail\|exit' "$root/workspace-full.tap" "$root/workspace-pages.tap" "$root/workspace-server.tap" "$root/workspace-battle.tap" "$root/workspace-rules.tap" "$root/workspace-network-client.tap"
+date '+landed %H:%M:%S'

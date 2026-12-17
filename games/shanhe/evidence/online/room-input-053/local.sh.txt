@@ -1,0 +1,24 @@
+#!/bin/bash
+# 053 — the four local drivers (the web shell, the game at 360x640 and at its default size, and the
+# window driver), one after another, against one origin. Local practice only: no identity, no server.
+# The drivers are taken from the directory given: the staged copy for a probe, the tree once landed.
+# Usage: local.sh <port> <tag> <first run number> <game directory>
+set -u
+port=$1; tag=$2; first=$3; G=$4
+root=/tmp/shanhe-space-053
+T=$G/test
+export FONTCONFIG_FILE="/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf"
+mkdir -p "$root/logs"
+one() { # number name driver arguments...
+  local number=$1 name=$2 driver=$3; shift 3
+  test ! -e "$root/runs/$name-$number"
+  /home/lan/projects/bhsp/.venv/bin/python -I "$T/$driver" --port "$port" "$@" --out "$root/runs/$name-$number" > "$root/logs/$name-$number.log" 2>&1
+  local status=$?
+  echo "$name-$number exit $status $(python3 -I -c "import json,sys;r=json.load(open(sys.argv[1],encoding='utf-8'));print(r['status'],len(r['checks']),'checks')" "$root/runs/$name-$number/receipt.json" 2>&1 | tail -1)" >> "$root/logs/local-$tag.txt"
+}
+one "$first" shell shell-smoke.py
+one "$((first + 1))" local360 browser-smoke.py --viewport 360x640
+one "$((first + 2))" local390 browser-smoke.py
+one "$((first + 3))" window window-smoke.py
+date "+local $tag done %H:%M:%S" >> "$root/logs/local-$tag.txt"
+cat "$root/logs/local-$tag.txt"

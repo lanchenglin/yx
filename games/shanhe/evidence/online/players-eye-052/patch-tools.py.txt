@@ -1,0 +1,172 @@
+"""052 — the patch of the tools of the tests: the online driver reads where the two labels of the room-code input stand in
+its box and asks that those shown are centred in it; a new reading, room-input-probe.py, reads the same on an export with
+one browser and a server of its own (it is written whole, from beside this script); the self-check of the drivers asks the
+rule of both (centred_faults) of the readings it is known by, and of the source of each tool that it keeps what makes the
+reading.
+
+    python3 -I patch-tools.py <game directory>        (the staged copy after patch.py)
+
+Every replacement must find its anchor exactly once; the script stops before writing anything if one does not.
+"""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1])
+online = game / 'test/online-smoke.py'
+check = game / 'test/driver-check.py'
+probe = game / 'test/room-input-probe.py'
+for path in (online, check):
+    assert path.is_file(), path
+assert not probe.exists() and 'centred_faults' not in online.read_text(encoding='utf-8'), 'patched already'
+
+
+def once(text, was, now, where):
+    assert text.count(was) == 1, (where, text.count(was), was[:70])
+    return text.replace(was, now)
+
+
+RULE = '''def centred_faults(labels, scale):
+    """The labels of the room-code input that are shown and do not stand centred in its box: [the label's name, what it
+    shows (its first twelve characters), how far in CSS pixels, x then y]. A label's `off` is the centre of its box from the
+    centre of the input, in design units, as the engine leaves the label; `scale` is a design unit in CSS pixels. From 052:
+    on the builds 012 to 051 the engine set the two labels at the top-left corner of the input, and a label left to the
+    engine's default overflow took the size of its text there; from 052 the labels keep the box of the input and centre their
+    text in it — the box the engine gives them is the input's, 2 narrower on the left and set 2 to the right: one design
+    unit right of the centre. A label that is not shown is not read."""
+    faults = []
+    for label in labels or []:
+        if not label['active']:
+            continue
+        css = [round(side * scale, 2) for side in label['off']]
+        if abs(css[0]) > 1 or abs(css[1]) > 1:
+            faults.append([label['name'], label['text'][:12], *css])
+    return faults
+'''
+
+# The online driver --------------------------------------------------------------------------------------
+driver = online.read_text(encoding='utf-8')
+driver = once(driver, "    return alone, split, marks\n\n\ndef main():\n",
+              "    return alone, split, marks\n\n\n" + RULE + "\n\ndef main():\n", 'online-smoke.py: centred_faults')
+driver = once(driver,
+              "                return node ? node.getComponentsInChildren(cc.Label).map(l=>({\n"
+              "                    name:l.node.name,text:l.string,active:l.node.activeInHierarchy})) : [];\n",
+              "                // From 052: where the label stands — the centre of its box from the centre of the input, in design units (x right, y up).\n"
+              "                return node ? node.getComponentsInChildren(cc.Label).map(l=>{\n"
+              "                    const t=l.node.getComponent('cc.UITransform');\n"
+              "                    return {name:l.node.name,text:l.string,active:l.node.activeInHierarchy,\n"
+              "                        off:[l.node.position.x-t.anchorX*t.width+t.width/2,l.node.position.y-t.anchorY*t.height+t.height/2]};}) : [];\n",
+              'online-smoke.py: where the labels of the input stand')
+driver = once(driver,
+              "        def room_input_state(page):\n",
+              "        def css_scale(page):\n"
+              "            # From 052: a design unit in CSS pixels on this page.\n"
+              "            box=page.locator('#GameCanvas').bounding_box()\n"
+              "            return min(box['width']/780,box['height']/1688)\n"
+              "        def room_input_centred(page,stage):\n"
+              "            # From 052: the two labels of the input are read for where they stand in its box; those shown must stand centred in\n"
+              "            # it, one CSS pixel either way. From 012 to 051 the engine set them at the top-left corner of the input, a label left\n"
+              "            # to its default overflow taking the size of its text there (room-input-probe.py read it on the 051 export: the code\n"
+              "            # 106 pixels to the left of the centre and 13 above it, at 360 wide). The code is not written out: its length is.\n"
+              "            read=room_labels(page)\n"
+              "            faults=centred_faults(read,css_scale(page))\n"
+              "            report.setdefault('roomInput',[]).append({'stage':stage,'faults':faults,'labels':[\n"
+              "                {**l,'text':l['text'] if l['name']=='Placeholder' else str(len(l['text']))+' letters'} for l in read]})\n"
+              "            check('room input labels stand centred in its box ('+stage+')',not faults)\n"
+              "        def room_input_state(page):\n", 'online-smoke.py: the asking of the input')
+driver = once(driver,
+              "                check('empty room input shows one intended placeholder',\n"
+              "                    [l['text'] for l in labels if l['active']]==['点击输入6位房间码'])\n",
+              "                check('empty room input shows one intended placeholder',\n"
+              "                    [l['text'] for l in labels if l['active']]==['点击输入6位房间码'])\n"
+              "                room_input_centred(b,'empty')\n", 'online-smoke.py: asked of the empty input')
+driver = once(driver,
+              "                check('room code survives redraw without ghost labels',len(labels)==2 and [l['text'] for l in labels if l['active']]==[code])\n",
+              "                check('room code survives redraw without ghost labels',len(labels)==2 and [l['text'] for l in labels if l['active']]==[code])\n"
+              "                room_input_centred(b,'typed')\n", 'online-smoke.py: asked of the typed code')
+
+# The self-check -----------------------------------------------------------------------------------------
+self_check = check.read_text(encoding='utf-8')
+self_check = once(self_check, "from its folder beside the template).\n\nUsage: python3 -I games/shanhe/test/driver-check.py [driver ...]",
+                  "from its folder beside the template). From 052 the online driver and the reading of the input (room-input-probe.py, a driver of\n"
+                  "its own) read where the two labels of the room-code input stand in its box and judge them (centred_faults); that rule is run\n"
+                  "here on the readings it is known by.\n\nUsage: python3 -I games/shanhe/test/driver-check.py [driver ...]", 'driver-check.py: what it says of itself')
+self_check = once(self_check,
+                  "DEFAULTS = ('browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'shell-smoke.py', 'wrap-readback.py',\n",
+                  "DEFAULTS = ('browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'room-input-probe.py', 'shell-smoke.py', 'wrap-readback.py',\n",
+                  'driver-check.py: the tools it reads')
+CASES = '''# The rule of the labels of the room-code input (centred_faults of the online driver and of room-input-probe.py) on the
+# readings it is known by: the label's name, what it shows, whether it is shown, and the centre of its box from the centre
+# of the input in design units (x right, y up); the scale is a design unit in CSS pixels at 360 wide, where the 051 export
+# was read by room-input-probe.py on 2026-12-06. Each case is [what it shows, the labels as read, the scale, what is found].
+SCALE = 0.3791
+code = lambda name, text, shown, off: {'name': name, 'text': text, 'active': shown, 'off': off}
+kept = [code('Value', 'UOVCRU', True, [1, 0]), code('Placeholder', '点击输入6位房间码', False, [1, 0])]
+CENTRE_CASES = [
+    ['as the page keeps them from 052: the box of the input, which the engine sets 2 to the right of one 2 narrower', kept, SCALE, []],
+    ['the code as the 051 export left it, read by the probe: the size of its text at the top-left corner of the input',
+     [code('Value', 'UOVCRU', True, [-279.94, 34.8]), kept[1]], SCALE,
+     [['Value', 'UOVCRU', round(-279.94 * SCALE, 2), round(34.8 * SCALE, 2)]]],
+    ['the placeholder as the 051 export left it, read by the probe',
+     [code('Value', '', False, [1, 0]), code('Placeholder', '点击输入6位房间码', True, [-228.51, 34.8])], SCALE,
+     [['Placeholder', '点击输入6位房间码', round(-228.51 * SCALE, 2), round(34.8 * SCALE, 2)]]],
+    ['one design unit and a half off: under one CSS pixel at 360 wide', [code('Value', 'UOVCRU', True, [1.5, 0])], SCALE, []],
+    ['two CSS pixels off is found', [code('Value', 'UOVCRU', True, [5.3, 0])], SCALE, [['Value', 'UOVCRU', round(5.3 * SCALE, 2), 0.0]]],
+    ['off upwards, at 390 wide', [code('Value', 'UOVCRU', True, [0, -12])], 0.5, [['Value', 'UOVCRU', 0.0, -6.0]]],
+    ['a label that is not shown is not read, wherever it stands', [code('Value', 'UOVCRU', False, [-279.94, 34.8])], SCALE, []],
+    ['nothing read', None, SCALE, []],
+]
+
+
+def centre_faults_of(source: str) -> list[str]:
+    """centred_faults of a driver on CENTRE_CASES; nothing where it reads each as written, or keeps no such rule."""
+    tree = ast.parse(source)
+    kept = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'centred_faults']
+    if not kept:
+        return []
+    space = {}
+    exec(compile(ast.Module(body=kept, type_ignores=[]), '<centre>', 'exec'), space)
+    faults = []
+    for what, reading, scale, expected in CENTRE_CASES:
+        read = list(space['centred_faults'](reading, scale))
+        if read != expected:
+            faults.append(f'centred_faults reads "{what}" as {read}, not as {expected}')
+    return faults
+
+
+'''
+self_check = once(self_check, "# From 050, asked of the source of each tool, as no run shorter than a whole one tells:",
+                  CASES + "# From 050, asked of the source of each tool, as no run shorter than a whole one tells:", 'driver-check.py: the cases of the rule')
+OLD_ONLINE = "    'online-smoke.py': [(\"'texts':[[s[0],s[2]] for s in sizes]\", 'the entry of a screen does not keep what each label says and the size it was drawn at')],\n"
+self_check = once(self_check, OLD_ONLINE,
+                  "    # From 052: the labels of the room-code input are read for where they stand, and that is asked of the run; the reading of the\n"
+                  "    # probe is judged by the same rule.\n"
+                  "    'online-smoke.py': [(\"'texts':[[s[0],s[2]] for s in sizes]\", 'the entry of a screen does not keep what each label says and the size it was drawn at'),\n"
+                  "                        (\"off:[l.node.position.x-t.anchorX*t.width+t.width/2,l.node.position.y-t.anchorY*t.height+t.height/2]\",\n"
+                  "                         'the labels of the room-code input are not read for where they stand'),\n"
+                  "                        (\"check('room input labels stand centred in its box ('+stage+')',not faults)\",\n"
+                  "                         'where the labels of the room-code input stand is not asked')],\n"
+                  "    'room-input-probe.py': [(\"faults = centred_faults(reading['labels'], scale)\", 'the reading of the probe is not judged by centred_faults')],\n",
+                  'driver-check.py: what each tool must keep')
+self_check = once(self_check,
+                  "        kept = [said for there, said in KEPT.get(driver.name, []) if there not in driver.read_text(encoding='utf-8')]\n",
+                  "        centres = centre_faults_of(driver.read_text(encoding='utf-8'))\n"
+                  "        for message in centres:\n"
+                  "            print(f'{driver.name}: {message}')\n"
+                  "            failed = True\n"
+                  "        kept = [said for there, said in KEPT.get(driver.name, []) if there not in driver.read_text(encoding='utf-8')]\n",
+                  'driver-check.py: the rule asked')
+self_check = once(self_check,
+                  "        if not missing and not misused and not rule and not marks and not kept:\n",
+                  "        if not missing and not misused and not rule and not marks and not centres and not kept:\n",
+                  'driver-check.py: the verdict')
+self_check = once(self_check,
+                  "                  + (f'; mark_faults reads the {len(MARK_CASES)} lines it is known by as written' if 'mark_faults' in driver.read_text(encoding='utf-8') else '')\n",
+                  "                  + (f'; mark_faults reads the {len(MARK_CASES)} lines it is known by as written' if 'mark_faults' in driver.read_text(encoding='utf-8') else '')\n"
+                  "                  + (f'; centred_faults reads the {len(CENTRE_CASES)} lines it is known by as written' if 'centred_faults' in driver.read_text(encoding='utf-8') else '')\n",
+                  'driver-check.py: what it says of the rule')
+
+for path, text in ((online, driver), (check, self_check)):
+    path.write_text(text, encoding='utf-8')
+probe.write_text(Path(__file__).with_name('room-input-probe.py').read_text(encoding='utf-8'), encoding='utf-8')
+print('052 patched the tools of the tests in', game)
+print('online-smoke.py 5 replacements; driver-check.py 7 replacements; room-input-probe.py written whole')

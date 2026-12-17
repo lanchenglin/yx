@@ -1,0 +1,98 @@
+"""Where the pictures of the runs of 052 differ from those of 051's runs of the same kind: the box of the differing pixels of each picture
+that is not the same bytes (x0, y0, x1, y1 from the top-left; the size of the pictures at the head of each run). Read after the runs;
+nothing of the browsers' private contexts is looked at.
+
+    static   the six runs on the temporary static service of the 052 export, against 051's six on the temporary static service of its export.
+    main     the six runs on the main preview after the switch, against 051's six on the main preview after its switch.
+    online   the two online runs (touch and desktop), against 051's.
+
+The drivers of the shell, of the game and of the window are 051's, hash for hash: in the local runs what differs is what the page draws
+(the villagers and the flag of the village, the six rows of the record) or when the picture was taken. The online driver changed: it reads
+where the two labels of the room-code input stand and asks that those shown are centred; it takes no picture otherwise. What each screen
+was read as is in the receipts.
+
+    <interpreter with Pillow> -I picture-differences.py static|main|online <output file> [<the working folder, for a dry run on a copy of it>]
+"""
+import sys
+from pathlib import Path
+from PIL import Image, ImageChops
+
+root = Path(sys.argv[3]).resolve() if len(sys.argv) == 4 else Path('/tmp/shanhe-space-052')
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+was_051 = game / 'evidence/online/home-screen-051'
+# [run, where it ran, prefix of 051's pictures, how many pictures]
+STATIC = (('shell-377', 'the 052 export on the temporary static service', '341-', 6), ('local360-378', 'the 052 export on the temporary static service', '342-360-', 22),
+          ('local390-379', 'the 052 export on the temporary static service', '343-390-', 22), ('window-380', 'the 052 export on the temporary static service', '344-', 7),
+          ('campaign-381', 'the 052 export on the temporary static service', '345-campaign-', 35), ('campaign-382', 'the 052 export on the temporary static service, once more', '346-campaign-again-', 35))
+MAIN = (('shell-384', 'the main preview after the switch', '358-main-', 6), ('local360-385', 'the main preview after the switch', '359-360-main-', 22),
+        ('local390-386', 'the main preview after the switch', '360-390-main-', 22), ('window-387', 'the main preview after the switch', '361-main-', 7),
+        ('campaign-388', 'the main preview after the switch', '362-campaign-main-', 35), ('campaign-389', 'the main preview after the switch, once more', '362-campaign-main-', 35))
+# [kind, run, prefix of 051's pictures, how many pictures]
+ONLINE = (('touch', 'online-touch-390', 'touch-', 65), ('desktop', 'online-desktop-391', 'desktop-', 65))
+# The three places the page draws otherwise from 052, in design units of the page (x, y from the top-left, w, h): the village — where the pictures of the
+# local runs differ, the villagers and the flag —; the input of the room code; and what lies under the map on the network page, where a finished match paints
+# its card and the notice its band. Read of the pictures of the online runs: a picture whose differing pixels all lie in one of the three is said to differ
+# in that place alone; one whose box goes beyond them differs by more (timing: the clock of the room, the code made anew, the numbers of the battle as it went).
+PLACES = (('village', (202, 578, 526, 292)), ('input', (44, 850, 692, 120)), ('under the map', (24, 1044, 732, 398)))
+
+
+def box(a, b):
+    if a.size != b.size:
+        return 'another size'
+    found = ImageChops.difference(a, b).getbbox()
+    return 'the same bytes' if found is None else str(found)
+
+
+def place_of(found, size):
+    # The one place, if there is one, that holds the whole box of the differing pixels of a picture of the design 780 by 1688 set in the middle of the viewport.
+    width, height = size
+    scale = min(width / 780, height / 1688)
+    left, top = (width - 780 * scale) / 2, (height - 1688 * scale) / 2
+    x0, y0, x1, y1 = found
+    within = [name for name, (x, y, w, h) in PLACES
+              if x0 >= int(left + x * scale) and y0 >= int(top + y * scale) and x1 <= -(-int((left + (x + w) * scale) * 1000) // 1000) and y1 <= -(-int((top + (y + h) * scale) * 1000) // 1000)]
+    assert len(within) <= 1, (found, within)
+    return within[0] if within else 'beyond'
+
+
+def said_sizes(sizes):
+    return ', '.join(f'{width}x{height}' for width, height in sorted(sizes))
+
+
+def opened(folder, name):
+    return Image.open(folder / name).convert('RGB')
+
+
+mode, out = sys.argv[1], sys.argv[2]
+assert mode in ('static', 'main', 'online') and not Path(out).exists() and len(sys.argv) in (3, 4), (mode, out)
+lines = ["# Where the pictures of the runs of 052 differ from those of 051's runs of the same kind: the box of the differing pixels of each picture that",
+         '# is not the same bytes (x0, y0, x1, y1 from the top-left; the size of the pictures at the head of each run).',
+         "# The drivers of the shell, of the game and of the window are 051's, hash for hash; the online driver reads where the two labels of the room-code input",
+         "# stand and asks that those shown are centred, and takes no picture otherwise. Of a picture of an online run, after the box: the one place of 052 that",
+         "# differs in that place alone (village: the villagers and the flag; input: the room-code input; under the map: the result card with the band of the notice);",
+         "# 'beyond': the box goes further (timing: the clock of the room, the code made anew, the numbers of the battle as it went). What each screen was read as is in the",
+         "# receipts. Made with PIL's ImageChops.difference().getbbox() after the runs."]
+if mode == 'online':
+    for kind, run, prefix, many in ONLINE:
+        now = {name: name for name in sorted(p.name for p in (root / 'runs' / run).glob('*.png'))}  # in the run's folder a picture has its screen's name alone
+        before = {name[len(prefix):]: name for name in sorted(p.name for p in was_051.glob(prefix + '*.png'))}
+        assert sorted(now) == sorted(before) and len(now) == many, (run, len(now), len(before), sorted(set(now) ^ set(before)))
+        changed = [screen for screen in sorted(now) if (root / 'runs' / run / now[screen]).read_bytes() != (was_051 / before[screen]).read_bytes()]
+        lines.append(f"{kind} (052's run {run} against 051's pictures of the same names, its runs 363 and 364): {len(now)} pictures ({said_sizes({Image.open(root / 'runs' / run / name).size for name in now.values()})}), "
+                     f'{len(now) - len(changed)} the same bytes, {len(changed)} not')
+        for screen in changed:
+            mine, theirs = opened(root / 'runs' / run, now[screen]), opened(was_051, before[screen])
+            found = ImageChops.difference(mine, theirs).getbbox()
+            lines.append(f'  {screen[:-4]}  052/051 {found}  {place_of(found, mine.size)}')
+else:
+    for run, where, prefix, many in (STATIC if mode == 'static' else MAIN):
+        now = {name: name for name in sorted(p.name for p in (root / 'runs' / run).glob('*.png'))}
+        before = {name[len(prefix):]: name for name in sorted(p.name for p in was_051.glob(prefix + '*.png'))}
+        assert len(now) == many and sorted(now) == sorted(before), (run, len(now), len(before), sorted(set(now) ^ set(before)))
+        changed = [screen for screen in sorted(now) if (root / 'runs' / run / now[screen]).read_bytes() != (was_051 / before[screen]).read_bytes()]
+        lines.append(f'{run} ({where}; against 051\'s pictures {prefix}…): {len(now)} pictures ({said_sizes({Image.open(root / "runs" / run / name).size for name in now.values()})}), '
+                     f'{len(now) - len(changed)} the same bytes, {len(changed)} not')
+        for screen in changed:
+            lines.append(f'  {screen[:-4]}  052/051 {box(opened(root / "runs" / run, now[screen]), opened(was_051, before[screen]))}')
+Path(out).write_text('\n'.join(lines) + '\n', encoding='utf-8')
+print('\n'.join(line for line in lines if not line.startswith('  ')))

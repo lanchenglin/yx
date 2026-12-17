@@ -1,0 +1,13 @@
+"""Diff two pictures. Usage: diff.py <a> <b> [tol]  → bounding box of differing pixels (picture pixels) and count."""
+import sys
+from PIL import Image, ImageChops
+a = Image.open(sys.argv[1]).convert('RGB'); b = Image.open(sys.argv[2]).convert('RGB'); tol = int(sys.argv[3]) if len(sys.argv) > 3 else 0
+if a.size != b.size: print('sizes differ', a.size, b.size); sys.exit()
+d = ImageChops.difference(a, b)
+if tol: d = d.point(lambda v: 255 if v > tol else 0)
+bbox = d.getbbox()
+n = 0
+if bbox:
+    m = d.convert('L').point(lambda v: 255 if v else 0)
+    n = m.histogram()[255]
+print(sys.argv[1].split('/')[-1], 'vs', sys.argv[2].split('/')[-1], 'diff bbox=', bbox, 'pixels=', n)

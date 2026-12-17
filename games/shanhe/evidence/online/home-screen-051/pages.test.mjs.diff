@@ -1,0 +1,51 @@
+--- /tmp/shanhe-space-050/stage/game/test/pages.test.mjs	2026-12-05 18:17:33.176161067 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/pages.test.mjs	2026-12-05 22:15:52.671625620 +0800
+@@ -1184,10 +1184,18 @@
+     '  <meta name="description" content="山河起业：从一座村庄起家，经营四十二城直到统一，再带上统一档案与另一位玩家在公共战场上一决高下。">',
+     '  <meta name="theme-color" content="#333333">', // the background the engine's stylesheet gives the page
+     '  <link rel="icon" type="image/svg+xml" href="favicon.svg"/>',
++    // From 051: the picture a home screen or an application list shows for the page, and the web app manifest (read below).
++    '  <link rel="apple-touch-icon" href="apple-touch-icon.png"/>',
++    '  <link rel="manifest" href="manifest.json"/>',
+   ].join('\n');
++  const unused = '  <!--<link rel="apple-touch-icon" href=".png" />-->\n  <!--<link rel="apple-touch-icon-precomposed" href=".png" />-->\n';
+   assert.deepEqual(engine.match(/<title>.*<\/title>/g), ['<title>Cocos Creator | shanhe</title>'], 'the fixture is the engine page of this project');
+   assert.deepEqual(engine.match(/<script[^>]*src="[^"]*"/g), ['<script src="src/polyfills.bundle.js"', '<script src="src/system.bundle.js"', '<script src="src/import-map.json"'], 'the engine page boots through three files and one inline import');
+-  assert.equal(page, engine.replace('  <title>Cocos Creator | shanhe</title>', head), 'the page is the engine page with its title line replaced');
++  assert.deepEqual(engine.match(/<link rel="apple-touch-icon[^>]*>/g), ['<link rel="apple-touch-icon" href=".png" />', '<link rel="apple-touch-icon-precomposed" href=".png" />'],
++               'the engine page leaves two lines for an icon this project never had, commented out');
++  // The two lines are dropped: an icon the page does not have is not named, not even in a comment.
++  assert.equal(page, engine.replace('  <title>Cocos Creator | shanhe</title>', head).replace(unused, ''),
++               'the page is the engine page with its title line replaced and its two commented icon lines dropped');
+   // The icon is the red seal of the game's header with the strokes of 山: the seal's red, the
+   // paper's white, and four bars — a base and three uprights, the middle one taller.
+   const icon = read('../web-template/web-mobile/favicon.svg');
+@@ -1198,6 +1206,28 @@
+   const bars = [...icon.matchAll(/<rect x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)" rx="1"\/>/g)].map(match => match.slice(1).map(Number));
+   assert.deepEqual(bars, [[14, 44, 36, 6], [16, 26, 6, 24], [29, 14, 6, 36], [42, 26, 6, 24]], 'a base and three uprights, the middle one taller');
+   assert.equal((icon.match(/#[0-9a-f]{6}/gi) || []).length, 2, 'the icon uses those two colours and no other');
++  // From 051: what a home screen is given. The manifest carries the game's name, the page's own description and theme colour,
++  // the colour behind the game, a window of its own (the page already asks iOS for one by a meta tag; Android reads the
++  // manifest) and the pictures. It says neither where to start nor a language: the page it was made from is where it starts
++  // (an icon made from the online entrance opens there), and whether the page states a language is not decided.
++  const manifest = JSON.parse(read('../web-template/web-mobile/manifest.json'));
++  assert.deepEqual(manifest, {
++    name: '山河起业', short_name: '山河起业', description: '山河起业：从一座村庄起家，经营四十二城直到统一，再带上统一档案与另一位玩家在公共战场上一决高下。',
++    display: 'standalone', background_color: '#333333', theme_color: '#333333',
++    icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' }, { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
++            { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }],
++  }, 'the manifest is what the page gives a home screen');
++  assert.equal(manifest.description, page.match(/<meta name="description" content="([^"]*)">/)[1], 'the manifest says of the game what the page says');
++  assert.equal(manifest.theme_color, page.match(/<meta name="theme-color" content="([^"]*)">/)[1], 'one colour for what surrounds the game, said by the page and by the manifest');
++  assert.deepEqual([...page.matchAll(/<link rel="(apple-touch-icon|manifest)" href="([^"]*)"\/>/g)].map(match => [match[1], match[2]]),
++                   [['apple-touch-icon', 'apple-touch-icon.png'], ['manifest', 'manifest.json']], 'the page names its home-screen icon and its manifest');
++  // Each picture is a PNG of the size its link or the manifest says, read from the file's header (the signature, then the
++  // width and the height of the first chunk). That the pictures are what favicon.svg makes is asked of make-icons.py --check,
++  // which needs Pillow; this file runs where there is none.
++  const pngSize = name => { const bytes = readFileSync(new URL(`../web-template/web-mobile/${name}`, import.meta.url)); return [bytes.subarray(1, 4).toString(), bytes.readUInt32BE(16), bytes.readUInt32BE(20)]; };
++  for (const [name, size] of [['apple-touch-icon.png', 180], ...manifest.icons.map(icon => [icon.src, Number(icon.sizes.split('x')[0])])]) {
++    assert.deepEqual(pngSize(name), ['PNG', size, size], `${name} is a PNG of ${size} by ${size}`);
++  }
+ });
+ 
+ test('no module spreads or walks a Set or a Map with for…of', () => {

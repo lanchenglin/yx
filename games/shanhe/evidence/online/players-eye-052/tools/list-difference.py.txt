@@ -1,0 +1,15 @@
+"""052 — which texts of the readback list (boxes.json) of one version are not in another's. Read only.
+Usage: list-difference.py <the earlier list> <the later list>"""
+import json
+import sys
+
+earlier, later = (json.load(open(name, encoding='utf-8')) for name in sys.argv[1:3])
+key = lambda box: json.dumps(box, ensure_ascii=False, sort_keys=True)
+was = {key(box): box for box in earlier['boxes']}; now = {key(box): box for box in later['boxes']}
+print('keys of a box:', sorted(next(iter(now.values()))))
+print('no longer in the list:', len(set(was) - set(now)))
+for k in sorted(set(was) - set(now)):
+    print('  -', {name: str(value)[:74] for name, value in was[k].items() if name in ('value', 'text', 'w', 'h', 'where', 'met', 'marks')})
+print('new in the list:', len(set(now) - set(was)))
+for k in sorted(set(now) - set(was)):
+    print('  +', {name: str(value)[:74] for name, value in now[k].items() if name in ('value', 'text', 'w', 'h', 'where', 'met', 'marks')})

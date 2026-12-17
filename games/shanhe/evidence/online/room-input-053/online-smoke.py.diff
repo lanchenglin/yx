@@ -1,0 +1,181 @@
+--- /tmp/shanhe-space-052/stage/game/test/online-smoke.py	2026-12-06 00:48:38.920348502 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/online-smoke.py	2026-12-06 05:26:28.098019844 +0800
+@@ -1,12 +1,20 @@
+ """Two isolated real browser players. Every progression/combat action uses UI input.
+ Never uploads campaign state, injects resources, or calls game mutation functions.
++
++From 053 the room-code input is read three more ways: what is drawn in it, from a picture of it (ink_of, asked empty,
++while a code is being typed and after); the input the engine itself shows over the canvas while the input has the
++focus, which must lie on the box (html_input_faults); and whether the page says it rights that input (htmlInputRighted
++of the snapshot). Until 052 the code typed stood at the top of the input while the labels were read centred, and the
++engine's input lay off the box. The pictures of the input alone are kept in room-input/ of the run's folder.
+ """
+ import argparse
+ import json
+ import re
+ import time
++from io import BytesIO
+ from pathlib import Path
+ from urllib.parse import urlsplit
++from PIL import Image
+ from playwright.sync_api import sync_playwright
+ 
+ # [text, fontSize, actualFontSize, the lines the engine broke the text into, the width of each line without
+@@ -152,6 +160,93 @@
+     return faults
+ 
+ 
++# From 053: what is drawn in the room-code input is read from a picture of it, for the box of a label says nothing of where its
++# text stands: until 052 the code typed stood at the top of the input while the box of its label, which both drivers read, was
++# the box of the input (read by pixels on the 052 export: 34.8 design units above the middle). The drivers' self-check runs
++# the three rules below on the readings they are known by.
++INK_OFF = 2  # CSS pixels either way that what is drawn in the input may stand from its middle
++
++
++def ink_of(pixels, width, box, ratio, inset=3):
++    """Where what is drawn in the room-code input stands, read from a picture of it: the middle of the smallest box around the
++    pixels darker than the paper of the input, from the middle of the input, in CSS pixels (x to the right, y downwards).
++    `pixels` are the pixels of the picture in a row, each (red, green, blue), and `width` its width in pixels; `box` is the
++    input in the picture, in CSS pixels (x, y, w, h), and `ratio` the pixels of the picture to a CSS pixel; `inset` CSS pixels
++    of the edge of the input are left out, for its border and its rounded corners are not ink. The paper is the colour most
++    of what is left has; a pixel a fifth darker than the paper is ink — the colour of the code and that of the placeholder
++    both are, the shade of the border is not. None when nothing is drawn there."""
++    x, y, w, h = box
++    left, top, right, bottom = (int((side + (inset if at < 2 else -inset)) * ratio)
++                                for at, side in enumerate((x, y, x + w, y + h)))  # the first two edges move in, the last two back
++    tones = {}
++    for row in range(top, bottom):
++        for column in range(left, right):
++            tone = pixels[row * width + column]
++            tones[tone] = tones.get(tone, 0) + 1
++    if not tones:
++        return None
++    paper = sum(max(tones, key=tones.get))
++    dark = [(column, row) for row in range(top, bottom) for column in range(left, right)
++            if sum(pixels[row * width + column]) < paper * 0.8]
++    if not dark:
++        return None
++    xs, ys = [column for column, _ in dark], [row for _, row in dark]
++    return [round((min(xs) + max(xs) + 1) / 2 / ratio - x - w / 2, 2), round((min(ys) + max(ys) + 1) / 2 / ratio - y - h / 2, 2)]
++
++
++def ink_faults(centre, drawn):
++    """What is drawn in the room-code input must stand in the middle of it: `centre` is what ink_of read — x and y from the
++    middle of the input, in CSS pixels — or None when nothing was; `drawn` says whether anything should be (the placeholder
++    when the input is empty, the code after; nothing is shown of the placeholder while a code is typed). Found: nothing where
++    something should be, or more than INK_OFF CSS pixels from the middle, either way — [how far, x then y]."""
++    if centre is None:
++        return [] if not drawn else ['nothing is drawn in the input']
++    if abs(centre[0]) > INK_OFF or abs(centre[1]) > INK_OFF:
++        return [[centre[0], centre[1]]]
++    return []
++
++
++# The input the engine itself shows over the canvas while the room-code input has the focus: the element that has the focus
++# (the engine gives it the class cocosEditBox), its rect on the window in CSS pixels as the browser lays it out, and what the
++# engine wrote on it. From 053.
++HTML_INPUT = r"""() => {
++    const el=document.activeElement, shown=!!el && el.classList.contains('cocosEditBox') && getComputedStyle(el).display!=='none';
++    if(!shown)return {shown:false, focused:['INPUT','TEXTAREA'].includes(el && el.tagName), scroll:[window.scrollX,window.scrollY]};
++    const r=el.getBoundingClientRect(), s=getComputedStyle(el);
++    return {shown:true, focused:true, rect:[r.left,r.top,r.width,r.height], transform:s.transform, left:s.left, fontSize:s.fontSize,
++        fontFamily:s.fontFamily, color:s.color, textAlign:s.textAlign, letters:el.value.length, scroll:[window.scrollX,window.scrollY]};
++}"""
++
++
++def box_on_window(canvas, scale, centre, size):
++    """The box of the room-code input on the window, in CSS pixels: from where the page puts it (the centre of the input in
++    the page's design coordinates, 780 by 1688, and its size there), the bounds of the canvas and a design unit in CSS pixels
++    — the page is drawn SHOW_ALL, centred in the canvas."""
++    return [canvas['x'] + (canvas['width'] - 780 * scale) / 2 + (centre[0] - size[0] / 2) * scale,
++            canvas['y'] + (canvas['height'] - 1688 * scale) / 2 + (centre[1] - size[1] / 2) * scale, size[0] * scale, size[1] * scale]
++
++
++def html_input_faults(element, box):
++    """The input the engine itself shows over the canvas while the room-code input has the focus, against the box of the input
++    on the window, both in CSS pixels (`element` is what HTML_INPUT read; `box` what box_on_window gives). Found: no such
++    element shown while the input has the focus; its left or top edge more than a CSS pixel and a half from the box's (from
++    053 the page sets it one design unit to the right, where the engine's labels have their text: half a CSS pixel at most);
++    its size more than a CSS pixel from the box's; the window scrolled — [how far, x then y]. From 053: the engine places the
++    element by a matrix in which the centre of the view is added unscaled, so it lay 184 and 394 CSS pixels off at 1280x900
++    and outside a 360-wide window, which the browser then scrolled to (read on the 052 export); the page rights the matrix."""
++    if not element or not element.get('shown'):
++        return ['the engine shows no input of its own over the room-code input']
++    found = []
++    (x, y, w, h), (bx, by, bw, bh) = element['rect'], box
++    if abs(x - bx) > 1.5 or abs(y - by) > 1.5:
++        found.append([round(x - bx, 2), round(y - by, 2)])
++    if abs(w - bw) > 1 or abs(h - bh) > 1:
++        found.append([round(w - bw, 2), round(h - bh, 2)])
++    if any(element.get('scroll') or (0, 0)):
++        found.append(['scrolled', list(element['scroll'])])
++    return found
++
++
+ def main():
+     p = argparse.ArgumentParser(description=__doc__)
+     p.add_argument('--port', type=int, default=43146)
+@@ -283,6 +378,35 @@
+             report.setdefault('roomInput',[]).append({'stage':stage,'faults':faults,'labels':[
+                 {**l,'text':l['text'] if l['name']=='Placeholder' else str(len(l['text']))+' letters'} for l in read]})
+             check('room input labels stand centred in its box ('+stage+')',not faults)
++        def input_on_window(page):
++            # From 053: the box of the input on the window, in CSS pixels, as the page is drawn now.
++            bounds=room_input_state(page)['bounds'];assert bounds,'the input is not on the page'
++            canvas=page.locator('#GameCanvas').bounding_box();assert canvas
++            return box_on_window(canvas,css_scale(page),[bounds['x'],bounds['y']],[bounds['w'],bounds['h']])
++        def input_picture(page,stage):
++            # From 053: a picture of the input alone (every pixel of the device), kept in the folder of the run, and where
++            # what is drawn in it stands.
++            box=input_on_window(page)
++            png=page.screenshot(clip={'x':box[0],'y':box[1],'width':box[2],'height':box[3]})
++            (args.out/'room-input').mkdir(exist_ok=True)
++            (args.out/'room-input'/f'{stage}.png').write_bytes(png)
++            image=Image.open(BytesIO(png));image.load()
++            centre=ink_of(list(image.convert('RGB').getdata()),image.width,[0,0,box[2],box[3]],image.width/box[2])
++            return box,centre
++        def room_input_ink(page,stage,drawn=True):
++            # From 053: what is drawn in the input — the placeholder while it is empty, the code after — must stand in its middle.
++            box,centre=input_picture(page,stage)
++            found=ink_faults(centre,drawn)
++            report.setdefault('roomInputInk',[]).append({'stage':stage,'box':[round(side,2) for side in box],'centre':centre,'faults':found})
++            check('what is drawn in the room-code input stands in its middle ('+stage+')',not found)
++        def html_input_on_the_box(page):
++            # From 053: while the input has the focus the engine shows an input of its own over the canvas; it must lie on the box.
++            shown=read_in_two_frames(page,HTML_INPUT)
++            box=input_on_window(page)
++            found=html_input_faults(shown,box)
++            report.setdefault('htmlInput',[]).append({**{key:shown.get(key) for key in ('rect','transform','left','fontSize','fontFamily','color','textAlign','letters','scroll')},
++                'box':[round(side,2) for side in box],'faults':found})
++            check("the engine's own input lies on the room-code input while it has the focus",not found)
+         def room_input_state(page):
+             return page.evaluate("""() => {
+                 """+LIVE_BOX+"""
+@@ -1489,6 +1613,7 @@
+                 check('empty room input shows one intended placeholder',
+                     [l['text'] for l in labels if l['active']]==['点击输入6位房间码'])
+                 room_input_centred(b,'empty')
++                room_input_ink(b,'empty')
+                 disabled(b,'room-join','empty room code')
+                 shot(b,'room-input-empty')
+                 # Native input receives real touchscreen focus + keyboard text.
+@@ -1499,11 +1624,18 @@
+                 b.keyboard.insert_text('12AB!?');end_room_input(b)
+                 disabled(b,'room-join','nonletter room code')
+                 point(b,390,910);focus_input(b);b.keyboard.press('Control+A')
+-                b.keyboard.insert_text(code.lower());end_room_input(b)
++                b.keyboard.insert_text(code.lower())
++                # From 053: read while the input still has the focus — the engine's own input on the box, and the code being typed in the middle —
++                # then after, from the label. The page does not redraw while a code is being typed (editingCode).
++                html_input_on_the_box(b);room_input_ink(b,'typing')
++                # The page says it rights the input the engine shows over the canvas (rightHtmlInputsOfTheEngine, made when it loads).
++                check('the page rights the input the engine shows over the room-code input',snap(b)['htmlInputRighted'] is True)
++                end_room_input(b)
+                 tap(b,'battle-help');tap(b,'close-battle-help')
+                 labels=room_labels(b)
+                 check('room code survives redraw without ghost labels',len(labels)==2 and [l['text'] for l in labels if l['active']]==[code])
+                 room_input_centred(b,'typed')
++                room_input_ink(b,'typed')
+                 shot(b,'room-input-filled')
+                 tap(b,'room-join');wait(b,"s.server.room?.phase==='waiting'")
+                 check('room joins correct code',snap(b)['server']['room']['code']==code)

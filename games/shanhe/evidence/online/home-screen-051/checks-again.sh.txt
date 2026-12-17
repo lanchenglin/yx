@@ -1,0 +1,28 @@
+#!/bin/bash
+# 051 — the checks once more. The outputs of the run kept (its verdict was not 23 of 23: verify-checks.py had two expectations worded
+# otherwise than the tools say) go whole to superseded/checks-run-<kept>/, the staged copy that run patched beside them; the staged copy
+# is 050's checked staged copy again, file for file; then checks.sh runs, its output in logs/checks-run-<run>.out.
+# Usage: checks-again.sh <the run kept> <the run to come>
+set -eu
+root=/tmp/shanhe-space-051
+kept=$1; run=$2
+test ! -e "$root/superseded/checks-run-$kept" && test ! -e "$root/logs/checks-run-$run.out"
+mkdir -p "$root/superseded/checks-run-$kept/logs" "$root/superseded/checks-run-$kept/readback"
+cd "$root"
+for item in before-fix.tap control full-stage.tap mutations mutations.txt readback/boxes-051.json readback/boxes-051.err stage-archive-storage-tests.tap stage-archives-tests.tap stage-pages-tests.tap stage-server-tests.tap stage-before-the-patch.sha256 strict-control strict-control.out strict.out text-fit-report.txt logs/patch.txt logs/driver-check.txt logs/icons.txt logs/checks-run-$kept.out; do
+  test -e "$item" || { echo "not there: $item"; exit 1; }
+  mv "$item" "superseded/checks-run-$kept/$item"
+done
+# The staged copy the run kept patched, beside its outputs; and 050's checked staged copy in its place.
+fp() { (cd "$1" && find . -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum); }
+if find "$root/stage/game" -name __pycache__ | grep -q .; then echo "__pycache__ in the staged copy"; exit 1; fi
+mv "$root/stage/game" "$root/superseded/checks-run-$kept/stage-game"
+cp -r /tmp/shanhe-space-050/stage/game "$root/stage/game"
+fp "$root/stage/game" > "$root/stage-put-back.sha256"
+cmp "$root/stage-put-back.sha256" /tmp/shanhe-space-050/checked-stage.sha256 && cmp "$root/stage-put-back.sha256" "$root/stage-of-050.sha256"
+echo "the outputs of run $kept are in superseded/checks-run-$kept (the staged copy it patched beside them); the staged copy is 050's checked staged copy again, file for file ($(wc -l < "$root/stage-put-back.sha256") files)"
+code=0
+bash "$root/src/checks.sh" > "$root/logs/checks-run-$run.out" 2>&1 || code=$?
+echo "checks.sh exit $code"
+date '+checks finished %H:%M:%S'
+tail -n 30 "$root/logs/checks-run-$run.out" | cut -c1-330

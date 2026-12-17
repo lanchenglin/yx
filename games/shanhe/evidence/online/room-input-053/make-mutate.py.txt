@@ -1,0 +1,182 @@
+"""053 — writes mutate.py from 052's: its list carried over whole (every anchor of it is still found once in the patched
+copy) and the mutations of 053 added: of the page (the label of the code set to the middle again; the righter of the engine's
+HTML input — not made, made again, moving the element the wrong way, half the way, leaving the engine's left, running before
+the engine, not knowing a matrix, the unit and the centre taken wrongly, the snapshot not saying it), of the tests that read
+them (the rule of the input asking the left side alone, asking nothing, its model not asked of a label left at the top; the
+rule of the HTML input asking the left edge for the box's, reading a corner for a middle, with room for 300, a reading
+written wrong, not asking whether the page makes the righter, asking the righted for the engine's own, two windows) and of the
+harness (the model of the engine's EditBox and of its arithmetic, the running of the page's righter, the box on the window,
+the making of the page's two functions); of the tools, asked of the drivers' self-check, in the online driver and in the
+probe alike (the rule of the ink, the reading of the ink, the rule of the engine's input) and what each must keep."""
+import re
+from pathlib import Path
+
+text = Path('/tmp/shanhe-space-052/src/mutate.py').read_text(encoding='utf-8')
+
+
+def swap(old, new):
+    global text
+    assert text.count(old) == 1, (text.count(old), old[:70])
+    text = text.replace(old, new)
+
+
+swap('"""052 — mutations of the page, of the web shell, of the page tests and of the tools of the tests. The list of 051 is\n'
+     'carried over whole. Each is applied alone to a copy of the\n',
+     '"""053 — mutations of the page, of the web shell, of the page tests and of the tools of the tests. The list of 052 is\n'
+     'carried over whole. Each is applied alone to a copy of the\n')
+swap("\nLeft out on purpose of 052, as the checks cannot tell them from the patch:",
+     "Of 053: the page — the label of the code left at the top by the engine; the engine's HTML input not righted; the righter\n"
+     "moving the element the wrong way up, the wrong way right, half the way, leaving the engine's 2 CSS pixels on the left,\n"
+     "running before the engine, never made, made again at every ask, not knowing a matrix, the unit taken without the\n"
+     "engine's device pixel ratio, the centre taken for the whole visible size; the snapshot not saying whether it is made.\n"
+     "The tests — the rule of the input asking the left side alone, asking nothing, its model not asked of a label left at\n"
+     "the top; the rule of the HTML input asking the left edge of the element for the box's, reading the corner of a box for\n"
+     "its middle, with room for 300, a reading of 052 written wrong in it, not asking whether the page makes the righter,\n"
+     "asking the righted element for the engine's own, asking two windows. The harness — the model of the engine not setting\n"
+     "a label to the top, setting every label to the top, reading TOP as the middle, changing the alignment when a mode is\n"
+     "set; its arithmetic placing the element as if the engine placed it right, forgetting the anchor, not dividing by the\n"
+     "device pixel ratio, scaling the translation; the page's righter never run, run where the engine's own is asked, made\n"
+     "with the first window's numbers; the bottom of a box read for its top, the left of the element read without what the\n"
+     "page sets; the page's two functions not made. The tools, asked of the drivers' self-check, in the online driver and in\n"
+     "the probe alike — the rule of the ink with room for 300, asking the left side alone, not minding nothing drawn, minding\n"
+     "it where nothing should be drawn; the ink read to the edge of the input, only when a good deal darker than the paper,\n"
+     "the darkest tone taken for the paper, the middle read from the corner; the rule of the engine's input with room for\n"
+     "300, asking the left side alone, the top side alone, not asking the size, not asking the scroll, not minding that none\n"
+     "is shown; in the online driver what is drawn not read from a picture, not judged, the input of the engine not judged,\n"
+     "where what is drawn stands not asked, the input on the box not asked, the righter not asked of the snapshot; in the\n"
+     "probe what is drawn not read, not judged, the input of the engine not judged, whether the page rights it not kept, the\n"
+     "alignment of the labels not read, the window without its device pixel ratio.\n"
+     "\n"
+     "Left out on purpose of 053, as the checks cannot tell them from the patch: the calibration of the engine's arithmetic\n"
+     "against the readings of 052 taken out of the rule (an assertion taken out fails nothing by itself: it is the arithmetic\n"
+     "of the harness it guards, asked of below); BOTTOM of the model read as the middle (no label of the input is set to it).\n"
+     "\n"
+     "Left out on purpose of 052, as the checks cannot tell them from the patch:")
+
+GAME, TESTS, HARNESS = 'assets/ShanheGame.ts', 'test/pages.test.mjs', 'test/screen-harness.mjs'
+ON_LOAD = ("    this.htmlInputRighted = rightHtmlInputsOfTheEngine(EditBox, () => view.getScaleX() / screen.devicePixelRatio,\n"
+           "      () => ({ x: view.getVisibleSize().width / 2, y: view.getVisibleSize().height / 2 }));\n")
+AFTER = ("      engine.call(this, ...args);\n      const style = this._edTxt?.style;\n      if (!style?.transform) return;\n"
+         "      const righted = rightHtmlInputMatrix(style.transform, centre(), unit());\n      style.transform = righted; style.webkitTransform = righted;\n")
+BOXES = 'const tx = centreX + viewX / dpr + unit * boxX, ty = centreY + viewY / dpr + unit * boxY;'
+RUNS = '(righted ? element._updateMatrix() : engineOwn.call(element));'
+TOP = 'if (this._inputMode === RoomCodeBox.InputMode.ANY) { label.verticalAlign = TextLabel.VerticalAlign.TOP; label.enableWrapText = true; } else label.enableWrapText = false;'
+MODE = 'set inputMode(mode) { if (this._inputMode === mode) return; this._inputMode = mode; this._updateTextLabel(); this._updatePlaceholderLabel(); }'
+VERT = 'static VerticalAlign = { TOP: 0, CENTER: 1, BOTTOM: 2 };'
+OF_053 = [
+    # 053: the page
+    ['the label of the code left at the top by the engine', GAME, '      label.verticalAlign = Label.VerticalAlign.CENTER;\n', '', 'pages'],
+    ["the engine's HTML input not righted", GAME, ON_LOAD, '    this.htmlInputRighted = false;\n', 'pages'],
+    ['the righter moving the element the wrong way up', GAME, 'Number(m[5]) - centre.y * (unit - 1)', 'Number(m[5]) + centre.y * (unit - 1)', 'pages'],
+    ['the righter moving the element the wrong way right', GAME, 'Number(m[4]) + centre.x * (unit - 1)', 'Number(m[4]) - centre.x * (unit - 1)', 'pages'],
+    ['the righter moving the element half the way', GAME, 'Number(m[4]) + centre.x * (unit - 1), Number(m[5]) - centre.y * (unit - 1)',
+     'Number(m[4]) + centre.x * (unit - 1) / 2, Number(m[5]) - centre.y * (unit - 1) / 2', 'pages'],
+    ["the righter leaving the engine's 2 CSS pixels on the left", GAME, '      style.left = `${unit()}px`;\n', '', 'pages'],
+    ['the righter running before the engine', GAME, AFTER, AFTER.replace('      engine.call(this, ...args);\n', '') + '      engine.call(this, ...args);\n', 'pages'],
+    ['the righter never made', GAME, '  if (!proto.righted) {', '  if (false) {', 'pages'],
+    ['the righter made again at every ask', GAME, '    proto.righted = true;\n', '', 'pages'],
+    ['the righter not knowing a matrix', GAME, '/^matrix\\(([^)]*)\\)$/.exec(transform)', '/^matrix5\\(([^)]*)\\)$/.exec(transform)', 'pages'],
+    ["the unit taken without the engine's device pixel ratio", GAME, '() => view.getScaleX() / screen.devicePixelRatio,', '() => view.getScaleX(),', 'pages'],
+    ['the centre taken for the whole visible size', GAME, '() => ({ x: view.getVisibleSize().width / 2, y: view.getVisibleSize().height / 2 })',
+     '() => ({ x: view.getVisibleSize().width, y: view.getVisibleSize().height })', 'pages'],
+    ['the snapshot not saying whether the righter is made', GAME, '      htmlInputRighted: this.htmlInputRighted,\n', '', 'pages'],
+    # 053: the tests — the rule of the input
+    ['the rule of the input asking the left side alone', TESTS, 'const centred = label => off(label).every(side => Math.abs(side) <= 2);', 'const centred = label => Math.abs(off(label)[0]) <= 2;', 'pages'],
+    ['the rule of the input asking nothing', TESTS, 'const judged = (name, label) => assert.ok(centred(label),', 'const judged = (name, label) => assert.ok(true,', 'pages'],
+    ['the model of the input not asked of a label left at the top', TESTS, ".parts.find(part => 'textLabel' in part).textLabel.verticalAlign = 0;",
+     ".parts.find(part => 'textLabel' in part).textLabel.verticalAlign = 1;", 'pages'],
+    # 053: the tests — the rule of the engine's input
+    ["the rule of the HTML input asking the left edge of the element for the box's", TESTS, 'near(side, at === 0 ? unit : 0, `${name}: the element on the box, side ${at}`)',
+     'near(side, 0, `${name}: the element on the box, side ${at}`)', 'pages'],
+    ['the rule of the HTML input reading the corner of a box for its middle', TESTS, 'const middle = box => [box.x + box.w / 2, box.y + box.h / 2];',
+     'const middle = box => [box.x, box.y];', 'pages'],
+    ['the rule of the HTML input with room for 300', TESTS, 'const near = (a, b, what, within = 0.01) =>', 'const near = (a, b, what, within = 300) =>', 'pages'],
+    ['a reading of 052 written wrong in the rule', TESTS, "'matrix(0.533175, 0, 0, 0.533175, 637.521, -776.82)'", "'matrix(0.533175, 0, 0, 0.533175, 637.021, -776.82)'", 'pages'],
+    ['the rule of the HTML input not asking whether the page makes the righter', TESTS, '  assert.match(script, /this\\.htmlInputRighted = rightHtmlInputsOfTheEngine',
+     '  assert.doesNotMatch(script, /this\\.htmlInputRighted = rightHtmlInputsOfTheEngine', 'pages'],
+    ["the rule of the HTML input asking the righted element for the engine's own", TESTS, 'const asTheEngineLeftIt = htmlInputOf(view, terms, { righted: false });',
+     'const asTheEngineLeftIt = htmlInputOf(view, terms);', 'pages'],
+    ['the rule of the HTML input asking two windows', TESTS, '    read++;\n    const unit = terms.scale / terms.dpr;\n', "    if (name === '360x800 at 3') continue;\n    read++;\n    const unit = terms.scale / terms.dpr;\n", 'pages'],
+    # 053: the harness — the model of the engine's EditBox
+    ['the model of the engine not setting a label to the top', HARNESS, TOP, 'label.enableWrapText = this._inputMode === RoomCodeBox.InputMode.ANY;', 'pages'],
+    ['the model of the engine setting every label to the top', HARNESS, TOP, 'label.verticalAlign = TextLabel.VerticalAlign.TOP; label.enableWrapText = this._inputMode === RoomCodeBox.InputMode.ANY;', 'pages'],
+    ['the model of the engine reading TOP as the middle', HARNESS, VERT, 'static VerticalAlign = { TOP: 1, CENTER: 1, BOTTOM: 2 };', 'pages'],
+    ['the model of the engine changing the alignment when a mode is set', HARNESS, MODE,
+     MODE[:-2] + "; if (this._textLabel) this._textLabel.verticalAlign = 1; }", 'pages'],
+    # 053: the harness — the model of the engine's arithmetic and the page's righter
+    ["the model of the engine's arithmetic placing the element as if the engine placed it right", HARNESS, BOXES, 'const tx = viewX / dpr + unit * boxX, ty = viewY / dpr + unit * boxY;', 'pages'],
+    ["the model of the engine's arithmetic forgetting the anchor", HARNESS, 'const [boxX, boxY] = [wx - anchorX * w, wy - anchorY * h];', 'const [boxX, boxY] = [wx, wy];', 'pages'],
+    ["the model of the engine's arithmetic not dividing by the device pixel ratio", HARNESS,
+     '    const unit = scale / dpr; // the scale of the view, divided by the device pixel ratio the engine keeps to\n', '    const unit = scale; // the scale of the view\n', 'pages'],
+    ["the model of the engine's arithmetic scaling the translation", HARNESS, BOXES, 'const tx = (centreX + viewX / dpr) * unit + unit * boxX, ty = (centreY + viewY / dpr) * unit + unit * boxY;', 'pages'],
+    ["the page's righter never run by the model", HARNESS, RUNS, 'engineOwn.call(element);', 'pages'],
+    ["the page's righter run where the engine's own is asked", HARNESS, RUNS, 'element._updateMatrix();', 'pages'],
+    ['the model making the righter with the first window\'s numbers', HARNESS, '() => askedOf.scale / askedOf.dpr, () => ({ x: askedOf.centre[0], y: askedOf.centre[1] })',
+     '() => ENGINE_TERMS.desktop.scale / ENGINE_TERMS.desktop.dpr, () => ({ x: 390, y: 844 })', 'pages'],
+    ['the model reading the bottom of a box on the window for its top', HARNESS, 'y: height - viewY / dpr - viewH / dpr / 2 - unit * (centreY - box.y),',
+     'y: height - viewY / dpr - viewH / dpr / 2 - unit * (centreY - box.y - box.h),', 'pages'],
+    ["the model reading the element's left without what the page sets", HARNESS, 'const [left, bottom] = [Number(style.left.slice(0, -2)) + m[4], window[1] + m[5]];',
+     'const [left, bottom] = [m[4], window[1] + m[5]];', 'pages'],
+    ["the page's two functions not made by the harness", HARNESS, 'righters.every(Boolean)', 'false', 'pages'],
+]
+groups = [('    # 053: the page\n', 'the page'), ('    # 053: the tests\n', 'the tests'), ('    # 053: the harness\n', 'the tools')]
+assert len({entry[0] for entry in OF_053}) == len(OF_053), 'a name twice'
+assert all(len(entry) == 5 and entry[4] == 'pages' and entry[2] != entry[3] for entry in OF_053)
+lines = []
+current = None
+for entry in OF_053:
+    kind = 'the page' if entry[1] == GAME else 'the tools' if entry[1] == HARNESS else 'the tests'
+    if kind != current:
+        lines.append([head for head, name in groups if name == kind][0])
+        current = kind
+    lines.append('    [' + ', '.join(repr(part) for part in entry) + '],\n')
+swap("]\nDRIVERS = ['test/browser-smoke.py', 'test/online-smoke.py', 'test/window-smoke.py']\n", ''.join(lines) + "]\nDRIVERS = ['test/browser-smoke.py', 'test/online-smoke.py', 'test/window-smoke.py']\n")
+# 053: the tools, asked of the drivers' self-check — the rule of what is drawn and its reading, the rule of the engine's input, in
+# the online driver and in the probe alike; then what each must keep.
+INK_DRIVERS = ['test/online-smoke.py', 'test/room-input-probe.py']
+INK_MUTATIONS = [
+    ['the rule of the ink with room for 300', 'if abs(centre[0]) > INK_OFF or abs(centre[1]) > INK_OFF:', 'if abs(centre[0]) > 300 or abs(centre[1]) > 300:'],
+    ['the rule of the ink asking the left side alone', 'if abs(centre[0]) > INK_OFF or abs(centre[1]) > INK_OFF:', 'if abs(centre[0]) > INK_OFF:'],
+    ['the rule of the ink not minding nothing drawn', "return [] if not drawn else ['nothing is drawn in the input']", 'return []'],
+    ['the rule of the ink minding nothing drawn where nothing should be', "return [] if not drawn else ['nothing is drawn in the input']", "return ['nothing is drawn in the input']"],
+    ['the ink of the input read to its edge', 'int((side + (inset if at < 2 else -inset)) * ratio)', 'int(side * ratio)'],
+    ['the ink read only when a good deal darker than the paper', 'if sum(pixels[row * width + column]) < paper * 0.8]', 'if sum(pixels[row * width + column]) < paper * 0.4]'],
+    ['the darkest tone of the input taken for its paper', 'paper = sum(max(tones, key=tones.get))', 'paper = sum(min(tones, key=tones.get))'],
+    ['the middle of the ink read from its corner',
+     'return [round((min(xs) + max(xs) + 1) / 2 / ratio - x - w / 2, 2), round((min(ys) + max(ys) + 1) / 2 / ratio - y - h / 2, 2)]',
+     'return [round(min(xs) / ratio - x - w / 2, 2), round(min(ys) / ratio - y - h / 2, 2)]'],
+    ["the rule of the engine's input with room for 300", 'if abs(x - bx) > 1.5 or abs(y - by) > 1.5:', 'if abs(x - bx) > 300 or abs(y - by) > 300:'],
+    ["the rule of the engine's input asking the left side alone", 'if abs(x - bx) > 1.5 or abs(y - by) > 1.5:', 'if abs(x - bx) > 1.5:'],
+    ["the rule of the engine's input asking the top side alone", 'if abs(x - bx) > 1.5 or abs(y - by) > 1.5:', 'if abs(y - by) > 1.5:'],
+    ["the rule of the engine's input not asking the size of the element", 'if abs(w - bw) > 1 or abs(h - bh) > 1:', 'if False:'],
+    ["the rule of the engine's input not asking the scroll", "if any(element.get('scroll') or (0, 0)):", 'if False:'],
+    ["the rule of the engine's input not minding that none is shown", "return ['the engine shows no input of its own over the room-code input']", 'return []'],
+]
+KEPT_OF_053 = [
+    ['what is drawn not read from a picture', 'test/online-smoke.py', "centre=ink_of(list(image.convert('RGB').getdata()),image.width,[0,0,box[2],box[3]],image.width/box[2])", 'centre=None', 'driver'],
+    ['what is drawn in the input judged by nothing', 'test/online-smoke.py', 'found=ink_faults(centre,drawn)', 'found=[]', 'driver'],
+    ["the input of the engine not judged against the box", 'test/online-smoke.py', 'found=html_input_faults(shown,box)', 'found=[]', 'driver'],
+    ['where what is drawn stands not asked', 'test/online-smoke.py', "check('what is drawn in the room-code input stands in its middle ('+stage+')',not found)",
+     "check('what is drawn in the room-code input stands in its middle ('+stage+')',True)", 'driver'],
+    ["the engine's input on the box not asked", 'test/online-smoke.py', "check(\"the engine's own input lies on the room-code input while it has the focus\",not found)",
+     "check(\"the engine's own input lies on the room-code input while it has the focus\",True)", 'driver'],
+    ['the righter not asked of the snapshot', 'test/online-smoke.py', "check('the page rights the input the engine shows over the room-code input',snap(b)['htmlInputRighted'] is True)",
+     "check('the page rights the input the engine shows over the room-code input',snap(b)['htmlInputRighted'] is not False)", 'driver'],
+    ['the probe not reading what is drawn from a picture', 'test/room-input-probe.py',
+     "centre = ink_of(list(image.convert('RGB').getdata()), image.width, [0, 0, box[2], box[3]], image.width / box[2])", 'centre = None', 'driver'],
+    ['the probe not judging what is drawn', 'test/room-input-probe.py', 'found = ink_faults(centre, drawn)', 'found = []', 'driver'],
+    ["the probe not judging the input of the engine", 'test/room-input-probe.py', 'found = html_input_faults(shown, box)', 'found = []', 'driver'],
+    ['the probe not keeping whether the page rights the input', 'test/room-input-probe.py', "report['htmlInputRighted'] = page.evaluate(PROBE).get('htmlInputRighted')", "report['htmlInputRighted'] = None", 'driver'],
+    ['the probe not reading the alignment of the labels', 'test/room-input-probe.py', 'verticalAlign:l.verticalAlign,horizontalAlign:l.horizontalAlign,lineHeight:l.lineHeight,', '', 'driver'],
+    ["the probe's window without its device pixel ratio", 'test/room-input-probe.py', 'device_scale_factor=args.dpr', 'device_scale_factor=1', 'driver'],
+]
+assert len({entry[0] for entry in INK_MUTATIONS}) == len(INK_MUTATIONS) and len({entry[0] for entry in KEPT_OF_053}) == len(KEPT_OF_053), 'a name twice'
+assert all(old != new for _, old, new in INK_MUTATIONS) and all(len(entry) == 5 and entry[4] == 'driver' and entry[2] != entry[3] for entry in KEPT_OF_053)
+emitted = ('INK_DRIVERS = ' + repr(INK_DRIVERS) + '\nINK_MUTATIONS = [\n' + ''.join('    ' + repr([n, o, w]) + ',\n' for n, o, w in INK_MUTATIONS) + ']\n'
+           + "for driver in INK_DRIVERS:\n    for [name, old, new] in INK_MUTATIONS:\n        MUTATIONS.append([f'{Path(driver).name}: {name}', driver, old, new, 'driver'])\n"
+           + 'KEPT_OF_053 = [\n' + ''.join('    ' + repr(entry) + ',\n' for entry in KEPT_OF_053) + ']\n'
+           + 'for entry in KEPT_OF_053:\n    MUTATIONS.append(entry)\n')  # lists of their own, by name: verify-checks.py counts what ran from the lists it can read
+swap("for entry in KEPT_OF_052:\n    MUTATIONS.append(entry)\n", "for entry in KEPT_OF_052:\n    MUTATIONS.append(entry)\n" + emitted)
+
+Path('/tmp/shanhe-space-053/src/mutate.py').write_text(text, encoding='utf-8')
+print('mutate.py written:', len(re.findall(r"^    \['", text, re.M)), 'entries by anchor;', len(OF_053), 'of 053;', len(INK_MUTATIONS) * len(INK_DRIVERS), 'of the tools in both drivers;', len(KEPT_OF_053), 'to keep;', 6, 'files changed whole')

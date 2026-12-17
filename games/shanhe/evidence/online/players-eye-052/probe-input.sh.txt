@@ -1,0 +1,34 @@
+#!/bin/bash
+# 052 — the reading of the room-code input on an export: a container of its own on 43154 (the export given, a new data
+# directory), the probe with one browser against it, then the container is stopped and its data directory kept. The server
+# is the tree's. The reading is taken before the landing, on the export as it was before the fix and on the one of 052.
+# Usage: probe-input.sh <build the container serves> <tag of this reading> <WIDTHxHEIGHT> [mouse]
+set -u
+build=$1; tag=$2; size=$3; mode=${4:-touch}
+root=/tmp/shanhe-space-052
+G=/home/lan/projects/yx-shanhe-pvp/games/shanhe
+DEVICE=/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf
+PY=/home/lan/projects/bhsp/.venv/bin/python
+data=/tmp/shanhe-probe-data-$tag
+name=shanhe-probe-$tag
+out=$root/runs/input-probe-$tag
+test ! -e "$data" && test ! -e "$out"
+! docker container inspect "$name" >/dev/null 2>&1
+case $mode in
+  touch) input=() ;;
+  mouse) input=(--mouse) ;;
+  *) exit 'touch or mouse' ;;
+esac
+mkdir -m 700 "$data"
+docker run -d --rm --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+  --mount "type=bind,src=$G,dst=/game,readonly" --mount "type=bind,src=/mnt/d/YXBuilds/shanhe-online-web-$build/build/web-mobile,dst=/web,readonly" \
+  --mount "type=bind,src=$data,dst=/data" -p 127.0.0.1:43154:43154 -w /game node:22.19.0-bookworm-slim node server/main.mjs --host 0.0.0.0 --port 43154 --data /data/state.json --web-root /web > /dev/null
+for _ in $(seq 40); do curl -s -o /dev/null --max-time 2 http://127.0.0.1:43154/ && break; sleep 0.5; done
+echo "probe container $name up (HTTP $(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:43154/)), serving the $build export, data $data" >> "$root/logs/input-probe.txt"
+FONTCONFIG_FILE="$DEVICE" "$PY" -I "$root/stage/game/test/room-input-probe.py" --port 43154 --viewport "$size" "${input[@]}" --out "$out" > "$root/logs/input-probe-$tag.log" 2>&1
+status=$?
+echo "$tag exit $status $(tail -n 1 "$root/logs/input-probe-$tag.log" | cut -c1-300)" >> "$root/logs/input-probe.txt"
+docker stop "$name" > /dev/null 2>&1
+echo "$name stopped" >> "$root/logs/input-probe.txt"
+tail -n 3 "$root/logs/input-probe.txt" | cut -c1-400
+exit $status

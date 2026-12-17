@@ -1,0 +1,72 @@
+"""A stand-in root for a dry run of archive.py (local mode) before the landing: what exists is copied; what the landing, the switch and the
+runs on the main preview will write is stood in for (the files of the landing by empty ones or by copies of the staged checks; the runs on
+the main preview by copies of the runs on the temporary static service). A dry run with these stand-ins tells whether the script reads the
+files that exist under the names it uses and whether its logic runs to the end; it says nothing of the files stood in for.
+
+    python3 -I archive-dry.py <number of the dry run>
+Then: python3 -I <root>/src/archive.py local <root> <evidence directory> <the staged copy>
+"""
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+S = Path('/tmp/shanhe-space-052')
+here = S / 'scratch' / f'archive-dry-{sys.argv[1]}'
+root, EV = here / 'root', here / 'evidence'
+assert not here.exists()
+root.mkdir(parents=True)
+copied = 0
+# Nothing private is copied: the browsers' contexts of a run (private-contexts) and the logs of the online driver are left where they are.
+NOT_PRIVATE = shutil.ignore_patterns('__pycache__', 'private-contexts', 'online-*')
+for folder in ('src', 'logs', 'build', 'readback', 'superseded', 'runs', 'control'):
+    if (S / folder).exists():
+        shutil.copytree(S / folder, root / folder, ignore=NOT_PRIVATE if folder in ('logs', 'runs') else shutil.ignore_patterns('__pycache__'))
+for name in ('scratch/look',):
+    shutil.copytree(S / name, root / name, ignore=shutil.ignore_patterns('__pycache__', 'review'))
+for path in (S / 'scratch').iterdir():
+    if path.is_file() and path.suffix in ('.out', '.txt'):
+        (root / 'scratch').mkdir(exist_ok=True)
+        shutil.copyfile(path, root / 'scratch' / path.name)
+for path in S.iterdir():
+    if path.is_file() and (path.suffix in ('.tap', '.sha256', '.out') or path.name in ('checks.log', 'mutations.txt', 'text-fit-report.txt', 'build-052.log', 'build-against-051.txt')):
+        shutil.copyfile(path, root / path.name)
+(root / 'scratch/look/review/agent-touch').mkdir(parents=True)
+shutil.copyfile(S / 'scratch/look/review/agent-touch/REPORT.md', root / 'scratch/look/review/agent-touch/REPORT.md')
+# The stand-ins.
+static = {run: [p.name for p in (S / 'runs' / run).glob('*.png')] for run in ('shell-377', 'local360-378', 'local390-379', 'window-380')}
+assert all(static.values()), static
+pairs = (('campaign-381', 'local390-379'), ('campaign-382', 'local360-378'), ('shell-384', 'shell-377'), ('local360-385', 'local360-378'), ('local390-386', 'local390-379'), ('window-387', 'window-380'),
+         ('campaign-388', 'local390-379'), ('campaign-389', 'local360-378'))
+for name, stand_in in pairs:
+    if (S / 'runs' / name).exists():
+        continue
+    shutil.copytree(S / 'runs' / stand_in, root / 'runs' / name)
+# What the archive reads from the root beside the folders copied above: copied when the real one is there, stood in for otherwise.
+OF_THE_LANDING = ('restage-difference.txt', 'workspace-against-stage.txt', 'logs/land.txt', 'checked-stage.sha256', 'restaged.sha256', 'switch-readback.txt', 'workspace-driver-check.txt',
+                  'workspace-icons.txt', 'workspace-full.tap', 'workspace-pages.tap', 'workspace-server.tap', 'workspace-battle.tap', 'workspace-rules.tap', 'workspace-network-client.tap')
+OF_THE_RUNS = ('logs/campaign-static.txt', 'logs/campaign-static-again.txt', 'logs/local-main.txt', 'logs/campaign-main.txt', 'logs/campaign-main-again.txt', 'logs/campaign-repeat-static.txt', 'logs/campaign-repeat-main.txt',
+               'logs/main-runs.out', 'main-picture-differences.txt', 'static-picture-differences.txt', 'logs/campaign-388.log', 'logs/campaign-389.log')
+for name in OF_THE_LANDING + OF_THE_RUNS:
+    (root / name).parent.mkdir(parents=True, exist_ok=True)
+    if (S / name).exists():
+        shutil.copyfile(S / name, root / name)
+    else:
+        (root / name).write_text(f'(a stand-in: {name} is written by the landing or by the runs on the main preview)\n', encoding='utf-8')
+(root / 'workspace-before').mkdir()
+(root / 'workspace-before/not-051.txt').write_text('', encoding='utf-8')
+for name in ('full-stage.tap', 'pages', 'server', 'battle', 'rules', 'network-client'):
+    # the whole suite stands in for a file that was not run apart on the staged copy (battle, rules, network-client)
+    source = S / f'stage-{name}-tests.tap' if (S / f'stage-{name}-tests.tap').exists() else S / 'full-stage.tap'
+    target = root / ('workspace-full.tap' if name == 'full-stage.tap' else f'workspace-{name}.tap')
+    if not (S / target.name).exists():
+        shutil.copyfile(source, target)
+if not (S / 'workspace-driver-check.txt').exists():
+    check = subprocess.run([sys.executable, '-I', str(S / 'stage/game/test/driver-check.py')], capture_output=True, text=True)
+    assert check.returncode == 0, check.stdout + check.stderr
+    (root / 'workspace-driver-check.txt').write_text(check.stdout + 'driver-check exit 0\n', encoding='utf-8')
+for name in ('checked-stage.sha256', 'restaged.sha256', 'workspace-icons.txt', 'switch-readback.txt'):
+    if not (S / name).exists():
+        shutil.copyfile(S / 'stage-before-the-patch.sha256' if name.endswith('.sha256') else S / 'logs/icons.txt' if name == 'workspace-icons.txt' else Path('/tmp/shanhe-space-051/switch-readback.txt'), root / name)
+print('stand-in root:', root, '| files:', sum(1 for p in root.rglob('*') if p.is_file()))
+print('then: python3 -I', root / 'src/archive.py', 'local', root, EV, S / 'stage/game')

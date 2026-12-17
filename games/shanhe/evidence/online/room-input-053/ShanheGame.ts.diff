@@ -1,0 +1,82 @@
+--- /tmp/shanhe-space-052/stage/game/assets/ShanheGame.ts	2026-12-06 00:48:38.880021614 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/assets/ShanheGame.ts	2026-12-06 05:26:28.054158811 +0800
+@@ -48,6 +48,44 @@
+   return context.measureText(text).width;
+ }
+ 
++// From 053: while an edit box has the focus the engine hides its labels and draws an HTML input of its own over the canvas, placed by
++// a matrix in which the centre of the view is added unscaled (edit-box-impl.ts of Creator 3.8.8, _updateMatrix). On a page drawn
++// smaller than its design the input lies off its box by centre * (1 - unit), unit being one design unit in CSS pixels: read on the
++// 052 export, 184 and 394 CSS pixels at 1280x900, and above the top edge of a 360-wide window, which the browser then scrolled
++// to it. Once the engine has set the matrix, the centre is added again — scaled — and taken away as it came. A string that is
++// not a matrix of six numbers is given back as it came.
++export function rightHtmlInputMatrix(transform: string, centre: { x: number; y: number }, unit: number): string {
++  const found = /^matrix\(([^)]*)\)$/.exec(transform);
++  if (!found) return transform;
++  const m = found[1].split(',');
++  if (m.length !== 6 || m.some(n => !Number.isFinite(Number(n)))) return transform;
++  const [x, y] = [Number(m[4]) + centre.x * (unit - 1), Number(m[5]) - centre.y * (unit - 1)];
++  return `matrix(${m[0]},${m[1]},${m[2]},${m[3]},${x},${y})`;
++}
++// Made once on the prototype every HTML input of the engine is made from — the page builds the input for the room code anew at
++// every render — with the engine's own method kept and run first. Its 2 CSS pixels on the left, which do not shrink with the page,
++// become 1 design unit: the distance the engine sets the text of a label right of the box of the input, so the code stays where
++// it is when the focus comes and goes. The unit and the centre are asked for each time, for the window may have changed. Says
++// whether there was anything to right; on a platform without the HTML input there is not.
++export function rightHtmlInputsOfTheEngine(box: typeof EditBox, unit: () => number, centre: () => { x: number; y: number }): boolean {
++  const proto = (box as unknown as { _EditBoxImpl?: { prototype: object } })._EditBoxImpl?.prototype as
++    { _updateMatrix?: (this: { _edTxt?: { style: CSSStyleDeclaration } | null }, ...args: unknown[]) => void; righted?: boolean } | undefined;
++  if (!proto || typeof proto._updateMatrix !== 'function') return false;
++  if (!proto.righted) {
++    const engine = proto._updateMatrix;
++    proto._updateMatrix = function (this: { _edTxt?: { style: CSSStyleDeclaration } | null }, ...args: unknown[]) {
++      engine.call(this, ...args);
++      const style = this._edTxt?.style;
++      if (!style?.transform) return;
++      const righted = rightHtmlInputMatrix(style.transform, centre(), unit());
++      style.transform = righted; style.webkitTransform = righted;
++      style.left = `${unit()}px`;
++    };
++    proto.righted = true;
++  }
++  return true;
++}
++
+ @ccclass('ShanheGame')
+ export class ShanheGame extends Component {
+   private state: State = newGame();
+@@ -101,11 +139,15 @@
+   private battleHelpPage = 0;
+   private browserSuspend = () => this.hide();
+   private browserVisibility = () => { if (document.hidden) this.hide(); };
++  private htmlInputRighted = false;
+   private windowSmall = false;
+   private windowDismissed = false;
+ 
+   onLoad() {
+     view.setDesignResolutionSize(W, H, ResolutionPolicy.SHOW_ALL);
++    // From 053: the HTML input the engine shows over the input for the room code while it has the focus is placed on the box.
++    this.htmlInputRighted = rightHtmlInputsOfTheEngine(EditBox, () => view.getScaleX() / screen.devicePixelRatio,
++      () => ({ x: view.getVisibleSize().width / 2, y: view.getVisibleSize().height / 2 }));
+     this.storage = new ArchiveStorage({
+       getItem: key => sys.localStorage.getItem(key),
+       setItem: (key, value) => sys.localStorage.setItem(key, value),
+@@ -1058,6 +1100,10 @@
+     const placeholderTransform = placeholderNode.addComponent(UITransform); placeholderTransform.setContentSize(w - 20, h); placeholderTransform.setAnchorPoint(0, 1);
+     const placeholder = placeholderNode.addComponent(Label); placeholder.string = '点击输入6位房间码'; placeholder.fontSize = 27; placeholder.color = this.color(C.muted); placeholder.horizontalAlign = Label.HorizontalAlign.CENTER; placeholder.verticalAlign = Label.VerticalAlign.CENTER; placeholder.overflow = Label.Overflow.CLAMP;
+     edit.textLabel = label; edit.placeholderLabel = placeholder; edit.inputMode = EditBox.InputMode.SINGLE_LINE;
++      // From 053: the label of the code is set to the middle again. The engine sets a text label to the top when it is given to an
++      // edit box whose input mode is still ANY — the mode an edit box is made with — and a mode set later only turns wrapping
++      // off: until 052 the placeholder was centred and the code typed stood at the top of the input.
++      label.verticalAlign = Label.VerticalAlign.CENTER;
+     node.on('text-changed', (box: EditBox) => { this.roomCode = box.string.toUpperCase(); }, this);
+     node.on('editing-did-began', () => { this.editingCode = true; }, this);
+     node.on('editing-did-ended', () => {
+@@ -1305,6 +1351,7 @@
+       assessment: this.draft && this.selectedArchive() ? assessLoadout(this.selectedArchive()!, this.draft) : null,
+       toast: this.toast, buttons: this.hits.map(({ id, x, y, w, h, enabled }) => ({ id, x: x + w / 2, y: y + h / 2, w, h, enabled })),
+       window: { small: this.windowSmall, dismissed: this.windowDismissed },
++        htmlInputRighted: this.htmlInputRighted,
+     }));
+   }
+ }

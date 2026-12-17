@@ -1,0 +1,37 @@
+"""051 — contact sheets of the screenshots of a run, for reading as a player would (four pictures side by side at their own size, the
+screen's name written above each). Nothing is changed anywhere.
+Usage: review-sheets.py <evidence folder> <prefix of the pictures, e.g. 362-campaign-main-> <folder for the sheets> <name of the sheets> [how many per sheet]
+"""
+import sys
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+ev, prefix, out, name = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]), sys.argv[4]
+per = int(sys.argv[5]) if len(sys.argv) > 5 else 4
+pictures = sorted(ev.glob(prefix + '*.png'))
+if len(sys.argv) > 6:  # only the pictures of this size ("390x844"): the others, the window driver's or the desktop one, are not of the run's own size
+    width, height = (int(side) for side in sys.argv[6].split('x'))
+    pictures = [path for path in pictures if Image.open(path).size == (width, height)]
+assert pictures and not out.exists() or not any(out.iterdir()), (len(pictures), 'the folder of the sheets is not empty')
+out.mkdir(exist_ok=True)
+font = ImageFont.load_default(size=18)
+size = Image.open(pictures[0]).size
+made = []
+for start in range(0, len(pictures), per):
+    group = pictures[start:start + per]
+    width = sum(Image.open(path).width for path in group) + 12 * (len(group) - 1)
+    sheet = Image.new('RGB', (width, size[1] + 28), (40, 40, 40))
+    draw = ImageDraw.Draw(sheet)
+    x = 0
+    for path in group:
+        with Image.open(path) as picture:
+            picture = picture.convert('RGB')
+            assert picture.size == size, (path.name, picture.size, size)
+            draw.text((x + 6, 4), path.name[len(prefix):-4], fill=(255, 255, 255), font=font)
+            sheet.paste(picture, (x, 28))
+        x += size[0] + 12
+    target = out / f'{name}-{start // per + 1:02d}.png'
+    sheet.save(target)
+    made.append(target.name)
+print(prefix, size, len(pictures), 'pictures;', len(made), 'sheets under', out)

@@ -1,0 +1,57 @@
+--- /tmp/shanhe-space-050/stage/game/test/browser-smoke.py	2026-12-05 18:17:33.217699167 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/browser-smoke.py	2026-12-05 22:15:53.411006418 +0800
+@@ -6,6 +6,7 @@
+ import argparse
+ import json
+ import re
++import time
+ from pathlib import Path
+ from urllib.parse import urlsplit
+ 
+@@ -198,6 +199,18 @@
+                 raise AssertionError(name)
+             receipt['checks'].append(name)
+         def shot_on(on, name):
++            # From 051 a notice the page is still showing is read here, waited out and kept in the entry: the picture is taken
++            # at rest. Until 050 a notice (3.5 seconds after a purchase, 5 after a load) was in a picture by when the driver
++            # got there: the full campaign's full-region-3, -5 and -6 differed between two runs in the strip of the notice
++            # alone, and read 66 or 67 labels. A management screen has no clock (auto off), so the wait changes nothing else.
++            # The notice is not drawn while a modal is open, the page is paused or a save is refused, and in a battle or with
++            # auto on the wait would change the screen: none of these is waited for.
++            notice = on.evaluate(f'() => {{const s = ({PROBE})(); return s && s.toast && !s.modal && !s.paused && !s.saveError && !s.auto && s.phase !== "battle" ? s.toast : null;}}')
++            waited = 0
++            if notice:
++                started = time.monotonic()
++                on.wait_for_function(f'() => {{const s = ({PROBE})(); return !!s && !s.toast;}}', timeout=20000)
++                waited = round((time.monotonic() - started) * 1000)
+             on.screenshot(path=str(args.out / f'{name}.png'))
+             # Read back the size the engine drew each label at (TEXT_SIZES). A click can rebuild the
+             # screen between two frames and a new label has no size until it is laid out, so the
+@@ -207,12 +220,17 @@
+                 sizes, reads = read_label_sizes(on)
+                 if not sizes:
+                     raise AssertionError('no label was laid out when the sizes were read')
++                if notice and any(s[0].replace('\n', '') == notice.replace('\n', '') for s in sizes):
++                    raise AssertionError(f'the notice is still drawn on {name}: {notice}')
+                 alone, split, marks = wrapped_faults(sizes)
+                 elsewhere = mark_faults(sizes)
+                 entry = {'screen': name, 'labels': len(sizes), 'smallest': min(s[2] for s in sizes) if sizes else None,
+                          'shrunk': [[s[0][:40], *s[1:3]] for s in sizes if s[2] < s[1]],
+                          # From 050: what the page gave each label and the size the engine drew it at.
+                          'texts': [[s[0], s[2]] for s in sizes]}
++                if notice:
++                    entry['notice'] = notice
++                    entry['noticeWaitMs'] = waited
+                 if reads > 1:
+                     entry['reads'] = reads
+                 if alone:
+@@ -652,6 +670,9 @@
+                 check('v2 import refresh does not duplicate archive', migration_page.evaluate(PROBE)['archiveCount'] == 1)
+                 migrated.close()
+             check('every captured screen had its label sizes read', all('shrunk' in entry for entry in receipt['text']) and len(receipt['text']) > 25)
++            check('a notice that was showing when a screen was captured is gone from the labels read on it, and what it said is kept',
++                  all('noticeWaitMs' in entry and entry['notice'].replace('\n', '') not in [text.replace('\n', '') for text, _ in entry['texts']]
++                      for entry in receipt['text'] if 'notice' in entry))
+             check('no text is shrunk by its box on any captured screen', all(not entry['shrunk'] for entry in receipt['text']))
+             check('no wrapped text leaves one word alone on its last line, breaks an amount or starts a line with a closing mark on any captured screen', all(not entry.get('alone') and not entry.get('split') and not entry.get('marks') for entry in receipt['text']))
+             check('every sentence the page breaks at a mark is drawn on the lines the page measured, each line but the last ending with a mark, on every captured screen',

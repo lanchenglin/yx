@@ -1,0 +1,31 @@
+#!/bin/bash
+# 053 — the two preview containers changed to the 053 export; the data directories and the ports stay. What ran until now is
+# inspected first, and the new containers are made with the same settings as the old (image, user, read-only root, no capability,
+# no new privileges, the source read-only at /game, the export read-only at /web, the data at /data, 127.0.0.1 alone). The
+# containers of 052 are stopped (they were made with --rm, so they go; nothing of the data is touched or read).
+# Prints the two commands to start the new containers; they are started by hand, one in the background each.
+# Usage: switch.sh
+set -u
+X=/mnt/d/YXBuilds/shanhe-online-web-053/build/web-mobile
+test -s /tmp/shanhe-space-053/build/export-053.sha256 || { echo "the export was not fingerprinted"; exit 2; }
+test -s /tmp/shanhe-space-053/logs/land.txt || { echo "not landed"; exit 2; }
+for c in shanhe-online-dev-052 shanhe-online-fresh-052; do
+  docker inspect "$c" --format '{{.Config.Image}}|{{.Config.User}}|{{.HostConfig.ReadonlyRootfs}}|{{.HostConfig.CapDrop}}|{{.HostConfig.SecurityOpt}}|{{.Config.WorkingDir}}' | grep -Fx 'node:22.19.0-bookworm-slim|1000:1000|true|[ALL]|[no-new-privileges]|/game' || { echo "$c is not as expected"; exit 2; }
+  docker inspect "$c" --format '{{range .Mounts}}{{.RW}} {{.Source}} {{.Destination}}
+{{end}}' | grep -c -x 'false /home/lan/projects/yx-shanhe-pvp/games/shanhe /game\|false /mnt/d/YXBuilds/shanhe-online-web-052/build/web-mobile /web\|true /tmp/shanhe-online-data-00[12] /data' | grep -x 3 || { echo "the mounts of $c are not as expected"; exit 2; }
+done
+docker inspect shanhe-online-dev-052 --format '{{.Config.Cmd}}' | grep -Fx '[node server/main.mjs --host 0.0.0.0 --port 43146 --data /data/state.json --web-root /web]' || { echo 'the command of the dev container is not as expected'; exit 2; }
+docker inspect shanhe-online-fresh-052 --format '{{.Config.Cmd}}' | grep -Fx '[node server/main.mjs --host 0.0.0.0 --port 43152 --data /data/state.json --web-root /web]' || { echo 'the command of the fresh container is not as expected'; exit 2; }
+test -f "$X/index.html" && test -f "$X/assets/main/index.js"
+# Every option of the two commands comes before the image: the mounts and the binding of the port are the container's; what follows the image is
+# the program and its arguments. (As first written, the two commands were printed wrongly — the array of the common options came out quoted into one
+# word in the here-document, and the data mount and the port stood after the image, where they would have gone to the program —; they were not run
+# as printed. The two containers were started by hand, with the commands as they are printed here, and their settings were read back from the
+# containers themselves: the six above, the three mounts, the command and the binding of the port.)
+common="--rm --read-only --cap-drop ALL --security-opt no-new-privileges --user $(id -u):$(id -g) --mount type=bind,src=/home/lan/projects/yx-shanhe-pvp/games/shanhe,dst=/game,readonly --mount type=bind,src=$X,dst=/web,readonly"
+docker stop shanhe-online-dev-052 shanhe-online-fresh-052 > /dev/null
+docker ps -a --format '{{.Names}}' | grep -c 'shanhe-online-dev-052\|shanhe-online-fresh-052\|shanhe-online-dev-053\|shanhe-online-fresh-053'
+cat <<COMMANDS
+docker run -d --name shanhe-online-dev-053 $common --mount type=bind,src=/tmp/shanhe-online-data-001,dst=/data -p 127.0.0.1:43146:43146 -w /game node:22.19.0-bookworm-slim node server/main.mjs --host 0.0.0.0 --port 43146 --data /data/state.json --web-root /web
+docker run -d --name shanhe-online-fresh-053 $common --mount type=bind,src=/tmp/shanhe-online-data-002,dst=/data -p 127.0.0.1:43152:43152 -w /game node:22.19.0-bookworm-slim node server/main.mjs --host 0.0.0.0 --port 43152 --data /data/state.json --web-root /web
+COMMANDS

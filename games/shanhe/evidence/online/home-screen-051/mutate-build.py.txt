@@ -1,0 +1,159 @@
+"""051 — the new checks of the shell driver and of the local driver asked of what is changed under them, which no
+check of the staged copy can ask (there no file is wrong, and a driver that passes its self-check may still be
+changed where the self-check does not look). Local practice only: no identity, no game server.
+
+Five copies of the 051 export, each with one thing changed, are served one after another on a temporary static port,
+and the shell driver of the staged copy must stop on the check of that thing, and on no other:
+
+  the Apple picture replaced by the 192 one; the maskable picture replaced by the plain 512 one; the manifest
+  opening the game in the browser; the page without its manifest link; a picture of the manifest not there.
+
+And the local driver with its wait for a notice taken out — the words the self-check looks for are left in a comment,
+so the self-check passes (that is asked too) — runs at 360x640 against the 051 export. The driver does not stop on
+the first screen where the notice is still drawn: as on any screen whose label sizes cannot be read, it keeps the
+screen as unavailable with the reason ("the notice is still drawn on ..."), goes on, and the run fails at the end on
+its check that every captured screen had its label sizes read. Every screen so kept must say that a notice was still
+drawn, and the first of them must be home-upgraded, the first screen the driver comes to after a purchase.
+
+How a failed run ends differs between the drivers, and the asking expects each its own: the shell driver catches its
+failure, says it in the receipt and exits 0; the local driver keeps the receipt and raises, so it exits 1.
+
+Nothing is deleted: the copies and the changed driver are kept under mutated-build/.
+
+Usage: mutate-build.py <first run number> <port of the 051 export> <temporary port>
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path('/tmp/shanhe-space-051')
+EXPORT = Path('/mnt/d/YXBuilds/shanhe-online-web-051/build/web-mobile')
+GAME = ROOT / 'stage/game'
+PIL = '/home/lan/projects/bhsp/.venv/bin/python'
+FONTS = {'FONTCONFIG_FILE': '/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf'}
+LOG = ROOT / 'logs/mutate-build.txt'
+OUT = ROOT / 'mutated-build'
+first, port, temp = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
+assert not OUT.exists() and not LOG.exists() and not (ROOT / 'runs' / f'shell-{first}').exists(), 'run already (its outputs are kept: give other numbers, or move them to superseded/)'
+
+MANIFEST = 'the page names a web app manifest, served as JSON from the same origin: the game by its name, in a window of its own, over the colour behind the game, with three pictures'
+FETCHED = 'the four home-screen pictures the page names are fetched and decoded, and what they show is read'
+APPLE = 'the home-screen icon the page names for Apple is the seal at 180 by 180, opaque from corner to corner (the system rounds the corners itself)'
+PICTURES = 'every picture of the manifest is the seal at the size it declares: the rounded seal on nothing, and one with the strokes made smaller for a launcher that cuts its own shape out of it'
+LABELS_READ = 'every captured screen had its label sizes read'
+
+
+def shell_ok(returncode, got, stops, before):
+    # What the run of the shell driver on a changed copy must show: it stopped on the check of what was changed, after the checks that come before it.
+    return returncode == 0 and got['status'] == 'failed' and got.get('error') == stops and len(got['checks']) == before
+
+
+def driver_verdict(self_check, returncode, got):
+    # What the run of the changed local driver shows: whether it is as expected; the screens kept as unavailable because a notice was still drawn; those kept for
+    # another reason; the place of the first kept (the screens before it were read).
+    kept = [entry for entry in got.get('text', []) if entry.get('unavailable', '').startswith('the notice is still drawn on ')]
+    others = [entry for entry in got.get('text', []) if 'unavailable' in entry and entry not in kept]
+    first_kept = got['text'].index(kept[0]) if kept else None
+    ok = (self_check and returncode == 1 and got['status'] == 'failed' and got.get('error') == LABELS_READ and kept and not others and first_kept == 5
+          and got['text'][first_kept]['screen'] == 'home-upgraded' and all('unavailable' not in entry for entry in got['text'][:first_kept]))
+    return ok, kept, others, first_kept
+
+
+def replaced(path, was, now):
+    data = path.read_bytes()
+    assert data.count(was) == 1, (path.name, data.count(was))
+    path.write_bytes(data.replace(was, now))
+
+
+# [name of the copy, what is changed in it, the check the shell driver must stop on, the checks that come before it]
+SHELL = [
+    ['the-apple-picture-the-192-one', lambda web: shutil.copyfile(web / 'icon-192.png', web / 'apple-touch-icon.png'), APPLE, 6],
+    ['the-maskable-picture-the-plain-one', lambda web: shutil.copyfile(web / 'icon-512.png', web / 'icon-maskable-512.png'), PICTURES, 7],
+    ['the-manifest-opening-in-the-browser', lambda web: replaced(web / 'manifest.json', b'"display": "standalone"', b'"display": "browser"'), MANIFEST, 4],
+    ['the-page-without-its-manifest', lambda web: replaced(web / 'index.html', b'  <link rel="manifest" href="manifest.json"/>\r\n', b''), MANIFEST, 4],
+    ['a-picture-of-the-manifest-missing', lambda web: (web / 'icon-192.png').rename(web / 'icon-192.png.not-there'), FETCHED, 5],
+]
+WAIT = "                on.wait_for_function(f'() => {{const s = ({PROBE})(); return !!s && !s.toast;}}', timeout=20000)\n"
+
+lines = []
+
+
+def say(what):
+    lines.append(what)
+    print(what, flush=True)
+    LOG.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+
+
+def up(web, name):
+    # A static service of one copy on the temporary port; it is stopped by the caller.
+    log = (OUT / name / 'http.log').open('wb')
+    server = subprocess.Popen([sys.executable, '-I', '-m', 'http.server', str(temp), '--bind', '127.0.0.1', '--directory', str(web)], stdout=log, stderr=subprocess.STDOUT)
+    for _ in range(60):
+        try:
+            urllib.request.urlopen(f'http://127.0.0.1:{temp}/index.html', timeout=2)
+            return server
+        except Exception:
+            time.sleep(0.25)
+    raise SystemExit(f'the static service of {name} did not come up')
+
+
+def down(server):
+    server.terminate()
+    server.wait()
+
+
+def receipt(run):
+    return json.loads((ROOT / 'runs' / run / 'receipt.json').read_text(encoding='utf-8'))
+
+
+OUT.mkdir()
+say(f'mutate-build.py {time.strftime("%H:%M:%S")}: five copies of {EXPORT} under {OUT}, served one at a time on {temp}; the drivers of {GAME}')
+good = 0
+for index, [name, change, stops, before] in enumerate(SHELL):
+    number = first + index
+    web = OUT / name / 'web'
+    shutil.copytree(EXPORT, web)
+    change(web)
+    run = f'shell-{number}'
+    server = up(web, name)
+    with (ROOT / 'logs' / f'{run}.log').open('wb') as log:
+        done = subprocess.run([PIL, '-I', str(GAME / 'test/shell-smoke.py'), '--port', str(temp), '--out', str(ROOT / 'runs' / run)],
+                              stdout=log, stderr=subprocess.STDOUT, env={**os.environ, **FONTS})
+    down(server)
+    got = receipt(run)
+    ok = shell_ok(done.returncode, got, stops, before)
+    good += ok
+    say(f'{number} {name}: {"stopped on its check" if ok else "NOT AS EXPECTED"} — {got["status"]}, {len(got["checks"])} checks before the stop ({before} expected), '
+        f'stopped on: {got.get("error")}')
+
+# The local driver with the wait taken out; the self-check is told of nothing, as the words it looks for are kept in a comment.
+number = first + len(SHELL)
+driver = OUT / 'driver-without-the-wait'
+shutil.copytree(GAME, driver)
+path = driver / 'test/browser-smoke.py'
+text = path.read_text(encoding='utf-8')
+assert text.count(WAIT) == 1
+path.write_text(text.replace(WAIT, '                # ' + WAIT.strip() + '\n'), encoding='utf-8')
+looked = subprocess.run([sys.executable, '-I', str(driver / 'test/driver-check.py')], capture_output=True, text=True)
+# The self-check speaks of the browser driver in its first line (the last is the maker of the pictures).
+said = looked.stdout.rstrip().splitlines()
+self_check = looked.returncode == 0 and len(said) == 6 and said[0].startswith('browser-smoke.py: ') and 'keeps the 6 things asked of its source' in said[0]
+run = f'local360-{number}'
+with (ROOT / 'logs' / f'{run}.log').open('wb') as log:
+    done = subprocess.run([PIL, '-I', str(driver / 'test/browser-smoke.py'), '--port', str(port), '--viewport', '360x640', '--out', str(ROOT / 'runs' / run)],
+                          stdout=log, stderr=subprocess.STDOUT, env={**os.environ, **FONTS})
+got = receipt(run)
+ok, kept, others, first_kept = driver_verdict(self_check, done.returncode, got)
+good += ok
+say(f'{number} the local driver with the wait taken out: the self-check {"passes" if self_check else "does not pass"}; at 360x640 on the 051 export '
+    f'({"failed on its refusal" if ok else "NOT AS EXPECTED"}) — the driver exited {done.returncode} (1 is expected: a failed run of the local driver ends by raising); '
+    f'{got["status"]}, {len(got["checks"])} checks passed before the run failed on: {got.get("error")}; '
+    f'{len(kept)} screens kept as unavailable because a notice was still drawn ({"、".join(entry["screen"] for entry in kept)}), the first of them the {first_kept + 1 if first_kept is not None else "-"}th screen the driver came to; '
+    f'kept for another reason: {len(others)}; first kept: {kept[0]["unavailable"] if kept else None}')
+say(f'{good} of {len(SHELL) + 1} changed builds and drivers did what they were made for ({len(SHELL)} stopped the shell driver on its check; the driver without the wait failed on its refusal); {time.strftime("%H:%M:%S")}')
+sys.exit(0 if good == len(SHELL) + 1 else 1)

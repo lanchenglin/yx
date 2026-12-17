@@ -1,0 +1,129 @@
+--- /tmp/shanhe-space-052/stage/game/test/screen-harness.mjs	2026-12-06 00:48:38.880403516 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/screen-harness.mjs	2026-12-06 05:26:28.054865116 +0800
+@@ -62,11 +62,65 @@
+ // Engine classes the room code field creates. From 052 they keep what the page leaves on them — the input's box and position,
+ // and for each of its two labels its text, size, alignments and overflow — for the engine lays them out by its own rule
+ // (roomCodeInput below); until 051 they were only created, never laid out.
++// From 053: the engine's HTML input for an edit box (edit-box-impl.ts of Creator 3.8.8, the web). An element under the container
++// of the canvas, at the container's bottom and 2 CSS pixels from its left, as wide and high as the edit box in design units,
++// moved by a matrix that scales it to the page and carries it to where the edit box is drawn. _updateMatrix is the engine's
++// arithmetic for an edit box that stands straight in the canvas; what it reads of the window is given in ENGINE_TERMS (below).
++// The element's rect on the window is read from the matrix as the browser lays the element out: its origin is the bottom-left
++// corner, which the scale leaves where it is.
++class HtmlInput {
++  constructor(terms, world, size, anchor) {
++    this.terms = terms; this.world = world; this.size = size; this.anchor = anchor;
++    this._edTxt = { style: { transform: '', webkitTransform: '', left: '2px', width: `${size[0]}px`, height: `${size[1]}px` } }; // the element, as the engine keeps it
++  }
++  _updateMatrix() {
++    const { scale, dpr, viewport: [viewX, viewY], centre: [centreX, centreY] } = this.terms;
++    const [wx, wy] = this.world, [w, h] = this.size, [anchorX, anchorY] = this.anchor;
++    // The corner of the box opposite the anchor: −anchorX × width and −anchorY × height from where the node stands.
++    const [boxX, boxY] = [wx - anchorX * w, wy - anchorY * h];
++    const unit = scale / dpr; // the scale of the view, divided by the device pixel ratio the engine keeps to
++    // The camera turns nothing: the translation becomes the centre of the view, the rows are scaled and the translation is not;
++    // the viewport is added in device pixels; then the box is multiplied in, scaled. The last number is written negated.
++    const tx = centreX + viewX / dpr + unit * boxX, ty = centreY + viewY / dpr + unit * boxY;
++    const { style } = this._edTxt;
++    style.transform = style.webkitTransform = `matrix(${unit},0,0,${unit},${tx},${-ty})`;
++  }
++  rect(window) { // on the window, in CSS pixels, as getBoundingClientRect gives it
++    const { style } = this._edTxt, m = style.transform.slice(7, -1).split(',').map(Number), w = Number(style.width.slice(0, -2)), h = Number(style.height.slice(0, -2));
++    const [left, bottom] = [Number(style.left.slice(0, -2)) + m[4], window[1] + m[5]];
++    return { x: left, y: bottom - h * m[3], w: w * m[0], h: h * m[3] };
++  }
++}
++const engineOwn = HtmlInput.prototype._updateMatrix; // as the engine writes it, before the page's righter is made on the class
++let askedOf = null; // the window the element being laid out was made for: what the page's righter asks for, each time it runs
+ class Transform { setContentSize(width, height) { this.size = [width, height]; } setAnchorPoint(x, y) { this.anchor = [x, y]; } }
+ class TextLabel {
+-  static HorizontalAlign = { CENTER: 1, LEFT: 0, RIGHT: 2 }; static VerticalAlign = { CENTER: 1 }; static Overflow = { NONE: 0, CLAMP: 1, SHRINK: 2 };
++  static HorizontalAlign = { CENTER: 1, LEFT: 0, RIGHT: 2 }; static VerticalAlign = { TOP: 0, CENTER: 1, BOTTOM: 2 }; static Overflow = { NONE: 0, CLAMP: 1, SHRINK: 2 };
++}
++// The engine's EditBox as far as the input for the room code meets it (edit-box.ts of Creator 3.8.8). An edit box is made with
++// the input mode ANY; a text label given to it is laid out at once — set to the top and made to wrap while the mode is ANY —
++// and a mode set later only turns wrapping on or off again: the label keeps the alignment it was left then. Read on the 052
++// export: the label of the code held 0 (top), that of the placeholder 1. Until 052 this class was only created.
++class RoomCodeBox {
++  static InputMode = { ANY: 0, SINGLE_LINE: 6 };
++  static _EditBoxImpl = HtmlInput;
++  _inputMode = RoomCodeBox.InputMode.ANY; _textLabel = null; _placeholderLabel = null;
++  get inputMode() { return this._inputMode; }
++  set inputMode(mode) { if (this._inputMode === mode) return; this._inputMode = mode; this._updateTextLabel(); this._updatePlaceholderLabel(); }
++  get textLabel() { return this._textLabel; }
++  set textLabel(label) { if (this._textLabel === label) return; this._textLabel = label; if (label) this._updateTextLabel(); }
++  get placeholderLabel() { return this._placeholderLabel; }
++  set placeholderLabel(label) { if (this._placeholderLabel === label) return; this._placeholderLabel = label; if (label) this._updatePlaceholderLabel(); }
++  _updateTextLabel() {
++    const label = this._textLabel;
++    if (!label) return;
++    if (this._inputMode === RoomCodeBox.InputMode.ANY) { label.verticalAlign = TextLabel.VerticalAlign.TOP; label.enableWrapText = true; } else label.enableWrapText = false;
++  }
++  _updatePlaceholderLabel() {
++    const label = this._placeholderLabel;
++    if (label) label.enableWrapText = this._inputMode === RoomCodeBox.InputMode.ANY;
++  }
+ }
+-class RoomCodeBox { static InputMode = { SINGLE_LINE: 0 }; }
+ class TestNode {
+   constructor(name) { this.name = name; this.children = []; this.active = true; this.layer = 0; this.isValid = true; this.handlers = []; this.parts = []; this.position = [0, 0, 0]; }
+   addChild(child) { this.children.push(child); }
+@@ -86,6 +140,12 @@
+ // recorder below, so every screen runs unchanged next to stand-ins for what it draws.
+ const screens = `${stripTypeScriptTypes(`class Screens {\n${helpers}\n${block}}`)}\nreturn Screens.prototype;`; // the stripper takes no top-level return
+ const prototype = new Function(...Object.keys(dependencies), screens)(...Object.values(dependencies));
++// From 053: the two functions the page adds for the engine's HTML input are outside the screen code. They are taken whole from
++// the script, types stripped, and made here with the engine's EditBox for their argument.
++const righters = ['rightHtmlInputMatrix', 'rightHtmlInputsOfTheEngine'].map(name => source.match(new RegExp(`export function ${name}\\([\\s\\S]*?\\n\\}\\n`))?.[0].replaceAll('export function', 'function') ?? '');
++export const { rightHtmlInputMatrix, rightHtmlInputsOfTheEngine } = righters.every(Boolean)
++  ? new Function('EditBox', `${stripTypeScriptTypes(righters.join('\n'))}\nreturn { rightHtmlInputMatrix, rightHtmlInputsOfTheEngine };`)(RoomCodeBox)
++  : {};
+ // Class methods are not enumerable; list them by name so the recorder can take each one.
+ const pages = Object.fromEntries(Object.getOwnPropertyNames(prototype).filter(name => name !== 'constructor').map(name => [name, prototype[name]]));
+ export // The game's own rule for a label's line height, taken from its text helper; the text
+@@ -250,7 +310,9 @@
+ // 012 to 051 drew the code and the placeholder; the width it takes is that of its text and its height 50.4, for a label of
+ // 27 and for one of 32 alike (read on the 051 export by room-input-probe.py). In the page's coordinates: the input's box, and for
+ // each of its labels the box its text is drawn in. The engine is not run here: the readings and the pictures of the build are
+-// what count, this only reads the page as the engine leaves it.
++// what count, this only reads the page as the engine leaves it. From 053 the alignment a label holds is the one the engine left
++// on it (RoomCodeBox above): the code typed was read at the top of the input on the 052 export while this model, fed the page of
++// 052, read its label's box in the middle.
+ export function roomCodeInput(view) {
+   const input = view.engine.find(node => node.name === 'RoomCodeInput');
+   assert.ok(input, 'the input for the room code is drawn');
+@@ -269,6 +331,34 @@
+   });
+   return { x, y, w, h, labels };
+ }
++// What the engine reads of the window when it places its HTML input (edit-box-impl.ts), at the three windows 052 read it on the
++// 052 export (evidence/online/players-eye-052/ink/readings/<run>/receipt.json): the window in CSS pixels; the scale of the view in
++// device pixels per design unit (view.getScaleX); the device pixel ratio the engine keeps to — the window's, up to 2 (the window
++// of the third is at 3) —; the viewport of the canvas in device pixels (view.getViewportRect); the centre of the visible area in
++// design units (visibleRect.center), half the visible size.
++export const ENGINE_TERMS = {
++  desktop: { window: [1280, 900], scale: 0.533175355450237, dpr: 1, viewport: [432, 0, 415.8767772511848, 900], centre: [390, 844] },
++  touch: { window: [360, 640], scale: 0.3791469194312796, dpr: 1, viewport: [32, 0, 295.7345971563981, 640], centre: [390, 844] },
++  phone: { window: [360, 800], scale: 0.9230769230769231, dpr: 2, viewport: [0, 21, 720, 1558.1538461538462], centre: [390, 844] },
++};
++// Where the engine's HTML input for the room code lies on the window, in CSS pixels, at a window of ENGINE_TERMS: as the engine
++// places it (righted false) and with the page's righter made on it, as the page makes it when it loads. The box of the input and
++// the place of the code's text on the window come with them, read from the page as roomCodeInput reads it. The element is
++// centred in the canvas by the page's SHOW_ALL: the centre of the viewport is the centre of the window.
++export function htmlInputOf(view, terms, { righted = true } = {}) {
++  const input = view.engine.find(node => node.name === 'RoomCodeInput');
++  const { window: [width, height], scale, dpr, viewport: [viewX, viewY, viewW, viewH], centre: [centreX, centreY] } = terms, unit = scale / dpr;
++  const shown = roomCodeInput(view);
++  const onWindow = box => ({ x: viewX / dpr + viewW / dpr / 2 + unit * (box.x - centreX), y: height - viewY / dpr - viewH / dpr / 2 - unit * (centreY - box.y), w: unit * box.w, h: unit * box.h });
++  const box = input.parts.find(part => part instanceof Transform);
++  const element = new RoomCodeBox._EditBoxImpl(terms, input.position, [shown.w, shown.h], box.anchor ?? [0.5, 0.5]);
++  if (righted) assert.equal(rightHtmlInputsOfTheEngine(RoomCodeBox, () => askedOf.scale / askedOf.dpr, () => ({ x: askedOf.centre[0], y: askedOf.centre[1] })), true, 'the page rights the HTML input of the engine');
++  // As the engine leaves it is the engine's own method, whatever was made on the class since; with the righter it is the method as
++  // the class holds it now. On the page the righter asks the view itself each time it runs, as it is asked of the window here.
++  askedOf = terms;
++  (righted ? element._updateMatrix() : engineOwn.call(element));
++  return { box: onWindow(shown), code: onWindow(shown.labels[0]), element: element.rect([width, height]), transform: element._edTxt.style.transform, left: Number(element._edTxt.style.left.slice(0, -2)) };
++}
+ // The server mode as applyServer leaves it: the view's archives and loadouts are the profile.
+ export function online(state = snapshots.won, { room = null, archives = [sealed], ...setup } = {}) {
+   const loadouts = Object.fromEntries(archives.map(archive => [archive.id, readyLoadout]));

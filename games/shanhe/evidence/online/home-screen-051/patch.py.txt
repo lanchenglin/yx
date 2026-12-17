@@ -1,0 +1,120 @@
+"""051 — the patch of the web shell and of the tests that read it: the page names a home-screen icon and a web app
+manifest (both made here: the manifest is written; the icons are made from favicon.svg by make-icons.py, which is put
+beside the template), the page test pins the page with them and reads the manifest and every picture's header, and the
+server test asks for the kind of file the pictures are.
+
+    python3 -I patch.py <game directory>        (a copy of 050's staged copy, file for file)
+
+Every replacement must find its anchor exactly once; the script stops before writing anything if one does not.
+"""
+import subprocess
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1])
+PIL = '/home/lan/projects/bhsp/.venv/bin/python'  # the interpreter with Pillow
+folder = game / 'web-template/web-mobile'
+assert (game / 'assets/ShanheGame.ts').is_file() and (folder / 'index.html').is_file() and (folder / 'favicon.svg').is_file(), game
+assert 'rel="manifest"' not in (folder / 'index.html').read_text(encoding='utf-8') and not (folder / 'manifest.json').exists() \
+    and not (game / 'web-template/make-icons.py').exists(), 'patched already'
+DESCRIPTION = '山河起业：从一座村庄起家，经营四十二城直到统一，再带上统一档案与另一位玩家在公共战场上一决高下。'
+MANIFEST = '''{
+  "name": "山河起业",
+  "short_name": "山河起业",
+  "description": "''' + DESCRIPTION + '''",
+  "display": "standalone",
+  "background_color": "#333333",
+  "theme_color": "#333333",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
+'''
+
+
+def once(text, was, now, where):
+    assert text.count(was) == 1, (where, text.count(was), was[:70])
+    return text.replace(was, now)
+
+
+# The page: its CRLF line endings are kept (the engine wrote it so).
+with open(folder / 'index.html', encoding='utf-8', newline='') as kept:
+    page = kept.read()  # the line endings as they are
+assert '\r\n' in page and f'<meta name="description" content="{DESCRIPTION}">' in page and '<meta name="theme-color" content="#333333">' in page
+page = once(page, '  <link rel="icon" type="image/svg+xml" href="favicon.svg"/>\r\n',
+            '  <link rel="icon" type="image/svg+xml" href="favicon.svg"/>\r\n  <link rel="apple-touch-icon" href="apple-touch-icon.png"/>\r\n  <link rel="manifest" href="manifest.json"/>\r\n', 'index.html: the links')
+UNUSED = '  <!--<link rel="apple-touch-icon" href=".png" />-->\r\n  <!--<link rel="apple-touch-icon-precomposed" href=".png" />-->\r\n'
+page = once(page, UNUSED, '', 'index.html: the two commented lines of the engine page')
+
+# The page test: the head it pins, and the manifest and the pictures.
+tests = (game / 'test/pages.test.mjs').read_text(encoding='utf-8')
+tests = once(tests, r'''    '  <link rel="icon" type="image/svg+xml" href="favicon.svg"/>',
+  ].join('\n');
+''', r'''    '  <link rel="icon" type="image/svg+xml" href="favicon.svg"/>',
+    // From 051: the picture a home screen or an application list shows for the page, and the web app manifest (read below).
+    '  <link rel="apple-touch-icon" href="apple-touch-icon.png"/>',
+    '  <link rel="manifest" href="manifest.json"/>',
+  ].join('\n');
+  const unused = '  <!--<link rel="apple-touch-icon" href=".png" />-->\n  <!--<link rel="apple-touch-icon-precomposed" href=".png" />-->\n';
+''', 'pages.test.mjs: the head')
+tests = once(tests, r'''  assert.equal(page, engine.replace('  <title>Cocos Creator | shanhe</title>', head), 'the page is the engine page with its title line replaced');
+''', r'''  assert.deepEqual(engine.match(/<link rel="apple-touch-icon[^>]*>/g), ['<link rel="apple-touch-icon" href=".png" />', '<link rel="apple-touch-icon-precomposed" href=".png" />'],
+               'the engine page leaves two lines for an icon this project never had, commented out');
+  // The two lines are dropped: an icon the page does not have is not named, not even in a comment.
+  assert.equal(page, engine.replace('  <title>Cocos Creator | shanhe</title>', head).replace(unused, ''),
+               'the page is the engine page with its title line replaced and its two commented icon lines dropped');
+''', 'pages.test.mjs: the pinned page')
+tests = once(tests, r'''  assert.equal((icon.match(/#[0-9a-f]{6}/gi) || []).length, 2, 'the icon uses those two colours and no other');
+});
+''', r'''  assert.equal((icon.match(/#[0-9a-f]{6}/gi) || []).length, 2, 'the icon uses those two colours and no other');
+  // From 051: what a home screen is given. The manifest carries the game's name, the page's own description and theme colour,
+  // the colour behind the game, a window of its own (the page already asks iOS for one by a meta tag; Android reads the
+  // manifest) and the pictures. It says neither where to start nor a language: the page it was made from is where it starts
+  // (an icon made from the online entrance opens there), and whether the page states a language is not decided.
+  const manifest = JSON.parse(read('../web-template/web-mobile/manifest.json'));
+  assert.deepEqual(manifest, {
+    name: '山河起业', short_name: '山河起业', description: '山河起业：从一座村庄起家，经营四十二城直到统一，再带上统一档案与另一位玩家在公共战场上一决高下。',
+    display: 'standalone', background_color: '#333333', theme_color: '#333333',
+    icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' }, { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+            { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }],
+  }, 'the manifest is what the page gives a home screen');
+  assert.equal(manifest.description, page.match(/<meta name="description" content="([^"]*)">/)[1], 'the manifest says of the game what the page says');
+  assert.equal(manifest.theme_color, page.match(/<meta name="theme-color" content="([^"]*)">/)[1], 'one colour for what surrounds the game, said by the page and by the manifest');
+  assert.deepEqual([...page.matchAll(/<link rel="(apple-touch-icon|manifest)" href="([^"]*)"\/>/g)].map(match => [match[1], match[2]]),
+                   [['apple-touch-icon', 'apple-touch-icon.png'], ['manifest', 'manifest.json']], 'the page names its home-screen icon and its manifest');
+  // Each picture is a PNG of the size its link or the manifest says, read from the file's header (the signature, then the
+  // width and the height of the first chunk). That the pictures are what favicon.svg makes is asked of make-icons.py --check,
+  // which needs Pillow; this file runs where there is none.
+  const pngSize = name => { const bytes = readFileSync(new URL(`../web-template/web-mobile/${name}`, import.meta.url)); return [bytes.subarray(1, 4).toString(), bytes.readUInt32BE(16), bytes.readUInt32BE(20)]; };
+  for (const [name, size] of [['apple-touch-icon.png', 180], ...manifest.icons.map(icon => [icon.src, Number(icon.sizes.split('x')[0])])]) {
+    assert.deepEqual(pngSize(name), ['PNG', size, size], `${name} is a PNG of ${size} by ${size}`);
+  }
+});
+''', 'pages.test.mjs: the manifest and the pictures')
+
+# The server test: a picture of the manifest's kind of file is served as a PNG.
+server = (game / 'test/server.test.mjs').read_text(encoding='utf-8')
+server = once(server, r'''  await writeFile(join(root, 'config.json'), '{}'); await writeFile(join(root, 'game.wasm'), Buffer.from([0, 97, 115, 109]));
+''', r'''  await writeFile(join(root, 'config.json'), '{}'); await writeFile(join(root, 'game.wasm'), Buffer.from([0, 97, 115, 109]));
+  await writeFile(join(root, 'icon.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])); // a home-screen icon's signature (from 051)
+''', 'server.test.mjs: the fixture')
+server = once(server, "['/config.json', 'application/json'], ['/game.wasm', 'application/wasm']]) {",
+              "['/config.json', 'application/json'], ['/game.wasm', 'application/wasm'], ['/icon.png', 'image/png']]) {", 'server.test.mjs: the kinds of file')
+
+# Everything matched: write.
+with open(folder / 'index.html', 'w', encoding='utf-8', newline='') as kept:
+    kept.write(page)
+(folder / 'manifest.json').write_text(MANIFEST, encoding='utf-8')
+(game / 'web-template/make-icons.py').write_text(Path(__file__).resolve().parent.joinpath('make-icons.txt').read_text(encoding='utf-8'), encoding='utf-8')
+(game / 'test/pages.test.mjs').write_text(tests, encoding='utf-8')
+(game / 'test/server.test.mjs').write_text(server, encoding='utf-8')
+# The pictures are made where the SVG is, then read back.
+made = subprocess.run([PIL, '-I', str(game / 'web-template/make-icons.py')], capture_output=True, text=True)
+assert made.returncode == 0, made.stdout + made.stderr
+again = subprocess.run([PIL, '-I', str(game / 'web-template/make-icons.py'), '--check'], capture_output=True, text=True)
+assert again.returncode == 0 and again.stdout.count('the file is what this makes') == 4, again.stdout + again.stderr
+print('index.html 2 replacements; manifest.json, make-icons.py and 4 pictures written; pages.test.mjs 3 replacements; server.test.mjs 2 replacements')
+print(made.stdout, end='')
+print(f'051 patched the web shell and its tests in {game}')

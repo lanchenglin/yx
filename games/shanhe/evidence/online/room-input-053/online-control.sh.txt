@@ -1,0 +1,26 @@
+#!/bin/bash
+# 053 — the control of the online driver before the fix: the driver of the staged copy, with the reads 053 adds, against the
+# main preview while it still serves the 052 export (before the switch). No container of its own and no flag of a disposable
+# scenario: the common flow of --full alone, for the room code is typed in that flow (a first attempt, run 392, was started
+# without --full: it connected the two players, passed three checks and stopped at the end on the count of screens, never
+# having come to the input; kept under superseded/). The run resumes the browsers' contexts of 052's desktop run (391:
+# test-owned browser states; no server data is read). It is expected to fail, and to fail on a check 053 adds: the input
+# the engine shows while the room-code input has the focus must lie on the box — on the 052 export it lies outside the
+# window, which the browser then scrolls to. Local to this machine; nothing is published.
+# Usage: online-control.sh <run number>
+set -u
+number=$1
+root=/tmp/shanhe-space-053
+D=$root/stage/game
+DEVICE=/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf
+PY=/home/lan/projects/bhsp/.venv/bin/python
+run=online-control-$number
+resume=/tmp/shanhe-space-052/runs/online-desktop-391/private-contexts
+test ! -e "$root/runs/$run" && test ! -e "$root/logs/$run.log" && test -d "$resume"
+FONTCONFIG_FILE="$DEVICE" "$PY" -I "$D/test/online-smoke.py" --port 43146 --full --viewport 360x640 --resume-contexts "$resume" \
+  --out "$root/runs/$run" > "$root/logs/$run.log" 2>&1
+status=$?
+echo "$run exit $status $(python3 -I -c "import json,sys;r=json.load(open(sys.argv[1],encoding='utf-8'));print(r['status'],len(r['checks']),'checks',r.get('failure',''))" "$root/runs/$run/receipt.json" 2>&1 | tail -1)" >> "$root/logs/online-control.txt"
+date '+online control done %H:%M:%S' >> "$root/logs/online-control.txt"
+tail -n 3 "$root/logs/online-control.txt" | cut -c1-300
+exit $status

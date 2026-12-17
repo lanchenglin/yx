@@ -1,0 +1,179 @@
+"""052 — what the readings of the room-code input by ink say, read again from their receipts and pictures. Needs the interpreter that has Pillow.
+
+Usage: ink-readings.py <folder of the readings> <out.json> <out.txt>
+Of each reading: the box of the input in CSS pixels; where the HTML input of the engine lies while the input has the focus, and how far that is from the
+box; whether the window was scrolled; for every picture, the dark pixels inside the box (none, or from..to in x and in y). The code typed is the sample
+of the page tests; of it only pixels are counted.
+"""
+import json
+import sys
+from pathlib import Path
+from PIL import Image
+
+folder, out_json, out_text = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+# tag; viewport; the window; the device pixel ratio of the window; whether the correction was made by hand in the page; what was the matter with the reading.
+RUNS = (
+    ('052-desktop-a', '1280×900, mouse', (1280, 900), 1, 'none', 'the first reading: the properties of the engine were looked for among the own keys of the label and were not found, and the window was not read'),
+    ('052-touch-a', '360×640, touch', (360, 640), 1, 'none', 'the second reading: the window was not read'),
+    ('052-desktop-b', '1280×900, mouse', (1280, 900), 1, 'none', 'the third reading failed (the build does not put screenAdapter on its cc) and came back as its error; its pictures are good'),
+    ('052-desktop-c', '1280×900, mouse', (1280, 900), 1, 'none', ''),
+    ('052-desktop-d', '1280×900, mouse', (1280, 900), 1, 'none', 'with the own _updateMatrix of the engine called by hand before the focus'),
+    ('052-phone-dpr3', '360×800, touch', (360, 800), 3, 'none', ''),
+    ('052-patched-desktop', '1280×900, mouse', (1280, 900), 1, 'none', 'the correction was not asked for'),
+    ('052-patched-desktop-b', '1280×900, mouse', (1280, 900), 1, 'none', 'the correction was not applied (the build does not put EditBox on its cc)'),
+    ('052-patched-desktop-c', '1280×900, mouse', (1280, 900), 1, 'by hand', ''),
+    ('052-patched-phone', '360×800, touch', (360, 800), 3, 'by hand', ''),
+    ('052-patched-touch', '360×640, touch', (360, 640), 1, 'by hand', ''),
+    # Three readings asked for without the correction by a wrong argument of the launcher (a dash read as with it): with it, as the next three.
+    ('052-e-1280x900--', '1280×900, mouse', (1280, 900), 1, 'by hand', 'asked for without the correction by a wrong argument of the launcher'),
+    ('052-e-360x640--', '360×640, touch', (360, 640), 1, 'by hand', 'asked for without the correction by a wrong argument of the launcher'),
+    ('052-e-360x800--', '360×800, touch', (360, 800), 3, 'by hand', 'asked for without the correction by a wrong argument of the launcher'),
+    # The six readings cited: taken with the tool as archived and the launcher as archived, one without the correction and one with it for each window.
+    ('052-f-1280x900-plain', '1280×900, mouse', (1280, 900), 1, 'none', ''),
+    ('052-f-360x640-plain', '360×640, touch', (360, 640), 1, 'none', ''),
+    ('052-f-360x800-plain', '360×800, touch', (360, 800), 3, 'none', ''),
+    ('052-e-1280x900-patched', '1280×900, mouse', (1280, 900), 1, 'by hand', ''),
+    ('052-e-360x640-patched', '360×640, touch', (360, 640), 1, 'by hand', ''),
+    ('052-e-360x800-hold', '360×800, touch', (360, 800), 3, 'by hand', ''),
+)
+FIRST_TWO = ('052-desktop-a', '052-touch-a')  # they tried verticalAlign 2 (the bottom in the enum of the engine), not 1; the third tried 1 but did not read it
+CITED = ('052-f-1280x900-plain', '052-f-360x640-plain', '052-f-360x800-plain', '052-e-1280x900-patched', '052-e-360x640-patched', '052-e-360x800-hold')  # one without the correction and one with it for each window
+NAMES = {0: 'TOP', 1: 'CENTRE', 2: 'BOTTOM'}
+NOT_READ = 'not read'
+
+
+def ink(path, box, dpr, window):
+    # The dark pixels of a picture inside a box (x0, y0, x1, y1 in CSS pixels): none, or from..to in x and in y, and how many. A picture is taken at the
+    # pixels of the device (three for one at a device pixel ratio of 3): `dpr` is that of the window.
+    im = Image.open(path).convert('RGB')
+    assert im.size == (round(window[0] * dpr), round(window[1] * dpr)), (path.name, im.size)
+    x0, y0, x1, y1 = (round(side * dpr) for side in box)
+    xs, ys = [], []
+    for y in range(max(0, y0 + 1), min(im.size[1], y1 - 1)):
+        for x in range(max(0, x0 + 1), min(im.size[0], x1 - 1)):
+            r, g, b = im.getpixel((x, y))
+            if r + g + b < 330:
+                xs.append(x); ys.append(y)
+    return None if not xs else [round(min(xs) / dpr, 2), round(max(xs) / dpr, 2), round(min(ys) / dpr, 2), round(max(ys) / dpr, 2), len(xs)]
+
+
+def good(reading):
+    return isinstance(reading, dict) and 'error' not in reading
+
+
+reports = {tag: json.loads((folder / tag / 'receipt.json').read_text(encoding='utf-8')) for tag, *_ in RUNS}
+focused = {tag: [item for item in reports[tag]['readings'] if item['stage'].startswith('focused')][-1] for tag, *_ in RUNS}
+# The terms of the view as a reading of the same window read them: the viewport of the engine inside the canvas, the device pixel ratio of the engine, a
+# design unit in CSS pixels. The first two readings did not read them (nor whether the window was scrolled) and the third failed as a reading: of those
+# the terms are taken here, and it is said of the scroll that it was not read.
+terms_of = {}
+for tag, viewport, window, dpr, corrected, note in RUNS:
+    reading = focused[tag]['reading']
+    if good(reading) and 'where' in reading and [reading['where']['canvas'][2], reading['where']['canvas'][3]] == list(window):
+        scale = reading['dom']['rect'][2] / 692
+        engine_dpr = round(reading['where']['view']['viewport'][2] / (780 * scale))
+        assert abs(reading['where']['view']['viewport'][2] / (780 * scale) - engine_dpr) < 0.01 and abs(reading['dom']['rect'][3] / 120 - scale) < 1e-6, tag
+        terms_of.setdefault(viewport, (reading['where']['view']['viewport'], engine_dpr, scale))
+assert len(terms_of) == 3, terms_of.keys()
+
+said = ['# The room-code input on the 052 export, read in a working folder: twenty readings, one browser each against a container of its own (a new data'
+        ' directory each; the lobby needs an identity and nothing else). The page is opened in the online mode, the network tab tapped, the input read'
+        ' empty, given the focus (the engine shows its own HTML input over the canvas), the sample typed (UOVCRU: no room has it), Tab pressed and the'
+        ' input read again; on the label that shows the code one change was tried at a time. A reading says: the box of the input in CSS pixels (in the'
+        ' window when nothing is scrolled); where the HTML input of the engine lies while the input has the focus (read at once and after 0.9 s) and how'
+        ' far its top left corner is from that of the box; whether the window was scrolled; what the engine holds of the two labels (verticalAlign: TOP'
+        ' 0, CENTRE 1); for each picture the dark pixels inside the box (the placeholder is grey and only its darkest pixels are counted: of it the rows'
+        ' alone are read). The fourteen readings before the last six were taken while the tool and its launcher were being written (three of them'
+        ' asked for no correction and had it: a dash was read as with it); they are kept, and of each it is said what was the matter with it. The six'
+        ' readings marked (cited) are those taken with both as archived: one without the correction and one with it'
+        ' for each of the three windows; in the last the change of the label is made again on every frame until the picture is taken, for the page rebuilds'
+        ' the input at every render. In every reading the device pixel ratio of the engine is that of the window, but 2 where the window has 3.', '']
+runs = []
+for tag, viewport, window, dpr, corrected, note in RUNS:
+    report = reports[tag]
+    assert report['status'] == 'read' and report['errors'] == [] and report['offOrigin'] == [], (tag, report.get('failure'), report['errors'][:2])
+    reading = focused[tag]['reading']
+    unread = not good(reading)  # the third reading
+    assert unread or reading['dom']['focused'], (tag, str(reading)[:200])
+    own = not unread and 'where' in reading
+    view, engine_dpr, scale = terms_of[viewport]
+    canvas = reading['where']['canvas'] if own else None
+    # Where the box is in the window when nothing is scrolled; and as the reading saw the window (it may have been scrolled by then).
+    page_box = (view[0] / engine_dpr + 44 * scale, view[1] / engine_dpr + 850 * scale, view[0] / engine_dpr + 736 * scale, view[1] / engine_dpr + 970 * scale)
+    box = tuple(side + canvas[index % 2] for index, side in enumerate(page_box)) if own else page_box
+    at_once = [item for item in report['readings'] if item['stage'].startswith('focused')]
+    element = [item['reading']['dom']['rect'] for item in at_once] if not unread else []
+    off = [[round(one[0] - box[0], 2), round(one[1] - box[1], 2)] for one in element]
+    without = [round(390 * (1 - scale) + 2, 2), round(-844 * (1 - scale), 2)]  # what the code of the engine comes to (and its 2 CSS pixels on the left)
+    if corrected == 'by hand':
+        assert all(abs(one[0]) <= 2.01 and abs(one[1]) <= 0.15 for one in off), (tag, off)  # on the left: 2 CSS pixels of the engine against its 2 design units; on top: within a seventh of a pixel
+    elif not unread:
+        # ...unless the window was scrolled sideways to the element on the focus: the browser brings a focused input into view (then the corner is nearer in x).
+        assert all(abs(one[1] - without[1]) <= 0.6 and one[0] - without[0] <= 0.6 for one in off), (tag, off, without)
+    scrolled = [-canvas[0], -canvas[1]] if own else None
+    assert scrolled is None or (scrolled == [0, 0]) == (corrected == 'by hand' or window == (1280, 900)), (tag, scrolled)
+    pictures = []
+    for item in report['readings']:
+        here = good(item['reading']) and 'where' in item['reading']
+        at = page_box
+        if here:
+            assert item['reading']['where']['view']['viewport'] == view, (tag, item['stage'])
+            at = tuple(side + item['reading']['where']['canvas'][index % 2] for index, side in enumerate(page_box))
+        elif tag in FIRST_TWO and item['stage'] in ('focused', 'typing'):
+            found = NOT_READ  # the window may have been scrolled by then: of the first two readings it was not read
+            at = None
+        else:
+            found = None
+        if at is not None:
+            found = ink(folder / tag / item['picture'], at, dpr, window)
+            # ...said where the box is when nothing is scrolled (the picture may have been taken with the window scrolled).
+            if found is not None and here:
+                moved = item['reading']['where']['canvas']
+                found = [found[0] - moved[0], found[1] - moved[0], found[2] - moved[1], found[3] - moved[1], found[4]]
+        align = here and next((label['held'].get('verticalAlign') for label in item['reading']['labels'] if label['name'] == 'Value'), None)
+        # `moved`: where the canvas was in the window when the picture was taken (it lies at 0, 0 when nothing was scrolled), if that was read.
+        pictures.append({'stage': item['stage'], 'picture': item['picture'], 'ink': found, 'valueAlign': align or None,
+                         'moved': list(item['reading']['where']['canvas'][:2]) if here else None})
+    by = {picture['stage']: picture['ink'] for picture in pictures}
+    # In the middle of the box, or in its upper fourth (where the engine puts the line of a label set TOP).
+    middle = lambda found: isinstance(found, list) and abs((found[2] + found[3]) / 2 - (page_box[1] + page_box[3]) / 2) <= 1.5
+    upper = lambda found: isinstance(found, list) and found[2] < page_box[1] + 0.25 * (page_box[3] - page_box[1])
+    # The code typed stands in the upper part of the box, centred from left to right, in every reading.
+    typed = by['typed']
+    assert upper(typed) and abs((typed[0] + typed[1]) / 2 - (page_box[0] + page_box[2]) / 2) <= 2.5, (tag, typed)
+    # From the fourth reading on verticalAlign 1 was tried on the label that shows the code, and read again. The label it was made on is the one in
+    # the picture only if the page had not rebuilt the input by then: when the engine then holds 1 of it the ink stands in the middle; when it holds 0
+    # the input was rebuilt (the page rebuilds it at every render, and a change made on a label lives till then).
+    tried = next((picture for picture in pictures if picture['stage'].startswith('experiment centre')), None)
+    # ...and the picture is taken 120 ms after the reading: the input may be rebuilt in between (phone-dpr3: the engine held 1, the picture shows the top).
+    assert (tried is None and tag in FIRST_TWO) or (tried is not None and (
+        (tried['valueAlign'] == 1 and (middle(tried['ink']) or upper(tried['ink']))) or (tried['valueAlign'] == 0 and upper(tried['ink']))
+        or (tried['valueAlign'] is None and (middle(tried['ink']) or upper(tried['ink']))))), (tag, tried)
+    after_two = next((picture for picture in pictures if picture['stage'].startswith('experiment again')), None)  # the first two readings tried 2 (BOTTOM)
+    labels = {label['name']: label for label in (reading['labels'] if not unread else [])}
+    held = labels.get('Value', {}).get('held', {})
+    assert held.get('verticalAlign') in (0, None) and labels.get('Placeholder', {}).get('held', {}).get('verticalAlign') in (1, None), (tag, held)
+    run = {'tag': tag, 'inTheMiddleAfterOne': bool(tried is not None and middle(tried['ink'])), 'viewport': viewport, 'windowDpr': dpr, 'engineDpr': engine_dpr, 'corrected': corrected, 'note': note, 'cited': tag in CITED, 'scale': round(scale, 6),
+           'readingFailed': unread, 'box': [round(side, 2) for side in page_box], 'element': [[round(side, 2) for side in one] for one in element], 'off': off,
+           'withoutTheCorrection': without, 'scrolled': scrolled, 'labelsRead': 'verticalAlign' in held, 'valueAlign': held.get('verticalAlign'),
+           'afterTryingTwo': None if after_two is None else after_two['ink'], 'pictures': pictures}
+    runs.append(run)
+    say_ink = lambda found: NOT_READ if found == NOT_READ else 'none' if found is None else f"x {found[0]}..{found[1]}, y {found[2]}..{found[3]}"
+    said += [f'{tag} — {viewport}; the device pixel ratio of the window {dpr}, that of the engine {engine_dpr}; the correction {corrected}' + (f' ({note})' if note else '')
+             + ('; cited' if tag in CITED else '') + '.',
+             f'    the box: x {page_box[0]:.1f}..{page_box[2]:.1f}, y {page_box[1]:.1f}..{page_box[3]:.1f} ({692 * scale:.1f} by {120 * scale:.1f} CSS pixels); the HTML input of the engine while the input has the focus: '
+             + (NOT_READ if unread else ' and '.join(f"{when}: x {one[0]:.1f}..{one[0] + one[2]:.1f}, y {one[1]:.1f}..{one[1] + one[3]:.1f}" for when, one in zip(('at once', 'after 0.9 s'), element))
+                + '; its top left corner off that of the box by ' + ' and '.join(f'({one[0]:.1f}, {one[1]:.1f})' for one in off)
+                + (f', against ({without[0]:.1f}, {without[1]:.1f}) = what the code of the engine comes to (the centre of the view added unscaled where it should be scaled)'
+                   + ('; the window was scrolled sideways to the element on the focus' if any(one[0] - without[0] < -1 for one in off) else '') if corrected != 'by hand' else '')),
+             f'    the window scrolled after 0.9 s: {"not read" if scrolled is None else "no" if scrolled == [0, 0] else "by " + str(scrolled)}.',
+             '    what the engine holds of the labels while the input has the focus: ' + ('; '.join(f"{name} verticalAlign {NAMES[label['held']['verticalAlign']]}" for name, label in labels.items()) if 'verticalAlign' in held else NOT_READ) + '.',
+             '    ink inside the box: ' + ' | '.join(f"{picture['stage']}: {say_ink(picture['ink'])}" for picture in pictures) + '.', '']
+assert all(run['engineDpr'] == min(run['windowDpr'], 2) for run in runs)
+# With the correction by hand the element lies over the box and the window is not scrolled, in each of the three windows; with verticalAlign 1 the ink of
+# the code stands in the middle in at least one reading of each window.
+assert all(run["off"][0][0] <= 2.01 and abs(run["off"][0][1]) <= 0.15 and run["scrolled"] == [0, 0] for run in runs if run["corrected"] == "by hand")
+assert all(any(run['inTheMiddleAfterOne'] for run in runs if run['viewport'] == viewport) for viewport in {run['viewport'] for run in runs})
+out_json.write_text(json.dumps(runs, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+out_text.write_text('\n'.join(said) + '\n', encoding='utf-8')
+print('\n'.join(said))

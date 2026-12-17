@@ -1,0 +1,49 @@
+"""052 — is the target line of the battlefield with the reminder (size 24 in a box of 34) drawn whole? Reads the ink rows of
+that line on the 051 picture, next to the same string drawn with the phone's font at the size the page scales it to.
+Usage: target-line-rows.py <picture 360x640> <out folder>
+"""
+import sys
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+picture, out = Path(sys.argv[1]), Path(sys.argv[2])
+out.mkdir(exist_ok=True)
+scale = 640 / 1688
+font_path = '/tmp/dewdrop-font-source.4UGfX5/NotoSansSC.ttf'
+with Image.open(picture) as source:
+    shot = source.convert('RGB')
+assert shot.size == (360, 640), shot.size
+# the line's box: x 34..744, y 1162..1196 in design units
+box = (int(34 * scale) - 2, int(1162 * scale) - 2, int(34 * scale) + 140, int(1196 * scale) + 4)
+part = shot.crop(box)
+
+
+def rows(image, dark=150):
+    grey = image.convert('L')
+    width, height = grey.size
+    pixels = grey.load()
+    return [''.join('#' if pixels[x, y] < dark else ('+' if pixels[x, y] < 215 else '.') for x in range(width)) for y in range(height)]
+
+
+print('the picture, x', box[0], '..', box[2], 'y', box[1], '..', box[3])
+for y, row in enumerate(rows(part)):
+    print(f'{box[1] + y:4d} {row}')
+
+
+def drawn(text, size, bold=False):
+    image = Image.new('L', (140, 16), 255)
+    draw = ImageDraw.Draw(image)
+    draw.text((2, 1), text, font=ImageFont.truetype(font_path, size), fill=0)
+    return rows(image)
+
+
+for size in (round(24 * scale, 1), round(30 * scale, 1)):
+    ink = [row for row in drawn("目标：西前营 · 战略据点", size) if '#' in row]
+    print(f'the font at {size}px: {len(ink)} ink rows; the first eight rows of the first glyph:')
+    for row in ink[:9]:
+        print('   ', row[:10])
+
+big = part.resize((part.width * 14, part.height * 14), Image.NEAREST)
+big.save(out / 'target-line-x14-nn.png')
+print('saved', out / 'target-line-x14-nn.png', big.size)

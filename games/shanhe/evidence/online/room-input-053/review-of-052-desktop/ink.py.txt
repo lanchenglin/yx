@@ -1,0 +1,25 @@
+"""Ink inside a box. Usage: ink.py <picture> <x> <y> <w> <h> [tol]
+Prints the fill colour (most common in the box) and the bounding box of pixels that differ from it by more than tol (default 24, sum of abs RGB). Coordinates are picture pixels; the bbox is given both in picture pixels and relative to the box."""
+import sys
+from collections import Counter
+from PIL import Image
+p = sys.argv[1]; x, y, w, h = (int(v) for v in sys.argv[2:6]); tol = int(sys.argv[6]) if len(sys.argv) > 6 else 24
+im = Image.open(p).convert('RGB'); px = im.load()
+cnt = Counter(px[i, j] for j in range(y, y + h) for i in range(x, x + w))
+fill = cnt.most_common(1)[0][0]
+xs = []; ys = []
+rows = {}
+for j in range(y, y + h):
+    for i in range(x, x + w):
+        c = px[i, j]
+        if abs(c[0]-fill[0]) + abs(c[1]-fill[1]) + abs(c[2]-fill[2]) > tol:
+            xs.append(i); ys.append(j); rows[j] = rows.get(j, 0) + 1
+name = p.split('/')[-1]
+if not xs:
+    print(f"{name} box=({x},{y},{w},{h}) fill={fill} ink=none"); sys.exit()
+x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+print(f"{name} box=({x},{y},{w},{h}) fill={fill} ink bbox picture=({x0},{y0})-({x1},{y1}) size={x1-x0+1}x{y1-y0+1} | margins L={x0-x} T={y0-y} R={x+w-1-x1} B={y+h-1-y1}")
+if '-v' in sys.argv:
+    # print per-row ink counts to see line structure
+    for j in range(y, y + h):
+        print(j, rows.get(j, 0), '#' * min(rows.get(j, 0), 80))

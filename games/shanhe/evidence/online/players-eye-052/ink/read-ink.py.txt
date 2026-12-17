@@ -1,0 +1,236 @@
+"""Where the ink of the room-code labels stands in the input, read on a build. A reading of a working folder, not a tool of the tree.
+
+One browser and a server of its own (a container with a new data directory; the lobby needs an identity and nothing else). The
+online page is opened, the network tab tapped, the input and its two labels read empty, then with the keyboard's focus and the
+sample typed (the HTML input of the engine over the canvas), then after Tab (the page rebuilds the input). Of each label: what
+the engine holds (alignment, overflow, line height, sizes, position). After that, on the label that shows the code, one change at a
+time, to see which of them moves the ink to the middle: each is followed by two frames, a reading and a picture. The code typed is
+the sample of the page tests (UOVCRU): no room has it; only its length is written out.
+
+Usage: read-ink.py --port 43154 --out <folder> [--viewport 360x640] [--mouse]
+"""
+import argparse
+import json
+import re
+import sys
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+from playwright.sync_api import sync_playwright
+
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+WALK = "const boxes=[];(function walk(x){if(x.name==='RoomCodeInput')boxes.push(x);for(const c of x.children)walk(c);})(cc.director.getScene());"
+READ = r"""() => {
+    """ + WALK + r"""
+    const node=boxes.find(n=>n.activeInHierarchy)||boxes[0]||null;
+    if(!node)return null;
+    const own=node.getComponent('cc.UITransform'),edit=node.getComponent('cc.EditBox');
+    const active=document.activeElement,dom=active&&['INPUT','TEXTAREA'].includes(active.tagName)?active:null;
+    const cs=dom&&getComputedStyle(dom),r=dom&&dom.getBoundingClientRect();
+    const KEYS=/^(verticalAlign|horizontalAlign|overflow|lineHeight|fontSize|actualFontSize|enableWrapText|cacheMode|useSystemFont)$/;
+    return {box:[own.width,own.height],edit:{inputMode:edit.inputMode,inputFlag:edit.inputFlag,returnType:edit.returnType,letters:edit.string.length,placeholder:edit.placeholder},
+        dom:dom?{focused:true,tag:dom.tagName,type:dom.type,letters:dom.value.length,rect:[r.x,r.y,r.width,r.height],fontSize:cs.fontSize,lineHeight:cs.lineHeight,textAlign:cs.textAlign,height:cs.height,fontFamily:cs.fontFamily}:{focused:false},
+        where:(()=>{const g=cc.game,v=cc.view,cont=g.container,crect=cont.getBoundingClientRect(),cst=getComputedStyle(cont),cv=g.canvas.getBoundingClientRect(),vp=v.getViewportRect(),ds=v.getDesignResolutionSize(),vs=v.getVisibleSize();
+            return {container:cont.id,containerPosition:cst.position,padding:[cst.paddingLeft,cst.paddingBottom],containerRect:[crect.x,crect.y,crect.width,crect.height],canvas:[cv.x,cv.y,cv.width,cv.height],
+                view:{scale:[v.getScaleX(),v.getScaleY()],viewport:[vp.x,vp.y,vp.width,vp.height],visible:[vs.width,vs.height],design:[ds.width,ds.height],windowDpr:window.devicePixelRatio,containerAttr:cont.parentElement&&cont.parentElement.getAttribute('cc_exact_fit_screen'),containerCss:[cont.style.cssText.slice(0,300)],canvasCss:[g.canvas.style.cssText.slice(0,300)]},
+                domStyle:dom?[dom.style.transform,dom.style.left,dom.style.bottom,dom.style.width,dom.style.height,dom.style.fontSize,dom.style.textAlign,dom.parentElement&&dom.parentElement.id,dom.offsetParent&&dom.offsetParent.id,dom.style.display]:null,
+                scroll:[window.scrollX,window.scrollY],doc:[document.documentElement.scrollWidth,document.documentElement.scrollHeight],count:document.querySelectorAll('.cocosEditBox').length,shown:[...document.querySelectorAll('.cocosEditBox')].filter(e=>e.style.display!=='none').length};})(),
+        id:node.uuid,
+        labels:node.getComponentsInChildren(cc.Label).map(l=>{
+            const t=l.node.getComponent('cc.UITransform'),held={};
+            for(const k of ['verticalAlign','horizontalAlign','overflow','lineHeight','fontSize','actualFontSize','enableWrapText','cacheMode','useSystemFont','isSystemFontUsed'])held[k]=l[k];
+            const style=l._style;if(style&&typeof style==='object')held.style={verticalAlign:style.verticalAlign,horizontalAlign:style.horizontalAlign,fontSize:style.fontSize,lineHeight:style.lineHeight,wrapText:style.wrapText,overFlow:style.overFlow,actualFontSize:style.actualFontSize};
+            return {name:l.node.name,letters:l.string.length,text:l.node.name==='Placeholder'?l.string:'',active:l.node.activeInHierarchy,
+                size:[t.width,t.height],anchor:[t.anchorX,t.anchorY],pos:[l.node.position.x,l.node.position.y],held};
+        })};
+}"""
+SAMPLE = 'UOVCRU'
+# A correction tried in the page, by hand, before the input is given the focus: the engine adds the centre of the visible
+# rectangle to the place of its HTML input without scaling it by the view scale; after the engine has placed the element the
+# centre is added again, scaled, and taken away unscaled.
+PATCH = r"""() => {
+    const boxes=[];(function walk(x){if(x.name==='RoomCodeInput')boxes.push(x);for(const c of x.children)walk(c);})(cc.director.getScene());
+    const node=boxes.find(n=>n.activeInHierarchy)||null,edit=node&&node.getComponent('cc.EditBox');
+    // The class of the engine's HTML input is not on the page's `cc` (neither is cc.EditBox): it is taken from the instance.
+    const proto=edit&&edit._impl&&Object.getPrototypeOf(edit._impl);
+    if(!proto||typeof proto._updateMatrix!=='function')return {patched:false,own:edit?Object.getOwnPropertyNames(edit).filter(k=>/^_/.test(k)):null};
+    const original=proto._updateMatrix;
+    if(!original.__corrected){
+        const corrected=function(){const out=original.apply(this,arguments);const el=this._edTxt,style=el&&el.style;
+            if(!style||!style.transform)return out;
+            const found=/^matrix\(([^)]*)\)$/.exec(style.transform);if(!found)return out;
+            const m=found[1].split(',').map(Number),centre=cc.visibleRect.center;
+            const text='matrix('+m.slice(0,4).join(',')+','+(m[4]+centre.x*(m[0]-1))+','+(m[5]-centre.y*(m[3]-1))+')';
+            style.transform=text;style.webkitTransform=text;return out;};
+        corrected.__corrected=true;proto._updateMatrix=corrected;
+    }
+    edit._impl._updateMatrix();
+    const el=document.querySelector('.cocosEditBox');
+    return {patched:true,transform:el&&el.style.transform,centre:[cc.visibleRect.center.x,cc.visibleRect.center.y],own:edit._impl.styleName};
+}"""
+# The terms the engine multiplies to place its HTML input over the box (the code of _updateMatrix of the engine, read one by one), then
+# the engine's own _updateMatrix called by hand: does the element move to the box?
+WHERE = r"""() => {
+    """ + WALK + r"""
+    const node=boxes.find(n=>n.activeInHierarchy)||null;if(!node)return null;
+    const edit=node.getComponent('cc.EditBox'),v=cc.view,out={};
+    const m=node.getWorldMatrix();out.nodeMatrix=[m.m00,m.m01,m.m04,m.m05,m.m12,m.m13];
+    const chain=[];for(let n=node;n;n=n.parent){const p=n.getWorldPosition();chain.push([n.name,+p.x.toFixed(2),+p.y.toFixed(2),+n.scale.x.toFixed(4)]);}
+    out.chain=chain;
+    const r=cc.visibleRect;out.visibleRect=r?[r.x,r.y,r.width,r.height,r.center.x,r.center.y]:null;
+    const vr=v.getViewportRect(),vs=v.getVisibleSize();out.view={scale:[v.getScaleX(),v.getScaleY()],viewport:[vr.x,vr.y,vr.width,vr.height],visible:[vs.width,vs.height],dpr:window.devicePixelRatio};
+    const cam=cc.director.root.batcher2D.getFirstRenderCamera(node);
+    if(cam){const rt=cam.node.getWorldRT();out.camera={rt:[rt.m00,rt.m01,rt.m04,rt.m05,rt.m12,rt.m13],orthoHeight:cam.orthoHeight,orthoHeightInFlexPixel:cam.orthoHeightInFlexPixel};}else out.camera=null;
+    const el=document.querySelector('.cocosEditBox');out.before=el?el.style.transform:null;
+    const impl=edit&&edit._impl;
+    out.impl=impl?Object.keys(impl).filter(k=>/^_(edTxt|delegate|forceUpdate|editing)$/.test(k)):String(edit&&Object.getOwnPropertyNames(edit).slice(0,60));
+    out.flags=node.hasChangedFlags;
+    let called=null;try{if(impl&&impl._updateMatrix){impl._updateMatrix();called='called';}}catch(error){called='threw '+String(error).slice(0,120);}
+    out.called=called;out.after=el?el.style.transform:null;
+    const rect=el&&el.getBoundingClientRect();out.rect=rect?[rect.x,rect.y,rect.width,rect.height]:null;
+    return out;
+}"""
+EXPERIMENTS = [
+    ('centre', "l=>{l.verticalAlign=1;}", 'verticalAlign 1, the middle'),
+    ('line', "l=>{l.lineHeight=38;}", 'line height 38'),
+]
+DO = r"""(which,change) => {
+    """ + WALK + r"""
+    const node=boxes.find(n=>n.activeInHierarchy)||null;if(!node)return 'no input';
+    const l=node.getComponentsInChildren(cc.Label).find(x=>x.node.name===which);if(!l)return 'no label '+which;
+    (eval(change))(l);return 'done';
+}"""
+
+
+def frames(page, expression):
+    return page.evaluate(f'() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {{ '
+                         f'try {{ done((({expression})())); }} catch (error) {{ done({{error: String(error)}}); }} }})))')
+
+
+def step(name):
+    print(time.strftime('%H:%M:%S'), name, file=sys.stderr, flush=True)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--port', type=int, required=True)
+    p.add_argument('--out', type=Path, required=True)
+    p.add_argument('--viewport', default='360x640')
+    p.add_argument('--mouse', action='store_true')
+    p.add_argument('--sample', default=SAMPLE)
+    p.add_argument('--dpr', type=float, default=1.0, help='the device pixel ratio of the browser (phones have 2 or 3)')
+    p.add_argument('--patch', action='store_true', help='correct the place of the engine\'s HTML input by hand before the focus')
+    p.add_argument('--hold', action='store_true', help='keep verticalAlign at 1 on the label that shows the code, frame by frame, while its picture is taken (the page rebuilds the input at every render)')
+    args = p.parse_args()
+    width, height = map(int, re.fullmatch(r'(\d+)x(\d+)', args.viewport).groups())
+    origin = f'http://127.0.0.1:{args.port}'
+    args.out.mkdir(parents=True, exist_ok=False)
+    report = {'status': 'failed', 'viewport': {'width': width, 'height': height}, 'mouse': args.mouse, 'dpr': args.dpr, 'patch': bool(args.patch), 'hold': bool(args.hold), 'readings': [], 'pictures': [], 'errors': [], 'offOrigin': [], 'sample': len(args.sample)}
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True,
+                                     args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+        ctx = browser.new_context(viewport={'width': width, 'height': height}, device_scale_factor=args.dpr, is_mobile=not args.mouse, has_touch=not args.mouse, locale='zh-CN',
+                                  service_workers='block')
+
+        def guard(route):
+            u = urlsplit(route.request.url)
+            if (u.scheme == 'http' and u.netloc == urlsplit(origin).netloc) or u.scheme in ('data', 'blob'):
+                route.continue_()
+            else:
+                report['offOrigin'].append(route.request.url)
+                route.abort()
+        ctx.route('**/*', guard)
+        page = ctx.new_page()
+        page.on('pageerror', lambda error: report['errors'].append(str(error)))
+        page.on('console', lambda message: report['errors'].append(message.text) if message.type == 'error' else None)
+
+        def tap(x, y):
+            box = page.locator('#GameCanvas').bounding_box()
+            scale = min(box['width'] / 780, box['height'] / 1688)
+            px, py = box['x'] + (box['width'] - 780 * scale) / 2 + x * scale, box['y'] + (box['height'] - 1688 * scale) / 2 + y * scale
+            if args.mouse:
+                page.mouse.click(px, py)
+            else:
+                page.touchscreen.tap(px, py)
+
+        def read(stage, name):
+            reading = frames(page, READ)
+            page.wait_for_timeout(120)
+            page.screenshot(path=str(args.out / f'{name}.png'))
+            report['readings'].append({'stage': stage, 'picture': f'{name}.png', 'reading': reading})
+            step('read ' + stage)
+            return reading
+
+        try:
+            page.goto(origin + '/?mode=online')
+            page.wait_for_function(f'() => {{const s=({PROBE})(); return s && s.online && !s.netBusy;}}', timeout=60000)
+            step('online')
+        except Exception as error:
+            report['failure'] = str(error)[:400]
+        try:
+            if 'failure' not in report:
+                tab = next(b for b in page.evaluate(PROBE)['buttons'] if b['id'] == 'tab:network' and b['enabled'])
+                tap(tab['x'], tab['y'])
+                page.wait_for_function("() => {" + WALK + "return boxes.some(n=>n.activeInHierarchy);}", timeout=20000)
+                step('the input is on the page')
+                read('empty', '1-empty')
+                if args.patch:
+                    report['patch'] = page.evaluate(PATCH)
+                    step('corrected by hand: ' + json.dumps(report['patch']))
+                    read('after the correction', '1c-corrected')
+                report['where'] = frames(page, WHERE)
+                step('the terms of the engine read, its _updateMatrix called by hand: ' + json.dumps(report['where'], ensure_ascii=False)[:1500])
+                read('after the hand', '1b-after-the-hand')
+                tap(390, 910)
+                page.wait_for_function("() => ['INPUT','TEXTAREA'].includes(document.activeElement?.tagName)", timeout=5000)
+                read('focused at once', '2a-focused-at-once')
+                page.wait_for_timeout(900)
+                read('focused after 0.9 s', '2b-focused-later')
+                page.keyboard.insert_text(args.sample)
+                page.wait_for_timeout(200)
+                read('typing', '3-typing')
+                before = page.evaluate("() => {" + WALK + "return (boxes.find(n=>n.activeInHierarchy)||{}).uuid;}")
+                page.keyboard.press('Tab')
+                page.wait_for_function("""old => {
+                    """ + WALK + """
+                    const node=boxes.find(n=>n.activeInHierarchy)||null;
+                    return node && node.uuid!==old && !['INPUT','TEXTAREA'].includes(document.activeElement?.tagName);
+                }""", arg=before, timeout=5000)
+                page.wait_for_timeout(300)
+                typed = read('typed', '4-typed')
+                for name, change, said in EXPERIMENTS:
+                    if args.hold and name == 'centre':
+                        # The page rebuilds the input at every render: the change is made again on every frame until the picture is taken.
+                        page.evaluate("() => {window.__hold=setInterval(()=>{" + WALK + "const node=boxes.find(n=>n.activeInHierarchy)||null;"
+                                     "const l=node&&node.getComponentsInChildren(cc.Label).find(x=>x.node.name==='Value');if(l)l.verticalAlign=1;},16);}")
+                        outcome = 'held frame by frame'
+                    else:
+                        outcome = page.evaluate(f'({DO})("Value", {json.dumps(change)})')
+                    page.wait_for_timeout(150)
+                    reading = read(f'experiment {name}: {said} ({outcome})', f'5-{name}')
+                    if args.hold and name == 'centre':
+                        page.evaluate('() => {clearInterval(window.__hold); delete window.__hold;}')
+                    report.setdefault('experiments', []).append({'name': name, 'change': said, 'outcome': outcome})
+                report['status'] = 'read'
+        except Exception as error:
+            report['failure'] = str(error)[:400]
+        finally:
+            step('closing the browser')
+            ctx.close()
+            browser.close()
+    report['checkedAt'] = time.strftime('%Y-%m-%d %H:%M:%S')
+    (args.out / 'receipt.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    for item in report['readings']:
+        reading = item['reading']
+        if not isinstance(reading, dict) or 'error' in reading:
+            print(item['stage'], 'NOT READ', reading)
+            continue
+        where = reading['where']
+        print(item['stage'], '| input', reading['id'][-8:], '| dom', json.dumps({k: reading['dom'].get(k) for k in ('focused', 'rect', 'fontSize', 'lineHeight', 'textAlign')}), '| where', json.dumps(where, ensure_ascii=False))
+        print('    ', '; '.join(f"{lab['name']}:{'on' if lab['active'] else 'off'} v={lab['held'].get('verticalAlign')} h={lab['held'].get('horizontalAlign')} o={lab['held'].get('overflow')} line={lab['held'].get('lineHeight')} wrap={lab['held'].get('enableWrapText')} size={lab['size']}" for lab in reading['labels']))
+    print(json.dumps({'status': report['status'], 'failure': report.get('failure', ''), 'errors': report['errors'][:3]}, ensure_ascii=False))
+    return 0 if report['status'] == 'read' else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

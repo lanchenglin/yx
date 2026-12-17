@@ -1,0 +1,20 @@
+#!/bin/bash
+# 052 — the two online runs of the acceptance, one after the other, with the online driver of the tree (landed): touch at 360x640 (390), then desktop at
+# 1280x900 with the mouse (391). Each makes a container of its own on 43147 with a new private data directory (online.sh). The touch run resumes the
+# browsers' contexts of the last desktop run (051's 364); the desktop run those of the touch run of this version. Nothing else heavy runs meanwhile.
+# Usage: online-runs.sh
+set -u
+root=/tmp/shanhe-space-052
+G=/home/lan/projects/yx-shanhe-pvp/games/shanhe
+test ! -e "$root/logs/online-runs.out" && test ! -e "$root/logs/online-touch.txt" && test ! -e "$root/runs/online-touch-390"
+test -d /tmp/shanhe-space-051/runs/online-desktop-364/private-contexts
+bash "$root/src/online.sh" 390 touch 052 /tmp/shanhe-space-051/runs/online-desktop-364/private-contexts "$G" > "$root/logs/online-runs.out" 2>&1
+echo "online.sh 390 exit $?" >> "$root/logs/online-runs.out"
+if grep -q '^online-touch-390 exit 0 passed' "$root/logs/online-touch.txt" && test -d "$root/runs/online-touch-390/private-contexts"; then
+  bash "$root/src/online.sh" 391 desktop 052 "$root/runs/online-touch-390/private-contexts" "$G" >> "$root/logs/online-runs.out" 2>&1
+  echo "online.sh 391 exit $?" >> "$root/logs/online-runs.out"
+else
+  echo "the desktop run was not started: the touch run did not pass" >> "$root/logs/online-runs.out"
+fi
+date '+online runs done %H:%M:%S' >> "$root/logs/online-runs.out"
+tail -n 8 "$root/logs/online-runs.out" | cut -c1-300

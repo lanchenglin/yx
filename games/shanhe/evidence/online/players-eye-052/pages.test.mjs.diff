@@ -1,0 +1,166 @@
+--- /tmp/shanhe-space-051/stage/game/test/pages.test.mjs	2026-12-05 21:18:45.111349774 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/pages.test.mjs	2026-12-06 01:32:53.476408830 +0800
+@@ -7,13 +7,13 @@
+ import { foeAwayNotice } from '../assets/BattleStatus.ts';
+ import { SHEET, SHORTEST_SHEET, sheetScale, sheetTooSmall } from '../assets/SheetFit.ts';
+ import {
+-  SCALE, FEEDBACK_TOP, ARCHIVE_FEEDBACK_TOP, FOOTER_TOP, WIDTH, HEIGHT, overlaps, inside, overlapSize, clone,
++  SCALE, FEEDBACK_TOP, ARCHIVE_FEEDBACK_TOP, FOOTER_TOP, WIDTH, HEIGHT, overlaps, inside, overlapSize, clone, roomCodeInput,
+   snapshots, screen, online, cssSize, matchFixture, lineHeightOf, lineHeightAssignments, RESOURCE_NAMES,
+ } from './screen-harness.mjs';
+ import { campaignPages, campaignDialogViews, campaignStates, onlineScreens, textScreens, archived, feedbackMessages as MESSAGES } from './screen-scenarios.mjs';
+ import { storageMessages } from './storage-messages.mjs';
+ import { campaignMessages, completeCampaign } from './campaign-helper.mjs';
+-import { renderedSize, drawnSize, textReport, lineWidth, wrappedLines, FONTS, scaled } from './text-fit.mjs';
++import { renderedSize, drawnSize, drawnWidth, textReport, lineWidth, wrappedLines, FONTS, scaled } from './text-fit.mjs';
+ 
+ // Every screen — campaign pages, footer, dialogs, the archive editor and the online
+ // screens — is drawn with fixed 780x1688 coordinates. These tests run the real drawing
+@@ -140,6 +140,120 @@
+   }
+ });
+ 
++test('no text reaches into a control on any checked screen', () => {
++  // From 052. The chronicle's record drew its last two lines across the three buttons under it (on the 051 build: eight rows where
++  // six fit). A text is read by the lines the engine draws — their width at the size drawn, from where the alignment sets them — and by
++  // the height of its box, since a longer text fills it; it must not reach into a control it is not inside of. The tags of the map
++  // places and the strength written under a battlefield place lie over their own areas by design; a dialog covers the page under it;
++  // the window notice covers everything but its own button.
++  const MAPS = ['site:', 'battle-node:'];
++  let read = 0, screens = 0, late;
++  for (const [name, view, dialog] of textScreens()) {
++    screens++;
++    if (name === 'chronicle records late in the campaign') late = view;
++    const notice = view.texts.some(box => box.layer === 'WindowNotice');
++    for (const box of view.texts) {
++      if (notice ? box.layer !== 'WindowNotice' : dialog && box.layer === 'Page') continue;
++      const drawn = drawnWidth(box);
++      for (const [id, control] of view.controls) {
++        if (notice ? id !== 'window-continue' : MAPS.some(family => id.startsWith(family))) continue;
++        read++;
++        assert.ok(!overlaps(drawn, control) || inside(drawn, control), `${name}${dialog ? ' (dialog)' : ''}: “${box.value.slice(0, 24)}” reaches into ${id} (${drawn.x}, ${drawn.y} ${drawn.w}x${drawn.h})`);
++      }
++    }
++  }
++  assert.ok(screens > 150 && read > 20000, `${screens} screens, ${read} texts read against controls`);
++  // The model is asked of itself: where a text begins follows its alignment.
++  const box = { value: '四十二地已统一。', x: 100, y: 200, w: 600, h: 40, size: 28, align: 'left' };
++  const alone = drawnWidth(box);
++  assert.equal(alone.x, 100, 'a text on the left begins at the left of its box');
++  assert.equal(alone.w, lineWidth(box.value, alone.size), 'as wide as its line');
++  for (const [align, begins] of [['center', 100 + (600 - alone.w) / 2], ['right', 700 - alone.w]]) {
++    assert.equal(drawnWidth({ ...box, align }).x, begins, `a text on the ${align} begins ${begins}`);
++  }
++  assert.deepEqual([drawnWidth({ ...box, h: 90 }).h, drawnWidth({ ...box, value: '字'.repeat(60) }).w <= 600], [90, true], 'the height of its box, never wider than its box');
++  // … and a text the engine draws a size larger than written is read at that size (232, where the written size would read 224).
++  assert.deepEqual([drawnWidth({ ...box, h: 60 }).size, drawnWidth({ ...box, h: 60 }).w], [29, lineWidth(box.value, 29)], 'read at the size drawn');
++  assert.ok(late.texts.some(box => box.align === 'center') && late.texts.some(box => box.align === 'left'), 'the recorder keeps where each text is set');
++  const rows = view => view.texts.filter(box => box.layer === 'Page' && box.x === 66 && box.w === 665).map(box => box.value);
++  assert.equal(rows(late).length, 6, 'the record draws six rows, above the buttons');
++  // Of more entries than rows, the newest six: the first row is the last entry.
++  const entries = Array.from({ length: 9 }, (_, at) => `第${at + 1}日 · 第${at + 1}条。`);
++  assert.deepEqual(rows(screen({ ...snapshots.start, logs: entries }, { tab: 'chronicle', chroniclePage: 'logs' })), entries.slice(-6).reverse(), 'the newest six, read from the newest');
++});
++
++test('nothing the village draws after the names of its buildings stands on a name', () => {
++  // From 052. The villagers and the flag of the village are drawn after the names, and two of the three villagers stood on the
++  // names of the farm and of the barracks (a red body over “农田” and over “兵营”) and the pole of the flag ran through “粮仓 ＋”
++  // (seen on the 051 build). Everything drawn after the last name is read by the box it covers — a villager's body, his head, the
++  // pole with its width, the cloth — and may not reach a name, whichever building is selected.
++  const names = rules.BUILDINGS.map(building => building.name);
++  for (const [name, state, selected] of [['first day', snapshots.start, 'farm'], ['mid campaign', snapshots.firstRegion, 'barracks'], ['unified', snapshots.won, 'hall']]) {
++    const view = screen(state, { tab: 'home', selected });
++    // The names are the 130 by 30 boxes of the village; the subtitle of the page and the title of the card begin with a name too.
++    const labels = view.texts.filter(box => box.layer === 'Page' && box.w === 130 && box.h === 30 && names.some(n => box.value.startsWith(n)));
++    assert.equal(labels.length, rules.BUILDINGS.length, `${name}: every building is named`);
++    const after = [...view.rectangles, ...view.circles, ...view.lines, ...view.polygons].filter(shape => shape.layer === 'Page' && shape.order > labels.at(-1).order);
++    const counted = (kind, is) => after.filter(shape => shape.kind === kind && is(shape)).length;
++    // A pole is 55 long and 3 wide; the box it covers is 58 by 3.
++    assert.deepEqual([counted('rect', shape => shape.w === 8 && shape.h === 12), counted('circle', shape => shape.r === 4 && shape.w === 8),
++      counted('line', shape => shape.color === '#675d49' && shape.w === 3 && shape.h === 58), counted('poly', () => true)],
++      [3, 3, 1, 1], `${name}: three villagers with their heads, and one flag`);
++    for (const shape of after) for (const box of labels) {
++      assert.equal(overlaps(shape, box), false, `${name}: a ${shape.kind} drawn over the village stands on “${box.value}” (${shape.x}, ${shape.y} ${shape.w}x${shape.h})`);
++    }
++  }
++});
++
++test('the room code and its placeholder are centred in the input box', () => {
++  // From 052. The engine sets the two labels of an edit box at the top-left corner of its box and gives them its size; a label left
++  // to the engine's default overflow (None) takes the size of its text instead, and so the code and the placeholder stood top-left
++  // in the input from 012 to 051 (seen at 360x640 in the evidence of 012, 014, 037, 041 and 051). The labels keep the box and
++  // centre their text in it. What the engine does with them is read by roomCodeInput, a model of the built engine; the model is
++  // asked of itself below. The pictures of the build are what count in the end.
++  const shown = roomCodeInput(online(snapshots.won, { tab: 'network', room: null, roomCode: 'UOVCRU' }));
++  const centre = box => [box.x + box.w / 2, box.y + box.h / 2];
++  const off = label => centre(label).map((side, at) => side - centre(shown)[at]);
++  const centred = label => off(label).every(side => Math.abs(side) <= 2);
++  assert.deepEqual([shown.x, shown.y, shown.w, shown.h], [44, 850, 692, 120], 'the input is where the page puts it');
++  assert.deepEqual(shown.labels.map(label => label.value), ['UOVCRU', '点击输入6位房间码'], 'the code and the placeholder are read');
++  let read = 0;
++  for (const [name, label] of [['the code', shown.labels[0]], ['the placeholder', shown.labels[1]]]) {
++    read++;
++    assert.ok(centred(label), `${name} “${label.value}” is drawn ${off(label).map(Math.round)} from the centre of the input (${label.x}, ${label.y} ${label.w}x${label.h} in ${shown.x}, ${shown.y} ${shown.w}x${shown.h})`);
++  }
++  assert.equal(read, 2, 'both labels read');
++  // The model of itself: a label left to the engine's default keeps only its text, where the engine sets it — the top-left corner
++  // of the input, 2 to the right; the engine's 2 to the right is kept for a label that holds its box too.
++  const bare = online(snapshots.won, { tab: 'network', room: null, roomCode: 'UOVCRU' });
++  for (const node of [...bare.engine, ...bare.engine.flatMap(added => added.children)]) for (const part of node.parts) if ('horizontalAlign' in part) delete part.overflow;
++  for (const [name, label] of [['the code'], ['the placeholder']].map(([name], at) => [name, roomCodeInput(bare).labels[at]])) {
++    assert.deepEqual([label.overflow, label.x, label.y, label.h], [0, shown.x + 2, shown.y, 50.4], `${name} left to the engine's default stands at the top-left of the input, 50.4 high`);
++    assert.equal(centred(label), false, `${name} left to the engine's default is ${off(label).map(Math.round)} from the centre: not centred`);
++  }
++  assert.equal(Math.abs(centre(shown.labels[0])[0] - centre(shown)[0]), 1, 'the engine sets the labels 2 to the right of a box 2 narrower: one off the centre');
++});
++
++test('the notice of a finished match lies below the result card', () => {
++  // From 052. During a match the notice takes the lowest place above the footer, for the orders end at 1374. A finished match is
++  // painted on the same field, with its card from 1044 to 1354, and the notice went back to 1320: on the 051 build “已认输。” lay
++  // over the bottom of the result card and hung out below it (touch-battle-result-b.png of run 363). The notice, and the band it
++  // is painted on, may cover nothing the page paints under the map.
++  const { match, finished } = onlineScreens();
++  for (const [name, room] of [['won', match({ phase: 'ended', battle: finished })], ['lost', match({ side: 'b', phase: 'ended', battle: finished })],
++    ['a room without a result', match({ phase: 'ended', battle: null, reason: 'server restart' })]]) {
++    const view = online(snapshots.won, { tab: 'network', room, toast: '已认输。' });
++    const notice = feedbackSurfaces(view, '已认输。');
++    assert.ok(notice.y >= FEEDBACK_TOP && notice.y + notice.h <= FOOTER_TOP, `${name}: the notice stays above the footer`);
++    // With a card under the map the notice takes the lowest place above the footer; without one, where every page has it.
++    assert.deepEqual([notice.x, notice.y, notice.w, notice.h], [32, room.battle ? 1374 : 1320, 716, 68], `${name}: where the notice is painted, the band of two lines`);
++    // Under the map a finished match paints its card, and a room without a result nothing.
++    const panels = view.rectangles.filter(box => box.layer === 'Page' && box.w >= 500 && box.h >= 40 && box.y >= 700 && box.y < FOOTER_TOP);
++    assert.deepEqual(panels.map(panel => [panel.x, panel.y, panel.w, panel.h]), room.battle ? [[24, 1044, 732, 310]] : [], `${name}: what the page paints under the map`);
++    for (const panel of panels) assert.equal(overlaps(notice, panel), false, `${name}: the notice covers a panel of the page (${panel.x}, ${panel.y} ${panel.w}x${panel.h})`);
++  }
++});
++
+ test('campaign dialogs give every action 44 CSS pixels inside their panel', () => {
+   const scenarios = campaignDialogViews();
+   for (const [name, view, expected] of scenarios) {
+@@ -1553,7 +1667,7 @@
+     assert.equal(box.value, told(sentence).join('\n'), `the report of “${sentence.slice(0, 14)}…”`);
+     for (const read of READINGS) assertAtMarks(`the report of “${sentence.slice(0, 14)}…”`, box, read);
+   }
+-  // The chronicle shows the last eight entries (665 wide, 24). As it was, in the font the game is played in:
++  // The chronicle shows the last six entries (665 wide, 24; eight until 052). As it was, in the font the game is played in:
+   for (const [text, first, second] of [
+     ['第157日 · 攻克竹影寨，战力99对55，损失9。战利品已入库，溢出不保留；请安抚属地。', '第157日 · 攻克竹影寨，战力99对55，损失9。战利品已入', '库，溢出不保留；请安抚属地。'],
+     [`第37日 · 青岚州施行民生政策。${rules.policyDescription('civil')}`, '第37日 · 青岚州施行民生政策。民生：本州粮税+50%，其他', '采集也+25%；青岚政策亦影响家园。不增加储量或仓容。'],
+@@ -1569,12 +1683,13 @@
+   // behind a day of four or five digits by the largest numbers, where the telling with the day in front is more than
+   // a line holds. AT_A_CLAUSE names them by the counts of digits of the attack, the defense and the losses.
+   let atAClause = 0;
+-  for (let at = 0; at < entries.length; at += 8) {
+-    const shown = entries.slice(at, at + 8), drawn = logsOf(shown.map(asWritten));
+-    assert.equal(drawn.length, 8, `eight entries from the ${at}th`);
++  // From 052: six entries at a time, the six rows the page draws.
++  for (let at = 0; at < entries.length; at += 6) {
++    const shown = entries.slice(at, at + 6), drawn = logsOf(shown.map(asWritten));
++    assert.equal(drawn.length, 6, `six entries from the ${at}th`);
+     // The chronicle reads from the newest.
+     for (const [index, text] of drawn.entries()) {
+-      const entry = shown[7 - index], [first] = text.value.split('\n');
++      const entry = shown[5 - index], [first] = text.value.split('\n');
+       assert.equal(text.value.replaceAll('\n', ''), asWritten(entry), `the entry of “${asWritten(entry).slice(0, 16)}…”: the same characters`);
+       assert.match(first, /[。，；：、！？]$/, `the first line of “${asWritten(entry).slice(0, 16)}…” ends with a mark: “${first.slice(-10)}”`);
+       if (text.value !== afterTheTelling(entry)) { atAClause++; assert.equal(first, `第${entry[0]}日 · ${/^(未能攻克山河帝都，战力\d+对\d+，)/.exec(entry[1])[1]}`, `“${asWritten(entry).slice(0, 20)}…”: broken after the strengths`); }
