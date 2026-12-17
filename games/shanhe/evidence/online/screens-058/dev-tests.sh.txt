@@ -1,0 +1,39 @@
+#!/bin/bash
+# 058 — what is asked of the change before any build, the light way, each in a container of its own:
+#  · the development copy: the tests of the archives (the test of 058 is among them) and of the pages (every box of every screen is read by
+#    them, in two fonts); the driver self-check (the drivers are not changed); strict;
+#  · the control before the fix: the page of 057 with the tests of 058 — the new test alone must fail;
+#  · the page written wrong on purpose, twice (the line always with its separator; never): the test must fail on each.
+# The whole suite is run on the workspace at the landing. Nothing here writes into the copies.
+# Usage: dev-tests.sh
+set -u
+root=/tmp/shanhe-space-058
+image=node:22.19.0-bookworm-slim
+run='docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges'
+one() { # folder name file
+  local folder=$1 name=$2 file=$3
+  test ! -e "$root/logs/$name-$file.tap"
+  $run --mount "type=bind,src=$folder,dst=/game,readonly" -w /game $image node --test --test-reporter=tap test/$file.test.mjs > "$root/logs/$name-$file.tap" 2>&1
+  echo "$file exit $?" >> "$root/logs/$name-$file.tap"
+}
+# The tests of the archives were asked apart (ask-archives.sh: the development copy, the control before the fix and the two wrong variants).
+one "$root/dev/game" dev pages
+one "$root/control-game" control pages
+grep -n '^# tests\|^# pass\|^# fail\|exit' "$root"/logs/*.tap
+
+# Strict, as every version asks it (the image with TypeScript, the declarations of the engine and of a project).
+tsc='node /opt/yx/node_modules/typescript/bin/tsc --noEmit --strict --allowImportingTsExtensions --experimentalDecorators --skipLibCheck --target ES2020 --module ESNext --moduleResolution node /engine/cc.d.ts /decl/cc.env.d.ts /decl/cc.custom-macro.d.ts /decl/jsb.d.ts /src/ShanheGame.ts /src/Rules.ts /src/Archives.ts /src/ArchiveStorage.ts /src/CampaignStorage.ts /src/NetworkClient.ts /src/Battle.ts /src/BattleStatus.ts'
+declarations='--mount type=bind,src=/mnt/d/CocosEditors/Creator-3.8.8/resources/resources/3d/engine/bin/.declarations,dst=/engine,readonly --mount type=bind,src=/mnt/d/YXGames/Shanhe-Online-039/temp/declarations,dst=/decl,readonly'
+test ! -e "$root/logs/strict.out"
+docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop ALL --security-opt no-new-privileges \
+  --mount "type=bind,src=$root/dev/game/assets,dst=/src,readonly" $declarations \
+  sha256:12e9cae9d69693260f8943377473c4a89d29ff0da412ac44a0b4e806a565f150 $tsc > "$root/logs/strict.out" 2>&1
+echo "tsc exit $?" >> "$root/logs/strict.out"
+cat "$root/logs/strict.out" | cut -c1-300
+
+# The driver self-check on the development copy (the drivers are 057's).
+test ! -e "$root/logs/driver-check.txt"
+python3 -I "$root/dev/game/test/driver-check.py" > "$root/logs/driver-check.txt" 2>&1
+echo "driver-check exit $?" >> "$root/logs/driver-check.txt"
+tail -n 3 "$root/logs/driver-check.txt" | cut -c1-300
+date "+the questions of the development copy done %T"

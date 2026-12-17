@@ -1,0 +1,20 @@
+--- a/test/pages.test.mjs	2026-12-15 14:27:33.000000000 +0800
++++ b/test/pages.test.mjs	2026-12-15 15:09:32.496026595 +0800
+@@ -910,6 +910,17 @@
+     assert.equal(renderedSize(box.value, box.w, box.h, box.size, box.lineHeight), box.size, `“${box.value.slice(0, 8)}” is shrunk by its box`);
+   }
+   assert.ok(words[0].size > words[1].size * 2, 'the title stands out');
++  // From 059: the engine centres a line by its advance, and the full-width mark at the end of each line of the three other texts
++  // keeps its ink in the left third of its em — their ink stood 16 to 19 design units left of the title's and of the button's (read
++  // on the 058 build at the four sizes too small for the sheet). Their boxes are moved right by three tenths of their size, and
++  // stay inside the sheet; the title, which ends with an ideograph, is centred on the sheet.
++  const endsWithAMark = line => /[，。；]$/.test(line);
++  assert.deepEqual(words.filter(box => box.value.split('\n').every(endsWithAMark)), words.slice(1), 'the three texts under the title end their lines with marks, the title does not');
++  for (const [name, box] of words.entries()) {
++    const marks = box.value.split('\n').every(endsWithAMark);
++    assert.deepEqual([box.align, box.x + box.w / 2 - WIDTH / 2], ['center', marks ? Math.round(box.size * 0.3) : 0], `“${box.value.slice(0, 8)}” is centred${marks ? ' on its ink' : ''}`);
++    assert.ok(box.x >= 0 && box.x + box.w <= WIDTH, `“${box.value.slice(0, 8)}” is inside the sheet (${name})`);
++  }
+   const goOn = notice.controls.get('window-continue');
+   assert.ok(Math.min(goOn.w, goOn.h) * sheetScale(568, 320) >= 44, `going on is ${(Math.min(goOn.w, goOn.h) * sheetScale(568, 320)).toFixed(1)} CSS pixels on a small phone held sideways`);
+   assert.ok(goOn.enabled, 'going on can always be chosen');

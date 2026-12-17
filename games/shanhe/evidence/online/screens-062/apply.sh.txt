@@ -1,0 +1,25 @@
+#!/bin/bash
+# 062 — the change into the development copy (which is the base until then), then the control (the rules and the page of 061 with the
+# tests of 062) and two copies written wrong on purpose beside it: “ungrouped” (the rules left as they were: no separator) and “regex”
+# (the page left as it was: its regular expression does not know the separator), each with the tests of 062. For the first making;
+# remake.sh is for the ones after.
+# Usage: apply.sh
+set -eu
+cd /tmp/shanhe-space-062
+test ! -e control-game && test ! -e variant
+diff -rq base/game dev/game > /dev/null && echo 'the development copy is the base'
+python3 -I src/dev-062.py /tmp/shanhe-space-062/dev/game
+cp -r dev/game control-game
+cp base/game/assets/Rules.ts base/game/assets/ShanheGame.ts control-game/assets/
+mkdir variant
+for wrong in ungrouped:amounts regex:regex; do
+  name=${wrong%%:*}; left=${wrong#*:}
+  cp -r base/game "variant/$name"
+  python3 -I src/dev-062.py "/tmp/shanhe-space-062/variant/$name" "$left"
+  cp dev/game/test/pages.test.mjs dev/game/test/rules.test.mjs "variant/$name/test/"
+done
+for v in dev/game control-game variant/ungrouped variant/regex; do test -d "$PWD/$v/test"; done
+echo '--- what differs from the development copy (the rules or the page alone in each)'
+diff -rq dev/game control-game || true
+diff -rq dev/game variant/ungrouped || true
+diff -rq dev/game variant/regex || true

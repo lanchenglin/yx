@@ -1,0 +1,25 @@
+--- a/test/rules.test.mjs	2026-12-15 16:03:49.000000000 +0800
++++ b/test/rules.test.mjs	2026-12-15 17:13:05.770133241 +0800
+@@ -926,3 +926,22 @@
+   assert.equal('paused' in state, false);
+   assert.equal('pendingBattle' in state, false);
+ });
++
++test('every sentence of a battle in a campaign played to its end writes its amounts with their thousands separator', () => {
++  // From 061: the sentence read “攻克玄京城，战力7128对5766，损失10。” under the title of the report while the line under that read
++  // “我军战力 7,128 / 敌军 5,766” (read on the 058 build's pictures). The sentence is kept — in the chronicle and in lastBattle —, so
++  // the rules write it with its separators. Read on a campaign played by rule actions to its end: every battle the helper shows.
++  const sentences = [];
++  const state = campaign('balanced', current => { if (current.lastBattle) sentences.push(current.lastBattle.text); });
++  assert.equal(state.won, true);
++  assert.equal(sentences.length, 36, 'the last battle of the first region, the battle before each of the 34 next, and the last');
++  const AMOUNT = String.raw`\d{1,3}(?:,\d{3})*`, TOLD = new RegExp(String.raw`^(攻克|未能攻克).+?，战力(${AMOUNT})对(${AMOUNT})，损失(${AMOUNT})。`);
++  for (const sentence of sentences) assert.match(sentence, TOLD, `“${sentence.slice(0, 24)}…”: every amount with its separator, by threes`);
++  const thousands = sentence => [/战力([\d,]+)对/, /对([\d,]+)，/].some(pick => pick.exec(sentence)[1].replaceAll(',', '').length > 3);   // a strength past 999
++  assert.ok(sentences.filter(thousands).length >= 20, `${sentences.filter(thousands).length} battles with a strength of a thousand or more`);
++  assert.match(state.lastBattle.text, /^攻克山河帝都，战力\d{1,3},\d{3}对\d{1,3},\d{3}，损失\d+。/, 'the last: the capital, both strengths with their separator');
++  // The chronicle keeps its latest eighty entries; those that tell of a battle are written so too.
++  const entries = state.logs.filter(entry => /^第\d+日 · (攻克|未能攻克)/.test(entry));
++  assert.ok(entries.length >= 5, `${entries.length} entries of the chronicle tell of a battle`);
++  for (const entry of entries) assert.match(entry.replace(/^第\d+日 · /, ''), TOLD, entry.slice(0, 24));
++});

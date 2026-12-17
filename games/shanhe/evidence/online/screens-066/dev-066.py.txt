@@ -1,0 +1,195 @@
+"""066 — the change, written into the development copy (never the workspace).
+
+One thing of the page (assets/ShanheGame.ts): the line of an outline button that can be pressed on the paper panel of a dialog (the
+layer Overlay) — three units of C.edge since 065 — is drawn as a fill and no more as a stroke: a rounded rectangle of C.edge the size of
+the button, and the paper of the button over it, three units smaller on every side (its corners rounded by 9). The stroke of two units
+of C.line that the outline buttons on a page keep is as it was before 065 (the width of a stroke is no more a parameter of rect()).
+The change is in two halves, each of which may be left out by name, to make a copy written wrong on purpose:
+  colour   left out, the frame is drawn as a fill but of C.line, the colour of the stroke that 064 drew;
+  inset    left out, the frame is a fill but stands outside the button (the button grown by three on every side) instead of within it.
+(The line as the stroke of three units of C.edge that 065 drew is the control: the page of 065 with the tests of 066.)
+And what asks it: the older test of the button helper (test/pages.test.mjs: its pins, the count) and the test at its end, both of 065,
+written for the frame. The harness (test/screen-harness.mjs) is as 065 left it.
+
+    python3 -I dev-066.py <game> [colour|inset ...]
+"""
+import sys
+from pathlib import Path
+
+assert len(sys.argv) >= 2, __doc__
+game, left_out = Path(sys.argv[1]), set(sys.argv[2:])
+assert left_out <= {'colour', 'inset'}, left_out
+colour, inset = 'colour' not in left_out, 'inset' not in left_out
+page = game / 'assets/ShanheGame.ts'
+text = page.read_text(encoding='utf-8')
+assert 'From 066' not in text, 'written already'
+
+
+def once(text_, old, new):
+    assert text_.count(old) == 1, (text_.count(old), old[:80])
+    return text_.replace(old, new)
+
+
+WAS = (
+    "    // From 065: the line of an outline button that can be pressed. On the page the paper of the button stands out of the colour behind it,\n"
+    "    // and the line of C.line is enough. On the paper panel of a dialog nothing told a button from the panel but that line — two units\n"
+    "    // wide, so three quarters of a pixel at 360 wide, a quarter of it in each of two pixels, and of a colour 1.5 to 1 against the paper:\n"
+    "    // “上一页” beside “下一页” when both can be pressed, the cancel of every dialog, the tabs of the ledger, the two choices of a policy\n"
+    "    // and “兵种：乡勇／点击切换” of the orders panel read as labels (read on the 057 build's pictures by a reader that looks at pictures\n"
+    "    // only; measured on 064's). On that panel the line is three units wide and C.edge, 2.3 to 1 against the paper (mocked on the 064\n"
+    "    // build's pictures before it was made: one pixel of it at 360 wide).\n"
+    "    const outline = style === 'secondary' && !faded ? (this.layer?.name === 'Overlay' ? C.edge : C.line) : undefined;\n"
+    "    this.rect(x, y, w, h, fill, 12, outline, this.layer?.name === 'Overlay' ? 3 : 2);\n"
+)
+NOTE = (
+    "    // From 065, from 066: the line of an outline button that can be pressed. On the page the paper of the button stands out of the colour behind it,\n"
+    "    // and its line of C.line is enough. On the paper panel of a dialog nothing told a button from the panel but that line — two units\n"
+    "    // wide, so three quarters of a pixel at 360 wide, a quarter of it in each of two pixels, and of a colour 1.5 to 1 against the paper:\n"
+    "    // “上一页” beside “下一页” when both can be pressed, the cancel of every dialog, the tabs of the ledger, the two choices of a policy\n"
+    "    // and “兵种：乡勇／点击切换” of the orders panel read as labels (read on the 057 build's pictures by a reader that looks at pictures\n"
+    "    // only; measured on 064's). From 065 that line is three units wide and C.edge, 2.3 to 1 against the paper.\n"
+    "    // From 066 it is drawn as a fill, not as a stroke. 065 drew it as a stroke, and on the pictures of its build the line was three fifths\n"
+    "    // of a pixel wide where the edge of the button fell in the middle of a pixel and was not to be seen where it fell on the boundary of\n"
+    "    // two (the bottom of the pager at 360 wide: 1.03 to 1; every button at 390 wide, where three units are a pixel and a half: 1.08 to 1),\n"
+    "    // while the edges of the filled buttons beside were exact (half a pixel where the edge halves a pixel): the engine draws a thin\n"
+    "    // stroke thin, a fill as it is. So the line is a rounded rectangle of C.edge as wide and as high as the button, and the paper of the\n"
+    "    // button is drawn over it, three units smaller on every side (its corners rounded by 9: the same centre as those of the frame).\n"
+    "    // The frame is within the button: its hit area does not move, and the tabs of the ledger, eight units from one another, keep their room.\n"
+)
+if colour or inset:
+    if inset:
+        text = once(text, WAS, NOTE + (
+            "    const outlined = style === 'secondary' && !faded;\n"
+            "    const frame = outlined && this.layer?.name === 'Overlay' ? 3 : 0;\n"
+            f"    if (frame) this.rect(x, y, w, h, {'C.edge' if colour else 'C.line'}, 12);\n"
+            "    this.rect(x + frame, y + frame, w - 2 * frame, h - 2 * frame, fill, 12 - frame, outlined && !frame ? C.line : undefined);\n"))
+    else:
+        text = once(text, WAS, NOTE.replace('From 066 it is drawn as a fill, not as a stroke.', 'From 066 it is drawn as a fill, not as a stroke, outside the button.').replace(
+            'So the line is a rounded rectangle of C.edge as wide and as high as the button, and the paper of the\n'
+            '    // button is drawn over it, three units smaller on every side (its corners rounded by 9: the same centre as those of the frame).\n'
+            "    // The frame is within the button: its hit area does not move, and the tabs of the ledger, eight units from one another, keep their room.\n",
+            'So the line is a rounded rectangle of C.edge three units larger than the button on every side (its corners rounded by 15),\n'
+            '    // and the paper of the button is drawn over it.\n') + (
+            "    const outlined = style === 'secondary' && !faded;\n"
+            "    const frame = outlined && this.layer?.name === 'Overlay' ? 3 : 0;\n"
+            f"    if (frame) this.rect(x - frame, y - frame, w + 2 * frame, h + 2 * frame, {'C.edge' if colour else 'C.line'}, 12 + frame);\n"
+            "    this.rect(x, y, w, h, fill, 12, outlined && !frame ? C.line : undefined);\n"))
+if colour or inset:
+    text = once(text, "  private rect(x: number, y: number, w: number, h: number, fill: string, radius = 0, stroke?: string, strokeWidth = 2) {\n",
+                "  private rect(x: number, y: number, w: number, h: number, fill: string, radius = 0, stroke?: string) {\n")
+    text = once(text, "    if (stroke) { this.g.strokeColor = this.color(stroke); this.g.lineWidth = strokeWidth; this.g.stroke(); }\n",
+                "    if (stroke) { this.g.strokeColor = this.color(stroke); this.g.lineWidth = 2; this.g.stroke(); }\n")
+assert 'From 066' in text, 'nothing written (both halves left out)'
+page.write_text(text, encoding='utf-8')
+
+# ---------------------------------------------------------------- what asks it
+tests = game / 'test/pages.test.mjs'
+source = tests.read_text(encoding='utf-8')
+assert 'From 066' not in source, 'written already'
+source = once(source, """    // From 065: the layer the button is drawn on goes with it (the harness keeps it from 065), and the width of the outline is asked too.
+    return [drawn.rects[0][4], drawn.rects[0][6] ?? null, drawn.texts[0][4], drawn.rects[0][6] ? drawn.rects[0][7] : null];
+""", """    // From 065: the layer the button is drawn on goes with it (the harness keeps it from 065), and the width of the outline is asked too.
+    // From 066: a button with a frame draws two rectangles — the frame of C.edge, then the paper of the button over it; the count is asked.
+    return [drawn.rects[0][4], drawn.rects[0][6] ?? null, drawn.texts[0][4], drawn.rects[0][6] ? (drawn.rects[0][7] ?? 2) : null, drawn.rects.length];
+""")
+source = once(source, """    [['#paper', null, '#muted', null], ['#paper', '#edge', '#ink', 3], ['#paper', '#edge', '#ink', 3], ['#paper', null, '#muted', null]],
+""", """    [['#paper', null, '#muted', null, 1], ['#edge', null, '#ink', null, 2], ['#edge', null, '#ink', null, 2], ['#paper', null, '#muted', null, 1]],
+""")
+source = once(source, """      // From 065: an outline button that can be pressed has C.edge three units wide on the paper panel of a dialog, C.line two units wide elsewhere.
+      const panel = control.layer === 'Overlay', outline = style === 'secondary' && control.enabled ? (panel ? '#edge' : '#line') : null;
+      const expected = control.enabled ? [FILL[style], outline, style === 'primary' || style === 'danger' ? '#paper' : '#ink', outline ? (panel ? 3 : 2) : null]
+        : style === 'primary' || style === 'danger' ? ['#deded3', null, '#ink', null] : [FILL[style], null, '#muted', null];
+""", """      // From 066: an outline button that can be pressed has a frame of C.edge under its paper on the paper panel of a dialog (two rectangles,
+      // no stroke), and elsewhere the stroke of C.line two units wide.
+      const panel = control.layer === 'Overlay', pressed = style === 'secondary' && control.enabled, frame = pressed && panel;
+      const outline = pressed && !panel ? '#line' : null;
+      const expected = control.enabled ? [frame ? '#edge' : FILL[style], outline, style === 'primary' || style === 'danger' ? '#paper' : '#ink', outline ? 2 : null, frame ? 2 : 1]
+        : style === 'primary' || style === 'danger' ? ['#deded3', null, '#ink', null, 1] : [FILL[style], null, '#muted', null, 1];
+""")
+source = once(source, "      if (outline) { if (panel) counted.panel++; else counted.page++; }\n", "      if (pressed) { if (panel) counted.panel++; else counted.page++; }\n")
+source = once(source, "'the buttons that cannot be pressed on the checked screens: how many, how many of them an outline, how many a filled one; and from 065 the outline buttons that can be pressed, on the panel of a dialog and elsewhere');\n",
+              "'the buttons that cannot be pressed on the checked screens: how many, how many of them an outline, how many a filled one; and from 065 the outline buttons that can be pressed, on the panel of a dialog and elsewhere (from 066 the first is a frame drawn as a fill)');\n")
+AT = source.index("test('an outline button that can be pressed on the paper panel of a dialog has a line one can see: C.edge, three units wide; on the page it is as it was', () => {\n")
+source = source[:AT] + r"""test('the line of an outline button that can be pressed on the paper panel of a dialog is a frame drawn as a fill — C.edge, three units, within the button, under its paper; on the page the stroke of C.line is as it was', () => {
+  // From 065, from 066. On the page the paper of an outline button stands out of the colour behind it (1.14 to 1) and its stroke of C.line
+  // (two units, 1.47 to 1) is enough. On the paper panel of a dialog nothing told a button from the panel but that stroke: two units are
+  // three quarters of a pixel at 360 wide, a quarter of the colour in each of two pixels — 1.06 to 1 where it fell, and nothing at 390
+  // wide — so “上一页” beside “下一页” when both can be pressed, the cancel of every dialog, the tabs of the ledger, the two choices of a
+  // policy and “兵种：乡勇／点击切换” of the orders panel read as labels (read on the 057 build's pictures by a reader that looks at
+  // pictures only, its n° 5 and n° 6; measured on 064’s). From 065 the line is C.edge (#ada797, 2.31 to 1 against the paper) and three
+  // units wide: a pixel and a seventh at 360 wide. 065 drew it as a stroke, and on the pictures of its build the stroke was three fifths
+  // of a pixel where the edge fell in the middle of a pixel and was not to be seen where it fell on the boundary of two (1.03 to 1 at
+  // the bottom of the pager at 360 wide; 1.08 to 1 on every button at 390 wide), while the filled buttons beside were antialiased
+  // exactly: the engine draws a thin stroke thin. From 066 the line is a fill: a rounded rectangle of C.edge the size of the button, the
+  // paper of the button over it three units smaller on every side. A fill is antialiased by quarters of a pixel, so the frame holds its
+  // three units (1.14 pixels at 360 wide, 1.50 at 390 wide) on every edge, wherever the edge of the button falls.
+  const source = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
+  assert.match(source, /edge: '#ada797',/, 'the colour is in the page’s palette');
+  assert.match(source, /radius = 0, stroke\?: string\) \{/, 'a rectangle’s stroke has no width of its own, as before 065');
+  assert.match(source, /if \(stroke\) \{ this\.g\.strokeColor = this\.color\(stroke\); this\.g\.lineWidth = 2; this\.g\.stroke\(\); \}/, 'the rectangle’s stroke is two units wide');
+  const code = source.replace(/^\s*\/\/.*$/gm, '');     // the page without its comments (the helper’s comment names the colour and the stroke of 065 too)
+  assert.equal([...code.matchAll(/C\.edge/g)].length, 1, 'C.edge is named once in the code of the page: in the helper of buttons, nowhere else');
+  assert.equal([...code.matchAll(/\bedge\b/g)].length, 2, '“edge” twice in the code of the page: its palette and the helper of buttons');
+  assert.match(source, /const outlined = style === 'secondary' && !faded;\n    const frame = outlined && this\.layer\?\.name === 'Overlay' \? 3 : 0;\n    if \(frame\) this\.rect\(x, y, w, h, C\.edge, 12\);\n    this\.rect\(x \+ frame, y \+ frame, w - 2 \* frame, h - 2 \* frame, fill, 12 - frame, outlined && !frame \? C\.line : undefined\);/,
+    'the helper of buttons: the frame of C.edge the size of the button on the panel of a dialog, the paper of the button over it smaller by the frame; the stroke of C.line elsewhere');
+  const luminance = hex => {
+    const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const against = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+  assert.deepEqual([Math.round(against('#ada797', '#fffaf0') * 100) / 100, Math.round(against('#d8d1bd', '#fffaf0') * 100) / 100, Math.round(3 * 640 / 1688 * 100) / 100, Math.round(2 * 640 / 1688 * 100) / 100, Math.round(3 * 844 / 1688 * 100) / 100, Math.round(2 * 844 / 1688 * 100) / 100],
+    [2.31, 1.47, 1.14, 0.76, 1.5, 1], 'C.edge against the paper, C.line against it; three units and two at 360×640 and at 390×844, in pixels');
+  // The helper, as the page has it, on the buttons that made the change: each within its rectangle on the panel of its dialog — the
+  // frame of C.edge the size of the button, its corners by 12; the paper of the button over it, three units in, its corners by 9; its label in ink.
+  const helper = /\n  private button\(([^\n]*)\) \{\n([\s\S]*?)\n  \}\n/.exec(source);
+  const draw = new Function('C', stripTypeScriptTypes(`function button(${helper[1]}) {${helper[2]}\n}`) + '\nreturn button;')(new Proxy({}, { get: (_, key) => `#${key}` }));
+  const drawnOf = (control, layer) => {
+    const drawn = { rects: [], texts: [] };
+    draw.call({ rect: (...args) => drawn.rects.push(args), text: (...args) => drawn.texts.push(args), hits: [], layer: { name: layer } },
+      control.id, control.label, control.x, control.y, control.w, control.h, control.run, control.style, control.enabled, 24);
+    return drawn;
+  };
+  const screens = new Map(textScreens());
+  const SHOWN = [
+    ['network battle help 2', ['battle-help-prev', 'battle-help-next']],
+    ['network orders panel', ['battle-unit', 'battle-recruit-count', 'battle-surrender']],
+    ['ledger home', ['ledger:region:0', 'ledger:region:1', 'ledger:region:2', 'ledger:region:3', 'ledger:region:4']],
+    ['ledger last region', ['ledger:home', 'ledger:region:0']],
+    ['policy open', ['policy:military', 'cancel-policy']],
+    ['policy military', ['policy:civil', 'cancel-policy']],
+    ['restart', ['cancel']], ['checkpoint', ['cancel-rewind']], ['network surrender', ['cancel-surrender']], ['march in progress', ['pause']],
+  ];
+  let shown = 0;
+  for (const [name, ids] of SHOWN) {
+    const view = screens.get(name);
+    assert.ok(view, `${name} is among the screens of the scenarios`);
+    for (const id of ids) {
+      const control = view.controls.get(id);
+      assert.ok(control, `${name}: ${id}`);
+      const { x, y, w, h } = control;
+      assert.deepEqual([control.style, control.enabled, control.layer], ['secondary', true, 'Overlay'], `${name}: ${id} is an outline button that can be pressed, on the panel of its dialog`);
+      const onPanel = drawnOf(control, control.layer);
+      assert.equal(onPanel.rects.length, 2, `${name}: ${id} on its panel draws two rectangles`);
+      assert.deepEqual(onPanel.rects[0], [x, y, w, h, '#edge', 12], `${name}: ${id}: the frame, the size of the button`);
+      assert.deepEqual(onPanel.rects[1], [x + 3, y + 3, w - 6, h - 6, '#paper', 9, undefined], `${name}: ${id}: the paper of the button over it, three units in, no stroke`);
+      assert.equal(onPanel.texts[0][4], '#ink', `${name}: ${id}: its label in ink`);
+      assert.ok(x + 3 <= onPanel.texts[0][1] && onPanel.texts[0][1] + onPanel.texts[0][5] <= x + w - 3, `${name}: ${id}: the box of its label is within the paper of the button`);
+      for (const layer of ['Page', undefined]) {
+        const elsewhere = drawnOf(control, layer);
+        assert.equal(elsewhere.rects.length, 1, `${name}: ${id} were it on ${layer === 'Page' ? 'a page' : 'a layer unknown'}: one rectangle`);
+        assert.deepEqual(elsewhere.rects[0], [x, y, w, h, '#paper', 12, '#line'], `${name}: ${id} were it on a page, as every outline button on a page is: the stroke of C.line`);
+      }
+      shown++;
+    }
+  }
+  assert.equal(shown, 20, 'the buttons looked at one by one');
+  // The tabs of the ledger are eight units from one another: the frame stays within the button, so two frames are eight units apart still.
+  const tabs = screens.get('ledger home').controls;
+  assert.equal(tabs.get('ledger:region:1').x - (tabs.get('ledger:region:0').x + tabs.get('ledger:region:0').w), 8, 'two neighbouring tabs of the ledger');
+  // A button that cannot be pressed has no frame: one rectangle, no stroke, its label muted.
+  const off = screen(snapshots.won, { tab: 'network', modal: 'battle-help', battleHelpPage: 0 }).controls.get('battle-help-prev');
+  assert.deepEqual([off.enabled, drawnOf(off, off.layer).rects], [false, [[off.x, off.y, off.w, off.h, '#paper', 12, undefined]]], 'the previous page, where it cannot be pressed: no frame');
+});
+"""
+tests.write_text(source, encoding='utf-8')
+print(f'{game}: the page written (left out: {sorted(left_out) or "nothing"}); the tests of the pages: 60 tests')

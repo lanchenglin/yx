@@ -1,0 +1,15 @@
+// 060 — the pennants of the tents and the name tags over them, exact: where each pennant stands against the lower edge of the tag
+// of the place in the row over it (the tag that ends lowest above the foot of the pennant).
+import { overlaps } from '/game/test/screen-harness.mjs';
+import { textScreens } from '/game/test/screen-scenarios.mjs';
+const C = { red: '#red', owned: '#owned', paper: '#paper' };
+for (const [name, view] of textScreens()) {
+  if (name !== 'world first target') continue;
+  const tags = view.rectangles.filter(r => r.layer === 'Page' && r.w === 146 && r.h === 50 && r.fill === C.paper);
+  const pennants = view.polygons.filter(p => p.layer === 'Page' && (p.fill === C.red || p.fill === C.owned) && p.w === 28 && Math.abs(p.h - 23) < 3);
+  for (const p of pennants) {
+    const over = tags.filter(t => t.x < p.x + p.w && p.x < t.x + t.w && t.y + t.h <= p.y + p.h + 0.01).sort((a, b) => (b.y + b.h) - (a.y + a.h))[0];
+    if (!over) { console.log(`pennant x ${(p.x - 1).toFixed(1)}..${(p.x + p.w - 1).toFixed(1)} y ${p.y.toFixed(1)}..${(p.y + p.h).toFixed(1)} | no name tag over it (the top row)`); continue; }
+    console.log(`pennant x ${(p.x - 1).toFixed(1)}..${(p.x + p.w - 1).toFixed(1)} y ${p.y.toFixed(1)}..${(p.y + p.h).toFixed(1)} | the tag over it: y ${over.y.toFixed(1)}..${(over.y + over.h).toFixed(1)}, x ${over.x.toFixed(1)}..${(over.x + over.w).toFixed(1)} | the top of the pennant ${(p.y - (over.y + over.h)).toFixed(1)} from the lower edge of that tag (under 0: above it) | overlaps: ${overlaps(p, over)}`);
+  }
+}

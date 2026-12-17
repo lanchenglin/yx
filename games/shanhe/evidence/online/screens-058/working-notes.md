@@ -1,0 +1,35 @@
+# 058 — working notes
+
+Online-058: what a player owns under a stepper of the loadout editor (“拥有 6500”) is written as the header of the page writes the same amount (“拥有 6,500”), where the line of 104 holds it. A small change, the light way (the user's word of 2026-12-15: what can be left out of a small change is left out).
+
+## The change (2026-12-15, from 14:14)
+
+- Measured first with the tree's estimator (`scratch/f8-measure.mjs`, six readings: Noto Sans SC and Arial, the Latin part ±5%): “拥有 6,500” is 94.4 wide at 20 in Noto (98.4 at the most), so it holds; “拥有 10,000” / “拥有 11,400” is 105.5 (110.1 at the most), and the engine would draw it at 19 (18 in Arial +5%). The most a save can hold of a kind is 11,400 (a hall and a granary of the sixth level: 1200 + 6×200 + 6×1500), so five digits can happen.
+- Chosen: `const ownedText = measureText(`拥有 ${f(owned)}`, 20) <= 104 ? f(owned) : `${owned}`;` — the separator where the line holds it (measured by the page as it measures elsewhere, in the font of the device), the plain digits from ten thousand on. Not taken: `short()` (the header's “11.4k”) — the amount right above is written in full, so the two lines of one card would disagree; a smaller size (19 or 18: 7.2 or 6.8 CSS pixels at 360 wide); a narrower button (the hit area of every stepper would move).
+- `dev-058.py` writes it into a copy of the game: the page (three comment lines and two of code in the place of one) and `test/archives.test.mjs` (the helper gives the page its own `f` — it stood in `String` — and its measure; two tests).
+- The two tests: (1) the real editor with the campaign's own archive, its five lines `拥有 6,500 / 883 / 6,500 / 3,682 / 6,500`, each held at 20; (2) the expression of the line taken from the page's source and read with the page's `f` and the measure of the tests, for 0, 5, 999, 1000, 1250, 6500, 9999, 10000, 11400.
+
+## Wrong starts (all kept)
+
+- Three fixtures of test (1) were refused before the right one: 11600 stone (“stone超出整数范围”: a save holds no more than its storehouse); hall and granary of the sixth level with 11400 stone (“资源账本不守恒”: a save's amounts are checked by its ledger); a spread of the sealed archive with other amounts (“摘要与最终战役状态不一致”: an archive is checked against its final state). So test (1) takes the campaign's archive as it is, and test (2) asks the line itself of amounts no archive of the tests owns.
+- The first test (2) read the expression once with `owned` undefined and took the value for a function (“line is not a function”).
+- My own commands went wrong three times: a mount without `/game` (four empty outputs, kept under `logs/wrong-mount-third-try/`… then moved on with the tries), a chain that stopped half way (`mv` of files already moved), and a generator for the switch scripts whose counted occurrences were those of lines, not of occurrences (three corrections). The tries are kept as `dev-first-try` … `control-game-before-fourth-try`, `logs-first-try` … `logs/wrong-mount-third-try`.
+
+## The questions of the development copy (fourth try)
+
+- `ask-archives.sh`: the development copy 23 of 23 (two new); the control before the fix — the page of 057 with the tests of 058 — 21 of 23, the two new tests alone fail; the page written “always with the separator”: the second new test alone fails (the campaign's archive owns no five digits); written “never”: both fail.
+
+## Built, landed, switched and run (2026-12-15)
+
+- The rest of the questions of the development copy (`dev-tests.sh`, done 14:29:33): the pages 48 of 48 on the development copy and on the control; strict (`tsc exit 0`); driver-check exit 0.
+- **Build**: one, passed at the first try — Creator 36, 14:29:57 to 14:32:04; 32 files in the export, one other than 057's (the game bundle, `edbc215d…`). Project `D:\YXGames\Shanhe-Online-058`, export `D:\YXBuilds\shanhe-online-web-058`.
+- The switch rehearsed without touching a container (`switch.sh --read-only`, 14:32): the two containers of 057 are as they were made; the two commands are the two they must be. The two scripts were made from 057's by `make-switch-scripts.py` (shifted by one version; the generator's counts were corrected three times — lines counted for occurrences, and versions a comment names).
+- **Landed 14:33:16**: 59 of 59 files of the base were 057's in the workspace; the development copy changed exactly two files; the workspace is the development copy, file for file; 249 of 249 on the workspace; driver-check and icons exit 0.
+- **Switched**: 14:34:18 stopped, 14:34:21 both answer — `shanhe-online-dev-058`, `shanhe-online-fresh-058`; no connection on either entrance before it; the readback (run number 513) 32 lines: twenty files the same as the export, the three previews 200, 401/401 without a bearer, the public session probe 503 (the main library is full; no identity made; 43152 not probed).
+- **After the switch** (`after-switch.sh 514`, 14:34:32 to 14:41:36): the shell 514 — 11 checks, passed; the campaign 515 at 390x844 — 153 checks, 83 screens, 5861 labels, smallest 19, passed, no screen taken again. `saved-expedition` and `overbudget-expedition` read `拥有 6,500 / 933 / 6,500 / 3,704 / 6,500`, each at 20.
+- **Looked at**: the whole of `saved-expedition`, and the first card of both screens enlarged five times (`crop-caption.py`): the five lines as the header writes them, one line each, flush with the name and the amount above, clear of the “−” button. Written down in `logs/dev/eye-058.json`. Not seen on a real build: the line above ten thousand (the campaign's archive holds 6,500 at the most).
+- **Archived** (`archive-058.py 514 515`): 58 files under `evidence/online/screens-058/`; the records script and the memory script add themselves.
+- **Records** (`records-058.py`, `--dry` four times before it was written: each time a slip of mine in the script — a formatted string that held the page's `{f(owned)}`; “页面一行” twice; a link inside the words of a link in the README, which the look for links did not see and does now). Written once: the acceptance record (the paragraph of 058, the lines of the running copy, the entry of 058), PROGRESS.md (the section of the running version, the next round now 059, what runs here), README.md (three places), the workflow document (one lesson). The four as they were are in `records-before/`.
+- Slips of mine along the way, kept: the measuring script was first written into the working folder of 057 (`scratch/f8-measure.mjs` there) and moved here; one reading of it kept is the error of a path (`logs/f8-measure-first-reading.txt`: “Cannot find module”, eighteen lines, nearly taken for the table); the first table had “拥有 11,600” (the number of the note of 054) — the most a save can hold is 11,400, measured again.
+- Not done, on purpose: everything under “没有做的” in STATUS.md. What the light way took: about 40 minutes from looking at the candidates to the end of the run after the switch (14:05 to 14:41), of which the campaign was seven; then the evidence and the records.
+- Next: 059, a small change the light way — the candidates are in PROGRESS.md (“下一轮（059，未动手）”).

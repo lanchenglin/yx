@@ -1,0 +1,53 @@
+#!/bin/bash
+# 067 — bring the change into the workspace (three files: the page, the module of the archives and the tests of the pages), and
+# prove the workspace is then the
+# development copy the questions were asked of, file for file; then the driver self-check, make-icons.py --check and the whole suite on the
+# workspace. The workspace is written only after it is read: every file of the base is 066's there still.
+# Usage: land.sh
+set -eu
+root=/tmp/shanhe-space-067
+game=/home/lan/projects/yx-shanhe-pvp/games/shanhe
+image=node:22.19.0-bookworm-slim
+files='assets/ShanheGame.ts assets/Archives.ts test/pages.test.mjs'
+tests='test/rules.test.mjs test/storage.test.mjs test/archives.test.mjs test/archive-storage.test.mjs test/battle.test.mjs test/network-client.test.mjs test/server.test.mjs test/pages.test.mjs'
+run='docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges'
+fingerprint() { (cd "$1" && find . -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum); }
+test -s "$root/export-067.sha256"
+python3 -I - "$root" "$game" <<'PY'
+# The workspace is 066 still: for every file of the base, the workspace's is that one.
+import sys
+from pathlib import Path
+root, game = Path(sys.argv[1]), Path(sys.argv[2])
+base = dict(line.split('  ', 1)[::-1] for line in (root / 'base.sha256').read_text(encoding='utf-8').splitlines())
+other = sorted(name for name, sha in base.items() if not (game / name).is_file() or __import__('hashlib').sha256((game / name).read_bytes()).hexdigest() != sha)
+(root / 'logs/workspace-before.txt').write_text(''.join(f'{name}\n' for name in other), encoding='utf-8')
+print(f'the workspace before the change: {len(base) - len(other)} of {len(base)} files of the base are 066\'s; others: {other}')
+assert not other, other
+PY
+test ! -e "$root/workspace-before"
+(cd "$game" && mkdir -p "$root/workspace-before" && cp --parents $files "$root/workspace-before/")
+python3 -I - "$root" "$game" $files <<'PY'
+# The three files of the development copy are the base's with the change alone (nothing else was touched there).
+import sys
+from pathlib import Path
+root, game, files = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3:]
+changed = sorted(str(path.relative_to(root / 'dev/game')) for path in (root / 'dev/game').rglob('*') if path.is_file() and '__pycache__' not in path.parts
+                 and path.read_bytes() != (root / 'base/game' / path.relative_to(root / 'dev/game')).read_bytes())
+print('the files the development copy changed:', changed)
+assert changed == sorted(files), changed
+PY
+for f in $files; do cp "$root/dev/game/$f" "$game/$f"; done
+diff -rq "$root/dev/game" "$game" | grep -v "^Only in $game" > "$root/logs/workspace-against-dev.txt" || true
+cat "$root/logs/workspace-against-dev.txt"
+test ! -s "$root/logs/workspace-against-dev.txt"
+echo "the workspace is the development copy, file for file ($(wc -l < "$root/base.sha256") files)"
+python3 -I "$game/test/driver-check.py" > "$root/logs/workspace-driver-check.txt" 2>&1
+echo "driver-check exit $?" >> "$root/logs/workspace-driver-check.txt"
+/home/lan/projects/bhsp/.venv/bin/python -I "$game/web-template/make-icons.py" --check > "$root/logs/workspace-icons.txt" 2>&1
+echo "icons exit $?" >> "$root/logs/workspace-icons.txt"
+cut -c1-200 "$root/logs/workspace-driver-check.txt" "$root/logs/workspace-icons.txt" | tail -n 6
+$run --mount "type=bind,src=$game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap $tests > "$root/logs/workspace-full.tap" 2>&1
+echo "workspace-full exit $?" >> "$root/logs/workspace-full.tap"
+grep -n '^# tests\|^# pass\|^# fail\|exit' "$root/logs/workspace-full.tap"
+grep -q '^# fail 0$' "$root/logs/workspace-full.tap"
+date '+landed %H:%M:%S'

@@ -1,0 +1,22 @@
+--- a/assets/Rules.ts	2026-12-15 16:03:49.000000000 +0800
++++ b/assets/Rules.ts	2026-12-15 17:13:05.766589306 +0800
+@@ -194,6 +194,10 @@
+   if (state.logs.length > LOG_LIMIT) state.logs.splice(0, state.logs.length - LOG_LIMIT);
+ }
+ function success(message: string): ActionResult { return { ok: true, message }; }
++// From 061: an amount in the sentence of a battle is written as the report's own line writes it — “我军战力 7,128” —, with its
++// thousands separator; until 060 the sentence under the title read “战力7128对5766” (read on the 058 build's pictures). By a rule
++// of the digits, not by the locale: the server and the tests read the same digits as the page does.
++const grouped = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+ function failure(message: string): ActionResult { return { ok: false, message }; }
+ function costReason(state: State, cost: Partial<Resources>): string {
+   const missing = RESOURCE_KEYS.filter(key => state.resources[key] < (cost[key] || 0));
+@@ -587,7 +591,7 @@
+         draft.ledger.discarded[key] += nominal[key] - reward[key]!;
+       }
+     }
+-    const text = `${won ? '攻克' : '未能攻克'}${site.name}，战力${estimate.attack}对${estimate.defense}，损失${losses}。${won ? '战利品已入库，溢出不保留；请安抚属地。' : '未获得战利品，可休养征兵后再战。'}`;
++    const text = `${won ? '攻克' : '未能攻克'}${site.name}，战力${grouped(estimate.attack)}对${grouped(estimate.defense)}，损失${grouped(losses)}。${won ? '战利品已入库，溢出不保留；请安抚属地。' : '未获得战利品，可休养征兵后再战。'}`;
+     draft.lastBattle = { siteId, won, attack: estimate.attack, defense: estimate.defense, losses, reward, text };
+     log(draft, text);
+     draft.won = Object.keys(draft.owned).length === SITES.length;

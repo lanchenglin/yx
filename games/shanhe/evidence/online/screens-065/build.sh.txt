@@ -1,0 +1,59 @@
+#!/bin/bash
+# 065 — the Windows project of 065 is made from 064's (its configuration: settings, profiles, package.json and tsconfig.json; Creator makes
+# library and temp itself), gets the assets of the development copy and its web template (build-templates/web-mobile: the page of the shell,
+# the tab icon, the manifest and the four pictures — 051's files, which 065 does not touch), and Creator 3.8.8 exports the web-mobile build.
+# The assets and the template of the project are read back against the development copy first. One build: it is this version's build
+# (the light way); it is switched to no entrance until the workspace is the development copy, file for file.
+# Usage: build.sh
+set -eu
+root=/tmp/shanhe-space-065
+was=/mnt/d/YXGames/Shanhe-Online-064
+project=/mnt/d/YXGames/Shanhe-Online-065
+out=/mnt/d/YXBuilds/shanhe-online-web-065
+test -d "$was/settings" && test ! -e "$project" && test ! -e "$out" && test ! -e "$root/build-065.log"
+grep -q 'the questions of the development copy done' "$root/logs/dev-tests-launcher.out"
+mkdir "$project"
+for item in settings profiles package.json tsconfig.json; do cp -r "$was/$item" "$project/$item"; done
+mkdir "$project/build-templates"
+cp -r "$root/dev/game/web-template/web-mobile" "$project/build-templates/web-mobile"
+cp -r "$root/dev/game/assets" "$project/assets"
+fingerprint() { (cd "$1" && find . -type f -print0 | sort -z | xargs -0 sha256sum); }
+fingerprint "$project/assets" > "$root/project-assets.sha256"
+fingerprint "$root/dev/game/assets" > "$root/dev-assets.sha256"
+diff "$root/project-assets.sha256" "$root/dev-assets.sha256"
+echo "the project's assets are the development copy's, file for file: $(wc -l < "$root/project-assets.sha256") files"
+fingerprint "$project/build-templates/web-mobile" > "$root/project-template.sha256"
+fingerprint "$root/dev/game/web-template/web-mobile" > "$root/dev-template.sha256"
+diff "$root/project-template.sha256" "$root/dev-template.sha256"
+echo "the project's web template is the development copy's, file for file: $(wc -l < "$root/project-template.sha256") files"
+for item in settings profiles package.json tsconfig.json; do diff -rq "$was/$item" "$project/$item" > /dev/null && echo "its $item is 064's"; done
+cd /home/lan/projects/yx-shanhe-pvp
+export YX_BUILD_SCRIPT="$(wslpath -w "$PWD/tools/yx/cocos/build-web-mobile.cjs")"
+export WSLENV="${WSLENV:+$WSLENV:}YX_BUILD_SCRIPT"
+date '+build started %H:%M:%S' > "$root/build-065.log"
+powershell.exe -NoProfile -NonInteractive -Command 'Set-Location $env:SystemRoot; & node.exe $env:YX_BUILD_SCRIPT --project "D:\YXGames\Shanhe-Online-065" --creator "D:\CocosEditors\Creator-3.8.8\CocosCreator.exe" --out "D:\YXBuilds\shanhe-online-web-065"; exit $LASTEXITCODE' >> "$root/build-065.log" 2>&1 || echo "build exit $?" >> "$root/build-065.log"
+date '+build finished %H:%M:%S' >> "$root/build-065.log"
+cut -c1-400 "$root/build-065.log"
+cp "$out/result.json" "$root/result-065.json"
+grep -q '"status": "passed"' "$root/result-065.json"
+fingerprint "$out/build/web-mobile" > "$root/export-065.sha256"
+fingerprint /mnt/d/YXBuilds/shanhe-online-web-064/build/web-mobile > "$root/export-064.sha256"
+python3 -I - "$root" <<'PY'
+# The 065 export against the 064 export, file by file (by name, never by line: 051's export had five files more, and zip made pairs of the others).
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+def names(file):
+    return dict(line.split('  ', 1)[::-1] for line in (root / file).read_text(encoding='utf-8').splitlines())
+was, now = names('export-064.sha256'), names('export-065.sha256')
+other = sorted(name for name in was.keys() | now.keys() if was.get(name) != now.get(name))
+lines = [f'# The 065 export against the 064 export: {len(was)} files then, {len(now)} now; the same names; the lines that differ.' if was.keys() == now.keys() else
+         f'# The 065 export against the 064 export: {len(was)} files then, {len(now)} now; the names are not the same: {other}']
+for name in other:
+    if name in was: lines.append(f'- {was[name]}  {name}')
+    if name in now: lines.append(f'+ {now[name]}  {name}')
+(root / 'build-against-064.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+print('\n'.join(lines))
+assert other == ['./assets/main/index.js'], other          # the page alone changed: one bundle
+PY
+cut -c1-200 "$root/build-against-064.txt"

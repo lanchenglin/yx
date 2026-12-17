@@ -1,0 +1,111 @@
+--- a/test/room-input-probe.py	2026-12-11 02:39:21.941222481 +0800
++++ b/test/room-input-probe.py	2026-12-11 09:59:37.830505480 +0800
+@@ -16,7 +16,9 @@
+ 
+ From 054 the sample is typed in small letters, and what is drawn while it is typed is read for how wide and how high it is
+ (ink_span_of) with the text-transform of the engine's input: a code is to be seen in capitals while it is typed, as it is after
+-(capitals_faults; kept in the receipt under `capitals`, whatever it says).
++(capitals_faults; kept in the receipt under `capitals`, whatever it says). From 057 --code gives the six letters typed instead
++of the sample, to read a letter whose shape hangs below the line, as the tail of a Q does in Arial; and where the letters stand
++is read down of the line the full stems of the letters end on (ink_rows_of), which such a tail does not move.
+ 
+ Usage: python3 -I games/shanhe/test/room-input-probe.py --port 43154 --out <folder> [--viewport 360x640] [--mouse] [--dpr 1]
+ """
+@@ -112,9 +114,40 @@
+             if sum(pixels[row * width + column]) < paper * 0.8]
+ 
+ 
++def ink_rows_of(dark):
++    """From 057: where the letters stand, down, of the pixels that are ink (ink_pixels_of): [the top, the bottom]. The top is
++    the highest ink. The bottom is the lowest row a full stem ends on: a full stem is a column's unbroken run of ink that
++    begins among the first quarter of the rows and is half the height of the ink at the least — the side of a B, the stem of a
++    T, the left side of a Q. What hangs below the line is no stem: the tail of a Q in Arial begins low, and where it shares a
++    column with the top of the letter, it is broken from it there. Where no column is a full stem — letters made of slopes
++    alone, as A, V and X are —, the bottom is the lowest ink. Until 056 the smallest box around all the ink was taken: in the
++    run 477 of 056 the tail of a Q drew the middle 2.1 CSS pixels down and the run stopped, the letters standing as in every
++    other run. Tried on the thirty-two real pictures at hand when it was written (the runs 453, 454, 476, 477 and 478 of
++    055 and 056, the probes 492 to 497 of 057): no reading is farther from the middle of the input than 0.78 CSS pixels,
++    where the box drew 2.1 on seven of them (INK_OFF is 2). None when nothing is ink."""
++    if not dark:
++        return None
++    rows = {}
++    for column, row in dark:
++        rows[column] = rows.get(column, set()) | {row}
++    highest, lowest = min(min(ink) for ink in rows.values()), max(max(ink) for ink in rows.values())
++    bottom = None
++    for ink in rows.values():
++        begin = None
++        for row in range(highest, lowest + 2):
++            if row in ink:
++                if begin is None:
++                    begin = row
++            elif begin is not None:
++                if begin - highest <= (lowest - highest + 1) / 4 and row - begin >= (lowest - highest + 1) / 2:
++                    bottom = row - 1 if bottom is None else max(bottom, row - 1)
++                begin = None          # the run is over: the next ink of the column is another run
++    return [highest, lowest if bottom is None else bottom]
+ def ink_of(pixels, width, box, ratio, inset=3):
+-    """Where what is drawn in the room-code input stands, read from a picture of it: the middle of the smallest box around the
+-    pixels darker than the paper of the input, from the middle of the input, in CSS pixels (x to the right, y downwards).
++    """Where what is drawn in the room-code input stands, read from a picture of it: from the middle of the pixels darker
++    than the paper of the input, in CSS pixels (x to the right, y downwards) — across, the middle of the smallest box
++    around them; down, from 057, the highest ink and the line the full stems end on (ink_rows_of), which a tail below the line
++    does not move.
+     `pixels` are the pixels of the picture in a row, each (red, green, blue), and `width` its width in pixels; `box` is the
+     input in the picture, in CSS pixels (x, y, w, h), and `ratio` the pixels of the picture to a CSS pixel; `inset` CSS pixels
+     of the edge of the input are left out, for its border and its rounded corners are not ink. The paper is the colour most
+@@ -125,19 +158,23 @@
+     dark = ink_pixels_of(pixels, width, box, ratio, inset)
+     if not dark:
+         return None
+-    xs, ys = [column for column, _ in dark], [row for _, row in dark]
+-    return [round((min(xs) + max(xs) + 1) / 2 / ratio - x - w / 2, 2), round((min(ys) + max(ys) + 1) / 2 / ratio - y - h / 2, 2)]
++    xs = [column for column, _ in dark]
++    top, bottom = ink_rows_of(dark)
++    return [round((min(xs) + max(xs) + 1) / 2 / ratio - x - w / 2, 2), round((top + bottom + 1) / 2 / ratio - y - h / 2, 2)]
+ 
+ 
+ def ink_span_of(pixels, width, box, ratio, inset=3):
+-    """From 054: how wide and how high what is drawn in the room-code input is, read from a picture of it: the smallest box
+-    around the pixels that are ink (ink_pixels_of), [width, height] in CSS pixels. What ink_of takes, it takes. None when
+-    nothing is drawn there."""
++    """From 054: how wide and how high what is drawn in the room-code input is, read from a picture of it, [width, height]
++    in CSS pixels: across, the smallest box around the pixels that are ink (ink_pixels_of); down, from 057, from the
++    highest ink to the line the full stems end on (ink_rows_of), for a tail below the line made a code higher while it was
++    typed than after, by more
++    than the two CSS pixels capitals_faults allows. What ink_of takes, it takes. None when nothing is drawn there."""
+     dark = ink_pixels_of(pixels, width, box, ratio, inset)
+     if not dark:
+         return None
+-    xs, ys = [column for column, _ in dark], [row for _, row in dark]
+-    return [round((max(xs) - min(xs) + 1) / ratio, 2), round((max(ys) - min(ys) + 1) / ratio, 2)]
++    xs = [column for column, _ in dark]
++    top, bottom = ink_rows_of(dark)
++    return [round((max(xs) - min(xs) + 1) / ratio, 2), round((bottom - top + 1) / ratio, 2)]
+ 
+ 
+ # A code seen in capitals while it is typed may stand two CSS pixels from what is drawn after: what the engine's own input
+@@ -239,7 +276,14 @@
+     p.add_argument('--viewport', default='360x640', help='CSS viewport WIDTHxHEIGHT; inputs map through the real canvas bounds')
+     p.add_argument('--mouse', action='store_true', help='Use desktop mouse input instead of mobile touch')
+     p.add_argument('--dpr', type=int, default=1, help='device pixel ratio of the window: 1, 2 or 3 (the engine keeps to 2 at 3)')
++    # From 057: the letters typed, instead of the sample of the page tests — six letters, to read a code with a letter whose shape
++    # hangs below the line, as the tail of a Q does in Arial (the server makes a code of six capitals out of twenty-six).
++    global SAMPLE  # From 057: said before the name is used, as Python asks
++    p.add_argument('--code', default=SAMPLE, help='the six letters typed instead of the sample (UOVCRU)')
+     args = p.parse_args()
++    if not re.fullmatch(r'[A-Za-z]{6}', args.code):
++        p.error('--code requires six letters')
++    SAMPLE = args.code.upper()
+     if args.dpr not in (1, 2, 3):
+         p.error('--dpr must be 1, 2 or 3')
+     dimensions = re.fullmatch(r'(\d+)x(\d+)', args.viewport)
+@@ -251,7 +295,7 @@
+     report = {'status': 'failed', 'readings': [], 'pictures': [], 'errors': [], 'offOrigin': [], 'viewport': {'width': width, 'height': height},
+               'dpr': args.dpr, 'ink': [], 'htmlInput': [],
+               'input': 'real browser ' + ('mouse' if args.mouse else 'touch') + '/keyboard only', 'physicalDevice': False,
+-              'typed': {'letters': len(SAMPLE), 'aRoomHasIt': False}}
++              'typed': {'letters': len(SAMPLE), 'code': SAMPLE, 'aRoomHasIt': False}}
+     with sync_playwright() as pw:
+         browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True,
+                                      args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])

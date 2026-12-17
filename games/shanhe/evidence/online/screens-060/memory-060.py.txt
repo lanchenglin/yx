@@ -1,0 +1,114 @@
+"""060 — the memory of the project brought up to date: 060 was accepted the light way on 2026-12-15, from beginning to end (six small
+changes found by two readers that look at pictures only, made one version). The bullet of 059 is made short; the bullet of 060 says what it
+was, where its things are and what was left wrong on purpose. The memory of the light way says what 060 took. Each replacement must be found
+once. Once.
+
+    python3 -I memory-060.py --dry
+    python3 -I memory-060.py
+"""
+import re
+import shutil
+import sys
+from pathlib import Path
+
+MEMORY = Path('/home/lan/.claude/projects/-home-lan-projects/memory')
+status, index, light = MEMORY / 'shanhe-pvp-status.md', MEMORY / 'MEMORY.md', MEMORY / 'shanhe-light-flow-for-small-changes.md'
+TREE = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-060')
+DRY = sys.argv[1:] == ['--dry']
+assert DRY or not sys.argv[1:], sys.argv
+text = status.read_text(encoding='utf-8')
+index_text = index.read_text(encoding='utf-8')
+light_text = light.read_text(encoding='utf-8')
+
+
+def once(source, old, new):
+    assert source.count(old) == 1, (source.count(old), old[:60])
+    return source.replace(old, new)
+
+
+def line_starting(source, prefix):
+    found = [line for line in source.split('\n') if line.startswith(prefix)]
+    assert len(found) == 1, (prefix, len(found))
+    return found[0]
+
+
+# What is said below of the evidence and of the build is asked of the tree first.
+files = [path for path in TREE.rglob('*') if path.is_file()]
+assert len(files) == 88 and len([path for path in files if path.suffix == '.png']) == 26, (len(files))
+pages = (TREE / 'pages.test.mjs.txt').read_text(encoding='utf-8')
+assert 'They fly 34 now: the pennant begins 2 units' in pages and pages.count("test('") >= 52
+assert 'the top of the pennant -15.0' in (TREE / 'pennants-before-after.txt').read_text(encoding='utf-8')
+progress = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/PROGRESS.md').read_text(encoding='utf-8')
+assert '## 下一轮（061，未动手）' in progress and 'Online-060' in progress
+
+WAS_059 = line_starting(text, '- **当前版059（已验收完，2026-12-15 15:15 切换后跑完；从头到尾按轻流程；')
+NEW_059 = (
+    "- **上一版059（已验收完，2026-12-15，从头到尾按轻流程）**：窗口太小时的提示，标题下面三段文字的框各向右挪十分之三个字宽（x：40 → 58、58、57）——引擎按字宽居中，行末的全角标点让五行正文的墨迹偏左 15.0 到 19.5 个设计单位，改后在偏左 0.5 到偏右 1.5 个 CSS 像素之间。"
+    "只改 2 个文件；全套 249 项（条数不变）。切换后网页驱动 518（11 项）、窗口驱动 519（21 项、7 屏）通过；联机没跑。证据 `games/shanhe/evidence/online/screens-059/`（69 个文件）；工作目录 `/tmp/shanhe-space-059/`（`records-059.py`、`memory-059.py` 已写过一次、不要再跑；`scratch/compare.py` 是裁同一块放大、画中线的对照工具）。"
+)
+NEW_060 = (
+    "- **当前版060（已验收完，2026-12-15 16:17 切换后跑完；小改动并成一版，从头到尾按轻流程；全部未提交未推送）**：两个只看图的审读（不看源码）通读当前构建的截图后读出的六处，逐条在源码或放大图里核过才做——"
+    "①物资账本的表头拆成三段、各在自己那一列的框里（名字左对齐 121/120，两个量右对齐 249/170、445/235）；"
+    "②各州地图上那句目标话由页面按标点写出行来（页面类里的方法 `regionLines(region)`，连起来与 `Rules.ts` 的 `REGIONS[].description` 一字不差），州全打下后写“青岚州已全境归附。”、统一后写“四十二城已归一统。”；"
+    "③营帐篷子的旗杆 55 → 34（`flag(x, y, own, height = 55)`）：改前两面旗子的顶端高出上一排名签的下沿 15.0 与 13.0，改后低 6.0 与 8.0；"
+    "④打输的战报插图按攻守方着色；⑤出征配置存不了时理由句红色（横幅仍是白字——深绿底上没有读得清的红）；⑥账本标题只在还有未占领地点时带“（含未占领地点）”。"
+    "只改 2 个文件；全套 253 项（页面测试 52 项，比 059 多 4 项：重写“各州目标话”、改“不留孤字”里的帝都那句、新增四项）。开发副本上页面测试 52/52，修复前对照 46/52（第 25–30 项），两种故意写错的页面 50/52 与 48/52；strict、自检通过。"
+    "一次构建（16:07:07–16:08:16）；落地 16:09:10；切换 16:09:19 停、16:09:22 应答；切换后网页驱动 521（11 项）＋全程战役 522（153 项、83 屏）＋小探查 523（开局第一天逐个点六个州页签，读六张地图上那句目标话）；联机与另外三个本地驱动没跑。"
+    "**从动手到切换后跑完约半小时**（其中全程战役七分钟）；之后归档、记录、这一条约半小时。"
+    "**060 的东西在哪**：证据 `games/shanhe/evidence/online/screens-060/`（88 个文件、26 张图，入口 `STATUS.md`；审读的两份报告在 `readers/`；旗子读数 `pennants-before-after.txt`；六张地图的读数 `region-maps-receipt-523.json`）；工作目录 `/tmp/shanhe-space-060/`：`src/` 是轻流程的脚本集（`setup.sh`、`dev-060.py`、`apply.sh`、`remake.sh`、`ask-pages.sh`、`dev-tests.sh`、`build.sh`、`land.sh`、`switch.sh`、`switch-readback.sh`、`after-switch.sh`、`archive-060.py`，下一版照搬改版本号），`scratch/` 有 `look.mjs`、`look4.mjs`（夹具里读旗子与名签）、`region-maps-probe.py`（只拍需要的几屏的小探查）。"
+    "`records-060.py`、`memory-060.py` **都已写过一次、不要再跑**。导出 `/mnt/d/YXBuilds/shanhe-online-web-060/build/web-mobile`，工程 `D:\\YXGames\\Shanhe-Online-060`。"
+    "**基线：`/tmp/shanhe-space-060/dev/game`（＝`base/game`＝落地后的工作区），是 061 的基线，不要删**；059、058、057 的也留着。"
+    "**有意留着的一处错**：`test/pages.test.mjs` 里“no flag of a map stands under a name tag”那一项的注释写改后“低 2 个单位”，量出来是 6.0 与 8.0（断言本身没有错）；落地之后没有再动工作区，**061 动这个文件时先改掉这句注释**。"
+)
+text = once(text, WAS_059, NEW_059 + '\n' + NEW_060)
+description = re.search(r'^description: .*$', text, re.M).group(0)
+text = once(text, description, 'description: 《山河起业》pvp工作树的进度快照、本机运行服务与数据目录、未提交状态与待用户决定事项（2026-12-15：060 已按轻流程验收完——两个只看图的审读找出的六处小改动并成一版，43146 与 43152 运行 060 构建、正式记录已写、全部未提交；下一版 061 未动手，先改掉 pages.test.mjs 里一句写错的注释，候选在 PROGRESS.md 的“下一轮（061，未动手）”；脚本集在 /tmp/shanhe-space-060/src/）')
+text = once(text, '**060 从 `/tmp/shanhe-space-059/dev/game` 拷**', '**061 从 `/tmp/shanhe-space-060/dev/game` 拷**')
+text = once(text, '主试玩 127.0.0.1:43146（容器 shanhe-online-dev-059，数据', '主试玩 127.0.0.1:43146（容器 shanhe-online-dev-060，数据')
+text = once(text, '容器 shanhe-online-fresh-059，数据 /tmp/shanhe-online-data-002', '容器 shanhe-online-fresh-060，数据 /tmp/shanhe-online-data-002')
+text = once(text, '**下一个运行号 520，下一个构建号 060**', '**下一个运行号 524，下一个构建号 061**')
+WAS_LESSONS = line_starting(text, '- **059新增的坑与做法**')
+LESSONS = (
+    "- **060新增的坑与做法**：①**测试夹具只求值页面类的屏幕代码**（`private render() {` 到 `getSnapshot() {`）加 `dependencies` 里一个个给的模块级名字——模块顶层新加的常量夹具看不见（`REGION_NOTES is not defined`，24 项当场失败）；页面自己用的表要写成类里的方法。"
+    "②**测试里取“还没打下时的话”要自己画未打的状态**：现成场景里那个州可能已经打完（页面正确地换了话）。"
+    "③**一行字放进两三行高的框里，引擎画大一号**（20 → 21）：断言按引擎的规矩写，别按写的字号。"
+    "④**让只看图的审读通读截图找得到量字号、点击区、折行清单找不出的问题**（表头不在自己那列、打完的州还写着要去打、败报配绿旗城堡）；每一条先在源码或放大图里核——联机那份唯一一条“很显眼”是误读。几处互不相干的小改动**并成一版**：一次构建、一次切换、一次通读，比逐处各做一版省得多。"
+    "⑤**全程战役拍不到的画面另起一个只拍那几屏的小探查**（几十秒；真实触控、只读快照）。"
+    "⑥**凭摘要写正式记录会写错数**：060 收尾时空跑抓出三处——旗子改后的距离（注释与草稿写“低 2”，实为 6.0 与 8.0）、改前的高出（15 与 13，不是只有 13）、账本标题测试的说法；都是回证据重量/回报告原文才改准的。写进记录的每个数与每处引文对着原始输出核，测试注释里的数也要量了再写。"
+    "⑦**记录脚本的锚点先 grep 现有文本**：059 的记录没有加“上一版059”那一行，060 的脚本按惯例写了这个锚点，空跑才停住。"
+    "⑧**落地之后发现的错（只在测试注释里）不在这一版改工作区**——保持“落地后的工作区＝开发副本”，记进证据说明，下一版动那个文件时改。"
+)
+text = once(text, WAS_LESSONS, WAS_LESSONS + '\n' + LESSONS)
+HOW = re.compile(r'\*\*How to apply:\*\* 059 已于.*?大改动才照下面的重流程走：', re.S)
+assert len(HOW.findall(text)) == 1
+text = HOW.sub(lambda _: (
+    '**How to apply:** 060 已于 2026-12-15 按轻流程验收完（六处小改动并成一版），两个入口是 060 构建，正式记录已写，全部未提交；下一版 061 未动手，候选在 `PROGRESS.md` 的“下一轮（061，未动手）”：'
+    '先做的小事是改掉 `test/pages.test.mjs` 里一句写错的注释（旗子改后的距离）；候选一是数字的写法——战报那一句与纪事里的“战力7128对5766”、家园页红字里的“可采17944”不带千分位（`Rules.ts` 里一个模板，约第 590 行；连 `pages.test.mjs` 钉着那一行源码的断言与自己拼这句话的几处、`wrap-readback.mjs` 约 162 行、驱动自检一起改——`driver-check.py` 的 WON/LOST 是合成样本，不用改；地图名签上的守军数不改，名签 144 宽带逗号放不下）；'
+    '候选二是折行里拆开的词（回退确认的“撤回”、联机小屏的帝都卡片/身份卡/档案兵力页/战场帮助——按标点或子句断行那一类，切换后要跑联机驱动）；候选三是设计层面（出征配置页“兵种／补给”两个按钮像两列表头、统一后帝都卡片仍写“占领全部四十二处地点才能统一。”、已归附卡片的空白等，先量再定或留给用户）。'
+    '小改动照 058–060 的做法走轻流程（[[shanhe-light-flow-for-small-changes]]，脚本集在 `/tmp/shanhe-space-060/src/`），大改动才照下面的重流程走：'), text)
+for gone in ('当前版059', '下一个构建号 060**', '下一版 060 未动手', '下一轮（060，未动手）', 'shanhe-online-dev-059，数据'):
+    assert gone not in text, gone
+first = index_text.split('\n')[0]
+assert first.startswith('- [山河起业进度快照](shanhe-pvp-status.md) — '), first[:80]
+new_index = once(index_text, first, '- [山河起业进度快照](shanhe-pvp-status.md) — **2026-12-15：060 已按轻流程验收完（两个只看图的审读找出的六处小改动并成一版：账本表头、地图目标话分行并在打下后改口、营帐篷子、败报插图、超限理由句变红、账本标题；网页驱动 11 项、全程战役 153 项），43146 与 43152 运行 060 构建，正式记录已写，全部未提交**；下一版 061 未动手，先改掉 pages.test.mjs 里一句写错的注释，候选在 PROGRESS.md 的“下一轮（061，未动手）”；小改动的脚本集在 /tmp/shanhe-space-060/src/。')
+# The memory of the light way: what 060 took, and its own line about the records script made true to what was done.
+light_anchor = '大改动（折行、协议、规则、多个页面）仍走重流程。做完一步直接做下一步'
+light_text = once(light_text, '从 060 起记录脚本里只保留锚点（每处恰好一次）、查链接、写入前备份，照抄的数字不再逐个回问，只回问推算出来的那几个。',
+                  '060 照此做了：锚点（每处恰好一次）、查链接、写入前备份照旧，数字只回问要紧的计数与时间（十几行）和推算出来的那几个——但空跑仍抓出一处锚点写错，凭摘要写进去的数还有三处不对（见 [[shanhe-pvp-status]] 的“060新增的坑”）：**省的是逐个回问，不是对着原始输出读一遍**。')
+light_text = once(light_text, light_anchor, (
+    '**060 也照此做了一遍（2026-12-15，从头到尾；六处互不相干的小改动并成一版）**：从动手到切换后跑完约半小时（构建一分钟、全程战役七分钟，其余是核实审读的每一条、改开发副本、问答、落地切换），之后归档与写记录约半小时（其中一半是回头核对凭记忆写下的数）。'
+    '做法上的新东西：让两个不看源码的审读通读截图找候选，每一条自己在源码或放大图里核过再挑；几处小改动并成一版（一次构建、一次切换、一次通读）；全程战役拍不到的画面另起一个只拍那几屏的小探查（`region-maps-probe.py`，几十秒）。'
+    '脚本集在 `/tmp/shanhe-space-060/src/`（`dev-060.py <game> [要留空的改动]`、`apply.sh`、`remake.sh <保留名字>`、`ask-pages.sh`、`archive-060.py`、`records-060.py --dry`）。\n\n' + light_anchor))
+print(f'the status memory: {len(status.read_text(encoding="utf-8"))} → {len(text)} characters; the light-way memory: {len(light.read_text(encoding="utf-8"))} → {len(light_text)}; the index line: {len(first)} → {len(new_index.splitlines()[0])}')
+if DRY:
+    print('dry: nothing written')
+    sys.exit(0)
+assert not Path('/tmp/shanhe-space-060/memory-before').exists(), 'written already'
+Path('/tmp/shanhe-space-060/memory-before').mkdir()
+for path in (status, index, light):
+    shutil.copyfile(path, '/tmp/shanhe-space-060/memory-before/' + path.name)
+status.write_text(text, encoding='utf-8')
+index.write_text(new_index, encoding='utf-8')
+light.write_text(light_text, encoding='utf-8')
+shutil.copyfile(Path(__file__), TREE / 'memory-060.py.txt')
+print('written')

@@ -1,0 +1,85 @@
+"""059 — the evidence of 059 copied into the workspace, the light way. Under the names the records use. Never overwrites: a file that is
+there already must be the same bytes. Every text is looked at for a credential before it is copied; nothing of the browsers' private
+contexts or of the server's data is read. The run of the window driver before the change (on the 058 build) and the one after it keep
+seven pictures each: the four of the notice are taken from each; the whole of the runs stays in the working folder outside the repository.
+
+Usage: archive-059.py <run number of the window driver before the change> <run number of the shell> <run number of the window driver after it>
+"""
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-059')
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = game / 'evidence/online/screens-059'
+assert len(sys.argv) == 4 and all(n.isdigit() for n in sys.argv[1:]), sys.argv
+before, shell, window = f'window-{sys.argv[1]}', f'shell-{sys.argv[2]}', f'window-{sys.argv[3]}'
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')
+TEXTS = ('.json', '.txt', '.out', '.tap', '.log', '.py', '.sh', '.mjs', '.md', '.sha256', '.diff')
+NOTICE = ('sideways-notice', 'split-screen-notice', 'short-window-notice', 'dense-sideways-opened')
+copied = []
+
+
+def put(source, name):
+    """One file into the evidence, under the name the records use. A file that is there already must be the same bytes."""
+    source, target = Path(source), EV / name
+    assert source.is_file(), source
+    if source.suffix in TEXTS:
+        assert not SECRET.search(source.read_text(encoding='utf-8')), f'a credential in {source}'
+    if target.exists():
+        assert target.read_bytes() == source.read_bytes(), f'there already, and not the same bytes: {target}'
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+    copied.append(name)
+
+
+# The change: the two files as they are, and their diffs against 058's.
+for name in ('assets/ShanheGame.ts', 'test/pages.test.mjs'):
+    put(root / 'dev/game' / name, name.split('/')[-1] + '.txt')
+    done = subprocess.run(['diff', '-u', str(root / 'base/game' / name), str(root / 'dev/game' / name)], capture_output=True, text=True)
+    assert done.returncode == 1, name
+    text = done.stdout.replace(str(root / 'base/game' / name) + '\t', 'a/' + name + '\t').replace(str(root / 'dev/game' / name) + '\t', 'b/' + name + '\t')
+    assert not SECRET.search(text)
+    target = EV / (name.split('/')[-1] + '.diff')
+    if target.exists():
+        assert target.read_text(encoding='utf-8') == text, f'there already, and not the same: {target}'
+    else:
+        target.write_text(text, encoding='utf-8')
+        copied.append(target.name)
+# What was measured before anything was changed, and the questions of the development copy.
+for source, name in (
+        (root / 'scratch/f13.py', 'f13.py.txt'), (root / 'logs/f13-before.txt', 'f13-before.txt'), (root / 'logs/window-516.log', 'window-before.log'),
+        (root / 'runs' / before / 'receipt.json', f'window-receipt-{before[7:]}.json'),
+        (root / 'logs/dev-game-pages.tap', 'pages-tests.tap'), (root / 'logs/control-game-pages.tap', 'before-fix.tap'),
+        (root / 'logs/variant-far-pages.tap', 'wrong-far-pages.tap'), (root / 'logs/ask-pages.out', 'questions-of-the-pages.out'),
+        (root / 'logs/strict.out', 'strict.out'), (root / 'logs/driver-check.txt', 'driver-check.txt'), (root / 'logs/dev-tests-launcher.out', 'questions-launcher.out'),
+        # The build: one.
+        (root / 'result-059.json', 'creator-build.json'), (root / 'build-059.log', 'build-059.log'), (root / 'logs/build.out', 'build-launcher.out'),
+        (root / 'export-058.sha256', 'export-058.sha256'), (root / 'export-059.sha256', 'export-059.sha256'), (root / 'build-against-058.txt', 'build-against-058.txt'),
+        # The landing and the switch.
+        (root / 'logs/land.txt', 'land.log'), (root / 'logs/workspace-full.tap', 'rule-tests-on-the-workspace.tap'), (root / 'logs/workspace-before.txt', 'workspace-before.txt'),
+        (root / 'logs/workspace-against-dev.txt', 'workspace-against-dev.txt'), (root / 'logs/workspace-driver-check.txt', 'workspace-driver-check.txt'),
+        (root / 'logs/workspace-icons.txt', 'workspace-icons-check.txt'), (root / 'base.sha256', 'base.sha256'), (root / 'workspace-at-start.txt', 'workspace-at-start.txt'),
+        (root / 'logs/switch-read-only.out', 'switch-059-read-only-rehearsal.log'), (root / 'logs/switch.out', 'switch-059.log'),
+        (root / 'switch-readback.txt', 'switch-readback.txt'), (root / 'logs/switch-readback.out', 'switch-readback.log'),
+        # After the switch: the smoke of the shell, and the window driver — the run that draws the change of 059.
+        (root / 'runs' / shell / 'receipt.json', f'shell-receipt-{shell[6:]}.json'), (root / 'runs' / window / 'receipt.json', f'window-receipt-{window[7:]}.json'),
+        (root / 'logs/after-switch.txt', 'after-switch.log'), (root / f'logs/{shell}.log', 'shell-driver.log'), (root / f'logs/{window}.log', 'window-driver.log'),
+        (root / 'logs/f13-after.txt', 'f13-after.txt'),
+        # A candidate measured before this version was chosen (the other amounts of the expedition page): it was not done in 059.
+        (root / 'scratch/f9-measure.mjs', 'other-amounts-measure.mjs.txt'), (root / 'logs/f9-measure.txt', 'other-amounts-measure.txt'), (root / 'scratch/compare.py', 'compare.py.txt'), (root / 'logs/eye-059.json', 'eye-059.json')):
+    put(source, name)
+put(root / 'logs/compare-sideways.png', 'review/notice-sideways-before-after.png')
+for screen in NOTICE:
+    put(root / 'runs' / before / f'{screen}.png', f'before-{screen}.png')
+    put(root / 'runs' / window / f'{screen}.png', f'{screen}.png')
+# The scripts of the version, and the notes.
+for name in ('setup.sh', 'make-shifted-scripts.py', 'dev-059.py', 'apply.sh', 'remake.sh', 'ask-pages.sh', 'dev-tests.sh', 'build.sh', 'land.sh', 'switch.sh', 'switch-readback.sh',
+             'after-switch.sh', 'archive-059.py', 'records-059.py', 'memory-059.py'):
+    if (root / 'src' / name).is_file():
+        put(root / 'src' / name, name + '.txt')
+put(root / 'NOTES.md', 'working-notes.md')
+print(f'{len(copied)} files copied into {EV}')

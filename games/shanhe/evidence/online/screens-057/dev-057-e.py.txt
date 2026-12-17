@@ -1,0 +1,75 @@
+"""057 — writes the fifth part of the change on the development copy (dev/game), after the first four: in the tests of the pages
+the assertions of a room that ended before a match are made one rule that is asked of itself first (on the room lost in a
+restart, which is a match cut short), and reads the two scenarios of the text report — a rule changed to ask nothing fails
+on its own asking; and the self-check keeps the whole of the two checks the online driver makes of such a room, not the first
+words of one. Each replacement is found exactly once. Run once; a second run refuses.
+
+    python3 -I dev-057-e.py
+"""
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-057')
+game = root / 'dev/game'
+
+
+def once(name, old, new):
+    path = game / name
+    text = path.read_text(encoding='utf-8')
+    assert text.count(old) == 1, (name, text.count(old), old[:80])
+    path.write_text(text.replace(old, new), encoding='utf-8')
+
+
+MARK = (root / 'dev-written-e.txt')
+assert not MARK.exists(), 'the fifth part was written already'
+assert (root / 'dev-written-d.txt').exists(), 'the fourth part was not written'
+once('test/pages.test.mjs',
+     "  // The room lost in a restart says the other sentence: the page cannot know whether a match had begun in it.\n"
+     "  assert.ok(interrupted.texts.some(box => String(box.value).endsWith('没有可恢复的终局记录，不自动授予胜利。')));\n"
+     "  assert.ok(!interrupted.texts.some(box => /房间已结束|没有开过对局/.test(String(box.value))));\n"
+     "  // From 057: a room the server did not lose and that has neither a battle nor a result never began a match (server.test.mjs asks it\n"
+     "  // of the server), and the page says so: until 056 it spoke of a match cut short to a player whose room had ended while they waited\n"
+     "  // in it alone. The two reasons the server ends such a room by are said of the room; one the page does not know is shown as it is.\n"
+     "  const endedRoom = reason => ({ code: 'QINGHE', side: 'a', phase: 'ended', players: room('a').players, battle: null, ...(reason ? { reason } : {}) });\n"
+     "  for (const [reason, first] of [['both-disconnected', '房间已结束：双方都断开了连接'], ['disconnect', '房间已结束：一方断线超过了宽限时间'],\n"
+     "    ['interrupted', '房间已结束：interrupted'], ['', '房间已结束：服务器会话结束']]) {\n"
+     "    const panel = online(snapshots.won, { tab: 'network', room: endedRoom(reason) });\n"
+     "    const line = panel.texts.filter(box => box.layer === 'Page' && box.x === 48 && box.y === 470);\n"
+     "    assert.deepEqual(line.map(box => box.value), [`${first}\\n没有开过对局，不判胜负。`], `${reason}: said once`);\n"
+     "    // Nothing on the page speaks of such a room as a match that was cut short.\n"
+     "    assert.ok(!panel.texts.some(box => /对局已中断|对局中止|没有可恢复的终局记录|自动授予胜利/.test(String(box.value))), `${reason}: not spoken of as a match`);\n"
+     "  }\n"
+     "});\n",
+     "  // From 057: a room the server did not lose and that has neither a battle nor a result never began a match (server.test.mjs asks it\n"
+     "  // of the server), and the page says so: until 056 it spoke of a match cut short to a player whose room had ended while they waited\n"
+     "  // in it alone. The rule reads the sentence at its place and any word of a match cut short on the page, and is asked of itself first,\n"
+     "  // on the room lost in a restart, which is a match cut short: the page cannot know whether a match had begun in it, and keeps that\n"
+     "  // sentence. The two reasons the server ends such a room by are said of the room; one the page does not know is shown as it is.\n"
+     "  const endedBeforeAMatch = view => [\n"
+     "    ...view.texts.filter(box => box.layer === 'Page' && box.x === 48 && box.y === 470).map(box => box.value),\n"
+     "    ...view.texts.filter(box => /对局已中断|对局中止|没有可恢复的终局记录|自动授予胜利/.test(String(box.value))).map(box => `of a match: ${box.value}`)];\n"
+     "  const ofAMatchCutShort = ['服务器重启，对局已中断\\n没有可恢复的终局记录，不自动授予胜利。', 'of a match: 服务器重启，对局已中断\\n没有可恢复的终局记录，不自动授予胜利。'];\n"
+     "  assert.deepEqual(endedBeforeAMatch(interrupted), ofAMatchCutShort, 'the rule of a room that ended before a match finds the room lost in a restart');\n"
+     "  const endedRoom = reason => ({ code: 'QINGHE', side: 'a', phase: 'ended', players: room('a').players, battle: null, ...(reason ? { reason } : {}) });\n"
+     "  // The scenarios of the text report give both rooms: the one that ended before a match — its one button, and none to make a room —,\n"
+     "  // and the match lost in a restart.\n"
+     "  const beforeAMatch = [...textScreens()].find(([name]) => name === 'network room ended before a match');\n"
+     "  assert.ok(beforeAMatch, 'the screen of a room that ended before a match is given');\n"
+     "  assert.deepEqual(endedBeforeAMatch(beforeAMatch[1]), ['房间已结束：双方都断开了连接\\n没有开过对局，不判胜负。']);\n"
+     "  assert.ok(beforeAMatch[1].controls.has('room-leave') && !beforeAMatch[1].controls.has('room-create'), 'the room that ended before a match has its one button, and none to make a room');\n"
+     "  const lostInARestart = [...textScreens()].find(([name]) => name === 'network interrupted match');\n"
+     "  assert.ok(lostInARestart, 'the screen of the match lost in a restart is given');\n"
+     "  assert.deepEqual(endedBeforeAMatch(lostInARestart[1]), ofAMatchCutShort);\n"
+     "  for (const [reason, first] of [['both-disconnected', '房间已结束：双方都断开了连接'], ['disconnect', '房间已结束：一方断线超过了宽限时间'],\n"
+     "    ['interrupted', '房间已结束：interrupted'], ['', '房间已结束：服务器会话结束']]) {\n"
+     "    const panel = online(snapshots.won, { tab: 'network', room: endedRoom(reason) });\n"
+     "    assert.deepEqual(endedBeforeAMatch(panel), [`${first}\\n没有开过对局，不判胜负。`], `${reason}: said once, and not as a match`);\n"
+     "  }\n"
+     "});\n")
+once('test/driver-check.py',
+     "                        (\"check('the page says of it that no match began'\", 'what the page says of a room that ended before a match began is not asked')],\n",
+     "                        (\"check('the page says of it that no match began',\\n\"\n"
+     "                         \"                '房间已结束：双方都断开了连接\\\\n没有开过对局，不判胜负。' in labels)\", 'what the page says of a room that ended before a match began is not asked'),\n"
+     "                        (\"check('and not that a match was cut short',\\n\"\n"
+     "                         \"                not any('对局已中断' in s or '对局中止' in s or '没有可恢复的终局记录' in s for s in labels))\", 'the page is not asked to say nothing of a match cut short on a room that ended before a match')],\n")
+MARK.write_text('written\n', encoding='utf-8')
+print('the fifth part is written on the development copy: the rule of the tests of the pages, asked of itself first; two lines kept by the self-check')

@@ -1,0 +1,17 @@
+"""065 — the scripts of the light way, shifted one version from 064's: every 064 becomes 065 and every 063 becomes 064. What is counted
+is the number of places a version is written (str.count), not the number of lines that carry one.
+
+    python3 -I make-shifted-scripts.py
+"""
+import re
+from pathlib import Path
+
+FROM, TO = Path('/tmp/shanhe-space-064/src'), Path('/tmp/shanhe-space-065/src')
+SHIFT = lambda text: re.sub(r'\b0(63|64)\b', lambda found: {'63': '064', '64': '065'}[found.group(1)], text)
+for name in ('setup.sh', 'remake.sh', 'ask.sh', 'dev-tests.sh', 'build.sh', 'land.sh', 'switch.sh', 'switch-readback.sh', 'after-switch.sh'):
+    old = (FROM / name).read_text(encoding='utf-8')
+    new = SHIFT(old)
+    assert new.count('063') == 0 and new.count('064') == old.count('063') and new.count('065') == old.count('064'), (name, old.count('063'), old.count('064'))
+    assert not (TO / name).exists(), name
+    (TO / name).write_text(new, encoding='utf-8')
+    print(f'{name}: 063 {old.count("063")} → 064 {new.count("064")}; 064 {old.count("064")} → 065 {new.count("065")}')

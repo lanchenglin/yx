@@ -1,0 +1,26 @@
+"""063 — read only. Of the screens that show what 063 changes, the labels a driver read on the 063 build and those it read on the 057 build
+(the same viewport), screen by screen, matched by name: only the labels that tell of the change — the tips of the battle help and the
+paragraph of the card, the page buttons, the steppers, the merge and the split. Each label is [its string as the engine keeps its lines,
+the size it was drawn at]. Where a screen is in one run alone, that is said.
+
+    python -I read-online-texts.py <receipt of the online run on the 063 build> <receipt of the online run on the 057 build> <out.txt>
+"""
+import json
+import sys
+
+assert len(sys.argv) == 4, sys.argv
+now, was = (json.load(open(name, encoding='utf-8')) for name in sys.argv[1:3])
+KEYS = ('上一页', '下一页', '上一份', '下一份', '已有本地档', '同地', '不足5名', '−5', '＋5')     # and, on the pages of the help, every tip (it ends with a full stop)
+SCREENS = ('battle-help-1', 'battle-help-2', 'battle-help-3', 'identity-write-rejected', 'archive-troops-large-targets', 'archive-summary-large-targets', 'large-command-panel')
+lines = []
+for screen in SCREENS:
+    for tag, run in (('057', was), ('063', now)):
+        entry = next((item for item in run['text'] if item['screen'] == screen), None)
+        lines.append(f'== {screen} on the {tag} build: ' + ('not in that run' if entry is None else f"{entry['labels']} labels, the smallest drawn at {entry['smallest']}"))
+        if entry is None:
+            continue
+        for text in entry['texts']:
+            if (any(key in str(text[0]) for key in KEYS) or screen.startswith('battle-help-') and str(text[0]).endswith('。') and len(str(text[0])) > 12) and len(str(text[0])) > 1:
+                lines.append(f"   {str(text[1]):>3}  {str(text[0])!r}")
+sys.stdout = open(sys.argv[3], 'w', encoding='utf-8')
+print('\n'.join(lines))

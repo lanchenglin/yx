@@ -1,0 +1,26 @@
+#!/bin/bash
+# 064 — the change into the development copy (which is the base until then), then the control (the page of 063 with the tests of 064) and
+# three copies written wrong on purpose beside it, each with one part of 064 left out of the page of 063: “switch”, “backing”, “card”
+# — each with the tests of 064. For the first making; remake.sh is for the ones after.
+# Usage: apply.sh
+set -eu
+cd /tmp/shanhe-space-064
+test ! -e control-game && test ! -e variant
+diff -rq base/game dev/game > /dev/null && echo 'the development copy is the base'
+python3 -I src/dev-064.py /tmp/shanhe-space-064/dev/game
+cp -r dev/game control-game
+cp base/game/assets/ShanheGame.ts control-game/assets/
+mkdir variant
+for wrong in switch:switch backing:backing card:card; do
+  name=${wrong%%:*}; left=${wrong#*:}
+  cp -r base/game "variant/$name"
+  # shellcheck disable=SC2086   # the parts left out are separate words
+  python3 -I src/dev-064.py "/tmp/shanhe-space-064/variant/$name" $left
+  cp dev/game/test/pages.test.mjs "variant/$name/test/"
+done
+for v in dev/game control-game variant/switch variant/backing variant/card; do test -d "$PWD/$v/test"; done
+echo '--- what differs from the development copy (the page alone in each)'
+diff -rq dev/game control-game || true
+diff -rq dev/game variant/switch || true
+diff -rq dev/game variant/backing || true
+diff -rq dev/game variant/card || true

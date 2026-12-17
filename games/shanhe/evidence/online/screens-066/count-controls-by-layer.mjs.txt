@@ -1,0 +1,19 @@
+// 065 — read only. What is left to press on each screen the scenarios draw (the final list of controls, one by id), by the layer it is
+// drawn on, its style and whether it can be pressed; the enabled outline buttons not on the page are listed by id with a screen.
+import { textScreens } from '/game/test/screen-scenarios.mjs';
+import { screen, snapshots } from "/game/test/screen-harness.mjs";
+import { readFileSync } from "node:fs";
+const screens = new Map(textScreens());
+
+for (const at of [0, 1, 2]) screens.set(`network battle help ${at + 1}`, screen(snapshots.won, { tab: 'network', modal: 'battle-help', battleHelpPage: at }));
+const count = new Map(), ids = new Map();
+for (const [name, view] of screens) for (const control of view.controls.values()) {
+  if (control.style === undefined) continue;       // a hit area, not a button
+  const key = `${control.layer} ${control.style} ${control.enabled ? 'can' : 'cannot'}`;
+  count.set(key, (count.get(key) || 0) + 1);
+  if (control.layer !== 'Page' && control.enabled && control.style === 'secondary') { if (!ids.has(control.id)) ids.set(control.id, []); ids.get(control.id).push(name); }
+}
+console.log('screens', screens.size);
+for (const key of [...count.keys()].sort()) console.log(String(count.get(key)).padStart(6), key);
+console.log('enabled outline buttons not on the page:', [...count].filter(([key]) => !key.startsWith('Page') && key.endsWith('secondary can')).reduce((sum, [, n]) => sum + n, 0), 'in', ids.size, 'ids');
+console.log([...ids].map(([id, names]) => `${id} (${names[0]}${names.length > 1 ? ` and ${names.length - 1} more` : ''})`).join(', '));

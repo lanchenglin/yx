@@ -1,0 +1,27 @@
+// 060 — what the scenarios hold where the changes of 060 will be: read only.
+import { snapshots, screen, overlaps } from '/home/lan/projects/yx-shanhe-pvp/games/shanhe/test/screen-harness.mjs';
+import { textScreens, campaignDialogViews } from '/home/lan/projects/yx-shanhe-pvp/games/shanhe/test/screen-scenarios.mjs';
+import * as rules from '/home/lan/projects/yx-shanhe-pvp/games/shanhe/assets/Rules.ts';
+const C = { red: '#red', owned: '#owned', paper: '#paper' };   // the harness records the palette by name
+const screens = [...textScreens()];
+console.log('--- maps: pennants under name tags');
+for (const [name, view] of screens) {
+  const tags = view.rectangles.filter(r => r.layer === 'Page' && r.w === 146 && r.h === 50 && r.fill === C.paper);
+  if (!tags.length) continue;
+  const pennants = view.polygons.filter(p => p.layer === 'Page' && (p.fill === C.red || p.fill === C.owned) && p.w === 28 && Math.abs(p.h - 23) < 3);
+  const under = pennants.filter(p => tags.some(t => overlaps(p, t)));
+  console.log(name, 'tags', tags.length, 'pennants', pennants.length, 'under a tag', under.length, under.map(p => `y ${p.y.toFixed(0)}..${(p.y + p.h).toFixed(0)} x ${p.x.toFixed(0)}`).join(' | '));
+}
+console.log('--- dialogs');
+for (const [name, view] of campaignDialogViews()) {
+  const roofs = view.polygons.filter(p => p.layer === 'Overlay' && (p.fill === C.red || p.fill === C.owned));
+  const title = view.texts.find(t => t.layer === 'Overlay' && t.size >= 34);
+  console.log(name, '| title', title?.value, '| roofs', roofs.map(p => p.fill === C.owned ? 'own' : 'red').join(','), '| castle roofs count', roofs.length);
+}
+console.log('--- ledgers and verdicts');
+for (const [name, view] of screens) {
+  const title = view.texts.find(t => t.layer === 'Overlay' && (t.value.endsWith('尚存储量（含未占领地点）') || t.value.includes('尚存储量')));
+  if (title) console.log(name, '|', title.value, '| header', JSON.stringify(view.texts.filter(t => t.layer === 'Overlay' && t.y === title.y - 404).map(t => [t.value, t.align, t.x, t.w])));
+  const verdict = view.texts.find(box => box.layer === 'Page' && box.x === 36 && box.y === 1156);
+  if (verdict) console.log(name, '| verdict', verdict.color, verdict.value.slice(0, 40));
+}

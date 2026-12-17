@@ -1,0 +1,13 @@
+#!/bin/bash
+# 058 — the tests of the archives alone, on the development copy, the control before the fix and the two wrong variants (a container of its own each).
+# Usage: ask-archives.sh
+set -u
+root=/tmp/shanhe-space-058
+for v in dev/game control-game variant/always variant/never; do
+  n=$(echo "$v" | tr / -)
+  test -d "$root/$v/test"
+  docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges \
+    --mount "type=bind,src=$root/$v,dst=/game,readonly" -w /game node:22.19.0-bookworm-slim node --test --test-reporter=tap test/archives.test.mjs > "$root/logs/$n-archives.tap" 2>&1
+  echo "archives exit $?" >> "$root/logs/$n-archives.tap"
+  echo "$v: $(grep -h '^# tests\|^# pass\|^# fail' "$root/logs/$n-archives.tap" | tr '\n' ' ') | $(grep -h '^not ok\|^    not ok' "$root/logs/$n-archives.tap" | cut -c1-110 | tr '\n' ';')"
+done

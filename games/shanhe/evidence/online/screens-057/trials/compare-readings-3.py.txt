@@ -1,0 +1,89 @@
+"""057 — readings of the line the letters stand on, tried on every real picture at hand: the fourteen of 055 and 056 (the runs 453,
+454, 476, 477, 478) and the eighteen of the probes of the trial (492 to 497). Read only. Each picture is of the input alone.
+
+Said of each reading: the middle from the middle of the input and the height, in CSS pixels, and whether ink_faults finds anything
+(INK_OFF 2); then how many columns are full stems, and the line they end on.
+
+  box       — the smallest box around the ink (the reading of 056)
+  letters   — the reading by letters as the driver given stands (ink_rows_of)
+  stems     — [the highest ink, the lowest row a full stem ends on]: a full stem is a column that begins within a row of the highest
+              ink and reaches down a given part of the letter's height at the least (0.6, 0.7, 0.8); where no column is one, the box
+
+    /home/lan/projects/bhsp/.venv/bin/python -I -W ignore compare-readings-3.py <driver>
+"""
+import ast
+import json
+import sys
+from pathlib import Path
+from PIL import Image
+
+space = {'INK_OFF': 2, 'Image': Image}
+tree = ast.parse(Path(sys.argv[1]).read_text(encoding='utf-8'))
+kept = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('ink_pixels_of', 'ink_rows_of', 'ink_faults')]
+exec(compile(ast.Module(body=kept, type_ignores=[]), '<ink>', 'exec'), space)
+
+
+def by_stems(dark, part):
+    """[the highest ink, the lowest row a full stem ends on], and how many full stems there are: a full stem is a column's run of ink
+    that begins within a row of the highest ink and is as long as the given part of the letter's height; where there is none, the box."""
+    if not dark:
+        return None
+    rows = {}
+    for column, row in dark:
+        rows.setdefault(column, set()).add(row)
+    highest, lowest = min(min(r) for r in rows.values()), max(max(r) for r in rows.values())
+    stems = 0
+    end = None
+    for column, ink in rows.items():
+        run_start = None
+        for row in range(highest, lowest + 2):
+            if row in ink:
+                if run_start is None:
+                    run_start = row
+            elif run_start is not None:
+                if run_start <= highest + 1 and row - run_start >= part * (lowest - highest + 1):
+                    stems += 1
+                    end = max(end or 0, row - 1)
+                run_start = None
+    return [highest, end if end is not None else lowest], stems
+
+
+PICTURES = []
+for folder in sorted(Path('/tmp/shanhe-space-055/runs').glob('online-*-45[34]')) + sorted(Path('/tmp/shanhe-space-056/runs').glob('online-*-47[678]')):
+    for entry in json.loads((folder / 'receipt.json').read_text(encoding='utf-8'))['roomInputInk']:
+        if (folder / 'room-input' / f"{entry['stage']}.png").is_file():
+            PICTURES.append((f'{folder.name} {entry["stage"]}', folder / 'room-input' / f"{entry['stage']}.png", entry))
+for folder in sorted(Path('/tmp/shanhe-space-057/runs').glob('probe-49[2-7]')):
+    for entry in json.loads((folder / 'receipt.json').read_text(encoding='utf-8'))['ink']:
+        picture = folder / f"room-input-{entry['stage']}-box.png"
+        if entry['stage'] in ('empty', 'typing', 'typed') and picture.is_file():
+            PICTURES.append((f'{folder.name} {entry["stage"]}', picture, entry))
+
+
+def middle(top, bottom, w, h, ratio):
+    return [round((top + bottom + 1) / 2 / ratio - h / 2, 2), round((bottom - top + 1) / ratio, 2)]
+
+
+NAMES = ('box', 'letters', 'stems .5', 'stems .6', 'stems .7', 'stems .8')
+print(f'{"picture":30s} ' + ' '.join(f'{name:>16s}' for name in NAMES) + '  faults  stems(.6)  x')
+worst = {name: 0 for name in NAMES}
+for what, picture, entry in PICTURES:
+    image = Image.open(picture)
+    image.load()
+    w, h = entry['box'][2], entry['box'][3]
+    box, ratio = [0, 0, w, h], image.width / w
+    dark = space['ink_pixels_of'](list(image.convert('RGB').getdata()), image.width, box, ratio)
+    xs = [column for column, _ in dark]
+    across = round((min(xs) + max(xs) + 1) / 2 / ratio - w / 2, 2)
+    ys = [row for _, row in dark]
+    said = {'box': middle(min(ys), max(ys), w, h, ratio), 'letters': middle(*space['ink_rows_of'](dark), w, h, ratio)}
+    stems = {}
+    for name, part in (('stems .5', 0.5), ('stems .6', 0.6), ('stems .7', 0.7), ('stems .8', 0.8)):
+        line, many = by_stems(dark, part)
+        said[name] = middle(*line, w, h, ratio)
+        stems[name] = many
+    for name in worst:
+        worst[name] = max(worst[name], abs(said[name][0]))
+    print(f'{what:30s} ' + ' '.join(f'{str([said[name][0], said[name][1]]):>16s}' for name in NAMES) + '  ' + ' '.join(str(len(space['ink_faults']([across, said[name][0]], True))) for name in NAMES) + f'  {stems["stems .7"]:>3d}')
+print('the farthest from the middle of the input among the pictures, by reading:', worst, f'({len(PICTURES)} pictures)')
+sys.exit(0)

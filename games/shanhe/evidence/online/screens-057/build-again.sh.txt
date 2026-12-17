@@ -1,0 +1,19 @@
+#!/bin/bash
+# 057 — the build once more. The first (build.sh, 13:22) stopped on the builder's own “spawn UNKNOWN”: Creator 3.8.8 could not start the child process of its
+# buildSystemJsCommand — nothing of the sources, for the same assets built as the trial (exit 36). The run folder of the try that failed is kept as
+# shanhe-online-web-057-failed-<n>; the project stays (build.sh read its assets against the staged copy before it built).
+# Usage: build-again.sh <n: the number of the try that failed>
+set -eu
+root=/tmp/shanhe-space-057
+n=${1:?the number of the try that failed}
+test -d /mnt/d/YXBuilds/shanhe-online-web-057 && test ! -e "/mnt/d/YXBuilds/shanhe-online-web-057-failed-$n"
+test ! -e "$root/build-057-again-$n.log"
+mv /mnt/d/YXBuilds/shanhe-online-web-057 "/mnt/d/YXBuilds/shanhe-online-web-057-failed-$n"
+cd /home/lan/projects/yx-shanhe-pvp
+export YX_BUILD_SCRIPT="$(wslpath -w "$PWD/tools/yx/cocos/build-web-mobile.cjs")"
+export WSLENV="${WSLENV:+$WSLENV:}YX_BUILD_SCRIPT"
+log="$root/build-057-again-$n.log"
+date '+build started %H:%M:%S' > "$log"
+powershell.exe -NoProfile -NonInteractive -Command 'Set-Location $env:SystemRoot; & node.exe $env:YX_BUILD_SCRIPT --project "D:\YXGames\Shanhe-Online-057" --creator "D:\CocosEditors\Creator-3.8.8\CocosCreator.exe" --out "D:\YXBuilds\shanhe-online-web-057"; exit $LASTEXITCODE' >> "$log" 2>&1 || echo "build exit $?" >> "$log"
+date '+build finished %H:%M:%S' >> "$log"
+cut -c1-400 "$log"

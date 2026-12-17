@@ -1,0 +1,24 @@
+// 061 — read only: the 288 entries of the chronicle as the page breaks them with the grouped amounts: where the first line ends.
+import { snapshots, screen } from '/game/test/screen-harness.mjs';
+import * as rules from '/game/assets/Rules.ts';
+const grouped = amount => String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+const far = rules.SITES.map(site => site.name).sort((a, b) => b.length - a.length)[0], near = rules.SITES[0].name;
+const sentences = [];
+for (const name of [near, far]) for (const victory of [true, false]) for (const attack of [99, 999, 9999, 23378]) for (const defense of [55, 999, 8044]) for (const losses of [9, 99, 526])
+  sentences.push(`${victory ? '攻克' : '未能攻克'}${name}，战力${grouped(attack)}对${grouped(defense)}，损失${grouped(losses)}。${victory ? '战利品已入库，溢出不保留；请安抚属地。' : '未获得战利品，可休养征兵后再战。'}`);
+const told = sentence => { const at = sentence.indexOf('。') + 1; return [sentence.slice(0, at), sentence.slice(at)]; };
+const state = structuredClone(snapshots.firstRegion);
+const logsOf = logs => screen({ ...state, logs }, { tab: 'chronicle', chroniclePage: 'logs' }).texts.filter(text => text.layer === 'Page' && text.x === 66 && text.w === 665);
+const entries = [];
+for (const day of [5, 157, 1000, 12345]) for (const sentence of sentences.filter((_, index) => index % 2 === 0)) entries.push([day, sentence]);
+const kinds = new Map();
+for (let at = 0; at < entries.length; at += 6) {
+  const shown = entries.slice(at, at + 6), drawn = logsOf(shown.map(([day, sentence]) => `第${day}日 · ${sentence}`));
+  for (const [index, text] of drawn.entries()) {
+    const entry = shown[5 - index], lines = text.value.split('\n');
+    const kind = text.value === `第${entry[0]}日 · ${told(entry[1]).join('\n')}` ? 'one telling' : lines.length === 2 && /^第\d+日 · (未能攻克|攻克)山河帝都，战力[\d,]+对[\d,]+，$/.test(lines[0]) ? 'after the strengths' : 'OTHER ' + lines.join(' ⏎ ');
+    kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+    if (kind.startsWith('OTHER') || kind === 'after the strengths') console.log(kind, '|', text.value.split('\n')[0].slice(0, 40), '|', entry[0], entry[1].slice(0, 24));
+  }
+}
+console.log([...kinds].map(([kind, count]) => `${count} × ${kind.slice(0, 60)}`).join('\n'));

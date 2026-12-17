@@ -1,0 +1,108 @@
+"""057 — measures, on the development copy, what verify-checks.py expects of the checks and what cannot be known before the checks run:
+the whole suite and the files apart; the page as it was before the fix (056's) with everything else of 057, and the tests that fail on it;
+the text report of the scenarios; the list of the readback against 056's. Read only as far as the tree goes: every run is in a container of
+its own on a copy, `--network none --read-only`. Writes src/measured-before-the-rehearsal.json, which make-verify.py reads; it refuses to
+overwrite a reading that is there (the copy may have changed since): move it away first.
+
+    python3 -I measure-before-the-rehearsal.py
+"""
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path('/tmp/shanhe-space-057')
+DEV, STAGED_056 = ROOT / 'dev/game', Path('/tmp/shanhe-space-056/stage/game')
+OUT = ROOT / 'src/measured-before-the-rehearsal.json'
+WORK = ROOT / 'scratch/measure'
+assert not OUT.exists() and not WORK.exists(), 'measured already (or half way): move the reading or the working folder away first'
+IMAGE = 'node:22.19.0-bookworm-slim'
+RUN = ['docker', 'run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=128m', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges']
+TESTS = ['test/rules.test.mjs', 'test/storage.test.mjs', 'test/archives.test.mjs', 'test/archive-storage.test.mjs', 'test/battle.test.mjs', 'test/network-client.test.mjs',
+         'test/server.test.mjs', 'test/pages.test.mjs']
+WORK.mkdir(parents=True)
+
+
+def node(game, *arguments):
+    """What node prints in a container on a copy of the tree (read-only), its exit status and its last line."""
+    done = subprocess.run(RUN + ['--mount', f'type=bind,src={game},dst=/game,readonly', '-w', '/game', IMAGE, 'node', *arguments], capture_output=True, text=True)
+    return done.stdout + done.stderr, done.returncode
+
+
+def tap(game, *files):
+    """The counts of a TAP run, the tests that failed."""
+    text, code = node(game, '--test', '--test-reporter=tap', *files)
+    counts = {key: int(found.group(1)) for key in ('tests', 'pass', 'fail') for found in [re.search(rf'^# {key} (\d+)$', text, re.M)] if found}
+    return counts, re.findall(r'^not ok \d+ - (.+)$', text, re.M), code
+
+
+def fingerprint(game):
+    return dict(line.split('  ', 1)[::-1] for line in subprocess.run(
+        ['bash', '-c', f'cd "{game}" && find . -type f ! -path "*/__pycache__/*" -print0 | sort -z | xargs -0 sha256sum'], capture_output=True, text=True).stdout.splitlines())
+
+
+# The copy the measures are made on: the development copy, whole.
+copy = WORK / 'game'
+shutil.copytree(DEV, copy, ignore=shutil.ignore_patterns('__pycache__'))
+
+same = fingerprint(copy)
+assert same == fingerprint(DEV), 'the copy is not the development copy'
+measured = {'developmentCopy': {'files': len(same), 'page': hashlib.sha256((copy / 'assets/ShanheGame.ts').read_bytes()).hexdigest()}}
+counts, failed, code = tap(copy, *TESTS)
+assert counts.get('fail') == 0 and not failed and code == 0, (counts, failed, code)
+measured['full'], measured['fullFailed'] = counts['tests'], failed
+measured['apart'] = {}
+for file in ('pages', 'network-client', 'archives', 'archive-storage', 'server'):
+    counts, failed, code = tap(copy, f'test/{file}.test.mjs')
+    assert counts['pass'] == counts['tests'] and code == 0, (file, counts, failed)
+    measured['apart'][file] = counts['tests']
+
+# The control: the page as it was before the fix, with everything else of 057.
+control = WORK / 'control'
+shutil.copytree(copy, control)
+shutil.copyfile(STAGED_056 / 'assets/ShanheGame.ts', control / 'assets/ShanheGame.ts')
+counts, failed, code = tap(control, *TESTS)
+assert code == 1 and counts['fail'] == len(failed) >= 1, (counts, failed, code)
+measured['beforeTheFix'], measured['beforeTheFixFailed'] = counts['tests'], failed
+measured['beforeTheFixByFile'] = {}
+for file in ('pages', 'network-client', 'archives', 'server'):
+    counts, failed, code = tap(control, f'test/{file}.test.mjs')
+    measured['beforeTheFixByFile'][file] = {'tests': counts['tests'], 'failed': failed}
+assert sorted(name for file in measured['beforeTheFixByFile'].values() for name in file['failed']) == sorted(measured['beforeTheFixFailed'])
+
+# The text report of the staged scenarios.
+text, code = node(copy, 'test/text-fit.mjs')
+assert code == 0, text[-600:]
+first = text.rstrip().splitlines()[0]
+measured['text_boxes'] = int(re.fullmatch(r'distinct text boxes: (\d+)', first).group(1))
+laid = [part.lstrip('\n').splitlines()[:3] for part in text.split('shrunk by the engine (1):')[1:]]
+spare = re.findall(r'drawn one above the written size, the box having lines to spare \((\d+)\):', text)
+assert len(laid) == 2 and 'shrunk by the engine (0):' not in text and spare == [spare[0], spare[0]], (len(laid), spare)
+measured['shrunk'] = [laid[0][0].lstrip(), *laid[0][1:]]
+measured['shrunkAlike'] = all(lines[0].lstrip() == laid[0][0].lstrip() and lines[1:] == laid[0][1:] for lines in laid)
+measured['spare'] = spare[0]
+(WORK / 'text-fit-report.txt').write_text(text, encoding='utf-8')
+
+# The list of the readback against 056's.
+text, code = node(copy, '--no-warnings', 'test/wrap-readback.mjs')
+assert code == 0, text[-600:]
+(WORK / 'boxes-057.json').write_text(text, encoding='utf-8')
+whole = json.loads(text)
+old = json.loads(Path('/tmp/shanhe-space-056/readback/boxes-056.json').read_text(encoding='utf-8'))
+as_written = lambda listed: Counter(json.dumps(box, ensure_ascii=False, sort_keys=True) for box in listed['boxes'])
+measured['sameList'] = as_written(whole) == as_written(old) and sorted(whole) == sorted(old)
+measured['listAgainst056'] = {'more': sum((as_written(whole) - as_written(old)).values()), 'fewer': sum((as_written(old) - as_written(whole)).values())}
+boxes = whole['boxes']
+count = lambda asked: sum(asked(box) for box in boxes)
+measured['boxes'] = [len(boxes), count(lambda box: 'marks' in box), count(lambda box: 'clauses' in box), count(lambda box: 'reminder' in box), count(lambda box: 'note' in box),
+                     count(lambda box: bool(box.get('met'))), count(lambda box: 'the note of the home card as the page lists it' in box['where'])]
+measured['listOther'] = {'fonts': len(whole.get('fonts', [])), 'underTheButton': count(lambda box: box['where'] == ['the reason under the button of the server campaign']),
+                         'askedOfPage': count(lambda box: 'as the page breaks it' in box['where'][0] and box['where'][0].startswith('network reminder')),
+                         'unitNotes': count(lambda box: box['where'][0] == 'the note of a unit on the army page' and 'marks' in box)}
+measured['listOf056'] = [len(old['boxes'])]
+OUT.write_text(json.dumps(measured, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+print(json.dumps(measured, ensure_ascii=False, indent=1))

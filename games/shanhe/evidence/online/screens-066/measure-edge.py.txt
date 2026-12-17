@@ -1,0 +1,65 @@
+"""066 — measure the line of an outline button on a screenshot: the same ruler on the build before the change and on the one after.
+
+For every button given (its rectangle in the coordinates of the page, from the controls the scenarios leave), a run of pixels is read
+across each of its four edges — at the middle of the edge, three pixels outside and four inside — and, for each run:
+  • the colours of its pixels;
+  • the darkest pixel: how far it is from the paper of a panel (255,250,240) in the red channel (0 … 82, where 82 is C.edge #ada797
+    and 39 is C.line #d8d1bd), and its contrast against the paper;
+  • the sum of these distances over the run, as pixels of C.edge (82 each) and as pixels of C.line (39 each).
+The canvas of 780x1688 is fitted by height into the viewport and centred; a pixel of the picture is page coordinate x scale + offset.
+
+    python3 -I measure-edge.py <picture> <viewport, WxH> <label=x,y,w,h> [...]
+"""
+import sys
+from pathlib import Path
+from PIL import Image
+
+PAPER = (255, 250, 240)
+EDGE, LINE = 255 - 0xad, 255 - 0xd8          # 82, 39: the distances of C.edge and C.line from the paper, in the red channel
+picture, viewport, buttons = Path(sys.argv[1]), sys.argv[2], sys.argv[3:]
+width, height = (int(n) for n in viewport.lower().split('x'))
+scale = min(width / 780, height / 1688)
+offset = ((width - 780 * scale) / 2, (height - 1688 * scale) / 2)
+image = Image.open(picture).convert('RGB')
+assert image.size == (width, height), (image.size, width, height)
+print(f'{picture.name}: {width}x{height}; scale {scale:.4f}; the canvas begins at x={offset[0]:.1f}, y={offset[1]:.1f}')
+
+
+def luminance(rgb):
+    r, g, b = (c / 255 for c in rgb)
+    f = lambda c: c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+
+
+def contrast(a, b):
+    hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def run(points):
+    pixels = [image.getpixel(point) for point in points]
+    distances = [PAPER[0] - p[0] for p in pixels]
+    darkest = max(range(len(pixels)), key=lambda at: distances[at])
+    total = sum(max(0, d) for d in distances)
+    return (pixels, darkest, distances, f'{distances[darkest]} from the paper in red, {contrast(pixels[darkest], PAPER):.2f} to 1 against it; '
+            f'the run holds {total / EDGE:.2f} pixels of C.edge ({total / LINE:.2f} of C.line)')
+
+
+for given in buttons:
+    label, rectangle = given.split('=')
+    x, y, w, h = (float(n) for n in rectangle.split(','))
+    left, top = offset[0] + x * scale, offset[1] + y * scale
+    right, bottom = offset[0] + (x + w) * scale, offset[1] + (y + h) * scale
+    middle_row, middle_column = int((top + bottom) / 2), int((left + right) / 2)
+    print(f'  {label}: the rectangle in the picture x {left:.1f}–{right:.1f}, y {top:.1f}–{bottom:.1f}')
+    edges = [
+        ('left  (a row across the left edge, from outside in)', [(at, middle_row) for at in range(int(left) - 3, int(left) + 4)]),
+        ('right (a row across the right edge, from inside out)', [(at, middle_row) for at in range(int(right) + 3, int(right) - 4, -1)]),
+        ('top   (a column across the top edge, from above down)', [(middle_column, at) for at in range(int(top) - 3, int(top) + 4)]),
+        ('bottom(a column across the bottom edge, from below up)', [(middle_column, at) for at in range(int(bottom) + 3, int(bottom) - 4, -1)]),
+    ]
+    for name, points in edges:
+        pixels, darkest, distances, said = run(points)
+        where = 'outside' if darkest < 3 else 'inside'
+        print(f'    {name}: {said}; the darkest is the {darkest + 1}th pixel ({where} the edge)')
+        print('      ' + '  '.join(f'{p[0]:3d},{p[1]:3d},{p[2]:3d}' for p in pixels))

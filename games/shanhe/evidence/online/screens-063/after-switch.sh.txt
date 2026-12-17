@@ -1,0 +1,53 @@
+#!/bin/bash
+# 063 — after the switch, on the main preview (43146; the drivers are those of the tree, the export is 063's), the light way, one after
+# another: the smoke of the shell; the online driver with --full and --identity-storage-fault alone, at 360×640 with touch — the size
+# the readers looked at —, which draws the three pages of the battle help, the panel of orders, the archive editor with its steppers
+# and its page buttons, and (through a container of its own on 43147 that serves the same export from a new data directory, so that
+# no identity is made in the full main library) the card of the identity; then the game driver through all 42 sites at 390×844, which
+# draws the loadout with its steppers, the archive with one archive and the chronicle of a land that is won. The two players of the
+# online run are the two test identities the run 512 of 057 left (the browser states given); nothing of the server's data is read.
+# The container is stopped when the run is over and its data directory kept. The other flags of the online driver and the three other
+# local drivers are left out: they draw the same pages from the same code of the page (see STATUS.md of the evidence).
+# Usage: after-switch.sh <run number of the shell> <the 063 export, build/web-mobile>   (the online run and the fault directory take the next number, the campaign the one after)
+set -u
+first=$1
+root=/tmp/shanhe-space-063
+G=/home/lan/projects/yx-shanhe-pvp/games/shanhe
+PY=/home/lan/projects/bhsp/.venv/bin/python
+export FONTCONFIG_FILE="/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf"
+second=$((first + 1)); third=$((first + 2))
+resume=/tmp/shanhe-space-057/runs/online-desktop-512/private-contexts
+data=/tmp/shanhe-fault-authority-$second
+name=shanhe-fault-dev-$second
+web=$2
+# the drivers of the tree are the ones the questions were asked with
+for driver in shell-smoke.py browser-smoke.py online-smoke.py; do
+  test "$(sha256sum "$G/test/$driver" | cut -d' ' -f1)" = "$(sha256sum "$root/dev/game/test/$driver" | cut -d' ' -f1)"
+done
+test -d "$resume" && test ! -e "$data" && test ! -e "$root/runs/shell-$first" && test ! -e "$root/runs/online-touch-$second" && test ! -e "$root/runs/campaign-$third" && test ! -e "$root/logs/after-switch.txt"
+! docker container inspect "$name" >/dev/null 2>&1
+date "+after the switch began %T" > "$root/logs/after-switch.txt"
+"$PY" -I "$G/test/shell-smoke.py" --port 43146 --out "$root/runs/shell-$first" > "$root/logs/shell-$first.log" 2>&1
+echo "shell-$first exit $?" >> "$root/logs/after-switch.txt"
+# The container of its own: the same export, the workspace as the server reads it, a new data directory of its own.
+mkdir -m 700 "$data"
+docker run -d --rm --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+  --mount "type=bind,src=$G,dst=/game,readonly" --mount "type=bind,src=$web,dst=/web,readonly" \
+  --mount "type=bind,src=$data,dst=/data" -p 127.0.0.1:43147:43147 -w /game node:22.19.0-bookworm-slim \
+  node server/main.mjs --host 0.0.0.0 --port 43147 --data /data/state.json --web-root /web > /dev/null
+for _ in $(seq 40); do curl -s -o /dev/null --max-time 2 http://127.0.0.1:43147/ && break; sleep 0.5; done
+echo "fault container $name up (HTTP $(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:43147/)), serving the 063 export, data $data" >> "$root/logs/after-switch.txt"
+date "+online-touch-$second began %T" >> "$root/logs/after-switch.txt"
+"$PY" -I "$G/test/online-smoke.py" --port 43146 --fault-port 43147 --full --identity-storage-fault --viewport 360x640 --resume-contexts "$resume" \
+  --out "$root/runs/online-touch-$second" > "$root/logs/online-touch-$second.log" 2>&1
+echo "online-touch-$second exit $?" >> "$root/logs/after-switch.txt"
+date "+online-touch-$second done %T" >> "$root/logs/after-switch.txt"
+docker stop "$name" > /dev/null 2>&1
+echo "$name stopped; its data directory is kept" >> "$root/logs/after-switch.txt"
+"$PY" -I "$G/test/browser-smoke.py" --port 43146 --full-campaign --viewport 390x844 --out "$root/runs/campaign-$third" > "$root/logs/campaign-$third.log" 2>&1
+echo "campaign-$third exit $?" >> "$root/logs/after-switch.txt"
+for name in "shell-$first" "online-touch-$second" "campaign-$third"; do
+  python3 -I -c "import json,sys;r=json.load(open(sys.argv[1],encoding='utf-8'));print(sys.argv[2],r['status'],len(r['checks']),'checks',len(r.get('text') or []),'screens',r.get('failure',r.get('error','')))" "$root/runs/$name/receipt.json" "$name" >> "$root/logs/after-switch.txt" 2>&1
+done
+date "+after the switch done %T" >> "$root/logs/after-switch.txt"
+cut -c1-300 "$root/logs/after-switch.txt"

@@ -1,0 +1,27 @@
+--- a/assets/ShanheGame.ts	2026-12-15 16:03:49.000000000 +0800
++++ b/assets/ShanheGame.ts	2026-12-15 17:13:05.769341809 +0800
+@@ -801,7 +801,9 @@
+     this.text(`${site.name} · ${KIND_NAMES[site.kind]}`, 46, 968, 28, C.ink, 250, 'left', 42, true);
+     if (own) {
+       this.text(`已归附  /  治安 ${this.state.owned[site.id]}%`, 306, 972, 23, C.green, 428, 'left', 36);
+-      this.text(site.description, 46, 1014, 22, C.muted, 688, 'left', 40);
++      // From 061: the card of the capital no longer tells the player to take every place once the land is ours — “占领全部四十二处
++      // 地点才能统一。” stood there at 42 / 42 (read on the 058 build's picture); the map's own sentence was set right in 060.
++      this.text(this.state.won && site.kind === 'capital' ? '山河帝都，天下之都；六州四十二地已归一统。' : site.description, 46, 1014, 22, C.muted, 688, 'left', 40);
+       this.text(`领地储量有限 · 安抚提高开采效率，需 ${f(pacifyCost(this.state, site.id))} 银`, 46, 1057, 22, C.muted, 688, 'left', 34);
+       this.button('pacify', '安抚百姓 · 提升治安', 46, 1176, 688, 120, () => this.doAction(() => pacify(this.state, site.id), true, { type: 'campaign', action: 'pacify', id: site.id }), 'primary', this.state.owned[site.id] < 100 && !this.state.won, 30);
+     } else {
+@@ -1012,7 +1014,12 @@
+     if (this.modal === 'rewind') {
+       const checkpoint = checkpointInfo(this.state);
+       const y = this.overlay('回到州级检查点', `恢复到第${checkpoint.day}日、已占${checkpoint.ownedCount}处据点的完整状态。`, 668);
+-      this.text('此后建设、军队、库存、矿藏、治安与战报全部撤回。不能保留后续战利品，也不会额外发放资源。', 80, y + 186, 26, C.ink, 620, 'left', 110);
++      // From 061: a sentence to a line, made at 25. Left to the engine at 26, the first line was filled to “… 治安与战报全部撤”
++      // and the second began with “回。不能保留 …” (read on the 058 build's picture): the first sentence is 24 em, four more
++      // than the 620 of the box at 26, and a line at 25. The box is two lines high (70), as the subtitle of a dialog: in one of
++      // three lines (110) the engine draws a text of two lines one size above what it is written at — at 26 there — and breaks
++      // its first line as before. The middle of the box is where the middle of the old one was (186 + 55).
++      this.text(this.atMarks('此后建设、军队、库存、矿藏、治安与战报全部撤回。不能保留后续战利品，也不会额外发放资源。', 25, 620), 80, y + 206, 25, C.ink, 620, 'left', 70);
+       this.text(`已回退 ${this.state.rewinds} 次 · 旧版v1存档不受影响`, 80, y + 306, 23, C.muted, 620, 'left', 44);
+       this.button('cancel-rewind', '继续当前征程', 80, y + 386, 620, 120, () => { this.modal = ''; this.render(); }, 'secondary', true, 28);
+       this.button('confirm-rewind', '确认回退 · 替换后续进度', 80, y + 522, 620, 120, () => {

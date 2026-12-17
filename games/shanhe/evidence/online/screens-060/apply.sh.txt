@@ -1,0 +1,24 @@
+#!/bin/bash
+# 060 — the change into the development copy (which is the base until then), then the control (the page of 059 with the tests of 060) and
+# two pages written wrong on purpose beside it: “short” (the flag and the castle left as they were) and “plain” (the notes, the verdict,
+# the heading and the title left as they were), each with the tests of 060. For the first making; remake.sh is for the ones after.
+# Usage: apply.sh
+set -eu
+cd /tmp/shanhe-space-060
+test ! -e control-game && test ! -e variant
+diff -rq base/game dev/game > /dev/null && echo 'the development copy is the base'
+python3 -I src/dev-060.py /tmp/shanhe-space-060/dev/game
+cp -r dev/game control-game
+cp base/game/assets/ShanheGame.ts control-game/assets/ShanheGame.ts
+mkdir variant
+for wrong in short:flag,castle plain:notes,verdict,header,title; do
+  name=${wrong%%:*}; left=${wrong#*:}
+  cp -r base/game "variant/$name"
+  python3 -I src/dev-060.py "/tmp/shanhe-space-060/variant/$name" "$left"
+  cp dev/game/test/pages.test.mjs "variant/$name/test/pages.test.mjs"
+done
+for v in dev/game control-game variant/short variant/plain; do test -d "$PWD/$v/test"; done
+echo '--- what differs from the development copy (the page alone in each)'
+diff -rq dev/game control-game || true
+diff -rq dev/game variant/short || true
+diff -rq dev/game variant/plain || true

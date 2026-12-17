@@ -1,0 +1,255 @@
+# 057 — the second half of docs-057.py (read in by it, in its globals): PROGRESS.md, README.md, the lessons of the workflow document, STATUS.md of the
+# evidence folder, and the writing. Every number comes from F (facts-057.py); what was seen with the eyes comes from EYE (logs/dev/eye-057.json).
+
+
+def times(kind, run):
+    """When an online run began and ended, of its log."""
+    said = re.findall(rf'{run} started (\d\d:\d\d:\d\d)', '\n'.join(O[f'{kind}Log'])) + re.findall(rf'{run} done (\d\d:\d\d:\d\d)', '\n'.join(O[f'{kind}Log']))
+    assert len(said) == 2, (kind, said)
+    return said
+
+
+touch_times, desktop_times = times('touch', 'online-touch-517'), times('desktop', 'online-desktop-518')
+data_dirs = [Path(f'/tmp/shanhe-trial-{kind}-{n}') for kind in ('main', 'fault', 'probe') for n in ((484, 485) if kind != 'probe' else (486, 492, 498))] + [Path('/tmp/shanhe-trial-block')] \
+    + [Path(f'/tmp/shanhe-fault-authority-{n}') for n in (517, 518)]
+assert all(path.is_dir() for path in data_dirs), [str(path) for path in data_dirs if not path.is_dir()]
+trial_codes = f"`{tr_touch['roomEnded']['code']}`、`{tr_desktop['roomEnded']['code']}`"
+
+# ---------------------------------------------------------------- PROGRESS.md
+progress = (GAME / 'PROGRESS.md').read_text(encoding='utf-8')
+lines = progress.split('\n')
+
+
+def line_starting(prefix):
+    found = [line for line in lines if line.startswith(prefix)]
+    assert len(found) == 1, (prefix, len(found))
+    return found[0]
+
+
+font_line, was_line, still_line = line_starting('- 字体这一条：'), line_starting('- 上一版055：'), line_starting('- 仍未改：')
+head_running, head_next, head_services = '## 当前运行 Online-056（已验收）', '## 下一轮（057，未动手）', '## 本机正在运行'
+at_running, at_next, at_services = progress.index(head_running), progress.index(head_next), progress.index(head_services)
+assert at_running < at_next < at_services
+unchanged_056 = line_starting('- 没解决的：联机驱动里“输入中的房间码在输入框里居中”那一项读数的毛病')[len('- 没解决的：联机驱动里“输入中的房间码在输入框里居中”那一项读数的毛病——房间码里有Q就误报（房间码约每五个里有一个含Q），056的桌面联机验收第一次就停在它上面，同一驱动重跑通过，量法还没有改，是057的第一件事；'):]
+assert unchanged_056.startswith('档案页的提示条只有两行高')
+
+RUNNING_SECTION = '\n'.join([
+    '## 当前运行 Online-057（已验收）',
+    '',
+    f"- 改动：联机驱动读房间码输入框的量法改成“贯通竖笔”，没人加入过的等待房间不再说“对局中止”，联机驱动在试构建上按两个尺寸各试跑一遍——联机驱动与探针里的`ink_rows_of()`：上取最高一行墨迹，下取贯通竖笔到达的最低一行"
+    f"（某列不间断的一段墨迹，起点在最高墨迹以下四分之一行以内、长度不少于墨迹总高度的一半；没有竖笔时仍取最低一行墨迹）；页面在房间没有对局也没有终局记录时（服务器重启的除外）说“房间已结束：双方都断开了连接”换行“没有开过对局，不判胜负。”；"
+    f"联机驱动多一段`--waiting-room-ended`（{L('页面差异', 'ShanheGame.ts.diff')}、{L('联机驱动差异', 'online-smoke.py.diff')}、{L('探针差异', 'room-input-probe.py.diff')}、{L('自检差异', 'driver-check.py.diff')}、{L('场景差异', 'screen-scenarios.mjs.diff')}、"
+    f"{L('页面测试差异', 'pages.test.mjs.diff')}、{L('服务端测试差异', 'server.test.mjs.diff')}）。规则数值、对局协议、服务端代码未改。",
+    f"- 已通过：正式检查之前，开发副本试构建一次，本地五个驱动与联机驱动（新身份的完整对局加等待房间那一段，按验收用的两个尺寸）都在它上面跑过一遍；带着定稿读法的探针特意挑边界的房间码在试构建导出上读了六次，"
+    f"都没有毛病；整遍检查先在工作目录的副本里排练了一遍。正式的一遍31步都如预期——全套[{full}项]({EV}rule-tests.tap)，比056多1项服务端测试；修复前对照正好{C['beforeFix'][2]}项失败（056的页面把没有开过对局的房间说成对局中止）；"
+    f"[变异{many_mutations}种]({EV}mutations.txt)全部被发现；strict通过。构建通过，导出只有游戏脚本包与056不同；真实057构建上读回{B['texts']}个文本盒，与056的相同。057导出上的六次本地运行全部通过（504到509；"
+    f"[与056的对应运行按回执逐项对照]({EV}static-against-056.txt)：检查项逐条相同，文字没有一处不同）。主预览上{six('main', 511, main=True)}；切换后[读回]({EV}switch-readback.txt)两个入口服务的文件都与导出逐字节相同；"
+    f"联机验收：小屏[{touch['checks']}项]({EV}touch-receipt-517.json)与桌面[{desktop['checks']}项]({EV}desktop-receipt-518.json)各通过一次（{touch_times[0]}到{touch_times[1]}、{desktop_times[0]}到{desktop_times[1]}），比056多等待房间那一屏与五项检查，"
+    f"两次的房间码输入框读数都没有毛病。经过记在 [验收记录](ONLINE-ACCEPTANCE.md) 里057的一条。",
+    f"- 按玩家眼光看过：{EYE['progress']}",
+    f"- 没解决的：读法的界限——全是圆头字母的房间码读成偏高1个CSS像素（在允许的2之内），页面标签的字体不是Arial时尾巴与竖笔是什么样没有量；{unchanged_056}",
+    font_line,
+    "- 量不到的部分：这一版改的是驱动读像素的量法与页面上的一句话，在真机上的样子——没有手机，量不了；量到的只有无头Chrome里的截图与读数。房间码的字只在这台机器的Arial下量过；像素比只量了1与3（引擎在3时取2），2没有量。"
+    "主屏幕图标与网页清单在真机上的效果（051起）同样没有量过。字体只在这台Windows机器的无头Chrome与Edge上量过；有界面的窗口、手机、Mac与其他Linux没有量，浏览器改过字体设置时也可能不同。",
+    f"- 上一版056：联机页按钮下那句提示按子句折行、“指令结果未知”并成一句、驱动截图前先读标签，[screens-056](evidence/online/screens-056/)；{was_line[len('- 上一版055：'):]}",
+    still_line,
+    '',
+])
+for name in ('rule-tests.tap', 'mutations.txt', 'static-against-056.txt', 'switch-readback.txt'):
+    linked.add(name)
+
+NEXT_SECTION = '\n'.join([
+    '## 下一轮（058，未动手）',
+    '',
+    '056记录的候选各自的去向（细节见 [验收记录](ONLINE-ACCEPTANCE.md) 里057的一条）：',
+    '',
+    '- 候选一（联机驱动里“输入中的房间码在输入框里居中”读数的毛病）：做了，就是057——量法改成贯通竖笔；带着定稿读法的探针在试构建导出上特意挑边界的码读了六次，正式的小屏与桌面各一次，都没有毛病。',
+    '- 候选二（数字与量词被拆在两行）：没有做，也没有新的发现——真实056构建上读回的1373个文本盒里金额离开量词的0处，056与057的联机运行在每一屏上都没有读到这一种毛病；053看到的三处054已经各改了一个词。找到会这样拆的句子之前不改。',
+    '- 候选三（054记下、055与056都没有做的）：没有做，原文在下面。',
+    '- 候选四（流程上的，不是游戏的问题）：做了，就是057——联机驱动在试构建上按验收用的两个尺寸各跑一遍（484、485）；对照工具在正式部分之前先排练（本地六个拿试跑的回执，联机的两个拿做成正式运行样子的替身），三个工具都从头跑到尾。',
+    '- 候选五（没人加入过的等待房间）：做了，就是057——页面说“房间已结束：…”，不说对局中止；联机驱动每跑一遍都读它一次。',
+    '',
+    '下一版的候选（都没有动手，先量再定）：',
+    '',
+    '- 候选一，读法的界限（057记下的）：全是圆头字母的房间码（六个Q、六个O）读成偏高1个CSS像素，在允许的2之内——只在自检的合成图上读过，真实构建上没有试过这样的码；页面标签的字体不是Arial时（真机、浏览器改过字体设置）尾巴与竖笔是什么样，没有量。'
+    '先在真实构建上量别的字体里的Q与一整行圆头字母，再定要不要把允许的2收小。',
+    '- 候选二，054记下、055到057都没有做的：F8 千分位（编辑器里“拥有 6500”对页眉“6,500”）；F13 窗口提示的正文行偏左；战场帮助其余的拆行；页面第965行附近的报错句；设计层面的条目。',
+    '- 候选三，流程上的，不是游戏的问题：正式检查里变异那一段是一条一条串着跑的，约占整遍的九成时间；最多2个子任务并发的话，两路并跑能省多少、会不会让靠计时的测试不稳，先量再定。',
+    '',
+    '053的候选里054到057都没有做的，原文照旧：',
+])
+old_next = progress[at_next:at_services]
+kept_from = old_next.index('- 053的候选三（054只做了一部分）')
+NEXT_SECTION += old_next[kept_from:]
+assert NEXT_SECTION.count('需要你定的（定之前不动）') == 1 and NEXT_SECTION.count('- 候选') == 8, NEXT_SECTION.count('- 候选')
+
+new_progress = progress[:at_running] + RUNNING_SECTION + NEXT_SECTION + progress[at_services:]
+new_progress = once(new_progress, '更新：2026-12-11，Online-056 已完成双尺寸验收并写入记录。', '更新：2026-12-11，Online-057 已完成双尺寸验收并写入记录。')
+new_progress = once(new_progress, '当前运行版本056已通过双尺寸实测', '当前运行版本057已通过双尺寸实测')
+new_progress = once(new_progress, '联机页没连上时按钮下那句提示也按子句断开、“指令结果未知”并成一句（056）；窗口太小', '联机页没连上时按钮下那句提示也按子句断开、“指令结果未知”并成一句（056），联机驱动读房间码输入框时不再被字母的尾巴带偏、没人加入过的等待房间不说“对局中止”（057）；窗口太小')
+new_progress = once(new_progress, '提示句与存档消息按子句折行、联机页按钮下的提示按子句折行 | 进行中 |', '提示句与存档消息按子句折行、联机页按钮下的提示按子句折行、联机驱动读房间码输入框的量法与没人加入过的等待房间的措辞 | 进行中 |')
+new_progress = once(new_progress, '| 当前试玩（056构建；联机与同版本地练习） | `shanhe-online-dev-056`，数据 `/tmp/shanhe-online-data-001` |', '| 当前试玩（057构建；联机与同版本地练习） | `shanhe-online-dev-057`，数据 `/tmp/shanhe-online-data-001` |')
+new_progress = once(new_progress, '| 同一056构建的第二个联机入口：身份库是2026-12-05另起的一个（这一版没有探测它），给新浏览器试用；和43146上的玩家不在同一个服务器里 | `shanhe-online-fresh-056`，数据 `/tmp/shanhe-online-data-002` |',
+                    '| 同一057构建的第二个联机入口：身份库是2026-12-05另起的一个（这一版没有探测它），给新浏览器试用；和43146上的玩家不在同一个服务器里 | `shanhe-online-fresh-057`，数据 `/tmp/shanhe-online-data-002` |')
+new_progress = once(new_progress, '不想要了就停掉容器 `shanhe-online-fresh-056`，数据目录留在磁盘。', '不想要了就停掉容器 `shanhe-online-fresh-057`，数据目录留在磁盘。')
+new_progress = once(new_progress, '与 `/tmp/shanhe-fault-authority-476`、`-477`、`-478` 保留。',
+                    '与 `/tmp/shanhe-fault-authority-476`、`-477`、`-478` 保留；057的临时静态服务43164（试构建的与正式导出的）、试跑联机驱动的两组一次性权威服务（43165、43166，运行号484、485）、'
+                    '探针的三个一次性权威容器（43167，运行号486到503）与联机验收的两个故障容器（43147，运行号517、518）也都已停止，数据目录 `/tmp/shanhe-trial-main-484`、`-485`、`/tmp/shanhe-trial-fault-484`、`-485`、'
+                    '`/tmp/shanhe-trial-probe-486`、`-492`、`-498`、`/tmp/shanhe-trial-block` 与 `/tmp/shanhe-fault-authority-517`、`-518` 保留。')
+new_progress = once(new_progress, '- Windows工程 `D:\\YXGames\\Shanhe-Online-056`，导出 `D:\\YXBuilds\\shanhe-online-web-056\\build\\web-mobile`（试构建的工程 `D:\\YXGames\\Shanhe-Online-056-trial` 与导出 `D:\\YXBuilds\\shanhe-online-web-056-trial` 也留着）；055及更早的工程与导出均保留。',
+                    '- Windows工程 `D:\\YXGames\\Shanhe-Online-057`，导出 `D:\\YXBuilds\\shanhe-online-web-057\\build\\web-mobile`（试构建的工程 `D:\\YXGames\\Shanhe-Online-057-trial` 与导出 `D:\\YXBuilds\\shanhe-online-web-057-trial` 也留着）；056及更早的工程与导出均保留。')
+new_progress = once(new_progress, '下一版（057）从上面“下一轮”的候选一开始，最多2个子任务并发。', '下一版（058）从上面“下一轮”的候选一开始，最多2个子任务并发。')
+old_unproven = line_starting('- 056的联机截图按玩家的眼光看了与055不同的64张里')
+new_progress = once(new_progress, old_unproven, EYE['unproven'])
+assert '057，未动手' not in new_progress and 'Online-056（已验收）' not in new_progress
+
+# ---------------------------------------------------------------- README.md
+readme = (GAME / 'README.md').read_text(encoding='utf-8')
+readme_old = [line for line in readme.split('\n') if line.startswith('当前运行056联机页按钮下那句提示按子句折行')]
+assert len(readme_old) == 1
+README_PARAGRAPH = (
+    f"当前运行057{SHORT}：056的桌面联机验收第一次停在“输入中的房间码在输入框里居中”这一项上——房间码里有一个Q，字母的尾巴把读数带偏了2.1个CSS像素——，当时只重跑通过；"
+    f"056的桌面运行478接续477留下的浏览器状态时读到，没有开过对局的等待房间也说“对局已中断：…对局中止”；056的联机驱动在试构建上只按小屏试跑过。做法：联机驱动与探针读字站在哪里时，上取最高一行墨迹，下取“贯通竖笔”到达的最低一行；"
+    f"页面在房间没有对局也没有终局记录时说“房间已结束：双方都断开了连接”换行“没有开过对局，不判胜负。”；联机驱动的验收流程多一段（建一个没人加入的房间、离线76秒、读回）；各带规则：**{full} tests passed, 0 failed**（[完整TAP]({EV}rule-tests.tap)）。"
+    f"规则数值、对局协议、服务端代码未改。真实{B['texts']}个文本盒读回，与056的相同。两次全程战役的{Lo['staticRepeat'][1]}张截图逐字节相同；十二次本地运行的{local_many}张图里" + (f"只有{local_not}张与056不同（{EYE['readme']}）" if local_not else f"没有一张与056不同") + "。"
+    f"联机验收小屏与桌面各通过一次（各{touch['checks']}项、{touch['screens']}屏；房间码输入框的读数两次都没有毛病）。真机上的样子这里量不了。逐版证据见 [screens-057](evidence/online/screens-057/)。"
+)
+linked.add('rule-tests.tap')
+new_readme = once(readme, readme_old[0], README_PARAGRAPH)
+new_readme = once(new_readme, '## 公共战场操作（Online-056）', '## 公共战场操作（Online-057）')
+new_readme = once(new_readme, '此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-056`。导出：`D:\\YXBuilds\\shanhe-online-web-056\\build\\web-mobile`（试构建的 `Shanhe-Online-056-trial`、`shanhe-online-web-056-trial` 也留着）。036与034（作废的草稿）、055、054、',
+                    '此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-057`。导出：`D:\\YXBuilds\\shanhe-online-web-057\\build\\web-mobile`（试构建的 `Shanhe-Online-057-trial`、`shanhe-online-web-057-trial` 也留着）。036与034（作废的草稿）、056、055、054、')
+
+# ---------------------------------------------------------------- the workflow document
+LESSONS = [
+    "读像素的量法要换时，旧截图上读对不算数，要在真实构建上挑边界的输入去问（《山河起业》057）：联机驱动按像素读“输入中的房间码在输入框里居中”，取所有墨迹的最小外框的中点，056的桌面运行因为房间码里有一个Q（Arial的大写Q有一条尾巴垂到基线以下）读成偏下2.1个CSS像素而停下。"
+    "057先照056记录里的话改成“按字身所在的带来量”：在055与056的14张截图上读得对，就写进了开发副本；到真实构建上用探针一问，`QAQAQA`（Q与后面的A相触，连成一段）与`QQQQAB`（四条尾巴成了多数）都读2.1。"
+    "定稿的读法（贯通竖笔：一列不间断的墨迹，起点在最高墨迹以下四分之一行以内、长度不少于墨迹总高度的一半）在32张真实截图上离中间最远0.78；带着它在真实构建上特意挑边界的码问——出过事的那一个、Q与A相间的、四个Q的、不带Q的——六次都没有毛病，才进正式流程。"
+    "做法：一种读法在哪些输入上会错，先想清楚，再把这些输入一个个拿到真实构建上去问；旧截图只说明旧输入没错。",
+    "联机驱动在试构建上按验收用到的每个尺寸各跑一遍，带着每一面旗子（《山河起业》057）：056的桌面尺寸是到正式运行才第一次跑，停在驱动一项读数的毛病上。057把这条排进流程：试构建之后联机驱动带着每一面旗子按小屏与桌面各跑一次"
+    "（各366项、68屏），都通过才进正式检查。新加的那一段（等待房间）单独试是跑不起来的——它要前面的对局给它档案；所以试跑是整段跑的。做法：验收里用到的每个尺寸、每面旗子，试跑里都要有对应的一次；改了驱动，那一次重跑再进正式部分。",
+    "对照工具在正式运行之前，拿做成正式运行样子的回执先跑一遍（《山河起业》057）：为057改写的三个对照工具（回执、截图、位置之外的差）只编译过，没有跑过。正式部分开始之前拿试跑的回执排练——本地六个直接对056在临时静态服务上的运行，整段跑通；"
+    "联机的两个起初停在工具的头几个问题上，停得对：试跑是新身份，回执与接续测试身份的正式运行不是一个形状。于是写了一个把试跑回执做成正式运行样子的脚本（拿掉新身份才有的检查与屏，补上主库满才有的那几项；拿掉什么、从056的回执里借了什么都打印出来），"
+    "再跑，三个工具从头到尾跑通，工具本身没有改。做法：只读的工具不值得让正式运行为它们停一次；替身要写清楚替了什么，它的输出只说明工具跑得通，不当作读数。",
+    "变异没被看见时，先手打一次，分清是钉子看不见，还是清单的问法不收（《山河起业》057，小）：拿掉读数里的一道守卫（`elif begin is not None`），某一列没有墨迹时读数在回溯上停下、退出1；驱动的自检留它，清单却算它没被看见——清单要的是“按行拒绝”，不是回溯。"
+    "手问了一次，自检确实留下1；写明理由后把它从清单里拿掉（638→636），记在“有意不问”里。做法：一条变异没被看见，先手打一次看它到底怎么失败；是清单的问法不收，就改问法或者写明不问。",
+    "能编译不等于能解析；一条链的脚本先编译再启动，汇总按问到的次数说（《山河起业》057，小）：探针的试跑脚本里`SAMPLE`先被用到、之后才声明`global`，改完读一遍没看出问题，Python一运行就拒了（`SyntaxError`），六次探针没有跑起来，只有日志；"
+    "脚本末尾的统计还把跑过的数成“0 of 5 probes failed”——它只数有回执的，又少数一个。做法：改过的脚本进一条无人看着的链之前先编译一遍；汇总那一行按问到的次数说，没有回执的运行算失败。",
+    "端口用之前先查是不是别人的（《山河起业》057，小）：056的试跑用过43161，057的试跑脚本起初照抄这个端口，写的时候查了一下（`ss -ltn`），它已经被同时开着的另一个会话占了；057改用43164到43167，每个要听端口的脚本开头都查一次、被占了就停。"
+    "做法：端口不是这一版独占的——别的会话、别的游戏都在开临时服务；不要凭上一版用过就当作空着。",
+    "多步命令用 `&&` 串起来；管道的退出码是最后一个命令的（《山河起业》057，小）：几次把“生成、检查、运行”写在一条命令里，前一步断言失败，后面的照常跑了——一次是改措辞的脚本失败之后，旧的生成器接着跑了一遍（没有写出坏东西，但差一点）。"
+    "做法：后一步以前一步为准就用`&&`；输出很多的时候也不要把`| tail`接在会失败的命令后面。",
+]
+flow = FLOW.read_text(encoding='utf-8')
+anchor_lessons = '`cocos-touch-smoke.py` 是通用触控驱动，不包含任何游戏逻辑。'
+new_flow = once(flow, anchor_lessons, '\n\n'.join(LESSONS) + '\n\n' + anchor_lessons)
+
+# ---------------------------------------------------------------- STATUS.md of the evidence folder
+files_now = [path for path in TREE.rglob('*') if path.is_file()] if TREE.is_dir() else []          # TREE: the evidence folder, or a draft of it in a rehearsal
+pictures_now = sum(path.suffix == '.png' for path in files_now)
+STATUS = '\n'.join([
+    '# 057 的证据：验收完（2026-12-11）',
+    '',
+    f"Online-057“{TITLE}”。2026-12-11 做完：仓库外的检查（先整遍排练了一遍，正式的一遍一次就如预期）、试构建与试跑（本地五个驱动、联机驱动的两个尺寸、探针十二次）、构建、真实构建上的读回、"
+    "导出上的六次本地运行、落地、切换两个入口、主预览上的六次运行、联机验收（小屏、桌面各一次通过），证据都在这个文件夹里。正式的验收条目在 `games/shanhe/ONLINE-ACCEPTANCE.md`；这一份只说文件夹里有什么。",
+    '',
+    '## 已经做到的',
+    '',
+    f"- 检查（仓库外的暂存副本上），正式的一遍一次就如预期（{C['started'][0]}到{C['done']}），31步都如预期（`checks.out`），补丁{C['patchFiles']}个文件、{places}处（`patch.txt`）；落地的是这一遍的暂存副本。"
+    f"在它之前，整遍检查先在工作目录的副本里排练了一遍（`rehearsal/`，{T['rehearsal']['launched']}到{T['rehearsal']['ended']}）：照它跑出来的样子是{T['rehearsal']['asReadThen']}——不符合的那一步是判定脚本自己的（补丁那一行的预期还写着“056 patch:”），"
+    f"改过的判定脚本读{T['rehearsal']['asReadNow']}（`trials/dev/verify-on-the-rehearsal.txt`）；排练里的变异{T['rehearsal']['mutations']}，没有一条漏网。全套{full}项（`full-stage.tap`），页面{pages}、联机客户端{client}、档案21、档案存储29、服务端{server_n}各跑一遍（`stage/`），"
+    f"修复前对照{C['beforeFix'][2]}项失败（`before-fix.tap`、`before/`），strict（`strict.out`，对照`strict-control.out`），文字报告{C['textBoxes']}个文本盒（`text-fit-report.txt`），驱动的自检与它拒绝的六份副本（`kept-canary.txt`、`kept-canary/`），图标（`icons-check.txt`）。",
+    f"- 变异清单（`mutations.txt`）：{many_mutations}条全部被发现。056的590条照旧，这一版{new_mutations}条（第591到{many_mutations}条），起初多两条（读数里一道守卫的变异：自检以回溯停下，清单只认按行拒绝），写明理由、有意不问"
+    f"（`trials/the-mutation-left-out-asked-by-hand.txt`）。清单在开发副本上分批问过的七次都在 `trials/dev/`（`mutations-driver-a.txt` 到 `-h.txt`；`d` 那一次因为输出的文件夹已经在，没有问就停下）。",
+    "- 读法与它的读数。两个驱动里的 `ink_rows_of()`（上 = 最高一行墨迹，下 = 贯通竖笔到达的最低一行；没有竖笔时取最低一行墨迹）。量它的工具与读数在 `trials/tools-of-the-reading/`（`compare-readings-3.py.txt`：32张真实截图上新读数离中间最远"
+    f"{num(R['farthest'])}个CSS像素、没有一处有毛病，外框的读数在{R['boxFaults']}张上读2.1；`nine-pictures.py.txt`：自检多读的九幅图先量后写；`shape-of-letters.py.txt`、`stems-of-a-picture.py.txt`：Arial的Q的像素与每一列的墨迹段）与 `trials/dev/compare-readings-final.txt`。"
+    f"带着定稿读法的探针在试构建导出上读的六次（498到503，`probe-receipt-498.json` 到 `-503.json`，各带三张输入框的截图 `probe-498-` 前缀）：`QMTKCB`在三种窗口下、`QAQAQA`、`QQQQAB`、`UOVCRU`，都没有毛病；读法换成“按字母”的那六次（492到497）里"
+    "`QAQAQA`与`QQQQAB`读2.1，读法因此放下（回执与截图都留着）；头六次（486到491）没有跑起来（`trials/probes-486-491-that-did-not-run/`）。",
+    f"- 脚本（每个一份 `.txt`，在文件夹的根上；改过的七个文件各一份源码，在 `trials/` 里的是试跑与开发中间用的）：补丁 `patch.py` 与生成它的 `make-patch.py`、页面测试与服务端测试的来源 `tests-057.py`、变异清单 `mutate.py` 与 `make-mutate.py`、判定 `verify-checks.py` 与生成它的 `make-verify.py`、"
+    "检查与重跑 `checks.sh`、`rerun.sh`、`outputs.txt`、流程 `make-flow.py` 及它生成的各个运行脚本、排练 `rehearse.sh`、构建之后的 `tail-a.sh`、切换 `switch.sh`、对照工具与它们的生成器（`make-against.py`、`make-review-tools.py`、`what-the-page-makes.mjs`、`runs-against.py`、"
+    "`online-against.py`、`picture-differences.py`、`outside-where.py`、`campaign-repeat.py`、`pair.py`、`crop.py`、`compare-057.sh`）、归档 `archive-057.py`。开发副本的六个部分（`dev-057.py` 到 `dev-057-f.py`）与改它们措辞的四个脚本也在根上；工作笔记 `working-notes.md`。",
+    f"- 源码与差异：改过的七个文件各一份（`ShanheGame.ts.txt` 等）与对056的差异（`*.diff`）。构建：Creator 3.8.8，退出36/passed（`creator-build.json`）；导出{B['files']}个文件，只有游戏脚本包与056不同（`build-against-056.txt`）。",
+    f"- 读回。读回工具是056的、没有改：带着057的清单（与056的逐条相同，`wrap-boxes.json`）在056导出上读回，与056自己读它导出的结果除origin外相同（`wrap-reading-056-export.json`，这一版工具的对照）；在真实057构建上（Noto Sans SC，`wrap-reading-noto.json`）{B['texts']}个文本盒："
+    "画出来的字号与估算不同的0处、别处断开的0处，缩字2处是同一句（订单面板里的容量句，有意），行末孤字0处、行首标点0处、金额与量词拆开0处（玩家遇得到的）；与056导出上的读回除origin与`scriptSha256`外相同。页面在246屏上与056只差一屏、一个框"
+    "（`trials/sweep-057.txt`：没有开过对局的房间那一页上的那句话）。",
+    f"- 试构建与试跑，排在正式检查之前（回执在根上以 `trial-` 开头）：开发副本的试构建（{T['built'][0]}到{T['built'][1]}，`trials/trial-build.out`）之后，网页驱动479（11项）、360×640的480（62项）、默认尺寸的481（62项）、窗口482（21项）、全程战役483（153项、83屏），全部通过，没有一屏重拍；"
+    f"与056在临时静态服务上的对应运行按回执对照（`trials/comparisons-rehearsed/static-against-056.txt`）。联机驱动带着每一面旗子按两个尺寸各一遍：小屏484（{tr_touch['started']}到{tr_touch['done']}）、桌面485（{tr_desktop['started']}到{tr_desktop['done']}），各{tr_touch['checks']}项、{tr_touch['screens']}屏，全部通过；"
+    f"等待房间那一段两次都读到房间以`both-disconnected`结束（{trial_codes}）。484跑在“按字母”的读法上，485在定稿的读法上。新流程单独试的那一次停在第2项之后（`trial-online-block-receipt.json`：刚连上的玩家没有档案，开不了房间），记录留着。",
+    f"- 对照工具的排练（`trials/comparisons-rehearsed/`）：正式部分开始之前拿试跑的回执把三个对照跑了一遍；联机的两次先停在工具的头几个问题上（试跑是新身份），拿做成正式运行样子的替身（`look-alikes.py`，它说拿掉了什么、借了056的什么）从头跑到尾。替身的输出只说明工具跑得通，不是读数；"
+    "第一次直接拿试跑的运行比截图与位置之外的差的两个输出（`online-picture-differences.txt`、`online-outside-where.txt`）是试跑对056的真实对照。",
+    f"- 057导出上的六次本地运行（504到509；临时静态服务43164，跑完即停；用的是暂存副本的驱动；{Lo['staticDone'][0]}跑完）：网页驱动504（11项）、360×640的505（62项）、默认尺寸的506（62项）、窗口507（21项）、全程战役508与509（各153项、83屏），全部通过，{said_retaken('static')}；"
+    f"{st['labels']}个标签，最小{st['smallest']}号；两遍全程战役的截图逐字节相同、读到的标签相同（`campaign-repeat-static.txt`）；与056的对应运行按回执逐项对照（`static-against-056.txt`）：检查项逐条相同，文字没有一处不同。",
+    f"- 落地（2026-12-11 {D['landed']}，`land.log`）：补丁打到工作区之前，工作区里暂存副本有的{D['before'][1]}个代码文件与056检查过的那份逐文件相同；打上之后与检查过的暂存副本逐文件相同，相对056改了{len(D['changed'])}个文件、没有增删；"
+    f"工作区上的全套{D['full'][1]}项通过（`rule-tests.tap`，八个测试文件一起跑），页面、服务端、战斗、规则、联机客户端五个文件又各跑一遍（`pages-tests.tap`、`server-tests.tap`、`battle-tests.tap`、`rules-tests.tap`、`network-client-tests.tap`），"
+    "驱动的自检（`workspace-driver-check.txt`）与图标检查（`workspace-icons-check.txt`）通过。打补丁之前的四个文件夹留在仓库外的 `workspace-before/`。",
+    f"- 切换（2026-12-11 {S['stopped']}，`switch-057.log`）：两个入口的容器换成 `shanhe-online-dev-057`、`shanhe-online-fresh-057`，数据目录与端口不变；脚本先读完、比对完两条起新容器的命令才停旧容器（不动容器时的演练在 `switch-057-read-only-rehearsal.log`，"
+    f"正式检查还在跑的时候先读过一遍，`switch-057-read-only-before-the-checks-ended.log`）；{S['stopped']}停、{S['answered']}两个入口应答，中间{S['between']}秒，新容器的设置是从容器自己读回来的。读回{S['lines']}行（`switch-readback.txt`）："
+    f"两个入口服务的十个文件都与057导出逐字节相同，三个历史预览是200，不带凭据读战况与还回身份都是{S['noBearer'][0][5:]}，那一次公开会话探测（运行号510，只探43146）是{S['probe'][0].split('HTTP ')[-1][:3] if 'HTTP ' in S['probe'][0] else S['probe'][0][-40:]}——主库是满的，没有新建身份；43152的身份库没有探测。",
+    f"- 主预览上的六次运行（511到516，{Lo['mainDone'][0]}跑完）：11、62、62、21、153、153项，全部通过，{said_retaken('main')}；两遍全程战役的截图逐字节相同（`campaign-repeat-main.txt`）；与056的对应运行按回执逐项对照（`main-against-056.txt`）与导出上的相同——文字没有一处不同；"
+    f"比截图（`main-picture-differences.txt`、`main-outside-where.txt`）：{EYE['pictures']}",
+    f"- 联机验收（主预览43146上；驱动是落地后的工作区里的，导出是057的；各在自己的一次性权威上跑故障场景，每次运行一个新的数据目录；接续的是056两次运行留下的测试身份，凭据不进证据）。小屏{touch['checks']}项、{touch['screens']}屏，通过（`touch-receipt-517.json`，{touch_times[0]}到{touch_times[1]}）；"
+    f"桌面{desktop['checks']}项、{desktop['screens']}屏，通过（`desktop-receipt-518.json`，{desktop_times[0]}到{desktop_times[1]}；启动输出 `online-runs.log`、`online-touch.log`、`online-desktop.log`）。与056的476、478按回执逐项对照（`online-against-056.txt`）：检查项多等待房间那五项，屏多一屏"
+    f"（`waiting-room-ended`）；每屏的标签数、最小字号、缩字逐屏相同；房间码输入框的读数两次都没有毛病（`review/crops-of-057/online/room-input-of-517-*.png`、`-of-518-*.png`，056的两次在旁边）。比截图（`online-picture-differences.txt`、`online-outside-where.txt`）：{EYE['status']}",
+    f"- 正式记录（2026-12-11，`docs-057.py.txt` 与它的后半 `docs-057-rest.py.txt`）：验收记录里加了057的一条，进度文件、README 与工作流文档各改几处（工作流多{len(LESSONS)}条教训）；每一个数字都从这一个文件夹里的读数读出、对过才写，链接逐个查过。"
+    "写入前的四份记录留在仓库外的 `records-before/`（`/tmp/shanhe-space-057/`）。",
+    f"写这份记录的时候，这一个文件夹里有 {len(files_now)} 个文件，其中 {pictures_now} 张图；写完多四个——这一份、写记录的脚本两份（`docs-057.py.txt`、`docs-057-rest.py.txt`）与写看图那几句话的 `eye-057.json`。",
+    '',
+    '## 过程里出过的错（都留着）',
+    '',
+    "- **读法换了三次。** “按字母”（相触的列连成的一段，取多数字母共有的上下）在055与056的14张截图上读得对，写进了开发副本，小屏那一次试跑（484）带着它跑的；真实构建上（探针492到497）`QAQAQA`与`QQQQAB`读2.1——Q与后面的A相触连成一段、四条尾巴成了多数。"
+    "按字母内多数列去尾巴、按行宽找上下线，各量过、都放下。定稿的贯通竖笔第一版让竖笔“在最高墨迹以下一行以内”起笔，Arial的Q落在别的亚像素位置上时左侧低两行起笔，改成“四分之一行以内”。三份被否的读法的输出都在 `trials/tools-of-the-reading/` 与 `trials/dev/`。",
+    "- **六个探针没有跑起来（486到491）。** 试跑脚本里`SAMPLE`先被用到、之后才声明`global`，Python在编译时就拒了；脚本末尾还把跑过的数成“0 of 5”。修了脚本从492重跑；日志在 `trials/probes-486-491-that-did-not-run/`。",
+    "- 两份探针日志的末行写“0 of 5 probes failed”（实际各跑了六个）：启动器数短了一个，日志原样留着。",
+    "- 判定脚本里补丁那一行的预期还写着“056 patch:”，排练读出（30 of 31）；改了之后排练的输出读31 of 31。它还读出自己两处读法：两份补丁金丝雀的路径要用绝对的（相对路径时只差路径文字）。",
+    "- 读数里一道守卫的变异（`elif begin is not None`）在开发副本上没有被自检“按行”拒绝——它以回溯停下；手问过一次，写明理由后从清单里拿掉（638→636）。",
+    "- 新流程单独试跑的那一次停在第2项之后（没有档案开不了房间），记录留着。",
+    "- 生成补丁、变异清单、判定与流程脚本的生成器，替换的锚点写错过几次（断言停下、没有写出半截的文件）：第四与第六部分用了第二部分旧的措辞；历史注的版本号写错；一处对两个相同的名字用了“恰好一次”；"
+    "056的检查脚本在盘上的标题比它的生成器多一行；strict注释的折行；去掉一个标记后断言的方向反了。一次改措辞的脚本断言失败之后，同一条命令里后面的旧生成器因为管道照常跑了（没有写出坏东西）。",
+    "- 正式检查之前量数的那一次：docker的挂载参数写成了一个（退出125）、指纹的字典推导写错；第一次的输出挪到 `scratch/measure-first-try/` 再量。",
+    "- 试跑脚本的末行统计少数一个（`number - first` 少加一）、头注的行号不对；用sed改它没有匹配上，后面的命令链没跑，改用Python改。读回工具的试跑脚本放在失败的`&&`链后面、没有写成，单独重写。",
+    "- 扫屏的脚本把三元组的列表直接转成字典，改成按三元组建。",
+    "- **对照工具的排练里，排练脚本自己错了四次**（都在仓库外的 `scratch/compare-rehearsal*`）：十四条链接的名字没有拆开，工具一行没跑；替身的图片用了树里的名字（多一个前缀）；`runs/`没有建；先建了目录又让脚本拒绝已有的目录。"
+    "替身头两次还留着试跑自己的`player-0-connected`（新村庄，67个标签），对照工具停在它上面，停得对。",
+    "- 写记录的脚本第一稿写坏了（f-string里嵌套的引号），挪到 `scratch/docs-057-first-draft.py` 重写。",
+    "- 一个并行的子任务在干跑的命令里带了`rm -f`（两个不存在的文件），没有删掉任何东西，之后没有再用。",
+    "- 把钟点估得太快（以为快到九点了，实际八点四十），都按 `date` 改过。",
+    '',
+])
+
+# ---------------------------------------------------------------- the acceptance record, as it is changed
+acc = (GAME / 'ONLINE-ACCEPTANCE.md').read_text(encoding='utf-8')
+new_acc = once(acc, '\n最新056联机页按钮下那句提示按子句折行', '\n' + LATEST + '\n---\n上一版056联机页按钮下那句提示按子句折行')
+new_acc = once(new_acc, '- 另一个联机入口（056构建；', '- 另一个联机入口（057构建；')
+new_acc = once(new_acc, '，056没有探测它）：`http://127.0.0.1:43152/?mode=online`，容器 `shanhe-online-fresh-056`', '，057没有探测它）：`http://127.0.0.1:43152/?mode=online`，容器 `shanhe-online-fresh-057`')
+new_acc = once(new_acc, '\n- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-056`；', '\n' + RUNNING + '\n- 上一已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-056`；')
+new_acc = once(new_acc, '\n- **已完成：056 联机页按钮下那句提示按子句折行', '\n' + '\n'.join(ENTRY) + '\n- **已完成：056 联机页按钮下那句提示按子句折行')
+assert new_acc.count('\n最新057') == 1 and new_acc.count('\n上一版056') == 1 and new_acc.count('更新时间：2026-12-11。') == 1 and acc.count('\n最新056') == 1
+
+# ---------------------------------------------------------------- the writing
+records = {'ONLINE-ACCEPTANCE.md': new_acc, 'PROGRESS.md': new_progress, 'README.md': new_readme, Path('../..') / 'docs/yx/new-game-workflow.zh-CN.md': new_flow}
+every = '\n'.join((LATEST, RUNNING, '\n'.join(ENTRY), new_progress, README_PARAGRAPH, '\n'.join(LESSONS)))
+assert '056' in every and '057' in every
+for name in linked:
+    assert not name.startswith('/')
+not_there = sorted(name for name in linked if not (TREE / name).is_file())
+print(f'links into the evidence: {len(linked)}; not there yet: {len(not_there)}')
+for name in not_there[:60]:
+    print('   ', name)
+print(f'the acceptance record: +{len(LATEST)} (latest) +{len(RUNNING)} (running) +{sum(len(line) for line in ENTRY)} (the entry, {len(ENTRY)} lines) characters; PROGRESS.md {len(progress)} → {len(new_progress)}; README.md {len(readme)} → {len(new_readme)}; '
+      f'the workflow document {len(flow)} → {len(new_flow)} ({len(LESSONS)} lessons); STATUS.md {len(STATUS)}')
+if DRY:
+    print('dry: nothing written')
+    sys.exit(0)
+assert not not_there, not_there
+assert not MARK.exists() and not (ROOT / 'records-before').exists() and not (GAME / EV / 'STATUS.md').exists(), 'written already, or half way'
+(ROOT / 'records-before').mkdir()
+for path in records:
+    shutil.copyfile(GAME / path if not path.is_absolute() else path, ROOT / 'records-before' / path.name)
+for path, text in records.items():
+    (GAME / path).write_text(text, encoding='utf-8')
+(GAME / EV / 'STATUS.md').write_text(STATUS, encoding='utf-8')
+shutil.copyfile(ROOT / 'src/docs-057.py', GAME / EV / 'docs-057.py.txt')
+shutil.copyfile(ROOT / 'src/docs-057-rest.py', GAME / EV / 'docs-057-rest.py.txt')
+shutil.copyfile(ROOT / 'logs/dev/eye-057.json', GAME / EV / 'eye-057.json')
+MARK.write_text(subprocess.run(['date', '+%H:%M:%S'], capture_output=True, text=True).stdout, encoding='utf-8')
+print('written')

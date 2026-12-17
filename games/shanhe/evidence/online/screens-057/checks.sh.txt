@@ -1,0 +1,184 @@
+#!/bin/bash
+# 057 — the checks of the staged copy, one after another: the patch (the reading of the room-code input in the two drivers that read it, the
+# self-check of the drivers, the page — what it says of a room that ended before a match — with its tests, its scenarios and one test of the
+# server, and the online driver) and two canaries of it (run again: it must refuse; on a copy whose page was changed by one character where
+# it looks: it must stop before writing anything), the driver self-check, the two canaries kept from 054 (the self-check on a file that is not
+# there; the exit status of the shell and the window drivers on a run that fails), the five of 056 and the one of 057 (what the self-check
+# keeps of the three drivers that read labels, of the readback tool and of the line by which the two drivers read where the letters stand:
+# on a copy without it, it must refuse),
+# make-icons.py --check, the full suite, the control before the fix (056's page with 057's tests), the mutations, strict and its
+# control, the text report and the list of texts for the readback on the build. Every exit status is kept, and verify-checks.py reads the raw output of
+# every step at the end: its verdict is the exit status of this script. Nothing is deleted here: before anything is done, the script stops if any
+# output it makes is there already — the list is src/outputs.txt, the same rerun.sh moves when a run is kept whole under superseded/.
+# Usage: checks.sh            (once, on the pristine copy — 056's checked staged copy, file for file)
+set -u
+root=/tmp/shanhe-space-057
+image=node:22.19.0-bookworm-slim
+run='docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges'
+tests='test/rules.test.mjs test/storage.test.mjs test/archives.test.mjs test/archive-storage.test.mjs test/battle.test.mjs test/network-client.test.mjs test/server.test.mjs test/pages.test.mjs'
+tsc='node /opt/yx/node_modules/typescript/bin/tsc --noEmit --strict --allowImportingTsExtensions --experimentalDecorators --skipLibCheck --target ES2020 --module ESNext --moduleResolution node /engine/cc.d.ts /decl/cc.env.d.ts /decl/cc.custom-macro.d.ts /decl/jsb.d.ts /src/ShanheGame.ts /src/Rules.ts /src/Archives.ts /src/ArchiveStorage.ts /src/CampaignStorage.ts /src/NetworkClient.ts /src/Battle.ts /src/BattleStatus.ts'
+declarations='--mount type=bind,src=/mnt/d/CocosEditors/Creator-3.8.8/resources/resources/3d/engine/bin/.declarations,dst=/engine,readonly --mount type=bind,src=/mnt/d/YXGames/Shanhe-Online-039/temp/declarations,dst=/decl,readonly'
+mkdir -p "$root/logs" "$root/readback"
+while read -r there; do
+  case $there in ""|"#"*) continue ;; esac
+  # checks.out is this script's own output, made by the shell that starts it before the first line runs: it is on the list for rerun.sh alone.
+  test "$there" = checks.out && continue
+  test ! -e "$root/$there" || { echo "the output of a step is there already: $root/$there (rerun.sh keeps a run whole under superseded/ before another begins)"; exit 1; }
+done < "$root/src/outputs.txt"
+test "$(grep -cvE "^(#|$)" "$root/src/outputs.txt")" = 39 || { echo "src/outputs.txt does not list the 39 outputs it was written for"; exit 1; }
+
+# The copy is 056's checked staged copy, file for file, and gets the patch. Its page, as it is before the patch, is kept
+# whole for the control.
+fp() { (cd "$1" && find . -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum); }
+fp "$root/stage/game" > "$root/stage-before-the-patch.sha256.new"
+cmp "$root/stage-before-the-patch.sha256.new" /tmp/shanhe-space-056/checked-stage.sha256 || { echo "the staged copy is not 056's checked one"; exit 1; }
+mv "$root/stage-before-the-patch.sha256.new" "$root/stage-before-the-patch.sha256"
+cp "$root/stage/game/assets/ShanheGame.ts" "$root/page-before-the-fix.ts"
+python3 -I "$root/src/patch.py" "$root/stage/game" > "$root/logs/patch.txt" 2>&1
+echo "patch exit $?" >> "$root/logs/patch.txt"
+# From 055, two canaries of the patch, which make-patch.py writes and which knows what it must make (the digest of the development copy).
+# Run again on the copy it just patched, it must refuse and the copy must stay as it is; on a copy of the pristine one whose page was
+# changed by one character where the patch looks, it must stop before writing anything: the copy stays as it was made, its page apart.
+after=$(fp "$root/stage/game")
+python3 -I "$root/src/patch.py" "$root/stage/game" > "$root/logs/patch-again.txt" 2>&1
+echo "patch exit $?" >> "$root/logs/patch-again.txt"
+grep -qx "the page is patched already ($root/stage/game/assets/ShanheGame.ts)" "$root/logs/patch-again.txt" && test "$(tail -n 1 "$root/logs/patch-again.txt")" = "patch exit 1" && test "$after" = "$(fp "$root/stage/game")" || { echo "the patch did not refuse to run twice, or it changed the copy:"; cat "$root/logs/patch-again.txt"; exit 1; }
+mkdir -p "$root/patch-canary"
+cp -r /tmp/shanhe-space-056/stage/game "$root/patch-canary/game"
+python3 -I - "$root/patch-canary/game/assets/ShanheGame.ts" <<'PY'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1]); text = path.read_text(encoding='utf-8')
+old = "this.text(`${this.battleReason(room.result.reason, room.result.winner, room.side)}\\n已恢复服务器保存的终局结果。\\n原统一档案与物资没有被消耗。`, 48, 540, 24,"
+assert text.count(old) == 1, old
+path.write_text(text.replace(old, "this.text(`${this.battleReason(room.result.reason, room.result.winner, room.side)}\\n已恢复服务器保存的终局结果。\\n原统一档案与物资没有被消耗。`, 48, 540, 25,"), encoding='utf-8')
+PY
+python3 -I "$root/src/patch.py" "$root/patch-canary/game" > "$root/logs/patch-canary.txt" 2>&1
+echo "patch exit $?" >> "$root/logs/patch-canary.txt"
+grep -q 'is found 0 times, not once (' "$root/logs/patch-canary.txt" && test "$(tail -n 1 "$root/logs/patch-canary.txt")" = "patch exit 1" && test "$(diff -rq "$root/patch-canary/game" /tmp/shanhe-space-056/stage/game)" = "Files $root/patch-canary/game/assets/ShanheGame.ts and /tmp/shanhe-space-056/stage/game/assets/ShanheGame.ts differ" || { echo "the canary of the patch is not as expected:"; cat "$root/logs/patch-canary.txt"; diff -rq "$root/patch-canary/game" /tmp/shanhe-space-056/stage/game; exit 1; }
+python3 -I "$root/stage/game/test/driver-check.py" > "$root/logs/driver-check.txt" 2>&1
+echo "driver-check exit $?" >> "$root/logs/driver-check.txt"
+# From 056, five canaries of what the self-check keeps: of the three drivers that read labels and of the readback tool. On copies of them —
+# made here from the copy as the patch left it —, without the reading before the picture, without the picture taken again where the labels
+# changed, without the line that says of a screen taken again, and (the tool) without its canary of the reason under the button and without
+# the line that hands the text to connectNote, the self-check must refuse each copy by its line.
+# From 057, a sixth: the two drivers that read the room-code input without the line by which they read where the letters stand
+# (ink_rows_of), in ink_of and in ink_span_of alike — the same reading by another line —: the self-check must refuse each by its line.
+# (The copies keep the names of their files: the self-check looks up what to keep by the name.)
+mkdir -p "$root/kept-canary"
+python3 -I - "$root/stage/game/test" "$root/kept-canary" <<'PY'
+import sys
+from pathlib import Path
+there, out = Path(sys.argv[1]), Path(sys.argv[2])
+BEFORE = {'browser-smoke.py': ('first, _ = read_label_sizes(on)', 'first, _ = []'), 'window-smoke.py': ('first, _ = read_label_sizes(page)', 'first, _ = []'),
+          'online-smoke.py': ('first,_=read_label_sizes(page)', 'first,_=[]')}
+AGAIN = {'browser-smoke.py': ('if sizes == first:', 'if True:'), 'window-smoke.py': ('if sizes == first:', 'if True:'), 'online-smoke.py': ('if sizes==first:break', 'pass')}
+TWO = "                if taken > 1:            # From 056: the labels changed across the picture, and it was taken again.\n                    entry['retaken'] = taken\n"
+SAID = {'browser-smoke.py': (TWO, '                pass\n'), 'window-smoke.py': (TWO, '                pass\n'), 'online-smoke.py': ("                if taken>1:entry['retaken']=taken", '                pass')}
+TOOL = [('4-tool-without-its-canary', ('        note_canary = whole(', '        note_canary = None; _ = whole(')),
+        ('5-tool-without-the-hand-over', (': note && page.connectNote ? page.connectNote(text) : text', ': text'))]
+for kind, table in (('1-no-reading-before', BEFORE), ('2-no-retake', AGAIN), ('3-not-said', SAID)):
+    for name, (old, new) in table.items():
+        source = (there / name).read_text(encoding='utf-8')
+        assert source.count(old) == 1, (name, old)
+        (out / kind).mkdir(exist_ok=True)
+        (out / kind / name).write_text(source.replace(old, new), encoding='utf-8')
+for kind, (old, new) in TOOL:
+    source = (there / 'wrap-readback.py').read_text(encoding='utf-8')
+    assert source.count(old) == 1, (old)
+    (out / kind).mkdir(exist_ok=True)
+    (out / kind / 'wrap-readback.py').write_text(source.replace(old, new), encoding='utf-8')
+STEM = 'top, bottom = ink_rows_of(dark)'
+(out / '6-no-line-of-the-stems').mkdir(exist_ok=True)
+for name in ('online-smoke.py', 'room-input-probe.py'):
+    source = (there / name).read_text(encoding='utf-8')
+    assert source.count(STEM) == 2, (name, source.count(STEM))          # once in ink_of and once in ink_span_of
+    (out / '6-no-line-of-the-stems' / name).write_text(source.replace(STEM, 'top, bottom = list(ink_rows_of(dark))'), encoding='utf-8')
+PY
+for kind in 1-no-reading-before 2-no-retake 3-not-said 4-tool-without-its-canary 5-tool-without-the-hand-over 6-no-line-of-the-stems; do
+  python3 -I "$root/stage/game/test/driver-check.py" "$root/kept-canary/$kind"/*.py > "$root/logs/kept-canary-$kind.txt" 2>&1
+  echo "driver-check exit $?" >> "$root/logs/kept-canary-$kind.txt"
+  cat "$root/logs/kept-canary-$kind.txt" >> "$root/logs/kept-canary.txt"
+done
+test "$(grep -c '^driver-check exit 1$' "$root/logs/kept-canary.txt")" = 6 || { echo "a canary of what the self-check keeps did not refuse:"; cut -c1-300 "$root/logs/kept-canary.txt"; exit 1; }
+# The four pictures are what the tab icon makes (asked on the copy as the patch left it).
+# Two canaries, from 054. The self-check on a driver that is not there: one line, and it fails (until 053 it stopped on a
+# traceback). The shell and the window drivers on a port nobody listens on: each leaves 1 (until 053 a run that failed left 0).
+python3 -I "$root/stage/game/test/driver-check.py" "$root/no-such-driver.py" > "$root/logs/driver-check-missing.txt" 2>&1
+echo "driver-check exit $?" >> "$root/logs/driver-check-missing.txt"
+! ss -ltn | grep -q ':43159 ' || { echo "a port of the canary is taken: 43159"; exit 1; }
+export FONTCONFIG_FILE="/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf"
+mkdir -p "$root/canary"
+for driver in window shell; do
+  /home/lan/projects/bhsp/.venv/bin/python -I "$root/stage/game/test/$driver-smoke.py" --port 43159 --out "$root/canary/$driver" > "$root/logs/exit-canary-$driver.log" 2>&1
+  status=$?
+  echo "$driver-smoke.py against a port nobody listens on: exit $status $(grep -o '"status": "[a-z]*"' "$root/logs/exit-canary-$driver.log" | head -n 1)" >> "$root/logs/exit-canary.txt"
+done
+# The canary is to fail as a run fails — a receipt that says failed, a connection refused —, not otherwise (a traceback of the driver
+# is exit 1 too): said here at once, and again by verify-checks.py from the raw output.
+test "$(grep -c '^[a-z]*-smoke.py against a port nobody listens on: exit 1 "status": "failed"$' "$root/logs/exit-canary.txt")" = 2 || { echo "the canary of the exit status did not say failed twice:"; cat "$root/logs/exit-canary.txt" "$root/logs/exit-canary-window.log" "$root/logs/exit-canary-shell.log" | cut -c1-300; exit 1; }
+/home/lan/projects/bhsp/.venv/bin/python -I "$root/stage/game/web-template/make-icons.py" --check > "$root/logs/icons.txt" 2>&1
+echo "icons exit $?" >> "$root/logs/icons.txt"
+
+$run --mount "type=bind,src=$root/stage/game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap $tests > "$root/full-stage.tap" 2>&1
+echo "full-stage exit $?" >> "$root/full-stage.tap"
+for file in pages network-client archives archive-storage server; do $run --mount "type=bind,src=$root/stage/game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap test/$file.test.mjs > "$root/stage-$file-tests.tap" 2>&1; echo "$file exit $?" >> "$root/stage-$file-tests.tap"; done
+grep -n '^# tests\|^# pass\|^# fail' "$root/full-stage.tap" "$root"/stage-*-tests.tap
+
+# The control: the page as it was before the fix (056's) with everything else of 057 — its tests of the pages, its scenarios, the
+# test of the server and its tools. One test fails on it: “the reason a battle ended is said from the side that reads it” — the rule
+# that reads of four rooms without a result what the page says of them, and asks the new sentence of the three the server did not lose in
+# a restart (056's page says of them that a match was cut short). The tests of the client, of the archives, of
+# the battles and of the server pass. What the readback tool reads on the 056 export is read before the build of 057 (tail-a.sh), on a
+# temporary static service of that export: the tool and its list are 056's, and it must read as 056 read.
+mkdir -p "$root/control"
+cp -r "$root/stage/game" "$root/control/game"
+cp "$root/page-before-the-fix.ts" "$root/control/game/assets/ShanheGame.ts"
+cmp "$root/control/game/assets/ShanheGame.ts" "$root/page-before-the-fix.ts" || { echo "the control's page is not the page before the fix"; exit 1; }
+$run --mount "type=bind,src=$root/control/game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap $tests > "$root/before-fix.tap" 2>&1
+echo "before-fix exit $?" >> "$root/before-fix.tap"
+for file in pages network-client archives server; do $run --mount "type=bind,src=$root/control/game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap test/$file.test.mjs > "$root/control/$file-tests.tap" 2>&1; echo "$file exit $?" >> "$root/control/$file-tests.tap"; done
+
+python3 -I "$root/src/mutate.py" "$root/stage/game" "$root/mutations" > "$root/mutations.txt" 2>&1
+echo "mutations exit $?" >> "$root/mutations.txt"
+
+# Strict: the assets are 056's except the page, which the patch changed; it is asked as every version, and its control is the
+# same command on a copy of the staged assets with two deliberate type errors in two lines 050 touched (a number where a string
+# is, and a string where a number is): it must not pass. The two errors, TS2322 and TS2345, are looked for by verify-checks.py (at
+# 677 and 684 now, as in 056: the patch of 057 changes nothing above them).
+docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop ALL --security-opt no-new-privileges \
+  --mount "type=bind,src=$root/stage/game/assets,dst=/src,readonly" $declarations \
+  sha256:12e9cae9d69693260f8943377473c4a89d29ff0da412ac44a0b4e806a565f150 $tsc > "$root/strict.out" 2>&1
+echo "tsc exit $?" >> "$root/strict.out"
+mkdir -p "$root/strict-control"; cp -r "$root/stage/game/assets" "$root/strict-control/assets"
+python3 -I - "$root/strict-control/assets/ShanheGame.ts" <<'PY'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1]); text = path.read_text(encoding='utf-8')
+for old, new in (("else rows.push({ text: (row?.kind === kind ? '' : HEADING[kind]) + said, kind, count: 1 });", "else rows.push({ text: (row?.kind === kind ? '' : HEADING[kind]) + said, kind: 5, count: 1 });"),
+                 ("const drawn = count * line * (size + 1) / size <= height ? size + 1 : size;", "const drawn = count * line * (size + 1) / size <= height ? size + 1 : '';")):
+    assert text.count(old) == 1, old
+    text = text.replace(old, new)
+path.write_text(text, encoding='utf-8')
+PY
+docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop ALL --security-opt no-new-privileges \
+  --mount "type=bind,src=$root/strict-control/assets,dst=/src,readonly" $declarations \
+  sha256:12e9cae9d69693260f8943377473c4a89d29ff0da412ac44a0b4e806a565f150 $tsc > "$root/strict-control.out" 2>&1
+echo "tsc exit $?" >> "$root/strict-control.out"
+
+$run --mount "type=bind,src=$root/stage/game,dst=/game,readonly" -w /game $image node test/text-fit.mjs > "$root/text-fit-report.txt" 2>&1
+echo "text-fit exit $?" >> "$root/text-fit-report.txt"
+# The texts of the staged scenarios, of the storage's messages — taken whole from 056, for the page's own byClauses on the
+# build —, of every sentence the rules write for a battle and for a policy at every count of digits, the note of the home
+# card as the page lists it, each sentence of the reminder as the page asks of it in each of its three boxes, the notes
+# of the units, and the reason under the button of the server campaign for the page's own connectNote, for the readback on
+# the 057 build.
+$run --mount "type=bind,src=$root/stage/game,dst=/game,readonly" -w /game $image node --no-warnings test/wrap-readback.mjs > "$root/readback/boxes-057.json" 2> "$root/readback/boxes-057.err"
+echo "boxes exit $?" >> "$root/readback/boxes-057.err"
+find "$root/stage/game" -name __pycache__
+date '+checks done %H:%M:%S'
+# The verdict on the raw output of every step is the exit status.
+python3 -I "$root/src/verify-checks.py" "$root" "$root"
+code=$?
+echo "verify exit $code"
+exit $code

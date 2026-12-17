@@ -1,0 +1,43 @@
+"""065 — the memory brought to the interim state at the switch (the drivers after the switch are running; the wrap-up is not done).
+Once. The final memory is written by memory-065.py at the end.
+
+    python3 -I interim-memory.py
+"""
+import re
+import sys
+from pathlib import Path
+
+MEMORY = Path('/home/lan/.claude/projects/-home-lan-projects/memory')
+status, index = MEMORY / 'shanhe-pvp-status.md', MEMORY / 'MEMORY.md'
+assert not Path('/tmp/shanhe-space-065/logs/interim-memory-written.txt').exists(), 'written already'
+assert Path('/tmp/shanhe-space-065/logs/after-switch.txt').is_file() and Path('/tmp/shanhe-space-065/logs/land.txt').is_file()
+text = status.read_text(encoding='utf-8')
+index_text = index.read_text(encoding='utf-8')
+
+
+def once(source, old, new):
+    assert source.count(old) == 1, (source.count(old), old[:60])
+    return source.replace(old, new)
+
+
+WHAT = '对话框纸色面板上能点的描边按钮边线加宽加深（3个设计单位、#ada797），页面上的不变'
+description = re.search(r'^description: .*$', text, re.M).group(0)
+text = once(text, description, f'description: 《山河起业》pvp工作树的进度快照、本机运行服务与数据目录、未提交状态与待用户决定事项（2026-12-15 21:24：065 已切换到两个入口——{WHAT}；切换后的驱动在跑（539–541），收尾未完；工作目录 /tmp/shanhe-space-065/；全部未提交）')
+text = once(text, '**下一个运行号 538，下一个构建号 065**（运行号要唯一',
+            f'**下一个运行号 542，下一个构建号 066**（065 于 2026-12-15 21:24 切换：{WHAT}；落地后全套 263 项；切换后驱动运行号 539、540、541；**收尾未完**：图未看、证据未归档、四份记录与状态记忆未写——工作目录 `/tmp/shanhe-space-065/`，基线 `dev/game`）（运行号要唯一')
+text = once(text, '主试玩 127.0.0.1:43146（容器 shanhe-online-dev-064，数据', '主试玩 127.0.0.1:43146（容器 shanhe-online-dev-065，数据')
+text = once(text, '容器 shanhe-online-fresh-064，数据 /tmp/shanhe-online-data-002', '容器 shanhe-online-fresh-065，数据 /tmp/shanhe-online-data-002')
+HOW = re.compile(r'\*\*How to apply:\*\* 064 已于 2026-12-15 按轻流程验收完.*?大改动才照下面的重流程走：', re.S)
+assert len(HOW.findall(text)) == 1
+text = HOW.sub(lambda _: (
+    '**How to apply:** 065 于 2026-12-15 21:24 切换到两个入口（' + WHAT + '），切换后的驱动在跑（539–541），**收尾未完**（看图、量边线、归档、四份记录、状态记忆）：'
+    '先读 `/tmp/shanhe-space-065/logs/after-switch.txt`，再照 064 的收尾做（脚本集 `/tmp/shanhe-space-065/src/`；归档、记录、记忆三个脚本以 064 的为模板：`archive-064.py`、`records-064.py`、`memory-064.py`；量边线的工具 `scratch/measure-edge.py` 改前改后同一把尺子）；064 已收尾完。'
+    '小改动照 058–065 的做法走轻流程（[[shanhe-light-flow-for-small-changes]]，脚本集在 `/tmp/shanhe-space-065/src/`），大改动才照下面的重流程走：'), text)
+first = index_text.split('\n')[0]
+assert first.startswith('- [山河起业进度快照](shanhe-pvp-status.md) — '), first[:80]
+new_index = once(index_text, first, f'- [山河起业进度快照](shanhe-pvp-status.md) — **2026-12-15 21:24：065 已切换到 43146 与 43152（{WHAT}；落地后全套 263 项），切换后的驱动在跑（运行号 539、540、541），收尾未完：图未看、证据未归档、四份记录与状态记忆未写**；工作目录 /tmp/shanhe-space-065/（基线 `dev/game`）；064 已收尾，全部未提交。')
+assert new_index.split('\n')[1:] == index_text.split('\n')[1:]
+status.write_text(text, encoding='utf-8')
+index.write_text(new_index, encoding='utf-8')
+Path('/tmp/shanhe-space-065/logs/interim-memory-written.txt').write_text('written\n', encoding='utf-8')
+print('the interim memory written')

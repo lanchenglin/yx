@@ -1,0 +1,37 @@
+#!/bin/bash
+# 057 — a trial build from the development copy, before the formal checks, so that every driver is run once on a build of 057
+# before the patch, the checks and the landing (as in 056). The project is made as build.sh makes the formal one: the
+# configuration of 056's project (settings, profiles, package.json and tsconfig.json; Creator makes library and temp itself), the
+# assets and the web template of the development copy. The assets and the template of the project are read back against the
+# development copy first. It is another project and another export than the formal ones (…-057-trial): nothing of 056's project,
+# of its export, of the two entrances or of their libraries is touched, and the formal build is made from the staged copy once
+# it is patched, as before.
+# Usage: trial-build.sh
+set -eu
+root=/tmp/shanhe-space-057
+was=/mnt/d/YXGames/Shanhe-Online-056
+project=/mnt/d/YXGames/Shanhe-Online-057-trial
+test -d "$was/settings" && test ! -e "$project" && test ! -e /mnt/d/YXBuilds/shanhe-online-web-057-trial
+mkdir "$project"
+for item in settings profiles package.json tsconfig.json; do cp -r "$was/$item" "$project/$item"; done
+mkdir "$project/build-templates"
+cp -r "$root/dev/game/web-template/web-mobile" "$project/build-templates/web-mobile"
+cp -r "$root/dev/game/assets" "$project/assets"
+fingerprint() { (cd "$1" && find . -type f -print0 | sort -z | xargs -0 sha256sum); }
+fingerprint "$project/assets" > "$root/trial-project-assets.sha256"
+fingerprint "$root/dev/game/assets" > "$root/trial-dev-assets.sha256"
+diff "$root/trial-project-assets.sha256" "$root/trial-dev-assets.sha256"
+echo "the project's assets are the development copy's, file for file: $(wc -l < "$root/trial-project-assets.sha256") files"
+fingerprint "$project/build-templates/web-mobile" > "$root/trial-project-template.sha256"
+fingerprint "$root/dev/game/web-template/web-mobile" > "$root/trial-dev-template.sha256"
+diff "$root/trial-project-template.sha256" "$root/trial-dev-template.sha256"
+echo "the project's web template is the development copy's, file for file: $(wc -l < "$root/trial-project-template.sha256") files"
+for item in settings profiles package.json tsconfig.json; do diff -rq "$was/$item" "$project/$item" > /dev/null && echo "its $item is 056's"; done
+cd /home/lan/projects/yx-shanhe-pvp
+export YX_BUILD_SCRIPT="$(wslpath -w "$PWD/tools/yx/cocos/build-web-mobile.cjs")"
+export WSLENV="${WSLENV:+$WSLENV:}YX_BUILD_SCRIPT"
+date '+trial build started %H:%M:%S' | tee -a "$root/logs/trial-build.log"
+powershell.exe -NoProfile -NonInteractive -Command 'Set-Location $env:SystemRoot; & node.exe $env:YX_BUILD_SCRIPT --project "D:\YXGames\Shanhe-Online-057-trial" --creator "D:\CocosEditors\Creator-3.8.8\CocosCreator.exe" --out "D:\YXBuilds\shanhe-online-web-057-trial"; exit $LASTEXITCODE' > "$root/logs/trial-build-creator.log" 2>&1 || echo "trial build exit $?" | tee -a "$root/logs/trial-build.log"
+date '+trial build finished %H:%M:%S' >> "$root/logs/trial-build.log"
+cut -c1-300 "$root/logs/trial-build-creator.log" | tail -n 6
+tail -n 3 "$root/logs/trial-build.log"

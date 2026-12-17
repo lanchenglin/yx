@@ -1,0 +1,180 @@
+--- a/test/pages.test.mjs	2026-12-15 15:09:32.000000000 +0800
++++ b/test/pages.test.mjs	2026-12-15 16:03:49.562932013 +0800
+@@ -1193,16 +1193,14 @@
+     const [, widths] = read;
+     assert.deepEqual([help(1, 0), help(2, 1), help(1, 1)].map(box => drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths)), [39, 39, 39], `drawn one above their written size (in ${reading(read)})`);
+   }
+-  // The capital's description (assets/Rules.ts), in the header of a region: two lines at 20 in 266, where "城防提高10%"
+-  // left the second a sixth of an em under the width of the box.
++  // The capital's description (assets/Rules.ts), in the header of a region: two lines at 20 in 266 from 054, the second beginning
++  // with “防增10%；…” — “城防” cut in two —; from 060 three lines of the page's own (read in the test of the regions' descriptions).
+   const capital = name => screens.find(([screen]) => screen === name)[1].texts.find(box => box.value.startsWith('玄京重防：'));
+-  for (const name of ['world before the capital', 'world distant capital', 'world when unified']) {
+-    assert.equal(capital(name).value, '玄京重防：银税征收更快，城防增10%；须占全部42点。');
++  for (const name of ['world before the capital', 'world distant capital']) {
++    assert.equal(capital(name).value, '玄京重防：银税征收更快，\n城防增10%；\n须占全部42点。');
+     for (const read of READINGS) {
+       const [, widths] = read, box = capital(name), size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths);
+-      const lines = wrappedLines(box.value, size, box.w, widths);
+-      assert.deepEqual([size, lines.length, withoutClosing(lines.at(-1))], [20, 2, '防增10%；须占全部42点'], `${name} (in ${reading(read)})`);
+-      assert.ok(lineWidth(lines[1], size, widths) <= box.w - size, `${name}: the second line has an em to spare (in ${reading(read)})`);
++      assert.deepEqual([size, box.value.split('\n').map(line => wrappedLines(line, size, box.w, widths))], [20, box.value.split('\n').map(line => [line])], `${name} (in ${reading(read)})`);
+     }
+   }
+   const wasCapital = '玄京重防：银税征收更快，城防提高10%；须占全部42点。';
+@@ -1244,29 +1242,49 @@
+     assert.ok(lineWidth(wrappedLines(was, 26, width).at(-1).replace(/[!,.:;'}\]%\?>、‘“》？。，！]+$/, ''), 26) < 52 - 0.01, `${was}: as it was, it ended with one character`);
+ });
+ 
+-test('every region’s description keeps two lines in the box of the map', () => {
+-  // The six descriptions (assets/Rules.ts) are drawn in the header of the map, 266 wide and 86 high, written at
+-  // 20: two lines at 21 where they fit so, at 20 otherwise. To 046 no scenario drew the map of the third, the
+-  // fourth or the fifth region, and the fourth's description did not hold: three lines at 20, the last “15%。”,
+-  // as the 046 build showed once a campaign of the game's own reached that region (run 278): the rule of 046
+-  // would have read “15%。” — one word, and under two em once its closing marks are gone — had a scenario
+-  // drawn that map.
++test('every region’s description is drawn in lines of its own that keep its words whole, and a region that is ours says so', () => {
++  // The six descriptions (assets/Rules.ts) are drawn in the header of the map, 266 wide and 86 high, written at 20. From 046 to 059
++  // they were left to the engine, which takes thirteen characters to a line whatever they are: on the 058 build the first region's
++  // read “云谷开疆：先修农田，整军剿” / “匪，拿下州城打开东路。”, the third's “苍山重关：石铁丰富；骑兵减” / “20%，…”, the
++  // fifth's “…粮木采集更快；弓” / “手提高20%…”, the capital's “…银税征收更快，城” / “防增10%；…”. From 060 the page writes the
++  // lines out (regionLines), broken after a mark; they are read here against the sentence of the rules, character for character.
++  const page = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
++  const table = /private regionLines\(region: number\): string\[\] \{\n    return \[([\s\S]*?)\n    \]\[region\];\n  \}/.exec(page);
++  assert.ok(table, 'the page writes the lines of the descriptions out');
++  const notes = [...table[1].matchAll(/\[([^\]]*)\]/g)].map(([, row]) => [...row.matchAll(/'([^']*)'/g)].map(([, line]) => line));
++  assert.deepEqual(notes.map(lines => lines.join('')), rules.REGIONS.map(region => region.description), 'the lines make the sentence of the rules, character for character');
++  assert.ok(notes.every(lines => lines.length === 2 || lines.length === 3), 'two lines or three');
+   const screens = [...textScreens()];
+-  const maps = ['world first target', 'world after first region', 'world third region', 'world fourth region', 'world fifth region', 'world before the capital'];
+-  for (const [region, name] of maps.entries()) {
+-    const box = screens.find(([screen]) => screen === name)[1].texts.find(box => box.layer === 'Page' && box.x === 44 && box.y === 550);
+-    assert.ok(box, `${name}: the description of the region is drawn in the box of the map`);
+-    assert.equal(box.value, rules.REGIONS[region].description, `${name}: the description of ${rules.REGIONS[region].name}`);
+-    assert.deepEqual([box.w, box.h, box.size], [266, 86, 20], `${name}: the box of the map`);
++  const described = (view, name) => view.texts.find(box => box.layer === 'Page' && box.x === 44 && box.y === 550) ?? assert.fail(`${name}: the description of the region is drawn in the box of the map`);
++  // The six descriptions where their regions are not ours yet: the first on the map of the first day, the others on the maps of a
++  // campaign that has taken the first region only.
++  for (const [region, state] of rules.REGIONS.map((_, region) => [region, region ? snapshots.firstRegion : snapshots.start])) {
++    const name = `the map of ${rules.REGIONS[region].name}, not yet ours`;
++    const box = described(screen(state, { tab: 'world', region }), name);
++    assert.deepEqual([box.value.split('\n'), box.color, box.w, box.h, box.size], [notes[region], '#deep', 266, 86, 20], `${name}: the lines of the region in the box of the map`);
+     for (const read of READINGS) {
+-      const [, widths] = read, size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths);
+-      const lines = wrappedLines(box.value, size, box.w, widths);
+-      assert.deepEqual([size, lines.length], [region < 2 ? 21 : 20, 2], `${name}: two lines (in ${reading(read)})`);
+-      assert.deepEqual(faultsOf(lines, size, widths), [], `${name} (in ${reading(read)})`);
+-      if (region === 3) assert.ok(lineWidth(lines[1], size, widths) <= box.w - size, `${name}: the second line has an em to spare (in ${reading(read)})`);
++      const [, widths] = read, size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths), lines = box.value.split('\n');
++      assert.deepEqual([size, lines.map(line => wrappedLines(line, size, box.w, widths))], [region === 1 ? 21 : 20, lines.map(line => [line])], `${name}: each line as the page wrote it, at ${region === 1 ? 21 : 20} (in ${reading(read)})`);
++      // Every line is made of characters a full em wide in both fonts, so what it leaves of the box it leaves in every reading: at
++      // least half an em (the widest is “赤水沃野：粮税收集更快，”, twelve em at the 21 it is drawn at).
++      for (const line of lines) assert.ok(lineWidth(line, size, widths) <= box.w - size / 2, `${name}: “${line}” leaves the box half an em (in ${reading(read)})`);
+     }
+   }
+-  // As it was, in the font the game is played in.
++  // From 060: a region every place of which is ours no longer tells what is to be done there, and a land unified no longer says the
++  // capital asks for all forty-two: “拿下州城打开东路” stood over the first region's seven places taken, and “须占全部42点” over
++  // the land unified (read on the 058 build's pictures).
++  const said = (state, region, name) => described(screen(state, { tab: 'world', region }), name).value;
++  assert.equal(said(snapshots.firstRegion, 0, 'the first region, every place taken'), '青岚州已全境归附。', 'a region every place of which is ours');
++  assert.equal(said(snapshots.beforeFinal, 5, 'the capital, one place short of the land'), notes[5].join('\n'), 'the capital keeps its description while a place of it is not ours');
++  assert.deepEqual(['world third region', 'world fifth region'].map(name => described(screens.find(([screen]) => screen === name)[1], name).value), ['朔原州已全境归附。', '云泽州已全境归附。'], 'among the screens of the scenarios');
++  const unified = described(screens.find(([screen]) => screen === 'world when unified')[1], 'the land unified');
++  assert.deepEqual([unified.value, unified.color, unified.w, unified.h, unified.size], ['四十二城已归一统。', '#deep', 266, 86, 20]);
++  // One line in a box of three: the engine draws it one above its size.
++  for (const read of READINGS) {
++    const size = drawnSize(unified.value, unified.w, unified.h, unified.size, unified.lineHeight, read[1]);
++    assert.deepEqual([size, wrappedLines(unified.value, size, unified.w, read[1])], [21, [unified.value]], `the land unified: one line, drawn at 21 (in ${reading(read)})`);
++  }
++  // As it was before 046, in the font the game is played in.
+   const wasFourth = '苍山重关：石铁采集更快；骑兵减弱20%，器械攻坚提高15%。';
+   assert.deepEqual(wrappedLines(wasFourth, 20, 266), ['苍山重关：石铁采集更快；骑', '兵减弱20%，器械攻坚提高', '15%。'], 'the fourth region’s description took three lines, the last “15%。”');
+   assert.deepEqual(faultsOf(wrappedLines(wasFourth, 20, 266), 20), ['ends with “15%。”'], 'and the rule reads it');
+@@ -1274,6 +1292,86 @@
+     'drawn at 20; “15%。” is one word, and under two em once its closing marks are gone');
+ });
+ 
++test('no flag of a map stands under a name tag', () => {
++  // From 060: the tents of a map flew their flag at the height of every other flag, 55 from the foot of the pole; two of the four —
++  // the same two in every region — had their pennant begin 13 units above the lower edge of the name tag of the place in the row over
++  // them, and a sliver of red showed under the tag (read on the 058 build's pictures). They fly 34 now: the pennant begins 2 units
++  // under the tag and still stands clear of the tent beside it.
++  const maps = [...textScreens()].filter(([, view]) => view.rectangles.some(rect => rect.layer === 'Page' && rect.w === 146 && rect.h === 50 && rect.fill === '#paper'));
++  assert.ok(maps.length >= 10, `${maps.length} maps are among the screens`);
++  for (const [name, view] of maps) {
++    const tags = view.rectangles.filter(rect => rect.layer === 'Page' && rect.w === 146 && rect.h === 50 && rect.fill === '#paper');
++    const pennants = view.polygons.filter(poly => poly.layer === 'Page' && (poly.fill === '#red' || poly.fill === '#owned') && poly.w === 28 && poly.h === 23);
++    assert.deepEqual([tags.length, pennants.length], [7, 4], `${name}: seven places, four tents`);
++    for (const pennant of pennants) for (const tag of tags) {
++      assert.ok(!overlaps(pennant, tag), `${name}: a flag at (${pennant.x}, ${pennant.y}) stands under the name tag at (${tag.x}, ${tag.y})`);
++    }
++    // The pole still stands on the tent's ground and the pennant is above the foot of the tent.
++    for (const pennant of pennants) {
++      const pole = view.lines.find(line => line.layer === 'Page' && line.w === 3 && line.x <= pennant.x && line.x + line.w >= pennant.x && line.y <= pennant.y && line.y + line.h >= pennant.y + pennant.h);
++      assert.ok(pole && pole.h >= 30, `${name}: the pole of the flag at (${pennant.x}, ${pennant.y}) is ${pole?.h.toFixed(0)} high`);
++    }
++  }
++});
++
++test('the castle of a lost report is the enemy’s', () => {
++  // From 060: the picture of the report was drawn as ours whichever way the battle went — roofs and flag green under “暂退整军”
++  // (read on the 058 build's picture). Roofs and flag take the colour of the side that holds the castle.
++  const reports = campaignDialogViews();
++  const drawn = name => reports.find(([screen]) => screen === name)[1].polygons.filter(poly => poly.layer === 'Overlay' && (poly.fill === '#owned' || poly.fill === '#red'));
++  assert.deepEqual(drawn('defeat report').map(poly => poly.fill), ['#red', '#red', '#red'], 'lost: the enemy’s colours');
++  for (const name of ['won report', 'report of the fourth region', 'victory report']) {
++    assert.deepEqual(drawn(name).map(poly => poly.fill), ['#owned', '#owned', '#owned'], `${name}: ours`);
++  }
++});
++
++test('the reasons of a loadout that cannot be saved are in red; what can be saved, and why it is locked, are in ink', () => {
++  // From 060: the line of reasons was in ink whether the loadout could be saved or not, like the line that says it can; over the
++  // budget the banner and the reasons were drawn as ever and only the button was grey (read on the 058 build's picture). The note of
++  // the home card is red when a resource is short; the reasons are too now.
++  const setup = archived(), archive = setup.profile.archives[0], ready = setup.profile.loadouts[archive.id];
++  const soldiers = { ...ready, army: { ...archive.army }, resources: Object.fromEntries(rules.RESOURCE_KEYS.map(key => [key, 0])) };
++  const supplies = { ...ready, army: Object.fromEntries(rules.UNITS.map(unit => [unit.id, 0])), resources: { ...archive.resources } };
++  const verdict = view => view.texts.find(box => box.layer === 'Page' && box.x === 36 && box.y === 1156);
++  for (const [name, draft] of [['the whole army taken along', soldiers], ['every supply taken along', supplies]]) {
++    const box = verdict(screen(snapshots.won, { ...setup, archiveView: 'loadout', draft }));
++    assert.deepEqual([box.color, box.value.startsWith('✓')], ['#red', false], `${name}: red, and not a tick`);
++  }
++  assert.deepEqual([verdict(screen(snapshots.won, { ...setup, archiveView: 'loadout', draft: ready })).color], ['#ink'], 'a loadout that can be saved');
++  const locked = [...textScreens()].find(([screen]) => screen === 'archive editor in a prepared room')[1];
++  assert.deepEqual([verdict(locked).color, verdict(locked).value], ['#ink', '编队已锁定，请先回房间取消准备'], 'the reason of the lock');
++});
++
++test('the heading of the ledger stands over its own column, and the title speaks of unowned places only while there are some', () => {
++  // From 060: the heading was one text, left-aligned, its words set apart by spaces: “当前库存” over the empty left of its column
++  // and “已开放地点剩余可采” beginning over the stock column, while the numbers of the rows stand where their columns end (read on
++  // the 058 build's pictures). And after the land was unified the title still said “（含未占领地点）”.
++  const screens = [...textScreens()];
++  const ledgers = screens.filter(([name]) => name.startsWith('ledger '));
++  assert.equal(ledgers.length, 2, 'the ledger of the home and of one region are among the screens');
++  for (const [name, view] of ledgers) {
++    const title = view.texts.find(box => box.layer === 'Overlay' && box.value.includes('尚存储量'));
++    const heading = view.texts.filter(box => box.layer === 'Overlay' && box.y === title.y - 404 && box.size === 23);
++    assert.deepEqual(heading.map(box => [box.value, box.align, box.x, box.w]), [['资源', 'left', 121, 120], ['当前库存', 'right', 249, 170], ['已开放地点剩余可采', 'right', 445, 235]], `${name}: three words, each in the box of its column`);
++    for (const [column, x, w] of [[0, 121, 120], [1, 249, 170], [2, 445, 235]]) {
++      const cells = view.texts.filter(box => box.layer === 'Overlay' && box.x === x && box.w === w && box.y > heading[0].y && box.y < title.y);
++      assert.equal(cells.length, 5, `${name}: five cells in the column of “${heading[column].value}”`);
++      for (const cell of cells) assert.equal(cell.align, heading[column].align, `${name}: the cell “${cell.value}” and its heading are set the same way`);
++    }
++    for (const read of READINGS) {
++      for (const box of heading) assert.ok(lineWidth(box.value, box.size, read[1]) <= box.w, `${name}: “${box.value}” is wider than its column (in ${reading(read)})`);
++      const [name_of, stock, reserve] = heading.map(box => drawnWidth(box, read[1]));
++      assert.ok(name_of.x + name_of.w <= stock.x && stock.x + stock.w <= reserve.x, `${name}: as drawn, the three words stand apart (in ${reading(read)})`);
++      assert.ok(stock.x + stock.w <= 419 && reserve.x + reserve.w <= 680, `${name}: as drawn, each heading ends where its numbers end (in ${reading(read)})`);
++    }
++  }
++  const titled = (state, setup) => screen(state, setup).texts.find(box => box.layer === 'Overlay' && box.value.includes('尚存储量')).value;
++  assert.equal(titled(snapshots.firstRegion, { modal: 'ledger', ledgerRegion: -1 }), '家园 · 尚存储量（含未占领地点）', 'the home tab while some place is not ours');
++  assert.equal(titled(snapshots.firstRegion, { modal: 'ledger', ledgerRegion: 0 }), '青岚州 · 尚存储量', 'a region every place of which is ours');
++  assert.equal(titled(snapshots.firstRegion, { modal: 'ledger', ledgerRegion: 1 }), '赤川州 · 尚存储量（含未占领地点）', 'a region with a place not ours');
++  assert.equal(titled(snapshots.won, { modal: 'ledger', ledgerRegion: -1 }), '家园 · 尚存储量', 'the home tab once the land is unified');
++});
++
+ test('the loot of a won battle keeps every amount with its resource on two lines, whatever the amounts', () => {
+   // The report of a won battle (and of a unified land) lists the loot on two lines cut after a separator, as the
+   // army cards list what five soldiers cost. To 046 it was one paragraph. It held with the amounts of the states

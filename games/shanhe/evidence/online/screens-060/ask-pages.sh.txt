@@ -1,0 +1,15 @@
+#!/bin/bash
+# 060 — the tests of the pages alone, on the development copy, the control before the fix and the two pages written wrong on purpose
+# (a container of its own each). An existing output is not written over.
+# Usage: ask-pages.sh
+set -u
+root=/tmp/shanhe-space-060
+for v in dev/game control-game variant/short variant/plain; do
+  n=$(echo "$v" | tr / -)
+  test -d "$root/$v/test"
+  test ! -e "$root/logs/$n-pages.tap"
+  docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges \
+    --mount "type=bind,src=$root/$v,dst=/game,readonly" -w /game node:22.19.0-bookworm-slim node --test --test-reporter=tap test/pages.test.mjs > "$root/logs/$n-pages.tap" 2>&1
+  echo "pages exit $?" >> "$root/logs/$n-pages.tap"
+  echo "$v: $(grep -h '^# tests\|^# pass\|^# fail' "$root/logs/$n-pages.tap" | tr '\n' ' ') | $(grep -h '^not ok\|^    not ok' "$root/logs/$n-pages.tap" | cut -c1-150 | tr '\n' ';')"
+done

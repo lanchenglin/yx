@@ -1,0 +1,17 @@
+"""A crop of a screenshot, made larger by whole pixels, with a frame of one colour so that the edge of the picture is seen.
+    python -I crop.py <picture> <x,y,w,h> <scale> <out.png>
+"""
+import sys
+from pathlib import Path
+from PIL import Image
+
+src, box, scale, out = sys.argv[1], [int(n) for n in sys.argv[2].split(',')], int(sys.argv[3]), sys.argv[4]
+picture = Image.open(src).convert('RGB')
+W, H = picture.size
+x, y, w, h = box
+x, y, w, h = max(0, x), max(0, y), min(w, W - max(0, x)), min(h, H - max(0, y))
+crop = picture.crop((x, y, x + w, y + h)).resize((w * scale, h * scale), Image.NEAREST)
+frame = Image.new('RGB', (crop.width + 2, crop.height + 2), (255, 0, 255))
+frame.paste(crop, (1, 1))
+frame.save(out)
+print(f'{Path(out).name}: {Path(src).name} {W}x{H}, the box {x},{y} {w}x{h}, {scale} times → {frame.width}x{frame.height}')

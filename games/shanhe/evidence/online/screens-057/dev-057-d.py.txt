@@ -1,0 +1,83 @@
+"""057 — writes the fourth part of the change on the development copy (dev/game): the online driver, with --waiting-room-ended,
+leaves a room nobody joined for longer than the grace and reads what the page says of the room that ends before a match began;
+the self-check keeps the line that asks it. Each replacement is found exactly once. Run once, after the first three parts; a
+second run refuses.
+
+    python3 -I dev-057-d.py
+"""
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-057')
+game = root / 'dev/game'
+
+
+def once(name, old, new):
+    path = game / name
+    text = path.read_text(encoding='utf-8')
+    assert text.count(old) == 1, (name, text.count(old), old[:80])
+    path.write_text(text.replace(old, new), encoding='utf-8')
+
+
+MARK = (root / 'dev-written-d.txt')
+assert not MARK.exists(), 'the fourth part was written already'
+assert (root / 'dev-written-b.txt').exists(), 'the second part was not written'
+D, C = 'test/online-smoke.py', 'test/driver-check.py'
+once(D, "the engine's input, and judged (capitals_faults); the reading is kept in the receipt under `capitals`.\n\"\"\"\n",
+     "the engine's input, and judged (capitals_faults); the reading is kept in the receipt under `capitals`.\n"
+     "From 057 where the letters stand in the input is read down of the highest ink and the line the full stems of the letters end on\n"
+     "(ink_rows_of): until 056 the smallest box around the ink took in the tail of a Q, and the run 477 of 056 stopped on a code that stood\n"
+     "as every other. With --waiting-room-ended (and --full) a room nobody joined is left for longer than the grace, and the page is read on\n"
+     "what it says of a room that ended before a match began.\n\"\"\"\n")
+once(D, "    p.add_argument('--natural-victory', action='store_true', help='Play another actual-input match through a home siege without surrender')\n",
+        "    p.add_argument('--natural-victory', action='store_true', help='Play another actual-input match through a home siege without surrender')\n"
+        "    p.add_argument('--waiting-room-ended', action='store_true', help='With full, leave a room nobody joined for longer than the grace and read what the page says of it (about 80 seconds)')\n")
+once(D, "    if args.score_victory and not args.full:p.error('--score-victory requires --full')\n",
+        "    if args.score_victory and not args.full:p.error('--score-victory requires --full')\n"
+        "    if args.waiting_room_ended and not args.full:p.error('--waiting-room-ended requires --full')\n")
+once(D, "        def score_victory_match(a,b,originals):\n",
+     "        def waiting_room_ended(page, context):\n"
+     "            # From 057: a room that ends before a match begins — here its only player is not heard from for longer than the grace — has\n"
+     "            # neither a battle nor a result, and the page says that none began. Until 056 it spoke of a match cut short: the run 478 of\n"
+     "            # 056 read that on the lobby page of a player whose room had ended while they waited in it alone. The page is taken offline\n"
+     "            # for 76 seconds, longer than the five seconds before the grace and the minute of it, and is heard again before anything is read.\n"
+     "            tap(page,'tab:network')\n"
+     "            check('the player is in the lobby before the room is made',snap(page)['server']['room'] is None)\n"
+     "            tap(page,'room-create');wait(page,\"s.server.room?.phase==='waiting'\")\n"
+     "            code=snap(page)['server']['room']['code']\n"
+     "            context.set_offline(True)\n"
+     "            try:\n"
+     "                page.wait_for_timeout(76000)\n"
+     "            finally:context.set_offline(False)\n"
+     "            wait(page,\"!s.netError && s.server.room?.phase==='ended'\",90000)\n"
+     "            room=snap(page)['server']['room']\n"
+     "            check('a room left before a match began has neither a battle nor a result',\n"
+     "                room['code']==code and room.get('reason')=='both-disconnected' and room['battle'] is None and room.get('result') is None)\n"
+     "            labels=page_labels(page)\n"
+     "            check('the page says of it that no match began',\n"
+     "                '房间已结束：双方都断开了连接\\n没有开过对局，不判胜负。' in labels)\n"
+     "            check('and not that a match was cut short',\n"
+     "                not any('对局已中断' in s or '对局中止' in s or '没有可恢复的终局记录' in s for s in labels))\n"
+     "            shot(page,'waiting-room-ended')\n"
+     "            report['waitingRoomEnded']={'code':code,'reason':room.get('reason'),'offlineMs':76000,\n"
+     "                'note':'the only player of a waiting room was not heard from past the grace; the room ended with no match begun'}\n"
+     "            tap(page,'room-leave');wait(page,'s.server.room===null')\n"
+     "            check('leaving it comes back to the lobby',\n"
+     "                next(x for x in snap(page)['buttons'] if x['id']=='room-create')['enabled'])\n"
+     "        def score_victory_match(a,b,originals):\n")
+once(D, "                    if not args.retain_ended_room:tap(a,'room-leave');tap(b,'room-leave')\n"
+        "                if args.score_victory:score_victory_match(a,b,originals)\n",
+        "                    if not args.retain_ended_room:tap(a,'room-leave');tap(b,'room-leave')\n"
+        "                if args.waiting_room_ended:waiting_room_ended(a,contexts[0])\n"
+        "                if args.score_victory:score_victory_match(a,b,originals)\n")
+once(D, "('supply_cutoff',('supply-cutoff-panel','supply-cutoff-attrition')),('supply_detour',('supply-detour-camp-enabled','supply-detour-restored'))):\n",
+        "('supply_cutoff',('supply-cutoff-panel','supply-cutoff-attrition')),('supply_detour',('supply-detour-camp-enabled','supply-detour-restored')),\n"
+        "                    ('waiting_room_ended',('waiting-room-ended',))):\n")
+once(C, "                        # From 057: down, where the letters stand is read of the highest ink and the line the full stems end on, not of the\n"
+        "                        # smallest box around the ink.\n"
+        "                        ('top, bottom = ink_rows_of(dark)', 'where the letters stand is not read of the highest ink and the line the full stems end on: a tail below the line moves it')],\n",
+        "                        # From 057: down, where the letters stand is read of the highest ink and the line the full stems end on, not of the\n"
+        "                        # smallest box around the ink.\n"
+        "                        ('top, bottom = ink_rows_of(dark)', 'where the letters stand is not read of the highest ink and the line the full stems end on: a tail below the line moves it'),\n"
+        "                        (\"check('the page says of it that no match began'\", 'what the page says of a room that ended before a match began is not asked')],\n")
+MARK.write_text('written\n', encoding='utf-8')
+print('the fourth part is written on the development copy: --waiting-room-ended in the online driver, and its line kept by the self-check')

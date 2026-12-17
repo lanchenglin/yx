@@ -1,0 +1,30 @@
+"""066 — a mock-up, to choose the width and the colour of a frame drawn as a fill before anything is built. On a picture of the 065 build
+the frame is put round a button as the page would draw it, over the thin stroke that is there: a band of the width (in the page's units)
+and the colour given, from the button's edge outwards, its outer corners rounded by 12 units and the width. The picture is enlarged
+first, so the mock is sharper than the engine's drawing (which antialiases by quarters of a pixel): it shows the weight, not the edge.
+
+    python -I mock-frame.py <picture> <out.png> <width in the page's units> <colour> <WxH of the viewport> <x,y,w,h> [<x,y,w,h> ...]
+"""
+import sys
+from PIL import Image, ImageDraw
+
+picture = Image.open(sys.argv[1]).convert('RGB')
+out, width, colour, viewport, rects = sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5], [list(map(int, argument.split(','))) for argument in sys.argv[6:]]
+vw, vh = (int(n) for n in viewport.lower().split('x'))
+SCALE, TIMES = min(vw / 780, vh / 1688), 4
+OFFSET = ((vw - 780 * SCALE) / 2, (vh - 1688 * SCALE) / 2)
+rgb = tuple(int(colour[at:at + 2], 16) for at in (1, 3, 5))
+assert picture.size == (vw, vh), (picture.size, vw, vh)
+big = picture.resize((picture.width * TIMES, picture.height * TIMES), Image.LANCZOS)
+draw = ImageDraw.Draw(big)
+for x, y, w, h in rects:
+    x0, y0 = OFFSET[0] + (x - width) * SCALE, OFFSET[1] + (y - width) * SCALE
+    x1, y1 = OFFSET[0] + (x + w + width) * SCALE, OFFSET[1] + (y + h + width) * SCALE
+    band = width * SCALE * TIMES
+    if band > 0:
+        # the stroke of the page: a filled band from the button's edge to width units outside it
+        draw.rounded_rectangle((x0 * TIMES, y0 * TIMES, x1 * TIMES - 1, y1 * TIMES - 1), radius=(12 + width) * SCALE * TIMES, outline=rgb, width=max(1, round(band)))
+left, right = min(r[0] for r in rects) - 24, max(r[0] + r[2] for r in rects) + 24
+top, bottom = min(r[1] for r in rects) - 24, max(r[1] + r[3] for r in rects) + 24
+big.crop((round((OFFSET[0] + left * SCALE) * TIMES), round((OFFSET[1] + top * SCALE) * TIMES), round((OFFSET[0] + right * SCALE) * TIMES), round((OFFSET[1] + bottom * SCALE) * TIMES))).save(out)
+print(out)

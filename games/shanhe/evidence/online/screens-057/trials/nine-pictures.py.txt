@@ -1,0 +1,75 @@
+"""057 — the nine pictures of letters the self-check of the drivers is to read from 057, read by the smallest box around the ink (the
+reading of 056) and by the line the full stems end on (ink_rows_of of the driver given), that what is written of them is measured.
+Read only.
+
+    /home/lan/projects/bhsp/.venv/bin/python -I -W ignore nine-pictures.py <driver>
+"""
+import ast
+import re
+import sys
+from pathlib import Path
+
+space = {'INK_OFF': 2}
+tree = ast.parse(Path(sys.argv[1]).read_text(encoding='utf-8'))
+kept = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('ink_pixels_of', 'ink_rows_of', 'ink_faults')]
+exec(compile(ast.Module(body=kept, type_ignores=[]), '<ink>', 'exec'), space)
+INK_FAULTS = space['ink_faults']
+
+
+def picture(width, height, paper=(255, 250, 240), blocks=()):
+    rows = [[paper] * width for _ in range(height)]
+    for x, y, w, h, tone in blocks:
+        for row in range(y, y + h):
+            for column in range(x, x + w):
+                rows[row][column] = tone
+    return [tone for row in rows for tone in row]
+
+
+CODE = (38, 60, 53)
+ARIAL_Q = ('...#####...', '..#######..', '.##.....##.', '###.....###', *['##.......##'] * 5, '.##.....###', '.##.....##.', '..#######..',
+           '...#####...', '.....##....', '.....###...', '......#####')
+ARIAL_O = ARIAL_Q[:13]
+
+
+def drawn(shape, x, y, scale=1):
+    return [(x + scale * run.start(), y + scale * row, scale * len(run.group()), scale, CODE)
+            for row, line in enumerate(shape) for run in re.finditer(r'#+', line)]
+
+
+def by_box(dark):
+    rows = [row for _, row in dark]
+    return [min(rows), max(rows)]
+
+
+LETTERS = lambda scale=1, top=14: [(scale * (16 + 12 * at), scale * top, scale * 8, scale * 13, CODE) for at in range(6)]
+CASES = [
+    ['six letters apart', picture(100, 41, blocks=LETTERS()), 100, [0, 0, 100, 41], 1],
+    ['a Q as Arial draws it, last of six letters', picture(100, 41, blocks=LETTERS()[:5] + drawn(ARIAL_Q, 76, 14)), 100, [0, 0, 100, 41], 1],
+    ['a Q as Arial draws it, first of six letters', picture(100, 41, blocks=drawn(ARIAL_Q, 16, 14) + [(28 + 12 * at, 14, 8, 13, CODE) for at in range(5)]),
+     100, [0, 0, 100, 41], 1],
+    ["six Q's as Arial draws them, apart", picture(100, 41, blocks=[block for at in range(6) for block in drawn(ARIAL_Q, 16 + 12 * at, 14)]), 100, [0, 0, 100, 41], 1],
+    ['six letters with an arm, as T is drawn', picture(100, 41, blocks=[block for at in range(6) for block in ((16 + 12 * at, 14, 8, 2, CODE), (19 + 12 * at, 16, 2, 11, CODE))]),
+     100, [0, 0, 100, 41], 1],
+    ['six letters made of slopes alone, as X is drawn',
+     picture(100, 41, blocks=[(16 + 12 * at + step, row, 1, 1, CODE) for at in range(6) for step in range(8) for row in (14 + step, 26 - step)]), 100, [0, 0, 100, 41], 1],
+    ['a tail as long as a letter hanging from the foot of the last letter', picture(100, 45, blocks=LETTERS(top=16) + [(84, 29, 2, 13, CODE)]), 100, [0, 0, 100, 45], 1],
+    ['a Q as Arial draws it, last of six letters, at three pixels of the device to a CSS pixel',
+     picture(300, 123, blocks=LETTERS(3)[:5] + drawn(ARIAL_Q, 228, 42, 3)), 300, [0, 0, 100, 41], 3],
+    ["six letters round at the top and at the foot, as O is drawn, apart", picture(100, 41, blocks=[block for at in range(6) for block in drawn(ARIAL_O, 16 + 12 * at, 14)]),
+     100, [0, 0, 100, 41], 1],
+]
+
+
+def of_rows(dark, top, bottom, box, ratio):
+    x, y, w, h = box
+    xs = [column for column, _ in dark]
+    return [round((min(xs) + max(xs) + 1) / 2 / ratio - x - w / 2, 2), round((top + bottom + 1) / 2 / ratio - y - h / 2, 2)], [round((max(xs) - min(xs) + 1) / ratio, 2), round((bottom - top + 1) / ratio, 2)]
+
+
+for what, pixels, width, box, ratio in CASES:
+    dark = space['ink_pixels_of'](pixels, width, box, ratio, 3)
+    top, bottom = by_box(dark)
+    box_centre, box_span = of_rows(dark, top, bottom, box, ratio)
+    centre, span = of_rows(dark, *space['ink_rows_of'](dark), box, ratio)
+    print(f'{what}\n    the box {box_centre} {box_span}, {"a fault" if INK_FAULTS(box_centre, True) else "no fault"}; the stems {centre} {span}, '
+          f'{"a fault" if INK_FAULTS(centre, True) else "no fault"}; ink rows {top}..{bottom}')

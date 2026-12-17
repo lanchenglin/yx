@@ -1,0 +1,36 @@
+"""The box of what is drawn in a region of a screenshot: the pixels farther from the ground colour than a threshold, by rows and by
+columns; the rows are given as bands (a band ends where a row has no ink), so that the lines of a text and the gaps between them are read.
+    python -I ink-box.py <picture> <x,y,w,h> <r,g,b of the ground> [threshold=24]
+"""
+import sys
+from PIL import Image
+
+src = sys.argv[1]
+x, y, w, h = [int(n) for n in sys.argv[2].split(',')]
+ground = [int(n) for n in sys.argv[3].split(',')]
+limit = int(sys.argv[4]) if len(sys.argv) > 4 else 24
+picture = Image.open(src).convert('RGB')
+W, H = picture.size
+x, y = max(0, x), max(0, y)
+w, h = min(w, W - x), min(h, H - y)
+px = picture.load()
+rows, cols = [], [0] * w
+for j in range(h):
+    n = 0
+    for i in range(w):
+        r, g, b = px[x + i, y + j]
+        if max(abs(r - ground[0]), abs(g - ground[1]), abs(b - ground[2])) > limit:
+            n += 1; cols[i] += 1
+    rows.append(n)
+bands, start = [], None
+for j, n in enumerate(rows + [0]):
+    if n and start is None: start = j
+    if not n and start is not None:
+        bands.append((start, j)); start = None
+print(f'{src.split("/")[-1]} {W}x{H}; the region {x},{y} {w}x{h}; the ground {ground}')
+for a, b in bands:
+        used = [i for i in range(w) if any(max(abs(v - g) for v, g in zip(px[x + i, y + j], ground)) > limit for j in range(a, b))]
+        print(f'  rows {y + a}..{y + b - 1} ({b - a} high): columns {x + used[0]}..{x + used[-1]} ({used[-1] - used[0] + 1} wide)')
+if bands:
+    used = [i for i in range(w) if cols[i]]
+    print(f'  all: rows {y + bands[0][0]}..{y + bands[-1][1] - 1}, columns {x + used[0]}..{x + used[-1]}')

@@ -1,0 +1,48 @@
+--- a/assets/ShanheGame.ts	2026-12-15 19:02:18.000000000 +0800
++++ b/assets/ShanheGame.ts	2026-12-15 20:11:34.852642933 +0800
+@@ -864,7 +864,13 @@
+     // tells the player to take it: it says that the region is ours. “拿下州城打开东路” stood over the first region's seven places
+     // taken, and “须占全部42点” over the land unified (read on the 058 build's pictures).
+     const whole = sites.every(site => this.state.owned[site.id] !== undefined);
+-    this.text(whole ? (this.state.won ? '四十二城已归一统。' : `${REGIONS[this.region].name}已全境归附。`) : this.regionLines(this.region).join('\n'), 44, 550, 20, C.deep, 266, 'left', 86);
++    const note = whole ? [this.state.won ? '四十二城已归一统。' : `${REGIONS[this.region].name}已全境归附。`] : this.regionLines(this.region);
++    // From 064: on a backing of paper, as the tags of the places are. The lines stood over the mountains and the trees of the map's
++    // corner and were hard to read — the first line at the map's top edge, the others across a tree (read on the 063 build's
++    // pictures; the reader of 058's had it too). The box is as high as its lines, so the engine draws them at 20: in a box of three,
++    // one line or two were drawn at 21, and one line stood in the middle of the box.
++    this.rect(36, 548, 264, note.length * 28 + 8, C.paper, 10);
++    this.text(note.join('\n'), 44, 552, 20, C.deep, 266, 'left', note.length * 28);
+     for (const site of sites) {
+       const [x, y] = xy(site), own = this.state.owned[site.id] !== undefined, available = canAttack(this.state, site.id);
+       if (site.id === this.siteId) this.circle(x, y - 7, 42, '#f9f0cc', C.gold);
+@@ -1356,7 +1362,14 @@
+       this.rect(24, 418, 732, 450, C.paper, 18);
+       this.castle(390, 555, true, true);
+       this.text('尚无已保存的统一档案', 52, 620, 31, C.ink, 676, 'center', 55, true);
+-      this.text(this.saveError ? '当前保存异常，档案不会被标为安全封存。\n请返回重试保存或保留原档后重新开局。' : `本次进度 ${Object.keys(this.state.owned).length}/42\n拿下最后一个据点后，\n自动保存本次资源、军队、建筑和政策。`, 60, 695, 25, C.muted, 660, 'center', 126);
++      // From 064: the progress and the hint under it were one text of three lines — of one colour and one spacing — and read as one
++      // sentence, “本次进度 0/42 拿下最后一个据点后，自动保存…” (read on the 058 build's pictures by a reader that looks at
++      // pictures only; still on 063's). The progress is a line of its own, in ink; the hint a text of two lines under it.
++      if (this.saveError) this.text('当前保存异常，档案不会被标为安全封存。\n请返回重试保存或保留原档后重新开局。', 60, 695, 25, C.muted, 660, 'center', 126);
++      else {
++        this.text(`本次进度 ${Object.keys(this.state.owned).length}/42`, 60, 695, 25, C.ink, 660, 'center', 35, true);
++        this.text('拿下最后一个据点后，\n自动保存本次资源、军队、建筑和政策。', 60, 742, 25, C.muted, 660, 'center', 70);
++      }
+       this.text(`没有统一期限，也没有统一后的额外发展期。\n${this.online ? '完成这场服务器成长后，即可配置编队参加本机约战。' : '本地练习档不能兑换联机战力；联机需独立成长。'}`, 48, 935, 25, C.muted, 684, 'center', 110);
+       this.button('archive-return', '返回天下 · 继续征程', 24, 1130, 732, 120, () => this.switchTab('world'), 'primary', true, 30);
+       return;
+@@ -1410,8 +1423,12 @@
+     // its box, and from the tenth archive on, or with a fourth digit in the day before a strength of five digits,
+     // the engine drew it at 18 (read on the 048 build).
+     this.text(`${indexText} · 基础战力 ${assessment.power}\n上限为调试参数，非正式匹配标准`, 42, 584, 19, '#c5d2bd', 700, 'left', 48);
+-    this.button('loadout:army', '兵种', 24, 646, 356, 120, () => { this.draftPage = 'army'; this.render(); }, this.draftPage === 'army' ? 'primary' : 'secondary');
+-    this.button('loadout:resources', '补给', 400, 646, 356, 120, () => { this.draftPage = 'resources'; this.render(); }, this.draftPage === 'resources' ? 'primary' : 'secondary');
++    // From 064: the two were each as wide as the column under it and began where it begins, and read as the headers of two
++    // columns — “兵种” over 粮食、石料、银两 while the supplies were shown (read on the 058 build's pictures by a reader that
++    // looks at pictures only, its first finding of the local game; still so on 063's). A pair in the middle of the row now,
++    // narrower than a column.
++    this.button('loadout:army', '兵种', 134, 646, 248, 120, () => { this.draftPage = 'army'; this.render(); }, this.draftPage === 'army' ? 'primary' : 'secondary');
++    this.button('loadout:resources', '补给', 398, 646, 248, 120, () => { this.draftPage = 'resources'; this.render(); }, this.draftPage === 'resources' ? 'primary' : 'secondary');
+     const kind = this.draftPage, step = kind === 'army' ? 5 : 50;
+     const rows = kind === 'army' ? UNITS.map(u => ({ id: u.id, name: u.name })) : RESOURCE_KEYS.map(key => ({ id: key, name: RESOURCE_NAMES[key] }));
+     // Two columns of full-height steppers. Each +/- button fills its cell, so the hit

@@ -1,0 +1,14 @@
+// 065 — read only. Of the outline buttons that can be pressed and are not on the page: the layer each is drawn on.
+import { textScreens } from '/game/test/screen-scenarios.mjs';
+const layers = new Map();
+for (const [name, view] of textScreens()) {
+  const original = view.ctx.button, seen = [];
+  view.ctx.button = (...args) => { seen.push([args[0], args[7], args[8], view.ctx.currentLayer]); original(...args); };
+  view.draw();
+  view.ctx.button = original;
+  for (const [id, style, enabled, layer] of seen) if (layer !== 'Page' && enabled) {
+    const key = `${id} ${style} ${layer}`;
+    if (!layers.has(key)) layers.set(key, name);
+  }
+}
+for (const key of [...layers.keys()].sort()) console.log(key, '  e.g.', layers.get(key));

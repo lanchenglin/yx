@@ -1,0 +1,90 @@
+"""058 — the change of 058 in a copy of the game: the page, and its tests.
+
+What a player owns, under a stepper of the loadout editor, is written as the header of the page writes the same amount — with its
+thousands separator — where that fits the line of 104: the largest storehouse (a hall and a granary of the sixth level) holds 11,400 of a
+kind, and “拥有 11,400” is 105.5 wide at 20 in Noto Sans SC — the engine would draw it at 19 —; from ten thousand on the digits stand as
+they are. Until 057 the line was plain at every amount (“拥有 6500” under a header of “6,500”; a reading of 054 kept it for later, F8).
+The page measures as it does elsewhere (measureText: the canvas of the browser in the game's font), so a font that is wider falls back
+to the plain digits by itself.
+
+Two tests, in the file of the archives. The first runs the real editor with the campaign's own archive and reads its five lines. The
+second takes the expression of the line from the page's source and reads it with the page's f and the measure of the tests, for amounts
+no archive of the tests owns (a save is checked by its ledger; none is made here that would hold five digits). The helper of the editor
+gives the page the page's own f (it stood in String until now: no amount it drew had a separator) and its measure.
+
+    dev-058.py <game directory> [always|never]     the second word writes the page wrong on purpose (the line always with the separator, or
+                                                  never), for the tests to be asked of it
+"""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1])
+wrong = sys.argv[2] if len(sys.argv) == 3 else ''
+assert wrong in ('', 'always', 'never'), sys.argv
+
+
+def once(path, old, new):
+    text = path.read_text(encoding='utf-8')
+    assert text.count(old) == 1, (path.name, text.count(old), old[:60])
+    path.write_text(text.replace(old, new), encoding='utf-8')
+
+
+LINE = "      this.text(`拥有 ${owned}`, x + 12, y + 87, 20, C.muted, 104, 'left', 28);\n"
+PAGE_COMMENT = (
+    "      // From 058: what the player owns is written as the header of the page writes the same amount — with its thousands separator —\n"
+    "      // where that fits the 104 of this line: the largest storehouse holds 11,400 of a kind, and “拥有 11,400” is 105.5 wide at 20 in Noto\n"
+    "      // Sans SC — the engine would draw it at 19 —; from ten thousand on the digits stand as they are. Until 057 the line was plain.\n")
+PAGE_LINE = "      const ownedText = measureText(`拥有 ${f(owned)}`, 20) <= 104 ? f(owned) : `${owned}`;\n" \
+            "      this.text(`拥有 ${ownedText}`, x + 12, y + 87, 20, C.muted, 104, 'left', 28);\n"
+page = game / 'assets/ShanheGame.ts'
+once(page, LINE, {"always": "      this.text(`拥有 ${f(owned)}`, x + 12, y + 87, 20, C.muted, 104, 'left', 28);\n",
+                  "never": PAGE_COMMENT + LINE}[wrong] if wrong else PAGE_COMMENT + PAGE_LINE)
+if wrong:
+    print(f'{game}: the page written wrong on purpose ({wrong}); the tests as they were')
+    sys.exit(0)
+
+TESTS = r'''// From 058: what the player owns under a stepper of the loadout editor is written as the header of the page writes the same amount —
+// with its thousands separator — where that fits the line of 104. The largest storehouse (a hall and a granary of the sixth level)
+// holds 11,400 of a kind, and “拥有 11,400” is 105.5 wide at 20 in Noto Sans SC — the engine would draw it at 19 —; so from ten
+// thousand on the digits stand as they are. Until 057 the line was plain at every amount (“拥有 6500” under a header of “6,500”).
+// The editor is run with the campaign's own archive, and its five lines are read; each must stand at 20.
+test('what the player owns under a stepper is written as the header writes it', async () => {
+  const panel = await archiveEditor(null, false);
+  Object.assign(panel.ctx, { archiveView: 'loadout', draftPage: 'resources' });
+  panel.textBoxes.length = 0; panel.labels.length = 0;
+  panel.ctx.archives();
+  const owned = panel.textBoxes.filter(box => box.value.startsWith('拥有 '));
+  assert.deepEqual(owned.map(box => box.value), ['拥有 6,500', '拥有 883', '拥有 6,500', '拥有 3,682', '拥有 6,500']);
+  for (const box of owned) assert.deepEqual([box.w, box.h, renderedSize(box.value, box.w, box.h, 20, 28)], [104, 28, 20], `${box.value}: its line holds it at 20`);
+});
+
+// The line itself, as the page writes it, for amounts no archive of the tests owns (a save is checked by its ledger, and none is made
+// here that would hold five digits): the expression of the page is taken from its source and read with the page's f and the measure of
+// the tests. Every amount must come out with its separator where the line holds it, and stand at 20.
+test('the line of what the player owns keeps its separator only where the line holds it', async () => {
+  const source = await readFile(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
+  const lines = [...source.matchAll(/const ownedText = (.*);\n/g)].map(match => match[1]);
+  assert.equal(lines.length, 1, 'the expression of the line is in the page, once');
+  const measure = (text, size) => lineWidth(text, size, FONTS[0][1]);
+  const line = owned => new Function('measureText', 'f', 'owned', `return ${lines[0]};`)(measure, f, owned);
+  const expected = new Map([[0, '拥有 0'], [5, '拥有 5'], [999, '拥有 999'], [1000, '拥有 1,000'], [1250, '拥有 1,250'], [6500, '拥有 6,500'],
+    [9999, '拥有 9,999'], [10000, '拥有 10000'], [11400, '拥有 11400']]);
+  for (const [amount, value] of expected) {
+    assert.equal(`拥有 ${line(amount)}`, value, `${amount}`);
+    assert.equal(renderedSize(value, 104, 28, 20, 28), 20, `${value}: its line holds it at 20`);
+  }
+});
+
+'''
+tests = game / 'test/archives.test.mjs'
+once(tests, "import { lineWidth, FONTS } from './font-widths.mjs';\n",
+     "import { lineWidth, FONTS } from './font-widths.mjs';\nimport { renderedSize } from './text-fit.mjs';\n")
+once(tests, "const STORAGE = storageMessages();\n",
+     "const STORAGE = storageMessages();\n"
+     "// The page's f (the amounts of the header, with their thousands separator). Until 057 the editor was given String in its place.\n"
+     "const f = (n) => Math.floor(n).toLocaleString('en-US');\n")
+once(tests, "    C: { ink: '', paper: '', muted: '', deep: '' }, f: String,\n",
+     "    C: { ink: '', paper: '', muted: '', deep: '' }, f, measureText: (text, size) => lineWidth(text, size, FONTS[0][1]),\n")
+once(tests, "test('ready and playing rooms lock archive edits before server submission', async () => {\n",
+     TESTS + "test('ready and playing rooms lock archive edits before server submission', async () => {\n")
+print(f'{game}: the page (one line) and the tests of the archives (the helper, two tests)')

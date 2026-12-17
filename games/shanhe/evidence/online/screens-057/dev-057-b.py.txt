@@ -1,0 +1,101 @@
+"""057 — writes the second part of the change on the development copy (dev/game): the self-check of the drivers keeps the new
+reading and reads nine pictures of letters made here — six letters apart, a Q as Arial draws it last and first, six Q's, letters
+with an arm, letters made of slopes alone, a tail as long as a letter, a Q at three pixels of the device, letters round as O —,
+their readings measured by scratch/nine-pictures.py before they were written; each replacement is found exactly once. Run once; a
+second run refuses.
+
+    python3 -I dev-057-b.py
+"""
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-057')
+game = root / 'dev/game'
+
+
+def once(name, old, new):
+    path = game / name
+    text = path.read_text(encoding='utf-8')
+    assert text.count(old) == 1, (name, text.count(old), old[:80])
+    path.write_text(text.replace(old, new), encoding='utf-8')
+
+
+MARK = (root / 'dev-written-b.txt')
+assert not MARK.exists(), 'the second part was written already'
+D = 'test/driver-check.py'
+once(D, "picture again where the two readings differ — the three lines each does that with are kept in its source.\n",
+     "picture again where the two readings differ — the three lines each does that with are kept in its source.\n"
+     "From 057 the two drivers that read the room-code input read where the letters stand down of the highest ink and the line the\n"
+     "full stems of the letters end on, not of the smallest box around the ink (ink_rows_of), which the tail of a Q does not move;\n"
+     "nine pictures of letters made here — apart, a Q as Arial draws it last and first, six Q's, letters with an arm, letters made\n"
+     "of slopes alone, a tail as long as a letter, a Q at three pixels of the device, letters round as O —\n"
+     "are read by ink_of and ink_span_of as written, and the line each driver does it with is kept in its source.\n")
+once(D, "# From 054. The same pictures by ink_span_of: the smallest box around the ink, [width, height] in CSS pixels; None where ink_of\n"
+        "# reads nothing. Asked with ink_of, that the two read one definition of the ink (ink_pixels_of): one reading nothing where the other\n"
+        "# reads ink is found, and the other way about.\n"
+        "INK_SPANS = [None, None, [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], [10.0, 10.0], [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], None]\n",
+     "# From 057. Letters made here for the line the letters stand on (ink_rows_of): six letters 8 by 13 pixels, 4 columns apart, from row\n"
+     "# 14 to row 26, in the middle of an input 41 high, and what else is said of each. The smallest box around the ink, read until 056,\n"
+     "# took in what one letter had below the line: the tail of a Q, three of the sixteen rows of the letter, drew the middle 1.5 CSS\n"
+     "# pixels down and the code 16 high — 2.1 down in the run 477 of 056, past INK_OFF —, and a tail as long as a letter 6.5 down.\n"
+     "# The reading of 057 takes the lowest row a full stem ends on: of a line of Q's and of a line of letters round as O it reads a\n"
+     "# CSS pixel high, for the sides of a round letter end two rows above its foot; of letters apart, of letters with an arm, of\n"
+     "# letters made of slopes alone (where no column is a full stem and the lowest ink is taken) and of a tail hanging from the foot\n"
+     "# of a letter it reads what is written here.\n"
+     "CODE = (38, 60, 53)\n"
+     "ARIAL_Q = ('...#####...', '..#######..', '.##.....##.', '###.....###', *['##.......##'] * 5, '.##.....###', '.##.....##.',\n"
+     "           '..#######..', '...#####...', '.....##....', '.....###...', '......#####')  # as the export of the trial of 057 drew it (the probe 493)\n"
+     "ARIAL_O = ARIAL_Q[:13]  # the same letter without its tail\n"
+     "\n"
+     "\n"
+     "def drawn(shape, x, y, scale=1):\n"
+     "    \"\"\"A letter drawn as rows of # and ., as the blocks of a picture, its corner at (x, y) and every pixel `scale` by `scale`.\"\"\"\n"
+     "    return [(x + scale * run.start(), y + scale * row, scale * len(run.group()), scale, CODE)\n"
+     "            for row, line in enumerate(shape) for run in re.finditer(r'#+', line)]\n"
+     "\n"
+     "\n"
+     "letters = lambda *others: [(16 + 12 * at, 14, 8, 13, CODE) for at in range(6)] + list(others)\n"
+     "INK_OF_CASES += [\n"
+     "    ['six letters apart', picture(100, 41, blocks=letters()), 100, [0, 0, 100, 41], 1, 3, [0.0, 0.0]],\n"
+     "    ['a Q as Arial draws it, last of six letters: its tail below the line is not of the line',\n"
+     "     picture(100, 41, blocks=letters()[:5] + drawn(ARIAL_Q, 76, 14)), 100, [0, 0, 100, 41], 1, 3, [1.5, 0.0]],\n"
+     "    ['a Q as Arial draws it, first of six letters',\n"
+     "     picture(100, 41, blocks=drawn(ARIAL_Q, 16, 14) + [(28 + 12 * at, 14, 8, 13, CODE) for at in range(5)]), 100, [0, 0, 100, 41], 1, 3, [0.0, 0.0]],\n"
+     "    [\"six Q's as Arial draws them, apart: their sides end two rows above their feet, and the line is read a pixel high\",\n"
+     "     picture(100, 41, blocks=[block for at in range(6) for block in drawn(ARIAL_Q, 16 + 12 * at, 14)]), 100, [0, 0, 100, 41], 1, 3, [1.5, -1.0]],\n"
+     "    ['six letters with an arm, as T is drawn: most of their columns end on the arm; the stem is the full stem',\n"
+     "     picture(100, 41, blocks=[block for at in range(6) for block in ((16 + 12 * at, 14, 8, 2, CODE), (19 + 12 * at, 16, 2, 11, CODE))]),\n"
+     "     100, [0, 0, 100, 41], 1, 3, [0.0, 0.0]],\n"
+     "    ['six letters made of slopes alone, as X is drawn: no column is a full stem, and the lowest ink is taken',\n"
+     "     picture(100, 41, blocks=[(16 + 12 * at + step, row, 1, 1, CODE) for at in range(6) for step in range(8) for row in (14 + step, 26 - step)]),\n"
+     "     100, [0, 0, 100, 41], 1, 3, [0.0, 0.0]],\n"
+     "    ['a tail as long as a letter hanging from the foot of the last letter: no capital has one; a run that begins below the first quarter of the rows is no full stem',\n"
+     "     picture(100, 45, blocks=[(16 + 12 * at, 16, 8, 13, CODE) for at in range(6)] + [(84, 29, 2, 13, CODE)]), 100, [0, 0, 100, 45], 1, 3, [1.0, 0.0]],\n"
+     "    ['a Q as Arial draws it, last of six letters, at three pixels of the device to a CSS pixel',\n"
+     "     picture(300, 123, blocks=[(48 + 36 * at, 42, 24, 39, CODE) for at in range(5)] + drawn(ARIAL_Q, 228, 42, 3)), 300, [0, 0, 100, 41], 3, 3, [1.5, 0.0]],\n"
+     "    [\"six letters round at the top and at the foot, as O is drawn, apart: read a pixel high, as the Q's are\",\n"
+     "     picture(100, 41, blocks=[block for at in range(6) for block in drawn(ARIAL_O, 16 + 12 * at, 14)]), 100, [0, 0, 100, 41], 1, 3, [1.5, -1.0]],\n"
+     "]\n"
+     "# From 054. The same pictures by ink_span_of: across, the smallest box around the ink; down, from 057, from the highest ink to the\n"
+     "# line the full stems end on; [width, height] in CSS pixels; None where ink_of reads nothing. Asked with ink_of, that the two read one\n"
+     "# definition of the ink (ink_pixels_of): one reading nothing where the other reads ink is found, and the other way about.\n"
+     "INK_SPANS = [None, None, [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], [10.0, 10.0], [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], None]\n"
+     "INK_SPANS += [[68.0, 13.0], [71.0, 13.0], [68.0, 13.0], [71.0, 11.0], [68.0, 13.0], [68.0, 13.0], [70.0, 13.0], [71.0, 13.0], [71.0, 11.0]]\n")
+once(D, "    kept = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name in ('ink_faults', 'ink_of', 'ink_pixels_of', 'ink_span_of'))\n",
+        "    kept = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name in ('ink_faults', 'ink_of', 'ink_pixels_of', 'ink_span_of', 'ink_rows_of'))\n")
+LINE = "top, bottom = ink_rows_of(dark)"
+SAID = 'where the letters stand is not read of the highest ink and the line the full stems end on: a tail below the line moves it'
+once(D, "                        ('if sizes==first:break', 'the picture is not taken again where the labels changed across it'),\n"
+        "                        (\"entry['retaken']=taken\", 'a screen taken again is not said in the receipt of it')],\n",
+     "                        ('if sizes==first:break', 'the picture is not taken again where the labels changed across it'),\n"
+     "                        (\"entry['retaken']=taken\", 'a screen taken again is not said in the receipt of it'),\n"
+     "                        # From 057: down, where the letters stand is read of the highest ink and the line the full stems end on, not of the\n"
+     "                        # smallest box around the ink.\n"
+     "                        ('" + LINE + "', '" + SAID + "')],\n")
+once(D, "                           (\"report['capitals']['faults'] = capitals_faults(report['capitals']['typing'], report['capitals']['typed'], report['capitals']['textTransform'])\",\n"
+        "                            'whether the code shows in capitals while it is typed is not judged')],\n",
+     "                           (\"report['capitals']['faults'] = capitals_faults(report['capitals']['typing'], report['capitals']['typed'], report['capitals']['textTransform'])\",\n"
+     "                            'whether the code shows in capitals while it is typed is not judged'),\n"
+     "                           # From 057.\n"
+     "                           ('" + LINE + "', '" + SAID + "')],\n")
+MARK.write_text('written\n', encoding='utf-8')
+print('the second part is written on the development copy: the self-check keeps the reading and reads nine pictures of letters')

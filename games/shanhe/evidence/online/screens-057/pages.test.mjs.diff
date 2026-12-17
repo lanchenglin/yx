@@ -1,0 +1,42 @@
+--- a/test/pages.test.mjs	2026-12-11 04:59:09.481057635 +0800
++++ b/test/pages.test.mjs	2026-12-11 09:59:37.830136040 +0800
+@@ -558,14 +558,34 @@
+   for (const [reason, line] of [['both-disconnected', '双方断线，对局中止'], ['server restart', '服务器重启，对局已中断']])
+     for (const stored of [false, true]) assert.deepEqual(shown('b', 'draw', reason, stored).slice(0, 2), ['此战平局', line], `${reason}: side b`);
+   assert.equal(shown('a', 'a', 'unknown code')[1], 'unknown code');
+-  // A room that has no result to show says why it was interrupted.
++  // A room that has no result to show says why.
+   const interrupted = online(snapshots.won, { tab: 'network', room: { code: 'QINGHE', side: 'a', phase: 'ended', players: room('a').players, battle: null, reason: 'server restart' } });
+   // The server's own reason for a room it lost already says that the match was interrupted: not twice.
+   assert.equal(interrupted.texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 470).value, '服务器重启，对局已中断\n没有可恢复的终局记录，不自动授予胜利。');
+-  for (const [reason, first] of [['interrupted', '对局已中断：interrupted'], ['', '对局已中断：服务器会话结束']]) {
+-    const lost = { code: 'QINGHE', side: 'a', phase: 'ended', players: room('a').players, battle: null, ...(reason ? { reason } : {}) };
+-    const panel = online(snapshots.won, { tab: 'network', room: lost });
+-    assert.equal(panel.texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 470).value, `${first}\n没有可恢复的终局记录，不自动授予胜利。`, `${reason}: said once`);
++  // From 057: a room the server did not lose and that has neither a battle nor a result never began a match (server.test.mjs asks it
++  // of the server), and the page says so: until 056 it spoke of a match cut short to a player whose room had ended while they waited
++  // in it alone. The rule reads the sentence at its place and any word of a match cut short on the page, and is asked of itself first,
++  // on the room lost in a restart, which is a match cut short: the page cannot know whether a match had begun in it, and keeps that
++  // sentence. The two reasons the server ends such a room by are said of the room; one the page does not know is shown as it is.
++  const endedBeforeAMatch = view => [
++    ...view.texts.filter(box => box.layer === 'Page' && box.x === 48 && box.y === 470).map(box => box.value),
++    ...view.texts.filter(box => /对局已中断|对局中止|没有可恢复的终局记录|自动授予胜利/.test(String(box.value))).map(box => `of a match: ${box.value}`)];
++  const ofAMatchCutShort = ['服务器重启，对局已中断\n没有可恢复的终局记录，不自动授予胜利。', 'of a match: 服务器重启，对局已中断\n没有可恢复的终局记录，不自动授予胜利。'];
++  assert.deepEqual(endedBeforeAMatch(interrupted), ofAMatchCutShort, 'the rule of a room that ended before a match finds the room lost in a restart');
++  const endedRoom = reason => ({ code: 'QINGHE', side: 'a', phase: 'ended', players: room('a').players, battle: null, ...(reason ? { reason } : {}) });
++  // The scenarios of the text report give both rooms: the one that ended before a match — its one button, and none to make a room —,
++  // and the match lost in a restart.
++  const beforeAMatch = [...textScreens()].find(([name]) => name === 'network room ended before a match');
++  assert.ok(beforeAMatch, 'the screen of a room that ended before a match is given');
++  assert.deepEqual(endedBeforeAMatch(beforeAMatch[1]), ['房间已结束：双方都断开了连接\n没有开过对局，不判胜负。']);
++  assert.ok(beforeAMatch[1].controls.has('room-leave') && !beforeAMatch[1].controls.has('room-create'), 'the room that ended before a match has its one button, and none to make a room');
++  const lostInARestart = [...textScreens()].find(([name]) => name === 'network interrupted match');
++  assert.ok(lostInARestart, 'the screen of the match lost in a restart is given');
++  assert.deepEqual(endedBeforeAMatch(lostInARestart[1]), ofAMatchCutShort);
++  for (const [reason, first] of [['both-disconnected', '房间已结束：双方都断开了连接'], ['disconnect', '房间已结束：一方断线超过了宽限时间'],
++    ['interrupted', '房间已结束：interrupted'], ['', '房间已结束：服务器会话结束']]) {
++    const panel = online(snapshots.won, { tab: 'network', room: endedRoom(reason) });
++    assert.deepEqual(endedBeforeAMatch(panel), [`${first}\n没有开过对局，不判胜负。`], `${reason}: said once, and not as a match`);
+   }
+ });
+ 

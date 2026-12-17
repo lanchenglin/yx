@@ -1,0 +1,27 @@
+"""065 — a mock-up, to choose the width and the colour of the outline before anything is built. On a picture of the 064 build (360×640,
+the canvas 780×1688 at 640/1688 = 0.379, 32 pixels in from each side) the outline of a button is drawn as the page would draw it, over the
+faint one that is there: at the place of the button in the page's units, in the width (in the page's units) and the colour given.
+
+    python -I mock-edge.py <picture> <out.png> <width in the page's units> <colour> <x,y,w,h> [<x,y,w,h> ...]
+"""
+import sys
+from PIL import Image, ImageDraw
+
+picture = Image.open(sys.argv[1]).convert('RGB')
+out, width, colour, rects = sys.argv[2], int(sys.argv[3]), sys.argv[4], [list(map(int, argument.split(','))) for argument in sys.argv[5:]]
+SCALE, OFFSET, TIMES = 640 / 1688, (360 - 780 * 640 / 1688) / 2, 4
+rgb = tuple(int(colour[i:i + 2], 16) for i in (1, 3, 5))
+big = picture.resize((picture.width * TIMES, picture.height * TIMES), Image.LANCZOS)
+draw = ImageDraw.Draw(big)
+for x, y, w, h in rects:
+    x0, y0 = OFFSET + x * SCALE, y * SCALE
+    x1, y1 = OFFSET + (x + w) * SCALE, (y + h) * SCALE
+    # the stroke of the page: width units, centred on the edge of the rect, the corners rounded by 12 units
+    if width <= 0: continue                                                      # as it is
+    half = width * SCALE * TIMES / 2
+    draw.rounded_rectangle((x0 * TIMES - half + TIMES / 2, y0 * TIMES - half + TIMES / 2, x1 * TIMES + half - TIMES / 2 - 1, y1 * TIMES + half - TIMES / 2 - 1),
+                           radius=12 * SCALE * TIMES + half, outline=rgb, width=max(1, round(width * SCALE * TIMES)))
+left, top = min(r[0] for r in rects) - 24, min(r[1] for r in rects) - 24
+right, bottom = max(r[0] + r[2] for r in rects) + 24, max(r[1] + r[3] for r in rects) + 24
+big.crop((round((OFFSET + left * SCALE) * TIMES), round(top * SCALE * TIMES), round((OFFSET + right * SCALE) * TIMES), round(bottom * SCALE * TIMES))).save(out)
+print(out)

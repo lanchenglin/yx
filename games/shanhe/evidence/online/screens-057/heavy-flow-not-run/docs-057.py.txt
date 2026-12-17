@@ -1,0 +1,306 @@
+"""057 — writes the records of 057: the acceptance record (the paragraph of the latest version at the head, the two lines of the running copies in
+“当前运行”, and 057's entry before 056's), PROGRESS.md, README.md, the lessons of the workflow document and STATUS.md of the evidence folder.
+Every number is read by facts-057.py of the working folder and asserted there. What was seen with the eyes — and what the pictures that differ are —
+is written only after it was seen, in logs/dev/eye-057.json (pieces of text), and is put in here as it is.
+
+    python3 -I docs-057.py --dry     reads everything, prints what it would write and where, looks for every anchor and every link; writes nothing
+    python3 -I docs-057.py            writes once: the records as they are are copied first to records-before/ (outside the repository)
+
+For a rehearsal before the formal part has run (nothing is written then, whatever the arguments): DOCS_FACTS names a file of facts made to look like
+the formal ones (scratch/docs-rehearsal/make-stand-in-facts.py) and DOCS_EYE one of texts written as stand-ins; DOCS_TREE names the folder the links are
+looked for in (a draft evidence folder). On a stand-in the script says so at the head of what it prints.
+
+The second half of the work (PROGRESS.md, README.md, the workflow document, STATUS.md) is in docs-057-rest.py, read in by this script.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from datetime import date
+from pathlib import Path
+
+ROOT = Path('/tmp/shanhe-space-057')
+GAME = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+FLOW = Path('/home/lan/projects/yx-shanhe-pvp/docs/yx/new-game-workflow.zh-CN.md')
+EV = 'evidence/online/screens-057/'
+STAND_IN, EYE_FILE, TREE = os.environ.get('DOCS_FACTS'), os.environ.get('DOCS_EYE'), Path(os.environ.get('DOCS_TREE') or (GAME / EV))
+DRY = sys.argv[1:] == ['--dry'] or bool(STAND_IN)          # on a stand-in nothing is ever written
+assert DRY or not sys.argv[1:], sys.argv
+MARK = ROOT / 'logs/docs-written.txt'
+TODAY = date.today()
+assert TODAY.isoformat() == '2026-12-11', TODAY          # every time the records quote is of this day; another day and the dates in the texts are to be read again
+
+if STAND_IN:
+    read = json.loads(Path(STAND_IN).read_text(encoding='utf-8'))
+    print('A REHEARSAL ON A STAND-IN: the facts are made to look like the formal ones; nothing of what follows is a reading, and nothing is written')
+else:
+    done = subprocess.run([sys.executable, '-I', str(ROOT / 'src/facts-057.py')], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-3000:]
+    read = json.loads(done.stdout)
+F, missing = read['facts'], read['missing']
+assert not missing, f'the outputs of these parts are not there yet: {missing}'
+T, R, C, B, D, S, Lo, O = (F[key] for key in ('trials', 'reading', 'checks', 'build', 'landing', 'switch', 'local', 'online'))
+EYE = json.loads(Path(EYE_FILE or ROOT / 'logs/dev/eye-057.json').read_text(encoding='utf-8'))
+assert sorted(EYE) == ['acceptance', 'pictures', 'progress', 'readme', 'status', 'unproven'], sorted(EYE)
+
+linked = set()
+
+
+def L(words, name):
+    """A link into the evidence folder of 057; every name linked is looked for before anything is written."""
+    linked.add(name)
+    return f'[{words}]({EV}{name})'
+
+
+def once(text, old, new):
+    assert text.count(old) == 1, (text.count(old), old[:80])
+    return text.replace(old, new)
+
+
+num = lambda value: f'{value:g}'
+STAGE = {'empty': '空', 'typing': '输入时', 'typed': '输完'}
+
+
+def ink(entry):
+    return f"[{num(entry['centre'][0])}, {num(entry['centre'][1])}] [{num(entry['span'][0])}, {num(entry['span'][1])}]" + ('（有毛病）' if entry['faults'] else '')
+
+
+def ink_of(entries, stages=('typing', 'typed')):
+    return '、'.join(f"{STAGE[entry['stage']]} {ink(entry)}" for entry in entries if entry['stage'] in stages)
+
+
+def window(probe):
+    """The window a probe read in, as the records of 053 and 054 name the three."""
+    width, height = probe['viewport']['width'], probe['viewport']['height']
+    if probe['dpr'] == 3:
+        return f'{width}×{height}（像素比3，引擎取2）'
+    return f'{width}×{height}（鼠标）' if width > height else f'{width}×{height}（触控）'
+
+
+# The six local runs of one kind: [the name under runs/ without the number, the name of the receipt without it, the words of the link, the checks 056's run had].
+SIX = (('shell', 'shell', '网页驱动', 11), ('local360', 'local-360', '360×640的', 62), ('local390', 'local', '默认尺寸的', 62), ('window', 'window', '窗口', 21), ('campaign', 'campaign', '全程战役', 153))
+
+
+def six(mode, first, main=False):
+    """The six local runs of one kind, linked: “网页驱动[11项](…)、360×640的[62项](…)、…全程战役[153项](…)（[又跑一遍](…)）”."""
+    said = []
+    for short, name, words, many in SIX:
+        receipt = f'main-{name}-receipt-{first}.json' if main else f'{name}-receipt-{first}.json'
+        assert Lo[mode][f'{short}-{first}']['checks'] == many, (mode, short, Lo[mode][f'{short}-{first}']['checks'])
+        said.append(f"{words}[{many}项]({EV}{receipt})")
+        linked.add(receipt)
+        if short == 'campaign':
+            assert Lo[mode][f'campaign-{first + 1}']['checks'] == 153
+            again = f'main-campaign-again-receipt-{first + 1}.json' if main else f'campaign-again-receipt-{first + 1}.json'
+            said.append(f"（[又跑一遍]({EV}{again})）")
+            linked.add(again)
+            first += 1
+        first += 1
+    return '、'.join(said)
+
+
+def totals(mode):
+    runs = Lo[mode]
+    again = [(name, sum(taken for _, taken in run['retaken'])) for name, run in runs.items() if run['retaken']]
+    return {'labels': sum(run['labels'] for run in runs.values()), 'screens': sum(run['screens'] for run in runs.values()), 'smallest': min(run['smallest'] for run in runs.values() if run['smallest']),
+            'retaken': again, 'againMany': sum(many for _, many in again), 'shrunk': sum(run['shrunk'] for run in runs.values())}
+
+
+def said_retaken(mode):
+    again = totals(mode)['retaken']
+    if not again:
+        return '没有一屏重拍'
+    return '重拍过的屏：' + '、'.join(f'`{name}`（{many}次）' for name, many in again)
+
+
+def said_again(run):
+    again = run['retaken']
+    return '没有' if not again else '、'.join(f'`{screen}`（{taken}次）' for screen, taken in again)
+
+
+CHECKS_CN = {'archives': '档案测试', 'battle': '战斗测试', 'client': '网络客户端测试', 'client+pages': '网络客户端测试与页面测试一起', 'driver': '驱动的自检', 'icons': '图标', 'list': '读回清单', 'pages': '页面测试',
+             'pages+icons': '页面测试与图标', 'pages+storage': '页面测试与存档', 'server': '服务端测试', 'storage': '存档测试'}
+
+
+def by_check(said):
+    found = re.findall(r'([a-z+]+) (\d+)', said)
+    assert ' '.join(f'{name} {many}' for name, many in found) == said.rstrip(', '), said
+    return '、'.join(f'{CHECKS_CN[name]} {many} 条' for name, many in found)
+
+
+def differing(lines):
+    """Of the lines picture-differences.py writes for the pictures that are not the same bytes: [the screen, the pixels in all, the pixels outside every place]."""
+    rows = []
+    for line in lines:
+        found = re.match(r'^  (\S+)  057/056 \([\d, ]+\)  (\d+) pixels:(.*?)(?:; outside every place (\d+))?$', line)
+        assert found, line
+        rows.append((found.group(1), int(found.group(2)), int(found.group(4) or 0)))
+    return rows
+
+
+# ---------------------------------------------------------------- the acceptance record
+TITLE = '联机驱动读房间码输入框的量法改成“贯通竖笔”，没人加入过的等待房间不再说“对局中止”，联机驱动在试构建上按两个尺寸各试跑一遍'
+SHORT = '联机驱动与探针读房间码输入框的量法改成“贯通竖笔”、没人加入过的等待房间不再说“对局中止”、联机驱动在试构建上按验收用的两个尺寸各试跑一遍'
+touch, desktop = O['touch'], O['desktop']
+for run in (touch, desktop):
+    assert run['status'] == 'passed' and run['checks'] == 282 and run['screens'] == 66 and run['shrunk'] == 0 and run['newScreens'] == ['waiting-room-ended'], (run['status'], run['checks'], run['screens'])
+st, mn = totals('static'), totals('main')
+strict_at = '与'.join(re.search(r'\((\d+),', place).group(1) for place, _, _ in C['strictControl'])
+assert len(C['strictControl']) == 2
+full, pages, client, server_n = C['full'][0], C['apart']['pages'], C['apart']['network-client'], C['apart']['server']
+many_mutations = int(C['mutations'].split()[2])
+new_mutations = many_mutations - 590
+places = sum(C['patchPlaces'])
+touch_item, desktop_item = f"{touch['checks']}项", f"{desktop['checks']}项"
+campaign_screens = Lo['static']['campaign-508']['screens']
+tr_touch, tr_desktop = T['online']['touch'], T['online']['desktop']
+local_trial = T['local']
+trial_screens = sum(run['screens'] for run in local_trial.values() if run['screens'])
+assert all(run['status'] == 'passed' and not run['retaken'] for run in local_trial.values()) and tr_touch['checks'] == tr_desktop['checks'] and tr_touch['screens'] == tr_desktop['screens']
+assert tr_touch['labels'] == tr_desktop['labels'] and tr_touch['smallest'] == tr_desktop['smallest']
+final_probes = [probe for probe in T['probes'] if probe['run'] >= 498]
+assert all(probe['exit'] == 0 and not any(entry['faults'] for entry in probe['ink']) for probe in final_probes) and len(final_probes) == 6
+static_diff, main_diff = differing(Lo['staticNotSame']), differing(Lo['mainNotSame'])
+static_many, static_same = sum(int(row[2]) for row in Lo['staticPictures']), sum(int(row[3]) for row in Lo['staticPictures'])
+main_many, main_same = sum(int(row[2]) for row in Lo['mainPictures']), sum(int(row[3]) for row in Lo['mainPictures'])
+local_many, local_same, local_not = static_many + main_many, static_same + main_same, (static_many - static_same) + (main_many - main_same)
+local_names = sorted({screen for screen, _, _ in static_diff + main_diff})
+local_outside = sum(outside for _, _, outside in static_diff + main_diff)
+
+
+def said_diff(rows):
+    return '、'.join(f"`{screen}`（{many}个像素）" for screen, many, _ in rows)
+
+
+online_rows = {kind: (int(count), int(same), int(not_)) for kind, _, count, _, same, not_ in O['pictures']}
+
+LATEST = (
+    f"最新057{SHORT}：056的桌面联机验收第一次停在“输入中的房间码在输入框里居中”这一项上——服务器给的房间码是`QMTKCB`，Arial的大写Q有一条尾巴垂到基线以下，"
+    f"驱动取所有墨迹的最小外框的中点，读成偏下2.1个CSS像素（允许2），当时量法没有改、同一驱动重跑通过——；056的桌面运行478接续477留下的浏览器状态时读到，没有开过对局的等待房间也说"
+    f"“对局已中断：双方断线，对局中止”；056的联机驱动在试构建上只按小屏试跑过。做法：联机驱动与探针读字站在哪里时，上取最高一行墨迹，下取“贯通竖笔”到达的最低一行（某列不间断的一段墨迹，"
+    f"起点在最高墨迹以下四分之一行以内、长度不少于墨迹总高度的一半；没有竖笔时仍取最低一行墨迹）；页面在房间没有对局也没有终局记录时（服务器重启的除外）说“房间已结束：双方都断开了连接”换行"
+    f"“没有开过对局，不判胜负。”；联机驱动的验收流程多一段（建一个没人加入的房间、离线76秒、读回）；试跑的流程里联机驱动按验收用的两个尺寸各跑一遍。各带规则：**{full} tests passed, 0 failed**"
+    f"（{L('完整TAP', 'rule-tests.tap')}）。在056的246项上增加1项服务端测试（{L('服务端测试', 'stage/server-tests.tap')}{server_n}项；{L('页面测试', 'stage/pages-tests.tap')}{pages}项与"
+    f"{L('联机客户端测试', 'stage/network-client-tests.tap')}{client}项的条数未改），strict照每一版问了一遍（{L('读数', 'strict.out')}，它的对照仍是那两处故意写错的类型，位置在{strict_at}，"
+    f"{L('对照', 'strict-control.out')}），Creator退出36/passed（{L('构建', 'creator-build.json')}），导出与056相比只有游戏脚本包不同（{L('对照', 'build-against-056.txt')}），{L('读回', 'wrap-reading-noto.json')}"
+    f"{B['texts']}个文本盒，与056的相同。联机验收：主预览上小屏与桌面各通过一次（各{touch['checks']}项、{touch['screens']}屏，比056多等待房间那一屏与五项检查；{L('小屏', 'touch-receipt-517.json')}、"
+    f"{L('桌面', 'desktop-receipt-518.json')}）。未提交、未推送。逐版证据见 [screens-057](evidence/online/screens-057/)。"
+)
+
+RUNNING = (
+    f"- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-057`；导出：`D:\\YXBuilds\\shanhe-online-web-057\\build\\web-mobile`。{full}项测试、变异检查{many_mutations}条全部被发现、"
+    f"strict（同一命令对故意写错的类型会报错）、Creator退出36/passed；导出与056相比只有游戏脚本包不同（{L('对照', 'build-against-056.txt')}）。切换前在临时静态服务通过{six('static', 504)}，各{campaign_screens}屏，"
+    f"全部通过，{said_retaken('static')}；主预览上{six('main', 511, main=True)}，全部通过，{said_retaken('main')}；切换后{L('读回', 'switch-readback.txt')}；联机小屏{L(touch_item, 'touch-receipt-517.json')}与"
+    f"桌面{L(desktop_item, 'desktop-receipt-518.json')}通过。检查项与056的对应运行逐条相同（联机的多五项、一屏），每屏最小字号、缩字与标签数逐屏相同，文字没有一处不同——只有这一版改的那一句与对局走到的时间除外"
+    f"（见验收记录里057的一条）；静止下来的画面在每一次运行里都一样（{Lo['staticRepeat'][1]}张全程战役截图两遍逐字节相同）。逐版证据见 [screens-057](evidence/online/screens-057/)。"
+)
+
+ENTRY = []
+ENTRY.append(
+    f"- **已完成：057 {TITLE}。** 问题：①056的桌面联机验收第一次（477）停在“what is drawn in the room-code input stands in its middle (typing)”——服务器给的房间码是`QMTKCB`，Arial的大写Q有一条尾巴垂到基线以下，"
+    f"驱动取所有墨迹的最小外框的中点，读成偏下2.1个CSS像素（允许2）。这是量法的毛病、不是页面的，053起就在；056没有改它（驱动在暂存副本里，改它要走一遍完整的流程），同一驱动、同一构建重跑通过，排在057的第一件事。"
+    f"房间码是26个字母里取6个，约每五个有一个含Q。②没人加入过的等待房间（056的桌面运行478接续477留下的状态时读到）：玩家一个人在房间里等的时候关掉页面，服务器过了六十秒的宽限把房间结束掉；他回来时页面说"
+    f"“对局已中断：双方断线，对局中止”换行“没有可恢复的终局记录，不自动授予胜利。”——没有开过对局的房间不该说对局中止。③流程上的，不是游戏的问题：056的联机驱动在试构建上只按小屏试跑过，桌面尺寸与鼠标是到正式运行才第一次跑。"
+    f"做法：联机驱动与探针读字站在哪里时，上取最高一行墨迹，下取“贯通竖笔”到达的最低一行；页面在房间没有对局也没有终局记录时说“房间已结束：…”换行“没有开过对局，不判胜负。”（服务器重启的除外：页面分不清那时对局有没有开始）；"
+    f"联机驱动的验收流程多一段（`--waiting-room-ended`）；试跑的流程里联机驱动按验收用的两个尺寸各跑一遍。规则数值、对局协议、服务端代码未改。"
+)
+ENTRY.append(
+    f"  - 改动（{L('页面差异', 'ShanheGame.ts.diff')}、{L('联机驱动差异', 'online-smoke.py.diff')}、{L('探针差异', 'room-input-probe.py.diff')}、{L('自检差异', 'driver-check.py.diff')}、{L('场景差异', 'screen-scenarios.mjs.diff')}、"
+    f"{L('页面测试差异', 'pages.test.mjs.diff')}、{L('服务端测试差异', 'server.test.mjs.diff')}；{C['patchFiles']}个文件、{places}处，没有增删）。①`ink_rows_of(dark)`（联机驱动与探针各一份，自检里留一份）：上 = 最高一行墨迹；"
+    f"下 = 一条贯通竖笔到达的最低一行——某一列不间断的一段墨迹，起点在最高墨迹以下四分之一行以内、长度不少于墨迹总高度的一半（B的一竖、T的一竖、Q的左侧）；没有竖笔时（全是斜笔的字母）下仍取最低一行墨迹。"
+    f"为什么尾巴不算：Arial的Q有16行，尾巴占最后3行、起笔比字身低，够不上“起点在最高墨迹以下四分之一行以内”，它和字身共用一列时也不算。横向仍取最小外框。"
+    f"②页面（房间没有对局的那一页）：`room.reason === 'server restart'`保留“服务器重启，对局已中断”换行“没有可恢复的终局记录，不自动授予胜利。”；其余读“房间已结束：…”换行“没有开过对局，不判胜负。”，中间那半句双方都断开时是"
+    f"“双方都断开了连接”，别的理由用结算里同一条原因的说法（`ended[room.reason || ''] || this.battleReason(room.reason || '服务器会话结束')`；strict不许`ended[room.reason]`——理由可能是undefined）；框是(48, 470, 29, C.ink, 684, 'left', 200)。"
+    f"③联机驱动多一个`--waiting-room-ended`（与`--full`一起用）：建一个没人加入的房间，页面离线76秒，读回——`both-disconnected`、没有对局、没有结果、新句子在页面上、没有一个字说对局中止——，画面`waiting-room-ended`，回到大厅；"
+    f"回执多一个键`waitingRoomEnded`；5项新检查。"
+)
+ENTRY.append(
+    f"  - 测试。页面测试的条数不变（{pages}项；{L('差异', 'pages.test.mjs.diff')}）：“the reason a battle ended is said from the side that reads it”那一项多问四种没有终局的房间（双方都断开、一方断线、页面不认识的理由原样显示、"
+    f"没有理由时“服务器会话结束”）——新句子各出现一次，页面上没有一处把它们说成对局中止；这一条规则先拿它自己问过服务器重启丢掉的那一间（那一间是对局中断：页面分不清当时对局有没有开始，保留原来的句子）。"
+    f"修复前对照里失败的正是这一项（{L('对照', 'before-fix.tap')}{C['beforeFix'][0]}项里正好{C['beforeFix'][2]}项失败）。服务端测试多1项（“a room that ends before a match begins has neither a battle nor a result, before and after a restart”；"
+    f"{L('差异', 'server.test.mjs.diff')}）：建了房间、没人来、过了宽限，房间结束时没有对局也没有结果，重启之后还是这样（{server_n}项）。对局测试的场景（{L('差异', 'screen-scenarios.mjs.diff')}）：“network interrupted match”换成服务器重启丢掉的那一间（原先它的理由是`interrupted`），"
+    f"多一屏“network room ended before a match”（去重的文本盒690→{C['textBoxes']}）。"
+)
+ENTRY.append(
+    f"  - 补规则与钉子的经过，如实写。变异清单的590条照旧带过来，这一版的起初写了{new_mutations + 2}条：读数12种×两个驱动（第591到614条）、页面5条、场景3条、页面测试6条、服务端1条、联机驱动的新流程2条、自检的图6条、编译1条。"
+    f"整份清单是在排练里跑的；在那之前，清单在开发副本上分批问过（{L('a', 'trials/dev/mutations-driver-a.txt')}、{L('b', 'trials/dev/mutations-driver-b.txt')}、{L('c', 'trials/dev/mutations-driver-c.txt')}、{L('e', 'trials/dev/mutations-driver-e.txt')}、"
+    f"{L('f', 'trials/dev/mutations-driver-f.txt')}、{L('g', 'trials/dev/mutations-driver-g.txt')}、{L('h', 'trials/dev/mutations-driver-h.txt')}）：起初的清单（639条）里问了591到618、628到633、634到639共40条，都被发现；清单改到640条之后那一次"
+    f"（{L('d', 'trials/dev/mutations-driver-d.txt')}）因为输出的文件夹已经在，没有问就停下；清单改到{new_mutations + 2 + 590}条之后问591到614这24条，22条被发现、2条没有——“没有开始的一段也被当成竖笔”（两个驱动里各一条）：拿掉`ink_rows_of`里"
+    f"`elif begin is not None`那道守卫（换成`elif True`）之后，某一列没有墨迹时读数在回溯上停下，而清单只认“按行拒绝”；手问过一次，自检同样留下1（{L('读数', 'trials/the-mutation-left-out-asked-by-hand.txt')}）。写明理由后把这两条从清单里拿掉"
+    f"（{new_mutations + 2 + 590}→{many_mutations}）；拿掉之后问630到638那9条与定稿清单里读数那22条（591到612），都全部被发现。"
+)
+ENTRY.append(
+    f"  - {L('变异检查', 'mutations.txt')}：{many_mutations}种故意植入的缺陷全部被发现——056的590条原样保留（锚点跟着改动挪了的改了位置），这一版{new_mutations}条（第591到{many_mutations}条）；另有一条写明理由、有意不问（见上面）。"
+    f"按哪个检查看见的：{by_check(C['byCheck'])}。"
+)
+ENTRY.append(
+    f"  - 检查，在仓库外的暂存副本上跑了一遍，31步都如预期（{C['done']}结束，{L('输出', 'checks.out')}）：补丁打在056检查过的暂存副本上（{C['patchFiles']}个文件、{places}处，{L('日志', 'patch.txt')}），再打一遍它会拒绝，页面在被它找的地方改过一个字的副本上它在写任何东西之前停下；"
+    f"驱动的自检与它拒绝的六份副本（{L('读数', 'kept-canary.txt')}）；图标；全套{full}项；修复前对照正好{C['beforeFix'][2]}项失败；变异{many_mutations}条；strict；文字报告（{C['textBoxes']}个文本盒，多画一号的{C['spare'][0]}处，缩字的只有订单面板里那一句）；"
+    f"读回清单{C['list'][0]}条，与056的逐条相同。之前把整遍检查在工作目录的副本里排练了一遍（`rehearsal/`，{T['rehearsal']['launched']}到{T['rehearsal']['ended']}，{L('输出', 'rehearsal/checks.out')}）：它自己的判定读出“{T['rehearsal']['asReadThen']}”——"
+    f"不符合的那一步是判定脚本里补丁那一行的预期还写着“056 patch:”；改过的判定脚本读“{T['rehearsal']['asReadNow']}”（{L('读数', 'trials/dev/verify-on-the-rehearsal.txt')}）；排练里变异{T['rehearsal']['mutations']}。所以正式的一遍不需要重跑。"
+)
+ENTRY.append(
+    f"  - 试构建与试跑，排在正式检查之前。开发副本的试构建（{T['built'][0]}到{T['built'][1]}；工程`D:\\YXGames\\Shanhe-Online-057-trial`，导出`D:\\YXBuilds\\shanhe-online-web-057-trial`；{L('日志', 'trials/trial-build.out')}）之后，"
+    f"本地五个驱动在它上面各跑一遍（479到483：{L('11项', 'trial-shell-receipt-479.json')}、{L('62项', 'trial-local-360-receipt-480.json')}、{L('62项', 'trial-local-receipt-481.json')}、{L('21项', 'trial-window-receipt-482.json')}、"
+    f"{L('153项', 'trial-campaign-receipt-483.json')}，{trial_screens}屏；{T['campaignDone']}跑完），全部通过，没有一屏重拍；与056在临时静态服务上的对应运行按回执逐项对照（{L('对照', 'trials/comparisons-rehearsed/static-against-056.txt')}）：检查项逐条相同，文字没有一处不同。"
+    f"联机驱动带着每一面旗子（新身份的完整对局加`--waiting-room-ended`）按验收用的两个尺寸各跑一遍——056只在试构建上按小屏跑过：小屏{L('484', 'trial-online-touch-receipt-484.json')}（{tr_touch['started']}到{tr_touch['done']}）、桌面{L('485', 'trial-online-desktop-receipt-485.json')}"
+    f"（{tr_desktop['started']}到{tr_desktop['done']}），各{tr_touch['checks']}项、{tr_touch['screens']}屏、{tr_touch['labels']}个标签、最小{tr_touch['smallest']}号，全部通过；重拍过的屏，小屏：{said_again(tr_touch)}；桌面：{said_again(tr_desktop)}；"
+    f"等待房间那一段两次都读到房间以`both-disconnected`结束（`{tr_touch['roomEnded']['code']}`、`{tr_desktop['roomEnded']['code']}`），页面上是新句子。484跑的时候驱动里还是“按字母”的读法（见下面“读法”），485是定稿的读法。试跑链{T['chainDone']}结束。"
+)
+ENTRY.append(
+    f"  - 读法，如实写：换了三次。第一次照056记录里的话做——“按字身所在的带来量，不计字母的尾巴”：字母是相触的列连成的一段，各取最高与最低的墨迹，取多数字母共有的那两个值。在055与056的14张截图上它读得对"
+    f"（不带尾巴的13张与056的读数逐个相同，477的那一张读 [1.0, 0.59] [68.18, 13.03]，056读2.1与16.04），就写进了开发副本，小屏那一次试跑（484）就是带着它跑的；可是在真实构建上（探针492到497，{T['probesDone492'][0]}）`QAQAQA`读2.1（Q与后面的A相触，连成一段）、"
+    f"`QQQQAB`读2.1（六条尾巴里有四条，成了多数）。旧截图上读对，是因为旧截图里没有这两种码。另两种也放下了：按字母内多数列去尾巴（Arial的Q最后一行上尾巴有五个像素宽，M与T的多数列不在基线上）；按行宽找上下线（三条尾巴比四分之一个字母宽；放到一半，A、V、M、T都丢了）。"
+    f"定稿的是贯通竖笔（见上面“改动”）；它的第一版让竖笔“在最高墨迹以下一行以内”起笔，Arial的Q落在别的亚像素位置上时左侧低两行起笔，全是圆头字母的码就没有竖笔、退回外框，所以改成“四分之一行以内”。"
+    f"量过（{L('工具', 'trials/tools-of-the-reading/compare-readings-3.py.txt')}，{L('读数', 'trials/dev/compare-readings-final.txt')}；{R['pictures']}张真实截图：055与056的14张、探针492到497的18张）：新读数离输入框中间最远{num(R['farthest'])}个CSS像素、没有一处有毛病，"
+    f"外框的读数在其中{R['boxFaults']}张上读2.1；055与056里不带尾巴的{R['oldSame']}张与056的读数完全相同。已知界限：全是圆头字母的房间码（六个Q、六个O）读成偏高1个CSS像素（两侧比脚底高两行），在允许的2之内。"
+    f"自检多读九幅图（{L('先量后写', 'trials/tools-of-the-reading/nine-pictures.py.txt')}）：六个字母分开的、Arial那样的Q排在六个的最后与最前、六个Q、六个T、六个X（斜像素）、一条与字母一样长的尾巴、三个设备像素下的Q、六个O。"
+)
+ENTRY.append(
+    f"带着定稿读法的探针在试构建导出上读了六次（498到503，{T['probesDone498'][0]}），特意挑边界的码，全部无毛病："
+    + '；'.join(f"{probe['run']} `{probe['code']}` {window(probe)}：{ink_of(probe['ink'])}" for probe in final_probes)
+    + f"。探针的第一次（486到491，{T['probesDone486'][0]}）没有跑起来：试跑脚本里`SAMPLE`先被用到、之后才声明`global`，Python在编译时就拒了（`SyntaxError`），六次都只有日志；"
+    f"脚本末尾还把跑过的数成“0 of 5 probes failed”。修了脚本（统计按问到的次数），从492重跑；那六次的日志留着（{L('486', 'trials/probes-486-491-that-did-not-run/probe-486.log')}到{L('491', 'trials/probes-486-491-that-did-not-run/probe-491.log')}）。"
+    f"新流程单独试的那一次（{L('回执', 'trial-online-block-receipt.json')}）停在第2项之后——`room-create unavailable`：刚连上的玩家没有档案，开不了房间；这一段要带着对局那一段才跑得起来，所以试跑是带着每一面旗子整个跑的。"
+)
+ENTRY.append(
+    f"  - 构建与读回，都在真实057构建上。构建：Creator 3.8.8，退出36/passed（{L('构建', 'creator-build.json')}，{B['creator'][2][-8:]}）；导出{B['files']}个文件，只有游戏脚本包与056不同（{L('对照', 'build-against-056.txt')}）。"
+    f"读回（Noto Sans SC，{L('读数', 'wrap-reading-noto.json')}）{B['texts']}个文本盒：画出来的字号与估算不同的0处、别处断开的0处，缩字的{B['reading']['shrunk'][1]}处是同一句（订单面板里的容量句，有意），"
+    f"行末孤字0处、行首标点0处、金额与量词拆开0处（玩家遇得到的）；这一版的补丁不碰折行，页面自己断的还是056那些。读回工具是056的、没有改，这一版没有它自己的金丝雀可试：它带着057的清单（与056的清单逐条相同）在056导出上读回，"
+    f"与056自己读它导出的结果除origin外相同（{L('读数', 'readback-before/wrap-reading-056-export.json')}）；在057导出上读回，与056导出上的读回除origin与`scriptSha256`外相同。"
+)
+ENTRY.append(
+    f"  - 落地、切换、运行。落地（2026-12-11 {D['landed']}，{L('输出', 'land.log')}）：补丁打到工作区之前，工作区里暂存副本有的{D['before'][1]}个代码文件与056检查过的那份逐文件相同；打上之后与检查过的暂存副本逐文件相同，"
+    f"相对056改了{len(D['changed'])}个文件、没有增删；工作区上的全套{D['full'][1]}项通过（{L('rule-tests.tap', 'rule-tests.tap')}），页面、服务端、战斗、规则、联机客户端五个文件又各跑一遍（{L('页面', 'pages-tests.tap')}、{L('服务端', 'server-tests.tap')}、"
+    f"{L('战斗', 'battle-tests.tap')}、{L('规则', 'rules-tests.tap')}、{L('联机客户端', 'network-client-tests.tap')}），驱动的自检（{L('读数', 'workspace-driver-check.txt')}）与图标检查（{L('读数', 'workspace-icons-check.txt')}）通过。"
+    f"切换（{S['stopped']}停、{S['answered']}两个入口应答，中间{S['between']}秒；{L('日志', 'switch-057.log')}）：43146与43152都换成057构建（容器`shanhe-online-dev-057`与`shanhe-online-fresh-057`，各自沿用原数据目录；056及更早的工程与导出保留）；"
+    f"脚本先读完、比对完两条起新容器的命令才停旧容器（不动容器时的演练在{L('这里', 'switch-057-read-only-rehearsal.log')}；正式检查还在跑的时候先读过一遍，{L('读数', 'switch-057-read-only-before-the-checks-ended.log')}）；"
+    f"停之前看过两个入口上没有连接（记在{L('工作笔记', 'working-notes.md')}里）；新容器的设置是从容器自己读回来的。读回{S['lines']}行（{L('读数', 'switch-readback.txt')}）：两个入口服务的十个文件都与057导出逐字节相同，三个历史预览是200，"
+    f"不带凭据读战况与还回身份都是{S['noBearer'][0][5:]}，那一次公开会话探测（运行号510，只探43146）是{S['probe'][0].split('HTTP ')[-1][:3] if 'HTTP ' in S['probe'][0] else S['probe'][0][-40:]}——主库是满的，没有新建身份（056切换时也是503）；43152的身份库没有探测。"
+)
+ENTRY.append(
+    f"057导出上的六次本地运行（临时静态服务43164，跑完即停；{Lo['staticDone'][0]}跑完，{L('日志', 'static-runs.log')}）：{six('static', 504)}，各{campaign_screens}屏，全部通过，{said_retaken('static')}；{st['labels']}个标签，最小{st['smallest']}号；"
+    f"两遍全程战役的截图逐字节相同、读到的标签相同（{L('读数', 'campaign-repeat-static.txt')}）；与056的对应运行按回执逐项对照（{L('对照', 'static-against-056.txt')}）：检查项逐条相同，文字没有一处不同。"
+    f"主预览上的六次运行（511到516，{Lo['mainDone'][0]}跑完；{L('日志', 'main-runs.log')}）：{six('main', 511, main=True)}，全部通过，{said_retaken('main')}；{mn['labels']}个标签；两遍全程战役的截图逐字节相同（{L('读数', 'campaign-repeat-main.txt')}）；"
+    f"与056的对应运行按回执逐项对照（{L('对照', 'main-against-056.txt')}）与导出上的相同。联机验收（2026-12-11，主预览上，接续056的运行留下的测试身份）：小屏{L('517', 'touch-receipt-517.json')}：{touch['checks']}项、{touch['screens']}屏，通过；"
+    f"桌面{L('518', 'desktop-receipt-518.json')}：{desktop['checks']}项、{desktop['screens']}屏，通过（{O['done'][0]}跑完，{L('日志', 'online-runs.log')}）。检查项与056的对应运行逐条相同（多等待房间那五项），屏数与次序相同（多一屏）。"
+    f"重拍过的屏，小屏：{said_again(touch)}；桌面：{said_again(desktop)}。等待房间那一段：两次的房间都以`both-disconnected`结束（`{touch['roomEnded']['code']}`、`{desktop['roomEnded']['code']}`，离线{touch['roomEnded']['offlineMs']}毫秒），页面上是新句子。"
+    f"房间码输入框的读数（中点离输入框中间的偏移、墨迹的宽与高）：小屏 {ink_of(touch['ink'])}；桌面 {ink_of(desktop['ink'])}；两次的房间码是服务器另给的，都没有毛病。{O['twoPages']}"
+)
+ENTRY.append(
+    f"  - 比截图（{L('导出上的六次', 'static-picture-differences.txt')}、{L('主预览上的六次', 'main-picture-differences.txt')}，对056的对应运行；联机的见下）：十二次共{local_many}张图，{local_same}张逐字节相同；不同的{local_not}张是"
+    f"{said_diff(static_diff + main_diff)}。{EYE['pictures']}"
+)
+ENTRY.append(EYE['acceptance'])
+ENTRY.append(
+    "  - 没解决的，如实写：①读法的界限——全是圆头字母的房间码读成偏高1个CSS像素（在允许的2之内）；页面标签的字体若不是Arial，Q的尾巴与竖笔是什么样没有量。②056留下的原样：档案页的提示条只有两行高，三行的存档消息在那里仍交给引擎、被缩小着画（四条，玩家遇得到的只有带旧版存档的那一条；056量过，加第三行只能挪动下面的动作按钮或盖住内容，留给你定）；"
+    "纪事里五位日期的6处（玩家遇不到）与“战役标识须为1至64位ASCII…”那一句的3条、五个地方（只在存档被手改过时出现）仍交给引擎；订单面板里容量句画23号（有意）；054留下的（F3、F14、F15、F16、F17；F8千分位、F13窗口提示的正文行偏左、战场帮助其余的拆行、页面第965行附近的报错句）；"
+    "联机的对局里页面自己在走，驱动截图前仍不等提示走掉（056改成读数变了就重拍）；输入时引擎的输入条用的是它自己的Arial，中文输入法选字时的样子没有量过；数字与量词被拆在两行（056的候选二，057量过没有新发现）。"
+    "③量不到的部分：这一版改的是驱动读像素的量法与页面上的一句话，在真机上的样子——没有手机，量不了；量到的只有无头Chrome里的截图与读数。像素比只量了1与3（引擎在3时取2），2没有量。"
+    "字体只在这台Windows机器的无头Chrome上量过；有界面的窗口、手机、Mac与其他Linux没有量。"
+)
+
+# ---------------------------------------------------------------- the second half
+exec(compile((ROOT / 'src/docs-057-rest.py').read_text(encoding='utf-8'), 'docs-057-rest.py', 'exec'), globals())

@@ -1,0 +1,44 @@
+#!/bin/bash
+# 065 — what is asked of the change before any build, the light way, each in a container of its own: strict, and the driver self-check
+# (the drivers are not changed; their self-check has three samples more from 065). The tests of the pages and of the rules were asked apart (ask.sh: the development copy, the control
+# before the change and the two copies written wrong on purpose: one half of the change left out of the page in each). The whole suite is run on the workspace at the landing. Nothing here writes
+# into the copies.
+# Usage: dev-tests.sh
+set -u
+root=/tmp/shanhe-space-065
+for f in dev-game control-game variant-colour variant-width; do for file in rules pages; do test -s "$root/logs/$f-$file.tap"; done; done
+grep -n '^# tests\|^# pass\|^# fail\|exit' "$root"/logs/*-rules.tap "$root"/logs/*-pages.tap
+
+# Strict, as every version asks it (the image with TypeScript, the declarations of the engine and of a project).
+tsc='node /opt/yx/node_modules/typescript/bin/tsc --noEmit --strict --allowImportingTsExtensions --experimentalDecorators --skipLibCheck --target ES2020 --module ESNext --moduleResolution node /engine/cc.d.ts /decl/cc.env.d.ts /decl/cc.custom-macro.d.ts /decl/jsb.d.ts /src/ShanheGame.ts /src/Rules.ts /src/Archives.ts /src/ArchiveStorage.ts /src/CampaignStorage.ts /src/NetworkClient.ts /src/Battle.ts /src/BattleStatus.ts'
+declarations='--mount type=bind,src=/mnt/d/CocosEditors/Creator-3.8.8/resources/resources/3d/engine/bin/.declarations,dst=/engine,readonly --mount type=bind,src=/mnt/d/YXGames/Shanhe-Online-039/temp/declarations,dst=/decl,readonly'
+test ! -e "$root/logs/strict.out"
+docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop ALL --security-opt no-new-privileges \
+  --mount "type=bind,src=$root/dev/game/assets,dst=/src,readonly" $declarations \
+  sha256:12e9cae9d69693260f8943377473c4a89d29ff0da412ac44a0b4e806a565f150 $tsc > "$root/logs/strict.out" 2>&1
+echo "tsc exit $?" >> "$root/logs/strict.out"
+cat "$root/logs/strict.out" | cut -c1-300
+
+# The sentence of the readback tool was changed with the rules: it is read by node, not run (it reads a build).
+test ! -e "$root/logs/readback-syntax.txt"
+docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop ALL --security-opt no-new-privileges \
+  --mount "type=bind,src=$root/dev/game,dst=/game,readonly" -w /game node:22.19.0-bookworm-slim node --check test/wrap-readback.mjs > "$root/logs/readback-syntax.txt" 2>&1
+echo "node --check exit $?" >> "$root/logs/readback-syntax.txt"
+cat "$root/logs/readback-syntax.txt" | cut -c1-200
+
+# The driver self-check on the development copy (the drivers are 064's; its samples are 065's).
+test ! -e "$root/logs/driver-check.txt"
+python3 -I "$root/dev/game/test/driver-check.py" > "$root/logs/driver-check.txt" 2>&1
+echo "driver-check exit $?" >> "$root/logs/driver-check.txt"
+tail -n 3 "$root/logs/driver-check.txt" | cut -c1-300
+
+# From 063: the whole suite on the development copy too (eight files, half a minute). 063 first asked the tests of the rules and of the
+# pages alone; the suite on the workspace at the landing then found, after the build, a test of the battle that draws the network page
+# without the page's helpers. The control and the copies written wrong are asked of the two files their change is in (ask.sh).
+test ! -e "$root/logs/dev-game-full.tap"
+docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges \
+  --mount "type=bind,src=$root/dev/game,dst=/game,readonly" -w /game node:22.19.0-bookworm-slim node --test --test-reporter=tap \
+  test/rules.test.mjs test/storage.test.mjs test/archives.test.mjs test/archive-storage.test.mjs test/battle.test.mjs test/network-client.test.mjs test/server.test.mjs test/pages.test.mjs > "$root/logs/dev-game-full.tap" 2>&1
+echo "full exit $?" >> "$root/logs/dev-game-full.tap"
+grep -h '^# tests\|^# pass\|^# fail\|^not ok' "$root/logs/dev-game-full.tap" | cut -c1-200
+date "+the questions of the development copy done %T"

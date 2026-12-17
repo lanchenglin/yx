@@ -1,0 +1,30 @@
+#!/bin/bash
+# 060 — the working folder, the light way. The base is 059 as it was accepted (its development copy, which is the workspace's twin once
+# landed: 059 left no staged copy apart); the development copy is the base, to take the change of 060 (dev-060.py). The workspace is read,
+# not written.
+# Usage: setup.sh
+set -eu
+root=/tmp/shanhe-space-060
+game=/home/lan/projects/yx-shanhe-pvp/games/shanhe
+test -d /tmp/shanhe-space-059/dev/game && test ! -e "$root/base" && test ! -e "$root/dev"
+mkdir -p "$root/base" "$root/dev" "$root/logs" "$root/runs"
+tar -C /tmp/shanhe-space-059/dev --exclude='__pycache__' -cf - game | tar -C "$root/base" -xf -
+cp -r "$root/base/game" "$root/dev/game"
+fingerprint() { (cd "$1" && find . -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum); }
+fingerprint "$root/base/game" > "$root/base.sha256"
+fingerprint "$root/dev/game" | diff - "$root/base.sha256"
+echo "the base and the development copy: $(wc -l < "$root/base.sha256") files each, the same"
+# The workspace is 059: for every file of the base, the workspace's is that one.
+fingerprint "$game" > "$root/workspace-at-start.sha256"
+python3 -I - "$root" <<'PY'
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+base = dict(line.split('  ', 1)[::-1] for line in (root / 'base.sha256').read_text(encoding='utf-8').splitlines())
+now = dict(line.split('  ', 1)[::-1] for line in (root / 'workspace-at-start.sha256').read_text(encoding='utf-8').splitlines())
+other = sorted(name for name, sha in base.items() if now.get(name) != sha)
+(root / 'workspace-at-start.txt').write_text(''.join(f'{name}  base {base[name][:16]}  workspace {str(now.get(name))[:16]}\n' for name in other), encoding='utf-8')
+print(f'the workspace: {len(base) - len(other)} of {len(base)} files of the base are 059\'s; others: {other}')
+assert not other, other
+PY
+date '+the working folder made %F %T'

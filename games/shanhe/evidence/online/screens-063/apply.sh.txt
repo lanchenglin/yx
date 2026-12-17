@@ -1,0 +1,27 @@
+#!/bin/bash
+# 063 — the change into the development copy (which is the base until then), then the control (the page of 062 with the tests of 063) and
+# two copies written wrong on purpose beside it: “texts” (the page of 062 with the button alone of 063 — the six tips and the second
+# paragraph of the identity card left to the engine) and “button” (the page of 062 with those two texts of 063 alone — the button as it
+# was),
+# each with the tests of 063. For the first making; remake.sh is for the ones after.
+# Usage: apply.sh
+set -eu
+cd /tmp/shanhe-space-063
+test ! -e control-game && test ! -e variant
+diff -rq base/game dev/game > /dev/null && echo 'the development copy is the base'
+python3 -I src/dev-063.py /tmp/shanhe-space-063/dev/game
+cp -r dev/game control-game
+cp base/game/assets/ShanheGame.ts control-game/assets/
+mkdir variant
+for wrong in texts:tips\ card button:button; do
+  name=${wrong%%:*}; left=${wrong#*:}
+  cp -r base/game "variant/$name"
+  # shellcheck disable=SC2086   # the parts left out are separate words
+  python3 -I src/dev-063.py "/tmp/shanhe-space-063/variant/$name" $left
+  cp dev/game/test/pages.test.mjs dev/game/test/driver-check.py "variant/$name/test/"
+done
+for v in dev/game control-game variant/texts variant/button; do test -d "$PWD/$v/test"; done
+echo '--- what differs from the development copy (the page alone in each)'
+diff -rq dev/game control-game || true
+diff -rq dev/game variant/texts || true
+diff -rq dev/game variant/button || true

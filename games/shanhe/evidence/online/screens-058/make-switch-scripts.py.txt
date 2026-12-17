@@ -1,0 +1,28 @@
+"""058 — the switch scripts of 057 shifted by one version: the containers that run are 057's and those to come are 058's; the export
+fingerprint of 058 is at the root of its working folder (not under build/, where the flow of 057 put it). The occurrences of the two
+versions are counted before and after; other versions a comment names (051, 053, 055) are left as they are. A script already made must be
+the same bytes. Nothing is run here.
+
+    make-switch-scripts.py
+"""
+from pathlib import Path
+
+was, now = Path('/tmp/shanhe-space-057/src'), Path('/tmp/shanhe-space-058/src')
+for name, counts in (('switch.sh', (20, 16)), ('switch-readback.sh', (9, 0))):
+    text = (was / name).read_text(encoding='utf-8')
+    old_057, old_056 = text.count('057'), text.count('056')
+    assert (old_057, old_056) == counts, (name, old_057, old_056)
+    text = text.replace('057', '058').replace('056', '057')
+    assert (text.count('058'), text.count('057'), text.count('056')) == (old_057, old_056, 0), (name, text.count('058'), text.count('057'))
+    if name == 'switch.sh':
+        old = '/tmp/shanhe-space-058/build/export-058.sha256'
+        assert text.count(old) == 1
+        text = text.replace(old, '/tmp/shanhe-space-058/export-058.sha256')
+        first = '# 058 — the two preview containers changed to the 058 export'
+        assert text.count(first) == 1
+        text = text.replace(first, "# 058 — (the script of 057 shifted by one version: the containers that run are 057's, those to come 058's). The two preview containers\n# changed to the 058 export")
+    if (now / name).exists():
+        assert (now / name).read_text(encoding='utf-8') == text, f'{name} is there already, and not the same'
+    else:
+        (now / name).write_text(text, encoding='utf-8')
+    print(f'{name}: 058 x{text.count("058")}, 057 x{text.count("057")}, 056 x{text.count("056")}')

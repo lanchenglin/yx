@@ -1,0 +1,107 @@
+--- a/assets/ShanheGame.ts	2026-12-15 15:09:32.000000000 +0800
++++ b/assets/ShanheGame.ts	2026-12-15 16:03:49.553082069 +0800
+@@ -753,7 +753,10 @@
+     this.poly([[x, y - 25 * scale], [x - 14 * scale, y + 4 * scale], [x + 14 * scale, y + 4 * scale]], C.hill);
+     this.poly([[x, y - 25 * scale], [x, y + 4 * scale], [x + 14 * scale, y + 4 * scale]], '#5e8167');
+   }
+-  private flag(x: number, y: number, own: boolean) { this.line([[x, y], [x, y - 55]], '#675d49', 3); this.poly([[x + 1, y - 55], [x + 29, y - 49], [x + 20, y - 32], [x + 1, y - 36]], own ? C.owned : C.red); }
++  // From 060: the pole's height is given — 55 as everywhere else. The tents of a map fly 34: at 55 their pennants began 13 units
++  // above the lower edge of the name tag of the place in the row over them, and only a sliver of the flag showed under it (two of the
++  // four, the same two in every region; read on the 058 build's pictures). At 34 the pennant begins 2 units under the tag.
++  private flag(x: number, y: number, own: boolean, height = 55) { this.line([[x, y], [x, y - height]], '#675d49', 3); this.poly([[x + 1, y - height], [x + 29, y - height + 6], [x + 20, y - height + 23], [x + 1, y - height + 19]], own ? C.owned : C.red); }
+   private house(x: number, y: number, kind: string, level: number, selected = false) {
+     this.g.fillColor = this.color('#9ba785'); this.g.ellipse(x - W / 2 + 5, H / 2 - y - 20, 40, 12); this.g.fill();
+     if (!level) {
+@@ -813,6 +816,21 @@
+       this.button('attack', '出兵征讨', 46, 1176, 688, 120, () => { this.busy = { siteId: site.id, tactic: this.tactic, elapsed: 0 }; this.clock = 0; this.render(); }, 'danger', !reason && !this.state.won, 32);
+     }
+   }
++  // From 060: the description of a region (REGIONS in Rules.ts) as the header of its map draws it — 266 wide, written at 20, in as
++  // many lines as the box holds —, broken after a mark where the engine's filling cut a word: “云谷开疆：先修农田，整军剿” / “匪，拿下
++  // 州城打开东路。”, “…骑兵减” / “20%，…”, “…粮木采集更快；弓” / “手提高20%…”, “…银税征收更快，城” / “防增10%；…” (read on the
++  // 058 build's pictures). The lines make the sentence of the rules character for character (pages.test.mjs reads it), and each
++  // leaves the box an em.
++  private regionLines(region: number): string[] {
++    return [
++      ['云谷开疆：先修农田，', '整军剿匪，拿下州城', '打开东路。'],
++      ['赤水沃野：粮税收集更快，', '乡勇战力提高10%。'],
++      ['北原驰马：铁矿丰富，', '骑兵在无城防地点', '提高25%战力。'],
++      ['苍山重关：石铁丰富；', '骑兵减20%，', '攻城车攻坚增15%。'],
++      ['泽国粮仓：粮木采集更快；', '弓手提高20%，', '骑兵减弱10%。'],
++      ['玄京重防：银税征收更快，', '城防增10%；', '须占全部42点。'],
++    ][region];
++  }
+   private regionMap() {
+     const x0 = 24, y0 = 542, width = 732, height = 366;
+     this.rect(x0, y0, width, height, '#e0e3c9', 16);
+@@ -830,14 +848,18 @@
+       const other = sites.find(s => s.id === neighbor); if (!other || site.id > other.id) continue;
+       this.line([xy(site), xy(other)], '#c6b58d', 10); this.line([xy(site), xy(other)], '#eee3c7', 4);
+     }
+-    this.text(REGIONS[this.region].description, 44, 550, 20, C.deep, 266, 'left', 86);
++    // From 060: the description in lines of the page's own (regionLines) — and once every place of the region is ours it no longer
++    // tells the player to take it: it says that the region is ours. “拿下州城打开东路” stood over the first region's seven places
++    // taken, and “须占全部42点” over the land unified (read on the 058 build's pictures).
++    const whole = sites.every(site => this.state.owned[site.id] !== undefined);
++    this.text(whole ? (this.state.won ? '四十二城已归一统。' : `${REGIONS[this.region].name}已全境归附。`) : this.regionLines(this.region).join('\n'), 44, 550, 20, C.deep, 266, 'left', 86);
+     for (const site of sites) {
+       const [x, y] = xy(site), own = this.state.owned[site.id] !== undefined, available = canAttack(this.state, site.id);
+       if (site.id === this.siteId) this.circle(x, y - 7, 42, '#f9f0cc', C.gold);
+       if (['city', 'capital', 'fort', 'pass'].includes(site.kind)) this.castle(x, y, own, site.kind === 'capital');
+       else if (site.kind === 'mine') this.house(x, y, 'mine', 1);
+       else if (site.kind === 'village') this.house(x, y, 'homes', 1);
+-      else { this.poly([[x - 31, y + 13], [x, y - 33], [x + 31, y + 13]], '#9d7950'); this.poly([[x - 9, y + 13], [x, y - 12], [x + 10, y + 13]], '#4f5541'); this.flag(x + 27, y + 10, own); }
++      else { this.poly([[x - 31, y + 13], [x, y - 33], [x + 31, y + 13]], '#9d7950'); this.poly([[x - 9, y + 13], [x, y - 12], [x + 10, y + 13]], '#4f5541'); this.flag(x + 27, y + 10, own, 34); } // from 060: a tent's flag, under the tag of the row above it at 55
+       this.rect(x - 73, y + 28, 146, 50, C.paper, 7, site.id === this.siteId ? C.gold : undefined);
+       this.text(site.name, x - 70, y + 27, 21, C.ink, 140, 'center', 28, true);
+       this.text(own ? '✓ 已归附' : available ? `可征讨 · ${site.power}` : `未通路 · ${site.power}`, x - 70, y + 52, 21, C.muted, 144, 'center', 26);
+@@ -1042,7 +1064,9 @@
+     const battle = this.state.lastBattle;
+     const won = this.modal === 'victory';
+     const y = this.overlay(won ? '山河一统' : battle?.won ? '捷报传来' : '暂退整军', won ? this.saveError ? '六州统一，但本次封存尚未安全保存。请勿关闭页面，返回后重试保存。' : this.online ? '六州归一，服务器已记录本次统一。到档案配置兵员与补给，再进入逐鹿创建或加入房间。' : '六州归一，本地档案已封存。可配置练习编队；联机必须在服务器模式独立完成成长。' : this.atMarks(battle?.text || '', 25, 636), 668);
+-    this.castle(390, y + 245, true, won);
++    // From 060: the castle of a lost report is the enemy's — it stood there as ours, roofs and flag green, under “暂退整军” (read on
++    // the 058 build's picture).
++    this.castle(390, y + 245, won || !!battle?.won, won);
+     if (battle) {
+       this.text(`我军战力 ${f(battle.attack)}   /   敌军 ${f(battle.defense)}`, 80, y + 310, 26, C.ink, 620, 'center', 45);
+       this.text(`本次损失 ${battle.losses} 名兵员`, 80, y + 362, 24, C.muted, 620, 'center', 42);
+@@ -1391,7 +1415,10 @@
+       this.text('每点一次 ±5 名。兵员合计决定载重与军力价值；至少携带 1 名兵，粮食不少于兵数的一半。\n带不走的兵员与物资仍留在原档，不会损失。', 40, 1028, 22, C.muted, 704, 'left', 108);
+     }
+     const verdict = this.atMarks(lockReason || (assessment.ready ? '✓ 配置符合本地预算，可保存；不代表已进入对战。' : assessment.reasons.join('；')), 23, 708);
+-    this.text(verdict, 36, 1156, 23, C.ink, 708, 'left', 56);
++    // From 060: the reasons are in red, as the note of the home card is when a resource is short. They were in ink like the line that
++    // says the loadout can be saved: over the budget the banner, the reasons and the button were drawn as ever, only the button grey
++    // (read on the 058 build's picture).
++    this.text(verdict, 36, 1156, 23, !lockReason && !assessment.ready ? C.red : C.ink, 708, 'left', 56);
+     this.button('save-loadout', lockReason ? this.serverView?.room?.phase === 'waiting' ? '先取消准备再保存' : '对局结束后可保存' : '保存出征配置', 24, 1292, 472, 120, () => {
+       const currentLock = this.online ? loadoutLockReason(this.serverView?.room || null) : '';
+       if (currentLock) { this.notice(currentLock); return; }
+@@ -1412,7 +1439,13 @@
+     this.button('ledger:home', '家园', 72, y + 176, 146, 120, () => { this.ledgerRegion = -1; this.render(); }, this.ledgerRegion === -1 ? 'primary' : 'secondary', true, 26);
+     REGIONS.forEach((region, i) => this.button(`ledger:region:${i}`, region.name, 226 + i % 3 * 154, y + 176 + Math.floor(i / 3) * 124, 146, 120, () => { this.ledgerRegion = i; this.render(); }, this.ledgerRegion === i ? 'primary' : 'secondary', true, 24));
+     const available = reserveSummary(this.state);
+-    this.text('资源       当前库存        已开放地点剩余可采', 80, y + 452, 23, C.muted, 620, 'left', 40);
++    // From 060: the heading was one text, left-aligned, its three words set apart by spaces — “当前库存” stood over the empty
++    // left of its column, whose numbers end at 419, and “已开放地点剩余可采” began over the stock column (read on the 058 build's
++    // pictures). Three texts now, each over its own column as the numbers of the rows stand: the name at the left of its column,
++    // the two amounts where they end.
++    this.text('资源', 121, y + 452, 23, C.muted, 120, 'left', 40);
++    this.text('当前库存', 249, y + 452, 23, C.muted, 170, 'right', 40);
++    this.text('已开放地点剩余可采', 445, y + 452, 23, C.muted, 235, 'right', 40);
+     RESOURCE_KEYS.forEach((key, i) => {
+       const row = y + 506 + i * 66;
+       this.resourceIcon(key, 96, row + 11);
+@@ -1425,7 +1458,10 @@
+     // Three amounts on the first line and two on the second, each a line of its own: left to the engine, the
+     // line broke where the amounts put it, inside one of them ("…银两 7," / "048").
+     const totals = RESOURCE_KEYS.map(key => `${RESOURCE_NAMES[key]} ${f(rows.reduce((sum, row) => sum + row.remaining[key], 0))}`);
+-    this.text(`${this.ledgerRegion < 0 ? '家园' : REGIONS[this.ledgerRegion].name} · 尚存储量（含未占领地点）`, 80, y + 856, 25, C.ink, 620, 'left', 45, true);
++    // From 060: “（含未占领地点）” is said while some place of what the tab lists is not ours — after the land was unified the title
++    // of the home tab still said it (read on the 058 build's picture).
++    const scope = this.ledgerRegion < 0 ? SITES : SITES.filter(site => site.region === this.ledgerRegion);
++    this.text(`${this.ledgerRegion < 0 ? '家园' : REGIONS[this.ledgerRegion].name} · 尚存储量${scope.some(site => this.state.owned[site.id] === undefined) ? '（含未占领地点）' : ''}`, 80, y + 856, 25, C.ink, 620, 'left', 45, true);
+     this.text(`${totals.slice(0, 3).join(' / ')}\n${totals.slice(3).join(' / ')}`, 80, y + 910, 23, C.ink, 620, 'left', 75);
+     this.text(rows.map(row => `${row.unlocked ? '✓' : '未占'} ${row.name}`).join(' · '), 80, y + 994, 22, C.muted, 620, 'left', 104);
+     this.text('仓满停采，不浪费储量；储量耗尽后停产。新领地的物资需要先占领，不能预支。', 80, y + 1110, 23, C.muted, 620, 'left', 85);

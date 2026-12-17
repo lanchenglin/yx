@@ -1,0 +1,135 @@
+"""057 — writes verify-checks.py of 057 from 056's: what is expected of every step's raw output as 057's checks leave it. The numbers that
+are read on the development copy before the rehearsal — the tests that fail on the page as it was before the fix, the count of the text
+boxes of the report, the list of the readback against 056's — are written in EXPECTED below by measure-before-the-rehearsal.py, and nothing
+is written while one of them is not. Every replacement must find its anchor as many times as said.
+
+    python3 -I make-verify.py
+"""
+import json
+import sys
+from pathlib import Path
+
+WAS, NOW = Path('/tmp/shanhe-space-056/src'), Path('/tmp/shanhe-space-057/src')
+try:
+    EXPECTED = json.loads((NOW / 'measured-before-the-rehearsal.json').read_text(encoding='utf-8'))
+except FileNotFoundError:
+    sys.exit('measure-before-the-rehearsal.json is not there: measure first')
+for key in ('full', 'apart', 'beforeTheFixFailed', 'text_boxes', 'shrunk', 'spare', 'boxes', 'sameList', 'listOther'):
+    assert key in EXPECTED, key
+assert EXPECTED['sameList'] and EXPECTED['shrunkAlike'], 'the list of the readback is not 056\'s, or the report does not say the same of both fonts'
+assert EXPECTED['listOther'] == {'fonts': 2, 'underTheButton': 30, 'askedOfPage': 90, 'unitNotes': 4}, EXPECTED['listOther']
+
+text = (WAS / 'verify-checks.py').read_text(encoding='utf-8')
+
+
+def swap(old, new, count=1):
+    global text
+    assert text.count(old) == count, (text.count(old), count, old[:80])
+    text = text.replace(old, new)
+
+
+def between(start, end):
+    """What stands from `start` up to (not counting) `end`, each found once."""
+    assert text.count(start) == 1 and text.count(end) == 1, (text.count(start), text.count(end), start[:60])
+    a, b = text.index(start), text.index(end)
+    assert a < b
+    return text[a:b]
+
+
+full, apart = EXPECTED['full'], EXPECTED['apart']
+failing = sorted(EXPECTED['beforeTheFixFailed'])
+swap(between('"""056 — reads the raw output', 'import ast\n'), '''"""057 — reads the raw output of every step of checks.sh and says whether it is as expected. Its verdict is the exit
+status of checks.sh (from 048: the last command there is not the date but this script).
+
+What is expected is written here, not read from the outputs: the numbers of tests, the test that fails on the page as it was before
+the fix, the two deliberate errors of the control of strict, the count of the text boxes of the report and of the texts for the readback
+on the build (those the page breaks at a mark, by its clauses, by reminder() and by connectNote(); those a player can meet), that the
+list of the readback is 056's entry for entry (the tool and its list are not touched by 057), the seven tools the self-check reads and
+how many things each must keep, the lines and pictures and readings each rule of the self-check is known by, the two canaries kept from
+054 (a driver that is not there; the exit status of a run that fails), the five canaries of 056 and the one of 057 (what the self-check
+keeps of the three drivers that read labels, of the readback tool and of the line by which the two drivers read where the letters stand),
+the two canaries of the patch (it refuses to run twice; it writes nothing on a copy its anchor is not found in), and the four pictures
+make-icons.py --check reads. What the patch must say is read from patch.py itself (the names of its files and the number of its
+replacements); the number of the mutations is read from mutate.py itself, and the list that ran is tied to the file by its sha256.
+
+Usage: verify-checks.py [root [the folder the outputs name]]
+                                        exit 0 when every step is as expected, 1 when one is not; the lines say which. The root is the working folder; a rehearsal
+                                        reads another (a copy of it where the checks ran whole), and the folder the outputs name is that one too.
+"""
+''')
+swap("ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path('/tmp/shanhe-space-056')", "ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path('/tmp/shanhe-space-057')")
+swap("FULL = 246                                             # the whole suite on the staged copy, patched: two tests more than 055's 244 (one in the file of the client, one rule in that of the pages)",
+     f"FULL = {full}                                            # the whole suite on the staged copy, patched: one test more than 056's 246 (a subtest of the server: a room that ends before a match begins has neither a battle nor a result)")
+swap("APART = {'pages': 48, 'network-client': 28, 'archives': 21, 'archive-storage': 29, 'server': 20}",
+     "APART = " + repr(apart) + "   # measured on the development copy before the rehearsal (src/measure-before-the-rehearsal.py)")
+swap(between("# What 055's page fails on with 056's tests, and nothing else", "# The tools the self-check reads, and what each must keep in its source"), f'''# What 056's page fails on with 057's tests, and nothing else ({len(failing)} test{'' if len(failing) == 1 else 's'}; read on the development copy before the rehearsal): the page draws of a room that
+# ended before a match the sentence of a match cut short, where the tests of 057 ask for the new one on the rooms the server did not lose in
+# a restart. The tests of the client, of the archives, of the battles and of the server pass (the server is 056's).
+BEFORE_THE_FIX = {failing!r}
+BEFORE_BY_FILE = {{'pages': BEFORE_THE_FIX}}
+''')
+swap(between("# The tools the self-check reads, and what each must keep in its source", "RULES = {"), '''# The tools the self-check reads, and what each must keep in its source: the local driver ten, the window driver six, the shell driver six
+# (the exit status), the readback tool ten, the maker none; the online driver twenty-two (nineteen until 056: from 057 the line that reads where
+# the letters stand, and the two checks it makes of a room that ended before a match) and the probe fourteen (thirteen: the same line).
+TOOLS = ['browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'room-input-probe.py', 'shell-smoke.py', 'wrap-readback.py', '../web-template/make-icons.py']
+KEPT = {'browser-smoke.py': 10, 'online-smoke.py': 22, 'window-smoke.py': 6, 'room-input-probe.py': 14, 'shell-smoke.py': 6, 'wrap-readback.py': 10}
+''')
+swap("INK = (10, 11, 11)                                      # ink_faults: its lines; ink_of and ink_span_of: the same pictures",
+     "INK = (10, 20, 20)                                      # ink_faults: its lines; ink_of and ink_span_of: the same pictures (eleven until 056; nine of letters made in 057)")
+swap("WHERE = Path(sys.argv[2]) if len(sys.argv) > 2 else Path('/tmp/shanhe-space-056')", "WHERE = Path(sys.argv[2]) if len(sys.argv) > 2 else Path('/tmp/shanhe-space-057')")
+swap(between("# The five canaries of 056: on each copy the self-check refuses by its line, and leaves 1.\n", "# The two canaries of the patch:"), '''# The five canaries of 056 and the one of 057: on each copy the self-check refuses by its line, and leaves 1.
+THREE = ('browser-smoke.py', 'online-smoke.py', 'window-smoke.py')
+STEM = 'where the letters stand is not read of the highest ink and the line the full stems end on: a tail below the line moves it'
+KEPT_CANARY = [[f'{name}: the labels are not read before the picture: the picture can be of another moment than the receipt' for name in THREE] + ['driver-check exit 1'],
+               [f'{name}: the picture is not taken again where the labels changed across it' for name in THREE] + ['driver-check exit 1'],
+               [f'{name}: a screen taken again is not said in the receipt of it' for name in THREE] + ['driver-check exit 1'],
+               ['wrap-readback.py: the readback tool does not ask itself first of the reason under the button of the server campaign', 'driver-check exit 1'],
+               ['wrap-readback.py: the readback tool does not hand the reason under the button to the page’s connectNote', 'driver-check exit 1'],
+               [f'online-smoke.py: {STEM}', f'room-input-probe.py: {STEM}', 'driver-check exit 1']]
+KEPT_KINDS = ['1-no-reading-before', '2-no-retake', '3-not-said', '4-tool-without-its-canary', '5-tool-without-the-hand-over', '6-no-line-of-the-stems']
+''')
+swap("PATCH_CANARY = re.compile(r'^the page: \"the reason under the button is given to connectNote\\(\\) \\(lines \\d+ to \\d+ of the staged copy\\)\" is found 0 times, not once \\(.+patch-canary/game/assets/ShanheGame\\.ts\\)$')",
+     "PATCH_CANARY = re.compile(r'^the page: \"the room lost in a restart keeps its sentence, by a branch of its own \\(after line \\d+ of the staged copy\\)\" is found 0 times, not once \\(.+patch-canary/game/assets/ShanheGame\\.ts\\)$')")
+swap(between("# The two lines are 055's 664 and 671, both thirteen lower", "STRICT_CONTROL = ["), '''# The two lines are those of 056 (677 and 684): the patch of 057 changes nothing of the page above them; the second error is said one line
+# under the `const drawn` it is in, as it always was.
+''')
+swap(between("TEXT_BOXES = 690", "HELP = ("), f'''TEXT_BOXES = {EXPECTED['text_boxes']}                                       # the text report of the staged scenarios: 056's 690, one more — the screen of a room that ended before a match (read on the development copy)
+# The one text drawn under its written size, on purpose: the reminder of the full library in the panel of orders — three lines of its clauses
+# at 23, where two do not fit —; so in both fonts, as in 056.
+# What the report writes of it, in each font: its first line — the size, the box, the beginning of the text — and the two lines after it.
+SHRUNK = ({EXPECTED['shrunk'][0]!r}, {EXPECTED['shrunk'][1]!r}, {EXPECTED['shrunk'][2]!r})
+SPARE = {EXPECTED['spare']!r}                                          # a string, as the report writes it; read on the development copy (056: 381 — the screen of a room that ended before a match has one such box more)
+BOXES, MARKED, CLAUSES, REMINDER, NOTE, MET, LISTED = {EXPECTED['boxes']!r}   # the texts for the readback on the build; with marks; by clauses; by reminder; by connectNote; those a player can meet; the note as the page lists it
+# The list against 056's: the same, entry for entry — the tool is 056's and the one sentence the page of 057 draws otherwise is not read by it
+# (the page gives its two lines itself). Read on the development copy (src/measure-before-the-rehearsal.py).
+''')
+swap("== Path('/tmp/shanhe-space-055/checked-stage.sha256').read_bytes()", "== Path('/tmp/shanhe-space-056/checked-stage.sha256').read_bytes()")
+swap("say(same, 'the staged copy before the patch: 055\\'s checked staged copy, file for file')", "say(same, 'the staged copy before the patch: 056\\'s checked staged copy, file for file')")
+swap("'056 patch: ", "'057 patch: ", 2)          # the line of every file and the last line of the patch, as patch.py of 057 writes them (the rehearsal read the one I had left: NOT AS EXPECTED at the step of the patch)
+swap("    'kept-canary.txt: five copies the self-check refuses — the three drivers without the reading before the picture, without the picture taken again, without the line of a screen taken again; '\n    'the readback tool without its canary of the reason under the button, without the line that hands the text to connectNote; each by its line, each leaving 1')",
+     "    'kept-canary.txt: six copies the self-check refuses — the three drivers without the reading before the picture, without the picture taken again, without the line of a screen taken again; '\n    'the readback tool without its canary of the reason under the button, without the line that hands the text to connectNote; the online driver and the probe without the line that reads where the letters stand; '\n    'each by its line, each leaving 1')")
+swap("# The control before the fix: 055's page, 056's tests.", "# The control before the fix: 056's page, 057's tests.")
+swap("# The five canaries of 056: what the self-check keeps, it refuses a copy without.", "# The six canaries of 056 and 057: what the self-check keeps, it refuses a copy without.")
+swap("# Apart: the page tests fail on two of them, the tests of the client on one; the tests of the archives and of the server pass on 055's page.",
+     "# Apart: the page tests fail on it; the tests of the client, of the archives and of the server pass on 056's page.")
+swap("# Strict, and its control: the same command fails on two deliberate errors in two lines 050 touched (the assets are 055's but the page and the client).",
+     "# Strict, and its control: the same command fails on two deliberate errors in two lines 050 touched (the assets are 056's but the page).")
+swap("carried = ['MUTATIONS', 'WHOLE', 'KEPT_OF_052', 'KEPT_OF_053', 'PAGE_OF_054', 'TESTS_OF_054', 'HARNESS_OF_054', 'SCENARIOS_OF_054', 'KEPT_OF_054', 'LIST_OF_054',\n           'PAGE_OF_055', 'TESTS_OF_055', 'ARCHIVES_OF_055', 'HARNESS_OF_055', 'TOOL_OF_055', 'LIST_OF_055']\nof_056 = ['PAGE_OF_056', 'ONE_OF_056', 'TESTS_OF_056', 'OF_THE_CLIENT_OF_056', 'OF_THE_BATTLE_OF_056', 'RECORDER_OF_056', 'SCENARIOS_OF_056', 'LIST_OF_056', 'TOOL_OF_056', 'KEPT_OF_056']\nkinds = Counter(ast.literal_eval(item.elts[4]) for item in sum((lists[name] for name in carried + of_056), []))",
+     "carried = ['MUTATIONS', 'WHOLE', 'KEPT_OF_052', 'KEPT_OF_053', 'PAGE_OF_054', 'TESTS_OF_054', 'HARNESS_OF_054', 'SCENARIOS_OF_054', 'KEPT_OF_054', 'LIST_OF_054',\n           'PAGE_OF_055', 'TESTS_OF_055', 'ARCHIVES_OF_055', 'HARNESS_OF_055', 'TOOL_OF_055', 'LIST_OF_055',\n           'PAGE_OF_056', 'ONE_OF_056', 'TESTS_OF_056', 'OF_THE_CLIENT_OF_056', 'OF_THE_BATTLE_OF_056', 'RECORDER_OF_056', 'SCENARIOS_OF_056', 'LIST_OF_056', 'TOOL_OF_056', 'KEPT_OF_056']\nof_057 = ['PAGE_OF_057', 'SCENARIOS_OF_057', 'TESTS_OF_057', 'SERVER_OF_057', 'BLOCK_OF_057', 'CASES_OF_057', 'COMPILE_OF_057']\nkinds = Counter(ast.literal_eval(item.elts[4]) for item in sum((lists[name] for name in carried + of_057), []))")
+swap("kinds['driver'] += len(lists['CAPITAL_DRIVERS']) * len(lists['CAPITAL_MUTATIONS']) + 3   # the rule of an amount off what follows, in three drivers",
+     "kinds['driver'] += len(lists['CAPITAL_DRIVERS']) * len(lists['CAPITAL_MUTATIONS']) + 3   # the rule of an amount off what follows, in three drivers\nkinds['driver'] += len(lists['LINE_DRIVERS']) * len(lists['LINE_MUTATIONS'])         # the reading of where the letters stand, in the two drivers that read the input")
+swap("err = read('readback/boxes-056.err')", "err = read('readback/boxes-057.err')")
+swap("boxes = json.loads(read('readback/boxes-056.json'))", "boxes = json.loads(read('readback/boxes-057.json'))")
+swap("    f'readback/boxes-056.json: {len(whole)} texts in", "    f'readback/boxes-057.json: {len(whole)} texts in")
+swap(between("old, new = counted('/tmp/shanhe-space-055/readback/boxes-055.json')", "left = [str(path) for path"), '''old, new = counted('/tmp/shanhe-space-056/readback/boxes-056.json'), counted(ROOT / 'readback/boxes-057.json')
+added, gone = new - old, old - new
+say(not added and not gone and sum(new.values()) == BOXES,
+    f'readback/boxes-057.json against 056\\'s: the same, entry for entry — {sum(new.values())} texts; {sum(added.values())} more, {sum(gone.values())} fewer '
+    '(the tool is 056\\'s; the one sentence the page of 057 draws otherwise, of a room that ended before a match, the list does not read)')
+''')
+for line in text.splitlines():
+    if '055' in line or 'of_056' in line:
+        print('   still named:', line[:170])
+compile(text, 'verify-checks.py', 'exec')
+(NOW / 'verify-checks.py').write_text(text, encoding='utf-8')
+print('written verify-checks.py')

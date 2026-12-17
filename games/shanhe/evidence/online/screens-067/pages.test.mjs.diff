@@ -1,0 +1,91 @@
+--- a/ages.test.mjs.diff	2026-12-15 22:06:52.000000000 +0800
++++ b/ages.test.mjs.diff	2026-12-15 23:17:45.471576591 +0800
+@@ -5,6 +5,8 @@
+ import * as rules from '../assets/Rules.ts';
+ import { BATTLE_NODES, BATTLE_RULES } from '../assets/Battle.ts';
+ import { foeAwayNotice } from '../assets/BattleStatus.ts';
++// From 067: the report of a draft, to ask whether the page writes its amounts as the module gives them.
++import { assessLoadout } from '../assets/Archives.ts';
+ // From 056: the client's one sentence of a command whose result is not known, which the page's poll shows.
+ import { PENDING_REMINDER } from '../assets/NetworkClient.ts';
+ import { SHEET, SHORTEST_SHEET, sheetScale, sheetTooSmall } from '../assets/SheetFit.ts';
+@@ -2139,8 +2141,9 @@
+   const soldiers = { ...ready, army: { ...archive.army }, resources: Object.fromEntries(rules.RESOURCE_KEYS.map(key => [key, 0])) };
+   const supplies = { ...ready, army: Object.fromEntries(rules.UNITS.map(unit => [unit.id, 0])), resources: { ...archive.resources } };
+   const reasons = view => view.texts.find(box => box.layer === 'Page' && box.x === 36 && box.y === 1156);
+-  for (const [name, draft, lines] of [['the whole army taken along', soldiers, ['行军粮草不足，至少需要66粮食。；', '运输重量1388超过上限800。；出征价值7149超过上限4000。']],
+-    ['every supply taken along', supplies, ['至少选择1名兵员。；运输重量24065超过上限800。；', '出征价值37929超过上限4000。']]]) {
++  // From 067: the amounts of a reason carry their thousands separator, and the lines break where they did.
++  for (const [name, draft, lines] of [['the whole army taken along', soldiers, ['行军粮草不足，至少需要66粮食。；', '运输重量1,388超过上限800。；出征价值7,149超过上限4,000。']],
++    ['every supply taken along', supplies, ['至少选择1名兵员。；运输重量24,065超过上限800。；', '出征价值37,929超过上限4,000。']]]) {
+     box = reasons(screen(snapshots.won, { ...setup, archiveView: 'loadout', draft }));
+     assert.deepEqual(box.value.split('\n'), lines, `${name}: a reason or two on a line, none begun with the semicolon`);
+     for (const read of READINGS) assertAtMarks(name, box, read);
+@@ -2166,7 +2169,7 @@
+     const view = screen(snapshots.won, { ...setup, archiveView: 'loadout', draft: { ...soldiers, archiveId: chosen.id }, profile: { archives, loadouts: { [chosen.id]: ready }, selectedArchiveId: chosen.id } });
+     const line = view.texts.find(box => box.layer === 'Page' && String(box.value).includes('上限为调试参数'));
+     assert.deepEqual([line.value, line.x, line.y, line.w, line.h, line.size, line.lineHeight],
+-      [`第 ${count} / ${count} 份 · 第${day}日统一 · 基础战力 5497\n上限为调试参数，非正式匹配标准`, 42, 584, 700, 48, 19, 24], `${count} archives, the day ${day}`);
++      [`第 ${count} / ${count} 份 · 第${day}日统一 · 基础战力 5,497\n上限为调试参数，非正式匹配标准`, 42, 584, 700, 48, 19, 24], `${count} archives, the day ${day}`);
+     for (const read of READINGS) assertAtMarks(`the index line with ${count} archives on day ${day}`, line, read);
+     // Inside the dark panel as it was, clear of the two tabs below, under the two labels as they were drawn.
+     const panel = view.rectangles.find(rect => rect.layer === 'Page' && rect.x === 24 && rect.y === 542);
+@@ -3131,3 +3134,58 @@
+   const off = screen(snapshots.won, { tab: 'network', modal: 'battle-help', battleHelpPage: 0 }).controls.get('battle-help-prev');
+   assert.deepEqual([off.enabled, drawnOf(off, off.layer).rects], [false, [[off.x, off.y, off.w, off.h, '#paper', 12, undefined]]], 'the previous page, where it cannot be pressed: no frame');
+ });
++
++test('the amounts of the loadout page carry their thousands separator: the banner, the index line and the reasons', () => {
++  // From 067. One number was written two ways on one page: the cards of the header and the lines “拥有 …” of the steppers write
++  // “6,500” and “3,704” (from 058), and under them the banner of the budget wrote “军力价值 2429 / 4000”, the index line “基础战力
++  // 1632”, and a reason that was not met “运输重量1388超过上限800。” (read on the 066 build's pictures: the archive of the online
++  // run, 2,429 under 3,704 and 6,500). From 067 the page writes its five amounts with its f, and the module of the archives the six
++  // of its three reasons with a grouped of its own; a day (第163日) and the seed of a scene stay as they are, as everywhere in the game.
++  const page = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8'), module = readFileSync(new URL('../assets/Archives.ts', import.meta.url), 'utf8');
++  const fmt = n => Math.floor(n).toLocaleString('en-US');
++  // What the page and the module write.
++  assert.match(page, /this\.text\(`载重 \$\{f\(assessment\.weight\)\} \/ \$\{f\(assessment\.weightLimit\)\}`, 44, 544, 26, C\.paper, 345, 'left', 40, true\);/, 'the label of the weight');
++  assert.match(page, /this\.text\(`军力价值 \$\{f\(assessment\.value\)\} \/ \$\{f\(assessment\.valueLimit\)\}`, 390, 544, 26, C\.paper, 345, 'left', 40, true\);/, 'the label of the value');
++  assert.match(page, /this\.text\(`\$\{indexText\} · 基础战力 \$\{f\(assessment\.power\)\}\\n上限为调试参数，非正式匹配标准`, 42, 584, 19, '#c5d2bd', 700, 'left', 48\);/, 'the index line');
++  const rule = /^const grouped = .*$/m.exec(readFileSync(new URL('../assets/Rules.ts', import.meta.url), 'utf8'))[0];
++  assert.deepEqual(module.split('\n').filter(line => line === rule), [rule], `the module of the archives groups by the rule of the digits, as the rules do (061): ${rule}`);
++  for (const reason of ['行军粮草不足，至少需要${grouped(Math.ceil(troops / 2))}粮食。', '运输重量${grouped(weight)}超过上限${grouped(weightLimit)}。', '出征价值${grouped(value)}超过上限${grouped(valueLimit)}。'])
++    assert.ok(module.includes('reasons.push(`' + reason + '`);'), `a reason with its amounts grouped: ${reason}`);
++  assert.equal([...module.matchAll(/grouped\(/g)].length, 5, 'grouped is named at the five amounts of the three reasons, nowhere else');
++  // Three drafts of one archive — those of the test of the line of reasons —, on the page as the harness draws it: each amount is what
++  // the module gives, with its separator where it has one; no amount of four digits stands without it; the verdict is the module's.
++  const setup = archived(), archive = setup.profile.archives[0], ready = setup.profile.loadouts[archive.id];
++  const soldiers = { ...ready, army: { ...archive.army }, resources: Object.fromEntries(rules.RESOURCE_KEYS.map(key => [key, 0])) };
++  const supplies = { ...ready, army: Object.fromEntries(rules.UNITS.map(unit => [unit.id, 0])), resources: { ...archive.resources } };
++  const reports = [];
++  for (const [name, draft] of [['a loadout that can be saved', ready], ['the whole army taken along', soldiers], ['every supply taken along', supplies]]) {
++    const report = assessLoadout(archive, draft);
++    reports.push(report);
++    const drawn = screen(snapshots.won, { ...setup, archiveView: 'loadout', draft }).texts.filter(box => box.layer === 'Page');
++    const labels = drawn.filter(box => /^(载重|军力价值) /.test(box.value)).map(box => box.value);
++    assert.deepEqual(labels, [`载重 ${fmt(report.weight)} / ${fmt(report.weightLimit)}`, `军力价值 ${fmt(report.value)} / ${fmt(report.valueLimit)}`], `${name}: the banner`);
++    const index = drawn.find(box => String(box.value).endsWith('上限为调试参数，非正式匹配标准'));
++    assert.ok(index && String(index.value).startsWith(`第 1 / 1 份 · 第${archive.day}日统一 · 基础战力 ${fmt(report.power)}\n`), `${name}: the index line: ${index?.value}`);
++    const verdict = drawn.find(box => box.x === 36 && box.y === 1156);
++    assert.equal(String(verdict.value).replaceAll('\n', ''), report.ready ? '✓ 配置符合本地预算，可保存；不代表已进入对战。' : report.reasons.join('；'), `${name}: the verdict is what the module says`);
++    for (const value of [...labels, ...report.reasons, `基础战力 ${fmt(report.power)}`])
++      assert.equal(/\d{4,}/.test(value), false, `${name}: no amount of four digits stands without its separator: ${value}`);
++  }
++  // The three drafts make the test ask something: a weight, a value and a strength of four digits at least.
++  for (const [what, amount] of [['weight', report => report.weight], ['value', report => report.value], ['power', report => report.power]])
++    assert.ok(reports.some(report => amount(report) >= 1000), `a draft whose ${what} has four digits`);
++  assert.ok(reports.some(report => report.weight >= 10000) && reports.some(report => report.value >= 10000), 'a draft whose weight and one whose value have five digits');
++  // The widest lines keep their size, in every reading: a label of the banner with six digits and their two commas is drawn as the
++  // label was without them, in its 345 (a label of 26 in its box of 40 is drawn at 27: a box with a line to spare has its text one
++  // larger); the index line with the last of twenty-four archives, a day of five digits and a strength of five keeps its 19 in its
++  // 700; the second line of the reasons with its three amounts grouped is one line in the 708 of the verdict.
++  for (const read of READINGS) {
++    const [, widths] = read;
++    for (const [label, was] of [['军力价值 123,456 / 4,000', '军力价值 2429 / 4000'], ['载重 123,456 / 800', '载重 705 / 800']])
++      assert.ok(drawnSize(label, 345, 40, 26, lineHeightOf(26, 40), widths) >= 26, `“${label}”: not under 26 (${reading(read)})`);
++    assert.equal(drawnSize('军力价值 123,456 / 4,000', 345, 40, 26, lineHeightOf(26, 40), widths), drawnSize('军力价值 2429 / 4000', 345, 40, 26, lineHeightOf(26, 40), widths),
++      `“军力价值 123,456 / 4,000”: drawn as the label was without its commas (${reading(read)})`);
++    assert.equal(drawnSize('第 24 / 24 份 · 第12345日统一 · 基础战力 23,378\n上限为调试参数，非正式匹配标准', 700, 48, 19, lineHeightOf(19, 48), widths), 19, `the index line: 19 in 700x48 (${reading(read)})`);
++    assert.equal(wrappedLines('运输重量12,345超过上限800。；出征价值123,456超过上限4,000。', 23, 708, widths).length, 1, `the second line of the reasons: one line in 708 (${reading(read)})`);
++  }
++});

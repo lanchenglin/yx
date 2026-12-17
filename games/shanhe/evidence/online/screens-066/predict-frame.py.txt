@@ -1,0 +1,60 @@
+"""066 — what the frame of 066 should look like on the pictures, counted before anything is built, to be compared with what is measured
+after the switch. A fill is antialiased by the sample points of the canvas (four to a pixel, at the offsets .375/.125, .875/.375,
+.125/.625 and .625/.875 of the OpenGL pattern — the pattern that gave the green button's edges their exact half on the pictures of 065:
+measured, 50 % where the edge halves a pixel). For every button and every edge the band of the frame — three units of the page wide, within
+the button — is put over the pixels it touches, and of each pixel the share of its sample points inside the band is counted; that share of
+C.edge over the paper is its colour (blended as the screenshots blend, channel by channel).
+
+    python3 -I predict-frame.py <rects-of-panel-buttons.json> <out.txt>
+"""
+import json
+import sys
+from pathlib import Path
+
+PAPER = (255, 250, 240)
+EDGE = (0xad, 0xa7, 0x97)
+SAMPLES = ((0.375, 0.125), (0.875, 0.375), (0.125, 0.625), (0.625, 0.875))
+rects = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))['network battle help 2']
+
+
+def luminance(rgb):
+    f = lambda c: (c / 255) / 12.92 if c / 255 <= 0.04045 else (((c / 255) + 0.055) / 1.055) ** 2.4
+    r, g, b = (f(c) for c in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a, b):
+    hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def across(axis, low, high, middle, length):
+    """The pixels along one axis between low and high (a band), across the line at `middle` of the other axis, within [0, length)."""
+    first, last = int(low // 1), int(high // 1)
+    out = []
+    for pixel in range(max(0, first - 1), min(length - 1, last + 1) + 1):
+        inside = sum(1 for dx, dy in SAMPLES if low <= pixel + (dx if axis == 'x' else dy) < high)
+        across_ok = sum(1 for dx, dy in SAMPLES if 0 <= middle // 1 + (dy if axis == 'x' else dx) < length)   # the line is within the button here
+        out.append((pixel, inside / 4))
+    return out
+
+
+lines = []
+for width, height in ((360, 640), (390, 844)):
+    scale = min(width / 780, height / 1688)
+    offset = ((width - 780 * scale) / 2, (height - 1688 * scale) / 2)
+    band = 3 * scale
+    lines.append(f'{width}x{height}: scale {scale:.4f}; the frame is three units = {band:.2f} pixels wide; the canvas begins at x={offset[0]:.2f}')
+    for name, (x, y, w, h) in rects.items():
+        left, top = offset[0] + x * scale, offset[1] + y * scale
+        right, bottom = offset[0] + (x + w) * scale, offset[1] + (y + h) * scale
+        lines.append(f'  {name}: x {left:.2f}–{right:.2f}, y {top:.2f}–{bottom:.2f}')
+        for edge, axis, low, high, middle in (('left', 'x', left, left + band, (top + bottom) / 2), ('right', 'x', right - band, right, (top + bottom) / 2),
+                                              ('top', 'y', top, top + band, (left + right) / 2), ('bottom', 'y', bottom - band, bottom, (left + right) / 2)):
+            pixels = across(axis, low, high, middle, width if axis == 'x' else height)
+            said = ', '.join(f'pixel {pixel} at {share * 100:.0f} %' for pixel, share in pixels if share)
+            darkest = max(share for _, share in pixels)
+            colour = tuple(round(PAPER[at] * (1 - darkest) + EDGE[at] * darkest) for at in range(3))
+            lines.append(f'    {edge:6}: the band {low:.2f}–{high:.2f}: {said}; the darkest {darkest * 100:.0f} % of C.edge = {colour}, {contrast(colour, PAPER):.2f} to 1 against the paper')
+Path(sys.argv[2]).write_text('\n'.join(lines) + '\n', encoding='utf-8')
+print('\n'.join(lines))

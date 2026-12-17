@@ -1,0 +1,26 @@
+--- a/assets/ShanheGame.ts	2026-12-15 17:13:05.000000000 +0800
++++ b/assets/ShanheGame.ts	2026-12-15 17:49:24.436042012 +0800
+@@ -661,9 +661,12 @@
+   private listedNote(named: string[], lead: string, hint: string, hinted: boolean, size: number, line: number, height: number, width: number): string {
+     // What the rules write of a resource that cannot be paid (Rules.ts): short of what can be collected too, or
+     // short in stock alone — then what can be collected makes it up, and the note does not need its amounts.
+-    const SHORT = /^(\S+?)(来源不足：库存\d+、可采\d+，缺(\d+)|库存不足：需(\d+)，现有(\d+)，可采\d+)$/,
++    // From 062: the rules write the amounts with their thousands separator; the digits are read back without it, and what a resource is
++    // short of is written as the page writes every amount.
++    const SHORT = /^(\S+?)(来源不足：库存[\d,]+、可采[\d,]+，缺([\d,]+)|库存不足：需([\d,]+)，现有([\d,]+)，可采[\d,]+)$/,
+       HEADING: Record<string, string> = { 来源不足: '来源不足：', 库存不足: '库存不足，可采补足：' }, kindOf = (found: RegExpExecArray) => found[2].slice(0, 4);
+-    const short = named.map(part => SHORT.exec(part)), shortBy = (found: RegExpExecArray) => found[3] ?? Number(found[4]) - Number(found[5]);
++    const amount = (digits: string) => Number(digits.replace(/,/g, '')),
++      short = named.map(part => SHORT.exec(part)), shortBy = (found: RegExpExecArray) => found[3] ? amount(found[3]) : amount(found[4]) - amount(found[5]);
+     if (!short.some(Boolean)) return '';
+     const rows: { text: string, kind: string, count: number }[] = [];
+     // The short resources kind by kind, two to a row behind the heading of their kind; the other reasons a line each.
+@@ -672,7 +675,7 @@
+     for (const kind of kinds) {
+       for (const found of short) {
+         if (!found || kindOf(found) !== kind) continue;
+-        const row = rows[rows.length - 1], said = found[1] + '缺' + shortBy(found);
++        const row = rows[rows.length - 1], said = found[1] + '缺' + f(shortBy(found));
+         if (row?.kind === kind && row.count === 1) { row.text += '、' + said; row.count = 2; }
+         else rows.push({ text: (row?.kind === kind ? '' : HEADING[kind]) + said, kind, count: 1 });
+       }

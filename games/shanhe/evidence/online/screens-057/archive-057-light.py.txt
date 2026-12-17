@@ -1,0 +1,153 @@
+"""057 — the evidence of 057 copied into the workspace, the light way (the user asked on 2026-12-15 that a small change not go through the whole flow).
+Under the names the records use. Never overwrites: a file that is there already must be the same bytes, and is left as it is (the first run stopped on a wrong name of a probe's
+picture, half way; the second went on). Every text is looked at for a credential before it is copied; nothing of the browsers' private contexts
+or of the server's data is read.
+
+    archive-057-light.py rest      everything but the online run of the acceptance: the change as accepted (the seven files, their diffs against 056's), the one complete
+                                  run of the checks (the rehearsal of 2026-12-11 — the formal run of that day was stopped by the user in its mutations and is kept
+                                  as it stopped), the trial build and the trials on it, the build of 2026-12-15, the landing, the switch, the smoke of the shell
+    archive-057-light.py online   the one online run on the switched preview (its receipt, its pictures, its logs), and this script
+
+Usage: archive-057-light.py rest|online
+"""
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-057')
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = game / 'evidence/online/screens-057'
+WAS, NOW = Path('/tmp/shanhe-space-056/stage/game'), root / 'stage/game'          # 056's checked copy, and 057's (the workspace's twin once landed)
+mode = sys.argv[1]
+assert mode in ('rest', 'online') and len(sys.argv) == 2, sys.argv
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')
+TEXTS = ('.json', '.txt', '.out', '.tap', '.log', '.py', '.sh', '.sha256', '.diff', '.mjs', '.md', '.err')
+# The files of the change as accepted: seven changed, none added — in the order of the patch.
+CHANGED = ('assets/ShanheGame.ts', 'test/driver-check.py', 'test/online-smoke.py', 'test/pages.test.mjs', 'test/room-input-probe.py', 'test/screen-scenarios.mjs', 'test/server.test.mjs')
+REHEARSAL = root / 'rehearsal'
+# [the folder under runs/, the name of the receipt in the evidence]
+TRIALS = (('shell-479', 'trial-shell-receipt-479.json'), ('local360-480', 'trial-local-360-receipt-480.json'), ('local390-481', 'trial-local-receipt-481.json'),
+          ('window-482', 'trial-window-receipt-482.json'), ('campaign-483', 'trial-campaign-receipt-483.json'),
+          ('online-trial-touch-484', 'trial-online-touch-receipt-484.json'), ('online-trial-desktop-485', 'trial-online-desktop-receipt-485.json'),
+          ('online-block-trial', 'trial-online-block-receipt.json'))
+PROBES = tuple((f'probe-{n}', f'probe-receipt-{n}.json') for n in range(492, 504))
+
+
+def put(source, name):
+    """One file into the evidence, under the name the records use. A file that is there already must be the same bytes."""
+    source, target = Path(source), EV / name
+    assert source.is_file(), source
+    if source.suffix in TEXTS:
+        assert not SECRET.search(source.read_text(encoding='utf-8')), f'a credential in {source}'
+    if target.exists():
+        assert target.read_bytes() == source.read_bytes(), f'there already, and not the same bytes: {target}'
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+    copied.append(name)
+
+
+def receipt_of(run, name, pictures=False, prefix=''):
+    """The receipt of a run, and with `pictures` every picture of the folder of the run (the pictures of the room-code input apart, under review/)."""
+    put(root / 'runs' / run / 'receipt.json', name)
+    if pictures:
+        for picture in sorted((root / 'runs' / run).glob('*.png')):
+            put(picture, prefix + picture.name)
+        for picture in sorted((root / 'runs' / run / 'room-input').glob('*.png')):
+            put(picture, f'review/room-input/{prefix}{picture.name}')
+
+
+copied = []
+if mode == 'rest':
+    for name in CHANGED:
+        put(NOW / name, name.split('/')[-1] + '.txt')
+        done = subprocess.run(['diff', '-u', str(WAS / name), str(NOW / name)], capture_output=True, text=True)
+        assert done.returncode == 1, name
+        text = done.stdout.replace(str(WAS / name) + '\t', 'a/' + name + '\t').replace(str(NOW / name) + '\t', 'b/' + name + '\t')
+        assert not SECRET.search(text)
+        target = EV / (name.split('/')[-1] + '.diff')
+        if target.exists():
+            assert target.read_text(encoding='utf-8') == text, f'there already, and not the same: {target}'
+        else:
+            target.write_text(text, encoding='utf-8')
+            copied.append(target.name)
+    # The one complete run of the checks: the rehearsal of 2026-12-11 on a copy of the working folder (its own verdict read 30 of 31 — the one step was the
+    # verdict script's own, its expected line of the patch still saying “056 patch:”; read again with the corrected script: 31 of 31).
+    for source, name in (
+            (REHEARSAL / 'checks.out', 'checks.out'), (REHEARSAL / 'full-stage.tap', 'rule-tests.tap'), (REHEARSAL / 'before-fix.tap', 'before-fix.tap'),
+            (REHEARSAL / 'control/pages-tests.tap', 'before/pages-tests.tap'), (REHEARSAL / 'control/network-client-tests.tap', 'before/network-client-tests.tap'),
+            (REHEARSAL / 'control/archives-tests.tap', 'before/archives-tests.tap'), (REHEARSAL / 'control/server-tests.tap', 'before/server-tests.tap'),
+            (REHEARSAL / 'stage-pages-tests.tap', 'stage/pages-tests.tap'), (REHEARSAL / 'stage-network-client-tests.tap', 'stage/network-client-tests.tap'),
+            (REHEARSAL / 'stage-archives-tests.tap', 'stage/archives-tests.tap'), (REHEARSAL / 'stage-archive-storage-tests.tap', 'stage/archive-storage-tests.tap'),
+            (REHEARSAL / 'stage-server-tests.tap', 'stage/server-tests.tap'), (REHEARSAL / 'mutations.txt', 'mutations.txt'), (REHEARSAL / 'strict.out', 'strict.out'),
+            (REHEARSAL / 'strict-control.out', 'strict-control.out'), (REHEARSAL / 'text-fit-report.txt', 'text-fit-report.txt'),
+            (REHEARSAL / 'logs/driver-check.txt', 'driver-check.txt'), (REHEARSAL / 'logs/driver-check-missing.txt', 'driver-check-missing.txt'),
+            (REHEARSAL / 'logs/exit-canary.txt', 'exit-canary.txt'), (REHEARSAL / 'logs/exit-canary-window.log', 'exit-canary-window.log'), (REHEARSAL / 'logs/exit-canary-shell.log', 'exit-canary-shell.log'),
+            (REHEARSAL / 'logs/patch.txt', 'patch.txt'), (REHEARSAL / 'logs/patch-again.txt', 'patch-again.txt'), (REHEARSAL / 'logs/patch-canary.txt', 'patch-canary.txt'),
+            (REHEARSAL / 'logs/kept-canary.txt', 'kept-canary.txt'), (REHEARSAL / 'logs/icons.txt', 'icons-check.txt'),
+            (REHEARSAL / 'readback/boxes-057.json', 'wrap-boxes.json'), (root / 'logs/rehearse-launcher.out', 'rehearsal-launcher.out'),
+            (root / 'logs/dev/verify-on-the-rehearsal.txt', 'checks-read-again.txt'), (root / 'src/measured-before-the-rehearsal.json', 'measured-before-the-rehearsal.json'),
+            *((REHEARSAL / f'logs/kept-canary-{n}-{words}.txt', f'kept-canary/{n}-{words}.txt') for n, words in
+              ((1, 'no-reading-before'), (2, 'no-retake'), (3, 'not-said'), (4, 'tool-without-its-canary'), (5, 'tool-without-the-hand-over'), (6, 'no-line-of-the-stems')))):
+        put(source, name)
+    # The formal run of 2026-12-11 as it was stopped (by the user, in its mutations: 505 of 636 asked). Kept whole as it is; it said no verdict.
+    for name in ('checks.out', 'checks-launcher.out', 'mutations.txt', 'full-stage.tap', 'before-fix.tap', 'stage-pages-tests.tap', 'stage-network-client-tests.tap', 'stage-archives-tests.tap',
+                 'stage-archive-storage-tests.tap', 'stage-server-tests.tap'):
+        put(root / name, 'stopped-formal-run/' + name)
+    # The trial build (2026-12-11, of the development copy: its assets are the staged copy's, and its game bundle the bytes of the build of 2026-12-15) and the trials on it.
+    for run, name in TRIALS:
+        receipt_of(run, name)
+    for run, name in PROBES:
+        receipt_of(run, name, pictures=False)
+        for picture in sorted((root / 'runs' / run).glob('room-input-*.png')):          # the probe keeps its pictures of the input by the screen they are of, not in a folder
+            put(picture, f'review/room-input/{run}-{picture.name}')
+    for run in ('online-trial-touch-484', 'online-trial-desktop-485'):
+        put(root / 'runs' / run / 'waiting-room-ended.png', f'trials/{run}-waiting-room-ended.png')
+        for stage in ('empty', 'typing', 'typed'):
+            put(root / 'runs' / run / 'room-input' / f'{stage}.png', f'review/room-input/{run}-{stage}.png')
+    for source, name in (
+            (Path('/mnt/d/YXBuilds/shanhe-online-web-057-trial/result.json'), 'trials/trial-build-result.json'), (root / 'logs/trial-build.out', 'trials/trial-build.out'),
+            (root / 'logs/trial-chain.txt', 'trials/trial-chain.log'), (root / 'logs/trial-local.txt', 'trials/local-trials.log'), (root / 'logs/campaign-trial.txt', 'trials/campaign-trial.log'),
+            (root / 'logs/online-trial-touch-484.txt', 'trials/online-touch-trial.log'), (root / 'logs/online-trial-desktop-485.txt', 'trials/online-desktop-trial.log'),
+            (root / 'logs/trial-probe.out', 'trials/probes-486-491-that-did-not-run.out'), (root / 'logs/trial-probe-492-497.txt', 'trials/probes-492-497.log'),
+            (root / 'logs/trial-probe-498-503.txt', 'trials/probes-498-503.log'),
+            *((root / f'logs/probe-{n}.log', f'trials/probe-{n}-driver.log') for n in range(486, 504)),
+            # The reading measured on every real picture at hand, and the tool that measured it.
+            (root / 'logs/dev/compare-readings-final.txt', 'trials/compare-readings-final.txt'), (root / 'scratch/compare-readings-3.py', 'trials/compare-readings-3.py.txt'),
+            (root / 'scratch/nine-pictures.py', 'trials/nine-pictures.py.txt'),
+            # The build of 2026-12-15: the first try stopped on the builder's own “spawn UNKNOWN”, the second passed.
+            (root / 'build/result-057.json', 'creator-build.json'), (root / 'build/export-056.sha256', 'export-056.sha256'), (root / 'build/export-057.sha256', 'export-057.sha256'),
+            (root / 'build/build-against-056.txt', 'build-against-056.txt'), (root / 'build-057-first.log', 'build-057-first-try.log'), (root / 'build-057-again-1.log', 'build-057.log'),
+            (root / 'logs/build-057-first.out', 'build-057-first-try.out'), (root / 'logs/build-057-again.out', 'build-057-again.out'),
+            (Path('/mnt/d/YXBuilds/shanhe-online-web-057-failed-1/result.json'), 'creator-build-first-try.json'),
+            # The landing and the switch.
+            (root / 'logs/land.txt', 'land.log'), (root / 'workspace-full.tap', 'rule-tests-on-the-workspace.tap'), (root / 'workspace-pages.tap', 'workspace-pages-tests.tap'),
+            (root / 'workspace-server.tap', 'workspace-server-tests.tap'), (root / 'workspace-battle.tap', 'workspace-battle-tests.tap'), (root / 'workspace-rules.tap', 'workspace-rules-tests.tap'),
+            (root / 'workspace-network-client.tap', 'workspace-network-client-tests.tap'), (root / 'workspace-driver-check.txt', 'workspace-driver-check.txt'),
+            (root / 'workspace-icons.txt', 'workspace-icons-check.txt'), (root / 'workspace-before/not-056.txt', 'workspace-before-the-patch.txt'),
+            (root / 'workspace-against-stage.txt', 'workspace-against-stage.txt'), (root / 'restage-difference.txt', 'restage-difference.txt'), (root / 'checked-stage.sha256', 'checked-stage.sha256'),
+            (root / 'logs/switch-057.out', 'switch-057.log'), (root / 'logs/switch-read-only.out', 'switch-057-read-only-rehearsal.log'),
+            (root / 'logs/switch-read-only-first.out', 'switch-057-read-only-four-days-before.log'), (root / 'switch-readback.txt', 'switch-readback.txt'),
+            (root / 'logs/switch-readback-launcher.out', 'switch-readback.log'),
+            # The smoke of the shell on the switched preview.
+            (root / 'logs/local-main.txt', 'local-main.log')):
+        put(source, name)
+    receipt_of('shell-511', 'shell-receipt-511.json', pictures=True, prefix='511-')
+    put(root / 'NOTES.md', 'working-notes.md')
+    # The scripts of the version. Those written for the whole flow and not run (the flow was made lighter before they were used) are apart, under heavy-flow-not-run/.
+    for name in ('patch.py', 'make-patch.py', 'tests-057.py', 'make-tests-script.py', 'mutate.py', 'make-mutate.py', 'verify-checks.py', 'measure-before-the-rehearsal.py', 'checks.sh', 'rerun.sh', 'outputs.txt',
+                 'rehearse.sh', 'build.sh', 'build-again.sh', 'land.sh', 'switch.sh', 'switch-readback.sh', 'online-light.sh', 'trial-build.sh', 'trial-local.sh', 'trial-online.sh', 'trial-probe.sh',
+                 'dev-057.py', 'dev-057-b.py', 'dev-057-c.py', 'dev-057-d.py', 'dev-057-e.py', 'dev-057-f.py'):
+        put(root / 'src' / name, name + '.txt')
+    for name in ('make-flow.py', 'make-tail.py', 'make-verify.py', 'tail-a.sh', 'static-runs.sh', 'main-runs.sh', 'online-runs.sh', 'online.sh', 'archive-057.py', 'facts-057.py', 'docs-057.py', 'docs-057-rest.py',
+                 'compare-057.sh', 'make-against.py', 'make-review-tools.py', 'runs-against.py', 'online-against.py', 'picture-differences.py', 'outside-where.py', 'campaign-repeat.py'):
+        put(root / 'src' / name, 'heavy-flow-not-run/' + name + '.txt')
+else:
+    receipt_of('online-desktop-512', 'desktop-receipt-512.json', pictures=True, prefix='desktop-')
+    for source, name in ((root / 'logs/online-desktop.txt', 'online-desktop.log'), (root / 'logs/online-desktop-512.log', 'online-desktop-driver.log'),
+                         (root / 'logs/online-desktop-launcher.out', 'online-desktop-launcher.out')):
+        put(source, name)
+    put(Path(__file__), 'archive-057-light.py.txt')
+print(f'{len(copied)} files copied into {EV}')

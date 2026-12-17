@@ -1,0 +1,124 @@
+"""057 — writes the change on the development copy (dev/game), each replacement found exactly once. Run once; a second run refuses.
+
+    python3 -I dev-057.py
+"""
+import sys
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-057')
+game = root / 'dev/game'
+
+
+def once(name, old, new):
+    path = game / name
+    text = path.read_text(encoding='utf-8')
+    assert text.count(old) == 1, (name, text.count(old), old[:80])
+    path.write_text(text.replace(old, new), encoding='utf-8')
+
+
+MARK = (root / 'dev-written.txt')
+assert not MARK.exists(), 'the development copy was written already'
+INK = (38, 60, 53)
+# ---------------------------------------------------------------- the reading of the room-code input, in both drivers
+ROWS = '''def ink_rows_of(dark):
+    """From 057: where the letters stand, down, of the pixels that are ink (ink_pixels_of): [the top, the bottom]. The top is
+    the highest ink. The bottom is the lowest row a full stem ends on: a full stem is a column's unbroken run of ink that
+    begins among the first quarter of the rows and is half the height of the ink at the least — the side of a B, the stem of a
+    T, the left side of a Q. What hangs below the line is no stem: the tail of a Q in Arial begins low, and where it shares a
+    column with the top of the letter, it is broken from it there. Where no column is a full stem — letters made of slopes
+    alone, as A, V and X are —, the bottom is the lowest ink. Until 056 the smallest box around all the ink was taken: in the
+    run 477 of 056 the tail of a Q drew the middle 2.1 CSS pixels down and the run stopped, the letters standing as in every
+    other run. Tried on the thirty-two real pictures at hand when it was written (the runs 453, 454, 476, 477 and 478 of
+    055 and 056, the probes 492 to 497 of 057): no reading is farther from the middle of the input than 0.78 CSS pixels,
+    where the box drew 2.1 on seven of them (INK_OFF is 2). None when nothing is ink."""
+    if not dark:
+        return None
+    rows = {}
+    for column, row in dark:
+        rows[column] = rows.get(column, set()) | {row}
+    highest, lowest = min(min(ink) for ink in rows.values()), max(max(ink) for ink in rows.values())
+    bottom = None
+    for ink in rows.values():
+        begin = None
+        for row in range(highest, lowest + 2):
+            if row in ink:
+                if begin is None:
+                    begin = row
+            elif begin is not None:
+                if begin - highest <= (lowest - highest + 1) / 4 and row - begin >= (lowest - highest + 1) / 2:
+                    bottom = row - 1 if bottom is None else max(bottom, row - 1)
+                begin = None          # the run is over: the next ink of the column is another run
+    return [highest, lowest if bottom is None else bottom]
+'''
+OLD_WHERE = ('    """Where what is drawn in the room-code input stands, read from a picture of it: the middle of the smallest box around the\n'
+             '    pixels darker than the paper of the input, from the middle of the input, in CSS pixels (x to the right, y downwards).\n')
+NEW_WHERE = ('    """Where what is drawn in the room-code input stands, read from a picture of it: from the middle of the pixels darker\n'
+             '    than the paper of the input, in CSS pixels (x to the right, y downwards) — across, the middle of the smallest box\n'
+             '    around them; down, from 057, the highest ink and the line the full stems end on (ink_rows_of), which a tail below the line\n'
+             '    does not move.\n')
+OLD_TAKE = ('    both are, the shade of the border is not. None when nothing is drawn there. From 054 the pixels are read by\n'
+            '    ink_pixels_of, which ink_span_of reads the same way."""\n'
+            '    x, y, w, h = box\n'
+            '    dark = ink_pixels_of(pixels, width, box, ratio, inset)\n'
+            '    if not dark:\n'
+            '        return None\n'
+            '    xs, ys = [column for column, _ in dark], [row for _, row in dark]\n'
+            '    return [round((min(xs) + max(xs) + 1) / 2 / ratio - x - w / 2, 2), round((min(ys) + max(ys) + 1) / 2 / ratio - y - h / 2, 2)]\n')
+NEW_TAKE = ('    both are, the shade of the border is not. None when nothing is drawn there. From 054 the pixels are read by\n'
+            '    ink_pixels_of, which ink_span_of reads the same way."""\n'
+            '    x, y, w, h = box\n'
+            '    dark = ink_pixels_of(pixels, width, box, ratio, inset)\n'
+            '    if not dark:\n'
+            '        return None\n'
+            '    xs = [column for column, _ in dark]\n'
+            '    top, bottom = ink_rows_of(dark)\n'
+            '    return [round((min(xs) + max(xs) + 1) / 2 / ratio - x - w / 2, 2), round((top + bottom + 1) / 2 / ratio - y - h / 2, 2)]\n')
+OLD_SPAN = ('    """From 054: how wide and how high what is drawn in the room-code input is, read from a picture of it: the smallest box\n'
+            '    around the pixels that are ink (ink_pixels_of), [width, height] in CSS pixels. What ink_of takes, it takes. None when\n'
+            '    nothing is drawn there."""\n'
+            '    dark = ink_pixels_of(pixels, width, box, ratio, inset)\n'
+            '    if not dark:\n'
+            '        return None\n'
+            '    xs, ys = [column for column, _ in dark], [row for _, row in dark]\n'
+            '    return [round((max(xs) - min(xs) + 1) / ratio, 2), round((max(ys) - min(ys) + 1) / ratio, 2)]\n')
+NEW_SPAN = ('    """From 054: how wide and how high what is drawn in the room-code input is, read from a picture of it, [width, height]\n'
+            '    in CSS pixels: across, the smallest box around the pixels that are ink (ink_pixels_of); down, from 057, from the\n'
+            '    highest ink to the line the full stems end on (ink_rows_of), for a tail below the line made a code higher while it was\n'
+            '    typed than after, by more\n'
+            '    than the two CSS pixels capitals_faults allows. What ink_of takes, it takes. None when nothing is drawn there."""\n'
+            '    dark = ink_pixels_of(pixels, width, box, ratio, inset)\n'
+            '    if not dark:\n'
+            '        return None\n'
+            '    xs = [column for column, _ in dark]\n'
+            '    top, bottom = ink_rows_of(dark)\n'
+            '    return [round((max(xs) - min(xs) + 1) / ratio, 2), round((bottom - top + 1) / ratio, 2)]\n')
+for name in ('test/online-smoke.py', 'test/room-input-probe.py'):
+    once(name, 'def ink_of(pixels, width, box, ratio, inset=3):\n', ROWS + 'def ink_of(pixels, width, box, ratio, inset=3):\n')
+    once(name, OLD_WHERE, NEW_WHERE)
+    once(name, OLD_TAKE, NEW_TAKE)
+    once(name, OLD_SPAN, NEW_SPAN)
+# The headers of the two drivers say what they read.
+once('test/online-smoke.py', "INK_OFF = 2  # CSS pixels either way that what is drawn in the input may stand from its middle\n",
+     "INK_OFF = 2  # CSS pixels either way that what is drawn in the input may stand from its middle\n"
+     "# From 057: down, where the letters stand is read of the line the full stems of the letters end on (ink_rows_of): the tail of a Q in Arial hangs below the\n"
+     "# line, and the smallest box around all the ink read it 2.1 CSS pixels under the middle in the run 477 of 056 (the letters stood as in\n"
+     "# every other run), past INK_OFF.\n")
+# ---------------------------------------------------------------- the probe types a code given
+once('test/room-input-probe.py', "    p.add_argument('--dpr', type=int, default=1, help='device pixel ratio of the window: 1, 2 or 3 (the engine keeps to 2 at 3)')\n    args = p.parse_args()\n",
+     "    p.add_argument('--dpr', type=int, default=1, help='device pixel ratio of the window: 1, 2 or 3 (the engine keeps to 2 at 3)')\n"
+     "    # From 057: the letters typed, instead of the sample of the page tests — six letters, to read a code with a letter whose shape\n"
+     "    # hangs below the line, as the tail of a Q does in Arial (the server makes a code of six capitals out of twenty-six).\n"
+     "    global SAMPLE  # From 057: said before the name is used, as Python asks\n"
+     "    p.add_argument('--code', default=SAMPLE, help='the six letters typed instead of the sample (UOVCRU)')\n"
+     "    args = p.parse_args()\n"
+     "    if not re.fullmatch(r'[A-Za-z]{6}', args.code):\n"
+     "        p.error('--code requires six letters')\n"
+     "    SAMPLE = args.code.upper()\n")
+once('test/room-input-probe.py', "              'typed': {'letters': len(SAMPLE), 'aRoomHasIt': False}}\n",
+     "              'typed': {'letters': len(SAMPLE), 'code': SAMPLE, 'aRoomHasIt': False}}\n")
+once('test/room-input-probe.py', "(capitals_faults; kept in the receipt under `capitals`, whatever it says).\n",
+     "(capitals_faults; kept in the receipt under `capitals`, whatever it says). From 057 --code gives the six letters typed instead\n"
+     "of the sample, to read a letter whose shape hangs below the line, as the tail of a Q does in Arial; and where the letters stand\n"
+     "is read down of the line the full stems of the letters end on (ink_rows_of), which such a tail does not move.\n")
+MARK.write_text('written\n', encoding='utf-8')
+print('the development copy is written: the reading of the ink in both drivers; --code in the probe')

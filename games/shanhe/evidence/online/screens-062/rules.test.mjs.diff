@@ -1,0 +1,21 @@
+--- a/test/rules.test.mjs	2026-12-15 17:13:05.000000000 +0800
++++ b/test/rules.test.mjs	2026-12-15 17:49:24.437008932 +0800
+@@ -945,3 +945,18 @@
+   assert.ok(entries.length >= 5, `${entries.length} entries of the chronicle tell of a battle`);
+   for (const entry of entries) assert.match(entry.replace(/^第\d+日 · /, ''), TOLD, entry.slice(0, 24));
+ });
++
++test('the sentences that say what is short write their amounts with their thousands separator, as the header and the ledger do', () => {
++  // From 062: “木材库存不足：需405，现有96，可采17944” stood under the button of the home card while the line over the button read
++  // “仓储上限 1,400” and the ledger “18,000” (read on the 058 build's pictures). The sentences of budgetWarning that carry an amount;
++  // the page reads them back with a regular expression that takes an amount with its separator for one (pages.test.mjs).
++  const grouped = amount => String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
++  const state = newGame(), reserve = reserveSummary(state), room = capacity(state), stock = state.resources.food;
++  assert.ok(room >= 1000 && reserve.food >= 1000, `a storehouse of ${room} and a reserve of ${reserve.food} on the first day`);
++  const over = want => `粮食费用${grouped(want)}超过仓储上限${grouped(room)}，先扩仓`, short = want => `粮食来源不足：库存${grouped(stock)}、可采${grouped(reserve.food)}，缺${grouped(want - stock - reserve.food)}；未占领储备不计入，可回退检查点`;
++  assert.equal(budgetWarning(state, { food: 10 ** 6 }), `${over(10 ** 6)}；${short(10 ** 6)}。`, 'more than the storehouse holds and short of everything: both sentences, every amount with its separator');
++  assert.equal(budgetWarning(state, { food: room + 1 }), `${over(room + 1)}；粮食库存不足：需${grouped(room + 1)}，现有${grouped(stock)}，可采${grouped(reserve.food)}。`, 'more than the storehouse holds, to be made up from what can be collected');
++  fixtureStock(state, { food: 0 });
++  assert.equal(budgetWarning(state, { food: 1000 }), `粮食库存不足：需1,000，现有0，可采${grouped(reserve.food)}。`, 'short in stock alone: what can be collected makes it up');
++  assert.equal(budgetWarning(state, { food: 999 }), `粮食库存不足：需999，现有0，可采${grouped(reserve.food)}。`, 'an amount under a thousand is written as it is');
++});

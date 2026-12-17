@@ -1,0 +1,160 @@
+"""065 — the change, written into the development copy (never the workspace).
+
+One thing of the page (assets/ShanheGame.ts), in two halves, each of which may be left out by name, to make a copy written wrong on purpose:
+  colour  the outline of an outline button that can be pressed on the paper panel of a dialog is C.edge (#ada797, 2.3 to 1 against the
+          paper) where it was C.line (1.5 to 1);
+  width   that outline is three units wide where it was two (three quarters of a pixel at 360 wide, a quarter of it in each of two pixels).
+On the page — where the paper of the button stands out of the colour behind it — the outline is as it was (C.line, two units).
+And what asks it: the older test of the button helper (test/pages.test.mjs: its pins by layer, the width of the outline, a count), one test
+at the end, and one field more in the harness (test/screen-harness.mjs: the layer a button is drawn on).
+
+    python3 -I dev-065.py <game> [colour|width ...]
+"""
+import sys
+from pathlib import Path
+
+assert len(sys.argv) >= 2, __doc__
+game, left_out = Path(sys.argv[1]), set(sys.argv[2:])
+assert left_out <= {'colour', 'width'}, left_out
+colour, width = 'colour' not in left_out, 'width' not in left_out
+page = game / 'assets/ShanheGame.ts'
+text = page.read_text(encoding='utf-8')
+assert 'From 065' not in text, 'written already'
+
+
+def once(text, old, new):
+    assert text.count(old) == 1, (text.count(old), old[:80])
+    return text.replace(old, new)
+
+
+if colour:
+    text = once(text, "line: '#d8d1bd',\n", "line: '#d8d1bd', edge: '#ada797',\n")
+if width:
+    text = once(text, "  private rect(x: number, y: number, w: number, h: number, fill: string, radius = 0, stroke?: string) {\n",
+                "  private rect(x: number, y: number, w: number, h: number, fill: string, radius = 0, stroke?: string, strokeWidth = 2) {\n")
+    text = once(text, "    if (stroke) { this.g.strokeColor = this.color(stroke); this.g.lineWidth = 2; this.g.stroke(); }\n",
+                "    if (stroke) { this.g.strokeColor = this.color(stroke); this.g.lineWidth = strokeWidth; this.g.stroke(); }\n")
+if colour or width:
+    on_panel = "this.layer?.name === 'Overlay'"
+    text = once(text, "    this.rect(x, y, w, h, fill, 12, style === 'secondary' && !faded ? C.line : undefined);\n", (
+        "    // From 065: the line of an outline button that can be pressed. On the page the paper of the button stands out of the colour behind it,\n"
+        "    // and the line of C.line is enough. On the paper panel of a dialog nothing told a button from the panel but that line — two units\n"
+        "    // wide, so three quarters of a pixel at 360 wide, a quarter of it in each of two pixels, and of a colour 1.5 to 1 against the paper:\n"
+        "    // “上一页” beside “下一页” when both can be pressed, the cancel of every dialog, the tabs of the ledger, the two choices of a policy\n"
+        "    // and “兵种：乡勇／点击切换” of the orders panel read as labels (read on the 057 build's pictures by a reader that looks at pictures\n"
+        "    // only; measured on 064's). On that panel the line is three units wide and C.edge, 2.3 to 1 against the paper (mocked on the 064\n"
+        "    // build's pictures before it was made: one pixel of it at 360 wide).\n"
+        f"    const outline = style === 'secondary' && !faded ? ({(on_panel + ' ? C.edge : C.line') if colour else 'C.line'}) : undefined;\n"
+        f"    this.rect(x, y, w, h, fill, 12, outline, {(on_panel + ' ? 3 : 2') if width else '2'});\n"))
+page.write_text(text, encoding='utf-8')
+
+# ---------------------------------------------------------------- the harness keeps the layer a button is drawn on
+harness = game / 'test/screen-harness.mjs'
+source = harness.read_text(encoding='utf-8')
+assert 'from 065' not in source, 'written already'
+source = once(source, "const COLORS = Object.fromEntries(['bg', 'paper', 'ink', 'muted', 'line', 'green', 'owned', 'deep', 'mint', 'gold', 'light', 'red', 'sand', 'grass', 'hill', 'river'].map(key => [key, `#${key}`]));\n",
+              "const COLORS = Object.fromEntries(['bg', 'paper', 'ink', 'muted', 'line', 'edge', 'green', 'owned', 'deep', 'mint', 'gold', 'light', 'red', 'sand', 'grass', 'hill', 'river'].map(key => [key, `#${key}`])); // from 065: edge, the line of an outline button on the paper panel of a dialog\n")
+source = once(source, "      labels.set(id, label); styles.set(id, style); ctx.hits.push({ id, x, y, w, h, run, enabled }); // from 054: the style is kept with the label\n",
+              "      labels.set(id, label); styles.set(id, style); ctx.hits.push({ id, x, y, w, h, run, enabled, layer: ctx.currentLayer }); // from 054: the style is kept with the label; from 065: the layer it is drawn on\n")
+harness.write_text(source, encoding='utf-8')
+
+# ---------------------------------------------------------------- what asks it
+tests = game / 'test/pages.test.mjs'
+source = tests.read_text(encoding='utf-8')
+assert 'From 065' not in source, 'written already'
+source = once(source, """    return [drawn.rects[0][4], drawn.rects[0][6] ?? null, drawn.texts[0][4]];
+  };
+  const help = [0, 1, 2].map(at => screen(snapshots.won, { tab: 'network', modal: 'battle-help', battleHelpPage: at }));
+  assert.deepEqual([state(help[0].controls.get('battle-help-prev')), state(help[0].controls.get('battle-help-next')), state(help[2].controls.get('battle-help-prev')), state(help[2].controls.get('battle-help-next'))],
+    [['#paper', null, '#muted'], ['#paper', '#line', '#ink'], ['#paper', '#line', '#ink'], ['#paper', null, '#muted']],
+""", """    // From 065: the layer the button is drawn on goes with it (the harness keeps it from 065), and the width of the outline is asked too.
+    return [drawn.rects[0][4], drawn.rects[0][6] ?? null, drawn.texts[0][4], drawn.rects[0][6] ? drawn.rects[0][7] : null];
+  };
+  const help = [0, 1, 2].map(at => screen(snapshots.won, { tab: 'network', modal: 'battle-help', battleHelpPage: at }));
+  assert.deepEqual([state(help[0].controls.get('battle-help-prev')), state(help[0].controls.get('battle-help-next')), state(help[2].controls.get('battle-help-prev')), state(help[2].controls.get('battle-help-next'))],
+    [['#paper', null, '#muted', null], ['#paper', '#edge', '#ink', 3], ['#paper', '#edge', '#ink', 3], ['#paper', null, '#muted', null]],
+""")
+source = once(source, """    draw.call({ rect: (...args) => drawn.rects.push(args), text: (...args) => drawn.texts.push(args), hits: [] },
+""", """    draw.call({ rect: (...args) => drawn.rects.push(args), text: (...args) => drawn.texts.push(args), hits: [], layer: { name: control.layer } },
+""")
+source = once(source, """  const FILL = { primary: '#green', danger: '#red', plain: '#light', secondary: '#paper' }, counted = { off: 0, outlined: 0, grey: 0 };
+""", """  const FILL = { primary: '#green', danger: '#red', plain: '#light', secondary: '#paper' }, counted = { off: 0, outlined: 0, grey: 0, panel: 0, page: 0 };
+""")
+source = once(source, """      const expected = control.enabled ? [FILL[style], style === 'secondary' ? '#line' : null, style === 'primary' || style === 'danger' ? '#paper' : '#ink']
+        : style === 'primary' || style === 'danger' ? ['#deded3', null, '#ink'] : [FILL[style], null, '#muted'];
+      assert.deepEqual(state(control), expected, `${name}: ${id} (${style}, ${control.enabled ? 'can' : 'cannot'} be pressed)`);
+      if (!control.enabled) { counted.off++; if (style === 'secondary' || style === 'plain') counted.outlined++; else counted.grey++; }
+""", """      // From 065: an outline button that can be pressed has C.edge three units wide on the paper panel of a dialog, C.line two units wide elsewhere.
+      const panel = control.layer === 'Overlay', outline = style === 'secondary' && control.enabled ? (panel ? '#edge' : '#line') : null;
+      const expected = control.enabled ? [FILL[style], outline, style === 'primary' || style === 'danger' ? '#paper' : '#ink', outline ? (panel ? 3 : 2) : null]
+        : style === 'primary' || style === 'danger' ? ['#deded3', null, '#ink', null] : [FILL[style], null, '#muted', null];
+      assert.deepEqual(state(control), expected, `${name}: ${id} (${style}, ${control.enabled ? 'can' : 'cannot'} be pressed)`);
+      if (!control.enabled) { counted.off++; if (style === 'secondary' || style === 'plain') counted.outlined++; else counted.grey++; }
+      if (outline) { if (panel) counted.panel++; else counted.page++; }
+""")
+source = once(source, "  assert.deepEqual(counted, { off: 625, outlined: 414, grey: 211 }, 'the buttons that cannot be pressed on the checked screens: how many, how many of them an outline, how many a filled one');\n",
+              "  assert.deepEqual(counted, { off: 625, outlined: 414, grey: 211, panel: 128, page: 925 }, 'the buttons that cannot be pressed on the checked screens: how many, how many of them an outline, how many a filled one; and from 065 the outline buttons that can be pressed, on the panel of a dialog and elsewhere');\n")
+assert source.rstrip('\n').endswith('});')
+source = source.rstrip('\n') + r"""
+
+test('an outline button that can be pressed on the paper panel of a dialog has a line one can see: C.edge, three units wide; on the page it is as it was', () => {
+  // From 065. On the page the paper of an outline button stands out of the colour behind it (1.14 to 1) and its line of C.line (two units,
+  // 1.47 to 1) is enough. On the paper panel of a dialog nothing told a button from the panel but that line: two units are three quarters
+  // of a pixel at 360 wide, a quarter of the colour in each of two pixels — 1.14 to 1 where it fell. So “上一页” beside “下一页” when both
+  // can be pressed, the cancel of every dialog, the tabs of the ledger, the two choices of a policy and “兵种：乡勇／点击切换” of the
+  // orders panel read as labels (read on the 057 build's pictures by a reader that looks at pictures only, its n° 5 and n° 6; measured on
+  // 064’s). On that panel the line is C.edge (#ada797, 2.31 to 1 against the paper) and three units wide: a pixel of it at 360 wide.
+  const source = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
+  assert.match(source, /edge: '#ada797',/, 'the colour is in the page’s palette');
+  assert.match(source, /radius = 0, stroke\?: string, strokeWidth = 2\) \{/, 'a rectangle’s stroke has a width, two by default');
+  assert.match(source, /if \(stroke\) \{ this\.g\.strokeColor = this\.color\(stroke\); this\.g\.lineWidth = strokeWidth; this\.g\.stroke\(\); \}/, 'the rectangle’s stroke is drawn with it');
+  const code = source.replace(/^\s*\/\/.*$/gm, '');     // the page without its comments (the helper's comment names the colour too)
+  assert.equal([...code.matchAll(/C\.edge/g)].length, 1, 'C.edge is named once in the code of the page: in the helper of buttons, nowhere else');
+  assert.equal([...code.matchAll(/\bedge\b/g)].length, 2, '“edge” twice in the code of the page: its palette and the helper of buttons');
+  assert.match(source, /const outline = style === 'secondary' && !faded \? \(this\.layer\?\.name === 'Overlay' \? C\.edge : C\.line\) : undefined;\n    this\.rect\(x, y, w, h, fill, 12, outline, this\.layer\?\.name === 'Overlay' \? 3 : 2\);/,
+    'the helper of buttons: the line of C.edge and three units on the panel of a dialog, C.line and two elsewhere');
+  const luminance = hex => {
+    const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const against = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+  assert.deepEqual([Math.round(against('#ada797', '#fffaf0') * 100) / 100, Math.round(against('#d8d1bd', '#fffaf0') * 100) / 100, Math.round(3 * 640 / 1688 * 100) / 100, Math.round(2 * 640 / 1688 * 100) / 100],
+    [2.31, 1.47, 1.14, 0.76], 'C.edge against the paper, C.line against it; three units and two at 360×640, in pixels');
+  // The helper, as the page has it, on the buttons that made the change: each on the panel of its dialog, in ink, with the line of C.edge three units wide.
+  const helper = /\n  private button\(([^\n]*)\) \{\n([\s\S]*?)\n  \}\n/.exec(source);
+  const draw = new Function('C', stripTypeScriptTypes(`function button(${helper[1]}) {${helper[2]}\n}`) + '\nreturn button;')(new Proxy({}, { get: (_, key) => `#${key}` }));
+  const state = (control, layer) => {
+    const drawn = { rects: [], texts: [] };
+    draw.call({ rect: (...args) => drawn.rects.push(args), text: (...args) => drawn.texts.push(args), hits: [], layer: { name: layer } },
+      control.id, control.label, control.x, control.y, control.w, control.h, control.run, control.style, control.enabled, 24);
+    return [drawn.rects[0][4], drawn.rects[0][6] ?? null, drawn.texts[0][4], drawn.rects[0][6] ? drawn.rects[0][7] : null];
+  };
+  const screens = new Map(textScreens());
+  const SHOWN = [
+    ['network battle help 2', ['battle-help-prev', 'battle-help-next']],
+    ['network orders panel', ['battle-unit', 'battle-recruit-count', 'battle-surrender']],
+    ['ledger home', ['ledger:region:0', 'ledger:region:1', 'ledger:region:2', 'ledger:region:3', 'ledger:region:4']],
+    ['ledger last region', ['ledger:home', 'ledger:region:0']],
+    ['policy open', ['policy:military', 'cancel-policy']],
+    ['policy military', ['policy:civil', 'cancel-policy']],
+    ['restart', ['cancel']], ['checkpoint', ['cancel-rewind']], ['network surrender', ['cancel-surrender']], ['march in progress', ['pause']],
+  ];
+  let shown = 0;
+  for (const [name, ids] of SHOWN) {
+    const view = screens.get(name);
+    assert.ok(view, `${name} is among the screens of the scenarios`);
+    for (const id of ids) {
+      const control = view.controls.get(id);
+      assert.ok(control, `${name}: ${id}`);
+      assert.deepEqual([control.style, control.enabled, control.layer], ['secondary', true, 'Overlay'], `${name}: ${id} is an outline button that can be pressed, on the panel of its dialog`);
+      assert.deepEqual(state(control, control.layer), ['#paper', '#edge', '#ink', 3], `${name}: ${id} on its panel`);
+      assert.deepEqual(state(control, 'Page'), ['#paper', '#line', '#ink', 2], `${name}: ${id} were it on the page, as every outline button on a page is`);
+      assert.deepEqual(state(control, undefined), ['#paper', '#line', '#ink', 2], `${name}: ${id} with no layer known (a context of a test that has none), as on a page`);
+      shown++;
+    }
+  }
+  assert.equal(shown, 20, 'the buttons looked at one by one');
+});
+"""
+tests.write_text(source, encoding='utf-8')
+print(f'{game}: the page written (left out: {sorted(left_out) or "nothing"}); the harness and the tests of the pages: 60 tests')

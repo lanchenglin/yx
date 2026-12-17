@@ -1,0 +1,18 @@
+// 063 — read only. The buttons of every checked screen that cannot be pressed, by style; and the steppers of a loadout that cannot be pressed.
+import { snapshots, screen } from '/game/test/screen-harness.mjs';
+import { textScreens } from '/game/test/screen-scenarios.mjs';
+const help = [0, 1, 2].map(at => screen(snapshots.won, { tab: 'network', modal: 'battle-help', battleHelpPage: at }));
+const counted = {}, where = {};
+for (const [name, view] of [...[...textScreens()].map(([name, view]) => [name, view]), ...help.map((view, at) => [`network battle help ${at + 1}`, view])]) {
+  for (const [id, control] of view.controls) {
+    if (!control.style && control.label === undefined) continue;
+    if (control.enabled) continue;
+    const style = control.style ?? 'secondary';
+    counted[style] = (counted[style] ?? 0) + 1;
+    (where[style] ??= new Set()).add(id);
+  }
+}
+console.log(JSON.stringify(counted));
+for (const style in where) console.log(style, [...where[style]].sort().join(' | '));
+const supplies = [...textScreens()].find(([name]) => name === 'archive editor supplies')[1];
+console.log('archive editor supplies, steppers:', [...supplies.controls].filter(([id]) => id.startsWith('loadout:')).map(([id, c]) => `${id}:${c.enabled ? 'can' : 'cannot'}`).join('  '));

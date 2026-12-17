@@ -1,0 +1,58 @@
+"""066 — the readings of the two builds side by side, read out of the two files measure-the-build.sh wrote (logs/measure-of-065.txt for
+the build before the change, logs/measure-after.txt for 066): for every button and every edge, the darkest pixel across the edge — its
+distance from the paper in the red channel and its contrast against the paper — on the 065 build and on the 066 build; and, for 066,
+what was counted with the sample points of a fill before the build (logs/frame-counted-before-the-build.txt) for the two buttons of the
+pager, which that file counts. Read only, but for the one file it writes.
+
+    python3 -I lines-table.py <measure-of-065.txt> <measure-after.txt> <frame-counted-before-the-build.txt> <out.txt>
+"""
+import re
+import sys
+from pathlib import Path
+
+
+def read(name):
+    out, button = {}, None
+    for line in Path(name).read_text(encoding='utf-8').splitlines():
+        found = re.match(r'^  (\S[^:]*): the rectangle', line)
+        if found:
+            button = found.group(1)
+            out[button] = {}
+        found = re.match(r'^    (left|right|top|bottom)\S*\s*\(.*?: (\d+) from the paper in red, ([\d.]+) to 1', line)
+        if found:
+            out[button][found.group(1)] = (int(found.group(2)), found.group(3))
+    return out
+
+
+was, now = (read(name) for name in sys.argv[1:3])
+counted = {}
+size = None
+for line in Path(sys.argv[3]).read_text(encoding='utf-8').splitlines():
+    found = re.match(r'^(\d+x\d+): scale', line)
+    if found:
+        size = found.group(1)
+    found = re.match(r'^  (battle-help-\w+): ', line)
+    if found:
+        button = found.group(1)
+    found = re.match(r'^    (left|right|top|bottom)\s*: the band [\d.]+–[\d.]+: (.*?); the darkest (\d+) % of C\.edge = \((\d+), (\d+), (\d+)\), ([\d.]+) to 1', line)
+    if found:
+        counted[(size, button, found.group(1))] = (int(found.group(3)), found.group(7), found.group(2))
+NAME = {'battle-help-prev': '上一页', 'battle-help-next': '下一页'}
+lines = ['# 066 — the line of an outline button that can be pressed on the paper panel of a dialog, on the pictures of the 065 build and of the 066 build,',
+         '# measured with the same ruler (measure-edge.py): the darkest pixel across each edge at the middle of the edge — its distance from the paper in the',
+         '# red channel (0 … 82, where 82 is C.edge #ada797) and its contrast against the paper (to 1). The whole readings are in',
+         '# measure-of-065.txt and measure-after.txt. On 065 the line was a stroke of three units of C.edge; on 066 it is a frame drawn as a fill, as wide,',
+         '# within the button. The last two columns say, for the two buttons of the pager, what was counted with the sample points of a fill before the',
+         '# build (predict-frame.py → frame-counted-before-the-build.txt): the darkest pixel’s share of C.edge and its contrast against the paper.']
+for size, group in (('360x640, the online run', ['上一页', '下一页', '上一页(不能点)', '兵种', '补兵数', '撤出此战']),
+                    ('390x844, the campaign', ['重民生', '暂不决定/返回', '青岚州', '苍岳州', '继续当前征程'])):
+    lines.append(f'\n{size}')
+    lines.append('  ' + 'button'.ljust(18) + 'edge   065: from the paper, contrast    066: from the paper, contrast   counted before the build')
+    for button in group:
+        for edge in ('left', 'right', 'top', 'bottom'):
+            a, b = was[button][edge], now[button][edge]
+            key = next((k for k in counted if k[0] == size.split(',')[0] and NAME.get(k[1]) == button and k[2] == edge), None)
+            extra = f'{counted[key][0]:>3} %  {counted[key][1]} to 1' if key else ''
+            lines.append(f'  {button.ljust(18)}{edge.ljust(7)}{a[0]:>3}  {a[1]:>5} to 1                {b[0]:>3}  {b[1]:>5} to 1          {extra}')
+Path(sys.argv[4]).write_text('\n'.join(lines) + '\n', encoding='utf-8')
+print(f'{sys.argv[4]}: {len(lines)} lines; counted before the build for {len(counted)} edges')

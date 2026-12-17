@@ -1,0 +1,81 @@
+"""058 — the evidence of 058 copied into the workspace, the light way. Under the names the records use. Never overwrites: a file that is
+there already must be the same bytes. Every text is looked at for a credential before it is copied; nothing of the browsers' private contexts
+or of the server's data is read. The run of the campaign keeps 83 pictures and the shell 5: two are taken (the two screens that draw the line
+058 changes), with what was enlarged out of them; the whole of both runs stays in the working folder outside the repository.
+
+Usage: archive-058.py <run number of the shell> <run number of the campaign>
+"""
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-058')
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = game / 'evidence/online/screens-058'
+assert len(sys.argv) == 3 and all(n.isdigit() for n in sys.argv[1:]), sys.argv
+shell, campaign = f'shell-{sys.argv[1]}', f'campaign-{sys.argv[2]}'
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')
+TEXTS = ('.json', '.txt', '.out', '.tap', '.log', '.py', '.sh', '.mjs', '.md', '.sha256', '.diff')
+copied = []
+
+
+def put(source, name):
+    """One file into the evidence, under the name the records use. A file that is there already must be the same bytes."""
+    source, target = Path(source), EV / name
+    assert source.is_file(), source
+    if source.suffix in TEXTS:
+        assert not SECRET.search(source.read_text(encoding='utf-8')), f'a credential in {source}'
+    if target.exists():
+        assert target.read_bytes() == source.read_bytes(), f'there already, and not the same bytes: {target}'
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+    copied.append(name)
+
+
+# The change: the two files as they are, and their diffs against 057's.
+for name in ('assets/ShanheGame.ts', 'test/archives.test.mjs'):
+    put(root / 'dev/game' / name, name.split('/')[-1] + '.txt')
+    done = subprocess.run(['diff', '-u', str(root / 'base/game' / name), str(root / 'dev/game' / name)], capture_output=True, text=True)
+    assert done.returncode == 1, name
+    text = done.stdout.replace(str(root / 'base/game' / name) + '\t', 'a/' + name + '\t').replace(str(root / 'dev/game' / name) + '\t', 'b/' + name + '\t')
+    assert not SECRET.search(text)
+    target = EV / (name.split('/')[-1] + '.diff')
+    if target.exists():
+        assert target.read_text(encoding='utf-8') == text, f'there already, and not the same: {target}'
+    else:
+        target.write_text(text, encoding='utf-8')
+        copied.append(target.name)
+# Measured before anything was changed, and the questions of the development copy.
+for source, name in (
+        (root / 'scratch/f8-measure.mjs', 'f8-measure.mjs.txt'), (root / 'logs/f8-measure.txt', 'f8-measure.txt'),
+        (root / 'logs/dev-game-archives.tap', 'archives-tests.tap'), (root / 'logs/dev-pages.tap', 'pages-tests.tap'),
+        (root / 'logs/control-game-archives.tap', 'before-fix.tap'), (root / 'logs/control-pages.tap', 'before/pages-tests.tap'),
+        (root / 'logs/variant-always-archives.tap', 'wrong-always-archives.tap'), (root / 'logs/variant-never-archives.tap', 'wrong-never-archives.tap'),
+        (root / 'logs/strict.out', 'strict.out'), (root / 'logs/driver-check.txt', 'driver-check.txt'), (root / 'logs/dev-tests-launcher.out', 'questions-launcher.out'),
+        # The build: one, passed at the first try.
+        (root / 'result-058.json', 'creator-build.json'), (root / 'build-058.log', 'build-058.log'), (root / 'logs/build.out', 'build-launcher.out'),
+        (root / 'export-057.sha256', 'export-057.sha256'), (root / 'export-058.sha256', 'export-058.sha256'), (root / 'build-against-057.txt', 'build-against-057.txt'),
+        # The landing and the switch.
+        (root / 'logs/land.txt', 'land.log'), (root / 'logs/workspace-full.tap', 'rule-tests-on-the-workspace.tap'), (root / 'logs/workspace-before.txt', 'workspace-before.txt'),
+        (root / 'logs/workspace-against-dev.txt', 'workspace-against-dev.txt'), (root / 'logs/workspace-driver-check.txt', 'workspace-driver-check.txt'),
+        (root / 'logs/workspace-icons.txt', 'workspace-icons-check.txt'), (root / 'base.sha256', 'base.sha256'), (root / 'workspace-at-start.txt', 'workspace-at-start.txt'),
+        (root / 'logs/switch-read-only.out', 'switch-058-read-only-rehearsal.log'), (root / 'logs/switch.out', 'switch-058.log'),
+        (root / 'switch-readback.txt', 'switch-readback.txt'), (root / 'logs/switch-readback.out', 'switch-readback.log'),
+        # After the switch: the smoke of the shell, and the campaign — the one run that draws the line of 058.
+        (root / 'runs' / shell / 'receipt.json', f'shell-receipt-{shell[6:]}.json'), (root / 'runs' / campaign / 'receipt.json', f'campaign-receipt-{campaign[9:]}.json'),
+        (root / 'logs/after-switch.txt', 'after-switch.log'), (root / f'logs/{shell}.log', 'shell-driver.log'), (root / f'logs/{campaign}.log', 'campaign-driver.log'),
+        (root / 'logs/after-switch-launcher.out', 'after-switch-launcher.out')):
+    put(source, name)
+for screen in ('saved-expedition', 'overbudget-expedition'):
+    put(root / 'runs' / campaign / f'{screen}.png', f'{screen}.png')
+    put(root / 'logs' / f'caption-{screen}.png', f'review/caption-{screen}.png')
+# The scripts of the version, and the notes.
+for name in ('setup.sh', 'dev-058.py', 'ask-archives.sh', 'dev-tests.sh', 'remake.sh', 'build.sh', 'land.sh', 'make-switch-scripts.py', 'switch.sh', 'switch-readback.sh',
+             'after-switch.sh', 'crop-caption.py', 'records-058.py', 'archive-058.py', 'memory-058.py'):
+    if (root / 'src' / name).is_file():
+        put(root / 'src' / name, name + '.txt')
+put(root / 'NOTES.md', 'working-notes.md')
+print(f'{len(copied)} files copied into {EV}')

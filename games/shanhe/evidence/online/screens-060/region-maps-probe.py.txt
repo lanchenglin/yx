@@ -1,0 +1,88 @@
+"""060 — the six maps of the regions on the real export, at the first day of a campaign: one picture each, and what the engine drew
+in the box of the region's description. The campaign driver pictures a region's map when it is taken (or the first and the capital
+before), so the four descriptions in between were not drawn by it. Real touch input and read-only snapshots only, as the drivers of
+the tree: open the page, go to the map, touch the tab of each region. Local practice only: no identity, no server, no container.
+
+    FONTCONFIG_FILE=… python -I region-maps-probe.py --port 43146 --out <folder>
+"""
+import argparse
+import json
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+SIZES = r"""() => {
+  const context = document.createElement('canvas').getContext('2d');
+  return cc.director.getScene().getComponentsInChildren(cc.Label).filter(l => l.node.activeInHierarchy && l.string).map(l => {
+    context.font = `${l.isBold ? 'bold ' : ''}${l.actualFontSize}px ${l.fontFamily}`;
+    const lines = l.textLayoutData ? l.textLayoutData.parsedString : [];
+    return [l.string, l.fontSize, l.actualFontSize, lines, lines.map(line => context.measureText(line).width)];
+  });
+}"""
+parser = argparse.ArgumentParser()
+parser.add_argument('--port', type=int, default=43146)
+parser.add_argument('--out', type=Path, required=True)
+args = parser.parse_args()
+args.out.mkdir(exist_ok=False, parents=True)
+origin = f'http://127.0.0.1:{args.port}'
+receipt = {'status': 'failed', 'screens': [], 'runtimeErrors': [], 'offOrigin': []}
+HEADS = ('云谷开疆', '赤水沃野', '北原驰马', '苍山重关', '泽国粮仓', '玄京重防', '已全境归附', '归一统')
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True,
+                                 args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+
+    def route(request):
+        url = urlsplit(request.request.url)
+        if (url.scheme == 'http' and url.netloc == urlsplit(origin).netloc) or url.scheme in ('data', 'blob'):
+            request.continue_()
+        else:
+            receipt['offOrigin'].append(request.request.url)
+            request.abort()
+    context.route('**/*', route)
+    page = context.new_page()
+    page.on('pageerror', lambda e: receipt['runtimeErrors'].append(str(e)))
+
+    def snapshot():
+        return page.evaluate(PROBE)
+
+    def place(x, y):
+        box = page.locator('#GameCanvas').bounding_box()
+        scale = min(box['width'] / 780, box['height'] / 1688)
+        return (box['x'] + (box['width'] - 780 * scale) / 2 + x * scale, box['y'] + (box['height'] - 1688 * scale) / 2 + y * scale)
+
+    def tap(control):
+        state = snapshot()
+        button = next((b for b in state['buttons'] if b['id'] == control and b['enabled']), None)
+        if button is None:
+            raise AssertionError(f'control unavailable: {control}')
+        page.touchscreen.tap(*place(button['x'], button['y']))
+        page.wait_for_timeout(120)
+
+    try:
+        page.goto(origin)
+        page.wait_for_function(f'() => {{const s = ({PROBE})(); return !!s && s.phase === "playing";}}', timeout=60000)
+        page.wait_for_timeout(1500)  # the notice of a fresh campaign goes by itself
+        while snapshot().get('toast'):
+            page.wait_for_timeout(300)
+        tap('tab:world')
+        for region in range(6):
+            if snapshot()['region'] != region:
+                tap(f'region:{region}')
+            page.wait_for_timeout(200)
+            page.evaluate('() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+            page.screenshot(path=str(args.out / f'region-map-{region}.png'))
+            sizes = page.evaluate(SIZES)
+            drawn = [s for s in sizes if any(head in s[0] for head in HEADS)]
+            receipt['screens'].append({'region': region, 'labels': len(sizes), 'description': drawn, 'smallest': min(s[2] for s in sizes)})
+        receipt['status'] = 'passed'
+    except Exception as error:
+        receipt['failure'] = str(error)[:300]
+    finally:
+        receipt['done'] = time.strftime('%H:%M:%S')
+        (args.out / 'receipt.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=1), encoding='utf-8')
+        browser.close()
+print(json.dumps(receipt, ensure_ascii=False)[:1500])

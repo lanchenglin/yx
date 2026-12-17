@@ -1,0 +1,25 @@
+"""066 — read only. Of the screens that show what 066 changes, the labels a driver read on the 066 build and those it read on the 065
+build, screen by screen, matched by name: only the labels that tell of the change (given with each screen). Each label is [its string
+as the engine keeps its lines, the size it was drawn at]. Where a screen is in one run alone, that is said.
+
+    python -I read-texts.py <receipt on the 066 build> <receipt on the 065 build> <out.txt> <screen>=<key>|<key> ...
+"""
+import json
+import sys
+
+assert len(sys.argv) >= 5, __doc__
+now, was = (json.load(open(name, encoding='utf-8')) for name in sys.argv[1:3])
+asked = [argument.split('=', 1) for argument in sys.argv[4:]]
+lines = []
+for screen, keys in asked:
+    keys = keys.split('|')
+    for tag, run in (("065", was), ("066", now)):
+        entry = next((item for item in run['text'] if item['screen'] == screen), None)
+        lines.append(f'== {screen} on the {tag} build: ' + ('not in that run' if entry is None else f"{entry['labels']} labels, the smallest drawn at {entry['smallest']}"))
+        if entry is None:
+            continue
+        for text in entry['texts']:
+            if len(str(text[0])) > 1 and any(key in str(text[0]) for key in keys):
+                lines.append(f"   {str(text[1]):>3}  {str(text[0])!r}")
+sys.stdout = open(sys.argv[3], 'w', encoding='utf-8')
+print('\n'.join(lines))

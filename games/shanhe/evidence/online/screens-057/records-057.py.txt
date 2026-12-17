@@ -1,0 +1,335 @@
+"""057 — the records of 057, the light way: written by hand, the numbers copied from the outputs at hand (each is asked of the file it comes from before
+anything is written), put into the four records by replacements that must be found once. STATUS.md of the evidence folder is written by hand apart.
+
+    python3 -I records-057.py --dry     says what it would change and looks for every link; writes nothing
+    python3 -I records-057.py            writes once (the records as they are are copied first to records-before/, outside the repository)
+"""
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+ROOT = Path('/tmp/shanhe-space-057')
+GAME = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+FLOW = Path('/home/lan/projects/yx-shanhe-pvp/docs/yx/new-game-workflow.zh-CN.md')
+EV = 'evidence/online/screens-057/'
+TREE = GAME / EV
+DRY = sys.argv[1:] == ['--dry']
+assert DRY or not sys.argv[1:], sys.argv
+
+
+def once(text, old, new):
+    assert text.count(old) == 1, (text.count(old), old[:70])
+    return text.replace(old, new)
+
+
+def L(words, name):
+    linked.add(name)
+    return f'[{words}]({EV}{name})'
+
+
+def said(name, part):
+    """What a text of the evidence says (the first place it is found; it must be there)."""
+    found = re.search(part, (TREE / name).read_text(encoding='utf-8'), re.M)
+    assert found, (name, part)
+    return found.group(0)
+
+
+def receipt(name):
+    return json.loads((TREE / name).read_text(encoding='utf-8'))
+
+
+def typed_code(run):
+    """The room code typed in a run, as the label of the filled input gives it."""
+    for entry in run['text']:
+        if entry['screen'] == 'room-input-filled':
+            return next(str(t[0]) for t in entry['texts'] if re.fullmatch(r'[A-Z]{6}', str(t[0])))
+    raise AssertionError('no filled input')
+
+
+linked = set()
+# ---------------------------------------------------------------- what the outputs say
+assert said('rule-tests.tap', r'^# pass 247$') and said('stage/pages-tests.tap', r'^# tests 48$') and said('stage/server-tests.tap', r'^# tests 21$')
+assert said('before-fix.tap', r'^# pass 246$') and said('before-fix.tap', r'^# fail 1$')
+assert said('mutations.txt', r'^636 mutations; every anchor found once$') and said('mutations.txt', r'^636 of 636 mutations seen \(636 in the list\); not seen: \[\]$')
+assert said('checks-read-again.txt', r'^31 of 31 steps as expected$') and said('checks.out', r'^30 of 31 steps as expected')
+assert said('checks.out', r"readback/boxes-057\.json against 056's: the same, entry for entry — 1373 texts; 0 more, 0 fewer")
+assert said('text-fit-report.txt', r'^distinct text boxes: 691$') and said('strict.out', r'^tsc exit 0$')
+assert said('patch.txt', r'^057 patch: 2 in the page; 8 in the self-check of the drivers; 12 in the online driver; 2 in the tests of the pages; 9 in the probe of the room-code input; 1 in the scenarios; 1 in the tests of the ser')
+assert said('creator-build.json', r'^  "status": "passed",$') and said('creator-build-first-try.json', r'^  "status": "failed",$')
+assert said('build-against-056.txt', r'^\+ c6cac0cb459a2315cec7706d6aa8ed34e5d5c5391e2d208d6bc05308238429dd  \./assets/main/index\.js$')
+assert said('build-against-056.txt', r'^# The 057 export against the 056 export: 32 files then, 32 now; the same names; the lines that differ\.$')
+assert said('build-against-056.txt', r'are the same bytes: c6cac0cb')
+assert said('rule-tests-on-the-workspace.tap', r'^# pass 247$') and said('stopped-formal-run/mutations.txt', r'^505 the ')
+assert said('land.log', r'^landed 13:30:44$') and said('local-main.log', r'shell-511 exit 0 passed 11 checks')
+assert said('switch-057.log', r'^the two containers of 056 stopped 13:31:10$') and said('switch-057.log', r'^the two containers of 057 answer 13:31:13$')
+readback = (TREE / 'switch-readback.txt').read_text(encoding='utf-8')
+assert len(re.findall(r'^same  ', readback, re.M)) == 20 and len(readback.rstrip('\n').split('\n')) == 32 and 'HTTP 401' in readback and 'HTTP 503; no identity was created' in readback
+assert said('trials/trial-build.out', r'^trial build started 07:53:49$') and said('trials/trial-build.out', r'^trial build finished 07:54:55$') and said('trials/trial-build.out', r'^Creator 36; static Web-mobile checks passed')
+assert said('trials/local-trials.log', r'^trial local runs done 08:08:45$')
+# The trials on the trial build.
+LOCAL = (('trial-shell-receipt-479.json', '11'), ('trial-local-360-receipt-480.json', '62'), ('trial-local-receipt-481.json', '62'), ('trial-window-receipt-482.json', '21'), ('trial-campaign-receipt-483.json', '153'))
+trial_screens = 0
+for name, count in LOCAL:
+    run = receipt(name)
+    screens = run.get('text') or []                # the smoke of the shell keeps no picture
+    assert run['status'] == 'passed' and len(run['checks']) == int(count) and not any('retaken' in e for e in screens)
+    trial_screens += len(screens)
+assert trial_screens == 148
+TRIAL = (('touch', '484', '08:08:50', '08:36:13'), ('desktop', '485', '08:36:15', '09:02:47'))
+trial = {}
+for size, number, began, done in TRIAL:
+    run, log = receipt(f'trial-online-{size}-receipt-{number}.json'), f'trials/online-{size}-trial.log'
+    assert run['status'] == 'passed' and len(run['checks']) == 366 and len(run['text']) == 68 and sum(e['labels'] for e in run['text']) == 5115 and min(e['smallest'] for e in run['text']) == 19
+    assert run['waitingRoomEnded']['reason'] == 'both-disconnected' and all(not e['faults'] for e in run['roomInputInk'])
+    assert said(log, f'^online-trial-{size}-{number} started {began}$') and said(log, f'^online-trial-{size}-{number} done {done}$')
+    trial[number] = (typed_code(run), run['waitingRoomEnded']['code'], sorted(e['screen'] for e in run['text'] if 'retaken' in e))
+assert [trial[n][0] for n in ('484', '485')] == ['NFNPZM', 'VIPGAH'] and [len(trial[n][2]) for n in ('484', '485')] == [5, 9]
+# The probes: the reading by letters (492 to 497) read 2.1 on QAQAQA and on QQQQAB; the final reading (498 to 503) on nothing.
+
+
+def probe_faults(n):
+    assert not receipt(f'probe-receipt-{n}.json')['errors']
+    return [e['faults'] for e in receipt(f'probe-receipt-{n}.json')['ink']]
+
+
+assert [probe_faults(n) for n in (495, 496)] == [[[], [], [[1.5, 2.1]], [[0.5, 2.1]]], [[], [], [[1.0, 2.1]], [[0.5, 2.1]]]]
+assert [probe_faults(n) for n in (492, 493, 494, 497)] == [[[]] * 4] * 4 and [probe_faults(n) for n in range(498, 504)] == [[[]] * 4] * 6
+# The reading measured on every real picture at hand (the tool runs the ink_rows_of of the driver it is given): 32 rows, the box at 2 or more on 7, the final reading at most 0.78, no fault.
+table = [line.split() for line in said('trials/compare-readings-final.txt', r'(^((online|probe)-.*\n)+)').splitlines()]
+assert len(table) == 32 and said('trials/compare-readings-final.txt', r"\{'box': 2\.1, 'letters': 0\.78, 'stems \.5': 0\.78, 'stems \.6': 0\.78, 'stems \.7': 2\.1, 'stems \.8': 2\.1\} \(32 pictures\)")
+was = [row for row in table if row[0].startswith('online-')]            # the pictures of the runs 453, 454, 476, 477 and 478 of 055 and 056
+assert len(was) == 14 and [row[:2] for row in was if row[2:4] != row[4:6]] == [['online-desktop-477', 'typing']]      # the 13 without a tail read as the box did
+assert sum(1 for row in table if float(row[2].strip('[,')) >= 2) == 7 and max(abs(float(row[4].strip('[,'))) for row in table) == 0.78      # the box; the reading of the driver given (its ink_rows_of)
+assert all(row[15] == '0' for row in table) and all(len(row) == 21 for row in table)      # the faults are the box's alone
+assert [row[:2] for row in table if row[14] == '1'] == [['online-desktop-477', 'typing'], ['probe-493', 'typing'], ['probe-493', 'typed'], ['probe-495', 'typing'], ['probe-495', 'typed'], ['probe-496', 'typing'], ['probe-496', 'typed']]
+# The one online run after the switch.
+run_512 = json.loads((ROOT / 'runs/online-desktop-512/receipt.json').read_text(encoding='utf-8'))
+assert (TREE / 'desktop-receipt-512.json').read_bytes() == (ROOT / 'runs/online-desktop-512/receipt.json').read_bytes()
+assert run_512['status'] == 'passed' and not run_512['errors'] and not run_512.get('failure') and run_512['viewport'] == {'width': 1280, 'height': 900}
+screens_512 = run_512['text']
+assert [e['screen'] for e in screens_512][-1] == 'waiting-room-ended' and run_512['waitingRoomEnded'] == {
+    'code': 'ENVLMO', 'reason': 'both-disconnected', 'offlineMs': 76000, 'note': 'the only player of a waiting room was not heard from past the grace; the room ended with no match begun'}
+ink = {e['stage']: e for e in run_512['roomInputInk']}
+assert all(not e['faults'] and all(abs(side) <= 2 for side in e['centre'] or [0, 0]) for e in run_512['roomInputInk'])
+checks_512, n_screens = len(run_512['checks']), len(screens_512)
+assert checks_512 == 139 and len(screens_512) == 31 and sum(e['labels'] for e in screens_512) == 2278 and min(e['smallest'] for e in screens_512) == 19
+again_512 = sorted(e['screen'] for e in screens_512 if 'retaken' in e)
+assert again_512 == ['battle-help-3', 'invalid-orders-explained', 'opponent-away-map'] and all(e['retaken'] == 2 for e in screens_512 if 'retaken' in e)
+assert said('online-desktop.log', r'^online-desktop-512 started 13:32:11$') and said('online-desktop.log', r'^online-desktop-512 done 13:38:10$') and said('online-desktop.log', r'^online-desktop-512 exit 0 passed 139 checks *$')
+CODE = typed_code(run_512)
+assert CODE == 'GAXZEN'
+READING = (f"输入时（`{CODE}`）墨迹的中点离输入框中间横向{ink['typing']['centre'][0]:g}、纵向{ink['typing']['centre'][1]:g}个CSS像素，墨迹宽{ink['typing']['span'][0]:g}、高{ink['typing']['span'][1]:g}；"
+           f"输完横向{ink['typed']['centre'][0]:g}、纵向{ink['typed']['centre'][1]:g}，宽{ink['typed']['span'][0]:g}、高{ink['typed']['span'][1]:g}；都没有毛病（允许2）")
+EYE = json.loads((ROOT / 'logs/dev/eye-057.json').read_text(encoding='utf-8'))
+assert sorted(EYE) == ['acceptance', 'progress', 'status'] and CODE in EYE['acceptance'] and trial['484'][0] in EYE['acceptance'] and trial['485'][0] in EYE['acceptance']
+EYE_OUT = '房间码（`GAXZEN`、`VIPGAH`、`NFNPZM`）'
+assert EYE_OUT in EYE['acceptance']
+
+# ---------------------------------------------------------------- the acceptance record
+LATEST = (
+    "最新057联机驱动读房间码输入框的量法改成“贯通竖笔”、没人加入过的等待房间不再说“对局中止”：056的桌面联机验收第一次停在“输入中的房间码在输入框里居中”这一项上——房间码里Arial的大写Q有一条尾巴垂到基线以下，"
+    "驱动取所有墨迹的最小外框的中点，读成偏下2.1个CSS像素（允许2），当时只重跑通过；056的桌面运行478还读到，没有开过对局的等待房间也说“对局已中断：…对局中止”。做法：联机驱动与探针读字站在哪里时，上取最高一行墨迹，下取贯通竖笔到达的最低一行；"
+    "页面在房间没有对局也没有结果时（服务器重启的除外）说“房间已结束：…”换行“没有开过对局，不判胜负。”；联机驱动的验收流程多一段`--waiting-room-ended`。各带规则："
+    f"**247 tests passed, 0 failed**（{L('完整TAP', 'rule-tests.tap')}）——比056多1项服务端测试，修复前对照正好1项失败（{L('对照', 'before-fix.tap')}），{L('变异636种', 'mutations.txt')}全部被发现，strict通过，Creator退出36/passed（{L('构建', 'creator-build.json')}），"
+    f"导出与056相比只有游戏脚本包不同（{L('对照', 'build-against-056.txt')}）。**这一版是按轻流程收尾的**（小改动不把整套重流程走一遍）：检查只跑了一遍完整的——2026-12-11的排练（{L('输出', 'checks.out')}），同一天的“正式”那一遍被叫停在变异505/636，没有重跑；"
+    "试构建上本地五个驱动与联机驱动的两个尺寸各跑过一遍；切换后联机只跑了一次——桌面尺寸、只带相关的旗子"
+    f"（{L('139项、31屏', 'desktop-receipt-512.json')}，通过），小屏尺寸是试构建上的那一次。未提交、未推送。逐版证据见 [screens-057](evidence/online/screens-057/)。"
+)
+RUNNING = (
+    "- 当前运行、已验收的Windows副本（小改动走的是轻流程：切换后联机只跑了桌面尺寸一次，小屏是试构建上的那一次，两个构建的游戏脚本包逐字节相同）：`D:\\YXGames\\Shanhe-Online-057`；导出：`D:\\YXBuilds\\shanhe-online-web-057\\build\\web-mobile`。"
+    f"247项测试、变异检查636条全部被发现（检查只跑了一遍完整的）、strict（同一命令对故意写错的类型会报错）、Creator退出36/passed；导出与056相比只有游戏脚本包不同（{L('对照', 'build-against-056.txt')}）。落地后工作区上的全套247项通过"
+    f"（{L('rule-tests-on-the-workspace.tap', 'rule-tests-on-the-workspace.tap')}）；切换后{L('读回', 'switch-readback.txt')}，两个入口服务的十个文件都与导出逐字节相同；切换后{L('网页驱动11项', 'shell-receipt-511.json')}通过；"
+    f"联机桌面{L('139项', 'desktop-receipt-512.json')}通过（只带相关的旗子：输入房间码、一整场对局到结算、没人加入过的等待房间）。试构建上本地五个驱动与联机驱动的两个尺寸各跑过一遍（回执以 `trial-` 开头，[证据](evidence/online/screens-057/)）。"
+)
+ENTRY = [
+    "- **已完成：057 联机驱动读房间码输入框的量法改成“贯通竖笔”，没人加入过的等待房间不再说“对局中止”。** 问题：①056的桌面联机验收第一次（477）停在“what is drawn in the room-code input stands in its middle (typing)”——服务器给的房间码是`QMTKCB`，"
+    "Arial的大写Q有一条尾巴垂到基线以下，驱动取所有墨迹的最小外框的中点，读成偏下2.1个CSS像素（允许2）。这是量法的毛病、不是页面的，053起就在；房间码是26个字母里取6个，约每五个有一个含Q。"
+    "②没人加入过的等待房间：玩家一个人在房间里等的时候关掉页面，服务器过了六十秒的宽限把房间结束掉；他回来时页面说“对局已中断：双方断线，对局中止”换行“没有可恢复的终局记录，不自动授予胜利。”——没有开过对局的房间不该说对局中止。"
+    "③流程上的：056的联机驱动在试构建上只按小屏试跑过，桌面尺寸与鼠标到正式运行才第一次跑。做法：两个驱动里读字站在哪里的办法换成贯通竖笔；页面在房间没有对局也没有结果时换一句话；联机驱动多一段`--waiting-room-ended`；试跑按验收用的两个尺寸各跑一遍。"
+    "规则数值、对局协议、服务端代码未改。",
+    f"  - 改动（{L('页面差异', 'ShanheGame.ts.diff')}、{L('联机驱动差异', 'online-smoke.py.diff')}、{L('探针差异', 'room-input-probe.py.diff')}、{L('自检差异', 'driver-check.py.diff')}、{L('场景差异', 'screen-scenarios.mjs.diff')}、{L('页面测试差异', 'pages.test.mjs.diff')}、"
+    f"{L('服务端测试差异', 'server.test.mjs.diff')}；7个文件、35处，没有增删）。①`ink_rows_of(dark)`（联机驱动与探针各一份，自检拿它问）：上 = 最高一行墨迹；下 = 一条贯通竖笔到达的最低一行——某一列不间断的一段墨迹，起点在最高墨迹以下四分之一行以内、"
+    "长度不少于墨迹总高度的一半（B的一竖、T的一竖、Q的左侧）；没有竖笔时（全是斜笔的字母，如A、V、X）下仍取最低一行墨迹。Arial的Q的尾巴起笔比字身低，与字身共用一列时在中间断开，够不上这道门槛。横向仍取最小外框。"
+    "②页面：`room.reason === 'server restart'`保留“服务器重启，对局已中断”换行“没有可恢复的终局记录，不自动授予胜利。”（服务器重启丢掉的房间，页面分不清那时对局有没有开始）；其余没有对局也没有结果的房间读“房间已结束：…”换行“没有开过对局，不判胜负。”，"
+    "中间那半句双方都断开时是“双方都断开了连接”，别的理由用结算里同一条原因的说法（`ended[room.reason || ''] || this.battleReason(room.reason || '服务器会话结束')`；框是(48, 470, 29, C.ink, 684, 'left', 200)，没有挪）。"
+    "③联机驱动多一个`--waiting-room-ended`（与`--full`一起用）：进大厅、建一个没人加入的房间、页面离线76秒（比五秒加六十秒的宽限长）、回来读到房间已结束——5项检查（进大厅时不在任何房间里；房间以`both-disconnected`结束、没有对局、没有结果；页面上有新句子；页面上没有一处说对局中止；点“返回房间大厅”回到大厅）——，画面`waiting-room-ended`，回执多一个键`waitingRoomEnded`。",
+    f"  - 测试。页面测试的条数不变（{L('48项', 'stage/pages-tests.tap')}）：“the reason a battle ended is said from the side that reads it”那一项里，没有终局的房间多问四种理由——双方都断开、一方断线超过宽限、页面不认识的理由原样显示（`interrupted`）、没有理由时“服务器会话结束”——，"
+    "每一种都是新句子在 (48, 470) 那个框里出现一次、页面上没有一处说成对局中止；这条规则先拿服务器重启丢掉的那间房问它自己（那一间仍说“服务器重启，对局已中断”，因为页面分不清对局有没有开始），再拿文字报告里的两屏问（没开过对局的那一屏只有“返回房间大厅”一个按钮、没有建房间的按钮）。"
+    f"修复前对照里失败的正是这一项（{L('对照', 'before-fix.tap')}：247项里正好1项）。服务端测试多1项（“a room that ends before a match begins has neither a battle nor a result, before and after a restart”：建了房间、没人来、过了宽限，房间结束时没有对局也没有结果，存下来的如此，重启之后还是如此；"
+    f"{L('21项', 'stage/server-tests.tap')}），这是页面上那句新话站的地方。对局测试的场景里“network interrupted match”换成服务器重启丢掉的那一间，多一屏“network room ended before a match”（去重的文本盒690→691，{L('报告', 'text-fit-report.txt')}）。",
+    "  - 读法换了三次，如实写。第一次照056记录里的话做——“按字身所在的带来量，不计字母的尾巴”：字母是相触的列连成的一段，取多数字母共有的上下。在055与056的14张截图上它读得对，就写进了开发副本，小屏那一次试跑（484）带着它跑的；"
+    f"到真实构建上用探针一问（{L('492到497', 'trials/probes-492-497.log')}），`QAQAQA`读2.1（Q与后面的A相触，连成一段）、`QQQQAB`读2.1（四条尾巴成了多数）——旧截图上读对，是因为旧截图里没有这两种码。按字母内多数列去尾巴、按行宽找上下线，各量过、都放下。"
+    f"定稿的贯通竖笔量过（{L('工具', 'trials/compare-readings-3.py.txt')}、{L('读数', 'trials/compare-readings-final.txt')}；32张真实截图）：离输入框中间最远0.78个CSS像素、没有一处有毛病，外框的读数在其中7张上读2.1；055与056里不带尾巴的13张与056的读数完全相同（不同的一张是477里出事的那一个）。"
+    f"带着定稿读法的探针在试构建导出上特意挑边界的码读了六次（{L('498到503', 'trials/probes-498-503.log')}）：`QMTKCB`（出过事的那一个）在360×640、1280×900、360×800像素比3三种窗口下，`QAQAQA`、`QQQQAB`、`UOVCRU`，都没有毛病"
+    f"（{L('498', 'probe-receipt-498.json')}到{L('503', 'probe-receipt-503.json')}）。已知界限：全是圆头字母的房间码（六个Q、六个O）读成偏高1个CSS像素，在允许的2之内——只在自检的合成图上读过，真实构建上没有试过这样的码。"
+    "头六次探针（486到491）没有跑起来：试跑脚本里`SAMPLE`先被用到、之后才声明`global`，编译就拒了；修了脚本从492重跑，那六次的日志留着。",
+    f"  - 检查只跑了一遍完整的，如实写。2026-12-11先在工作目录的副本里把整遍检查排练了一遍（`rehearsal/`，09:15:11到09:58:50；{L('输出', 'checks.out')}）：补丁7个文件35处（{L('日志', 'patch.txt')}），再打一遍它会拒绝；驱动的自检与它拒绝的六份副本（{L('读数', 'kept-canary.txt')}）；"
+    f"全套247项；修复前对照正好1项失败；{L('变异636种', 'mutations.txt')}全部被发现（比056多46条）；strict；文字报告691个文本盒；读回清单1373条与056的逐条相同（那一句新话不在清单里）。"
+    f"它自己的判定读出30 of 31——差的那一步是判定脚本里补丁那一行的预期还写着“056 patch:”，改过的判定脚本读31 of 31（{L('读数', 'checks-read-again.txt')}）。随后的“正式”那一遍（09:59开始）被叫停在变异505/636（{L('留档', 'stopped-formal-run/checks.out')}）；"
+    "它查的与排练查的是同一份补丁、同一份清单（排练的暂存副本与定稿的开发副本逐文件相同），所以没有重跑，排练那一遍就是这一版的检查。",
+    "  - 试构建与试跑，排在检查之前。开发副本的试构建（2026-12-11 07:53:49到07:54:55；工程`D:\\YXGames\\Shanhe-Online-057-trial`，导出`D:\\YXBuilds\\shanhe-online-web-057-trial`，游戏脚本包与后来的正式构建逐字节相同）之后，本地五个驱动在它上面各跑一遍"
+    f"（{L('11项', 'trial-shell-receipt-479.json')}、{L('62项', 'trial-local-360-receipt-480.json')}、{L('62项', 'trial-local-receipt-481.json')}、{L('21项', 'trial-window-receipt-482.json')}、{L('153项', 'trial-campaign-receipt-483.json')}、{trial_screens}屏；08:08:45跑完），全部通过，没有一屏重拍。"
+    f"联机驱动带着每一面旗子按验收用的两个尺寸各跑一遍：小屏{L('484', 'trial-online-touch-receipt-484.json')}（08:08:50到08:36:13，“按字母”的读法）、桌面{L('485', 'trial-online-desktop-receipt-485.json')}（08:36:15到09:02:47，定稿的读法），各366项、68屏、5115个标签，全部通过；"
+    f"两次的等待房间都以`both-disconnected`结束（`{trial['484'][1]}`、`{trial['485'][1]}`），页面上是新句子。新那一段更早的一次单独试跑（{L('回执', 'trial-online-block-receipt.json')}）建不了房间（`room-create unavailable`），停在第2项之后；原因没有细查，随后带着全部旗子的两次里这一段都通过。",
+    "  - 构建、落地、切换（2026-12-15）。构建第一次停在Creator自己起子进程失败上（退出34，`spawn UNKNOWN`，与源码无关；" + L('留档', 'creator-build-first-try.json') + "），重试通过：退出36/passed（" + L('构建', 'creator-build.json') + "，13:28:13）；"
+    f"导出32个文件，只有游戏脚本包与056不同（{L('对照', 'build-against-056.txt')}）。落地（13:30:44，{L('输出', 'land.log')}）：补丁打到工作区之前，工作区里暂存副本有的59个代码文件与056检查过的那份逐文件相同；打上之后与检查过的暂存副本逐文件相同，相对056改了7个文件、没有增删；"
+    f"工作区上的全套247项通过（{L('rule-tests-on-the-workspace.tap', 'rule-tests-on-the-workspace.tap')}），页面、服务端、战斗、规则、联机客户端五个文件又各跑一遍，驱动的自检与图标检查通过。切换（13:31:10停、13:31:13两个入口应答，中间3秒；{L('日志', 'switch-057.log')}）："
+    f"43146与43152都换成057构建（容器`shanhe-online-dev-057`与`shanhe-online-fresh-057`，各自沿用原数据目录；056及更早的工程与导出保留）；脚本先读完、比对完两条起新容器的命令才停旧容器（{L('演练', 'switch-057-read-only-rehearsal.log')}），停之前看过两个入口上没有连接；"
+    f"读回32行（{L('读数', 'switch-readback.txt')}）：两个入口服务的十个文件都与057导出逐字节相同，三个历史预览是200，不带凭据读战况与还回身份都是401，那一次公开会话探测（运行号510，只探43146）是503——主库是满的，没有新建身份；43152的身份库没有探测。",
+    f"切换后{L('网页驱动11项', 'shell-receipt-511.json')}通过；联机只跑了一次——桌面尺寸（056出事的那个尺寸）、只带`--full`与`--waiting-room-ended`（{L('512', 'desktop-receipt-512.json')}：{checks_512}项、{n_screens}屏、2278个标签、最小19号，通过；13:32:11到13:38:10；{L('日志', 'online-desktop.log')}）。"
+    f"房间码输入框的读数：{READING}。等待房间那一段：房间`ENVLMO`以`both-disconnected`结束，页面上是新句子。重拍过的屏：{'、'.join(f'`{s}`' for s in again_512)}（各拍了两次——标签在两张之间变了，按056起的规定重拍）。",
+    EYE['acceptance'],
+    "  - 没解决的，如实写：①读法的界限——全是圆头字母的房间码读成偏高1个CSS像素（在允许的2之内）；页面标签的字体不是Arial时（真机、浏览器改过字体设置）尾巴与竖笔是什么样，没有量。②措辞：房间里从头到尾只有一个人的时候也写“双方都断开了连接”，留给你定。"
+    "③056留下的原样：档案页的提示条只有两行高，三行的存档消息在那里仍交给引擎、被缩小着画（四条，玩家遇得到的只有带旧版存档的那一条；加第三行只能挪动下面的动作按钮或盖住内容，留给你定）；纪事里五位日期的6处（玩家遇不到）与“战役标识须为1至64位ASCII…”那一句的3条仍交给引擎；订单面板里容量句画23号（有意）；"
+    "054留下的（F3、F14、F15、F16、F17；F8千分位、F13窗口提示的正文行偏左、战场帮助其余的拆行、页面第965行附近的报错句）；联机的对局里页面自己在走，驱动截图前仍不等提示走掉；输入时引擎的输入条用的是它自己的Arial，中文输入法选字时的样子没有量过。"
+    "④量不到的部分：这一版改的是驱动读像素的量法与页面上的一句话，在真机上的样子——没有手机，量不了；像素比只量了1与3（引擎在3时取2），2没有量；字体只在这台Windows机器的无头Chrome上量过。"
+    "⑤轻流程省掉的，如实写：排练之后的第二遍“正式”检查、切换前临时静态服务上的六次本地运行、切换后的六个本地驱动（只留网页驱动的11项）、联机的小屏尺寸与另外十二面旗子、真实构建上的文字读回、与056截图逐张比对——这一版的补丁不碰折行、不碰本地练习与那些旗子下的代码，小屏与那些旗子只在试构建上跑过（游戏脚本包与正式构建逐字节相同）。",
+]
+acc = (GAME / 'ONLINE-ACCEPTANCE.md').read_text(encoding='utf-8')
+new_acc = once(acc, '\n最新056联机页按钮下那句提示按子句折行', '\n' + LATEST + '\n---\n上一版056联机页按钮下那句提示按子句折行')
+new_acc = once(new_acc, '更新时间：2026-12-11。', '更新时间：2026-12-15。')
+new_acc = once(new_acc, '- 另一个联机入口（056构建；', '- 另一个联机入口（057构建；')
+new_acc = once(new_acc, '，056没有探测它）：`http://127.0.0.1:43152/?mode=online`，容器 `shanhe-online-fresh-056`', '，057没有探测它）：`http://127.0.0.1:43152/?mode=online`，容器 `shanhe-online-fresh-057`')
+new_acc = once(new_acc, '\n- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-056`；', '\n' + RUNNING + '\n- 上一已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-056`；')
+new_acc = once(new_acc, '\n- **已完成：056 联机页按钮下那句提示按子句折行', '\n' + '\n'.join(ENTRY) + '\n- **已完成：056 联机页按钮下那句提示按子句折行')
+assert new_acc.count('更新时间：') == 1 and new_acc.index('最新057') < new_acc.index('上一版056') < new_acc.index('上一版055')
+
+# ---------------------------------------------------------------- PROGRESS.md
+progress = (GAME / 'PROGRESS.md').read_text(encoding='utf-8')
+lines = progress.split('\n')
+
+
+def line_starting(prefix):
+    found = [line for line in lines if line.startswith(prefix)]
+    assert len(found) == 1, (prefix, len(found))
+    return found[0]
+
+
+font_line, was_line, still_line = line_starting('- 字体这一条：'), line_starting('- 上一版055：'), line_starting('- 仍未改：')
+old_unsolved = line_starting('- 没解决的：联机驱动里“输入中的房间码在输入框里居中”那一项读数的毛病')
+unsolved_rest = old_unsolved[old_unsolved.index('档案页的提示条只有两行高'):]
+head_running, head_next, head_services = '## 当前运行 Online-056（已验收）', '## 下一轮（057，未动手）', '## 本机正在运行'
+at_running, at_next, at_services = progress.index(head_running), progress.index(head_next), progress.index(head_services)
+assert at_running < at_next < at_services and progress.count('## 当前运行 Online-') == 1 and progress.count('## 下一轮（') == 1
+kept = progress[progress.index('- 053的候选三（054只做了一部分）'):at_services]
+kept = once(kept, '合不合意；主试玩身份库已满的处理方式', '合不合意；057里没有开过对局的等待房间改说“房间已结束：双方都断开了连接”换行“没有开过对局，不判胜负。”，措辞是我定的（可逆），合不合意——房间里从头到尾只有一个人的时候也写“双方”，要不要另说一句；主试玩身份库已满的处理方式')
+RUNNING_SECTION = '\n'.join([
+    '## 当前运行 Online-057（已验收；小改动，走的是轻流程）',
+    '',
+    "- 改动：联机驱动读房间码输入框的量法改成“贯通竖笔”（上取最高一行墨迹，下取贯通竖笔到达的最低一行；没有竖笔时取最低一行墨迹），没人加入过的等待房间不再说“对局中止”（改说“房间已结束：双方都断开了连接”换行“没有开过对局，不判胜负。”），联机驱动在试构建上按两个尺寸各试跑一遍"
+    f"（{L('页面差异', 'ShanheGame.ts.diff')}、{L('联机驱动差异', 'online-smoke.py.diff')}、{L('探针差异', 'room-input-probe.py.diff')}、{L('自检差异', 'driver-check.py.diff')}、{L('场景差异', 'screen-scenarios.mjs.diff')}、{L('页面测试差异', 'pages.test.mjs.diff')}、{L('服务端测试差异', 'server.test.mjs.diff')}；7个文件35处）。规则数值、对局协议、服务端代码未改。",
+    f"- 已通过：检查跑了一遍完整的（全套[247项]({EV}rule-tests.tap)，比056多1项服务端测试；修复前对照正好1项失败；[变异636种]({EV}mutations.txt)全部被发现；strict通过），在2026-12-11的排练里；同一份补丁后来的“正式”那一遍被叫停、没有重跑。"
+    "试构建上本地五个驱动与联机驱动的两个尺寸各跑一遍，全部通过；带着定稿读法的探针在试构建导出上特意挑边界的房间码读了六次，都没有毛病。2026-12-15：构建通过（第一次停在Creator自己起子进程失败上，重试通过），导出只有游戏脚本包与056不同、与试构建的逐字节相同；"
+    f"落地后工作区上的全套247项通过（[读数]({EV}rule-tests-on-the-workspace.tap)）；切换后[读回]({EV}switch-readback.txt)两个入口服务的文件都与导出逐字节相同；切换后[网页驱动11项]({EV}shell-receipt-511.json)通过；"
+    f"联机只跑了一次——桌面尺寸、只带相关的旗子：[小屏尺寸是试构建上的那一次]({EV}trial-online-touch-receipt-484.json)，[{checks_512}项]({EV}desktop-receipt-512.json)、{n_screens}屏通过（13:32到13:38）。经过与省掉的步骤记在 [验收记录](ONLINE-ACCEPTANCE.md) 里057的一条。",
+    f"- 按玩家眼光看过：{EYE['progress']}",
+    "- 没解决的：读法的界限——全是圆头字母的房间码读成偏高1个CSS像素（在允许的2之内），页面标签的字体不是Arial时尾巴与竖笔是什么样没有量；房间里从头到尾只有一个人的时候也写“双方都断开了连接”，留给你定；" + unsolved_rest,
+    font_line,
+    "- 量不到的部分：这一版改的是驱动读像素的量法与页面上的一句话，在真机上的样子——没有手机，量不了；量到的只有无头Chrome里的截图与读数。房间码的字只在这台机器的Arial下量过；像素比只量了1与3（引擎在3时取2），2没有量。"
+    "主屏幕图标与网页清单在真机上的效果（051起）同样没有量过。字体只在这台Windows机器的无头Chrome与Edge上量过；有界面的窗口、手机、Mac与其他Linux没有量，浏览器改过字体设置时也可能不同。",
+    f"- 上一版056：联机页按钮下那句提示按子句折行、“指令结果未知”并成一句、驱动截图前先读标签，[screens-056](evidence/online/screens-056/)；{was_line[len('- 上一版055：'):]}",
+    still_line,
+    '',
+])
+NEXT_SECTION = '\n'.join([
+    '## 下一轮（058，未动手）',
+    '',
+    '056记录的候选各自的去向（细节见 [验收记录](ONLINE-ACCEPTANCE.md) 里057的一条）：',
+    '',
+    '- 候选一（联机驱动里“输入中的房间码在输入框里居中”读数的毛病）：做了，就是057——量法改成贯通竖笔；带着定稿读法的探针在试构建导出上特意挑边界的码读了六次，切换后的桌面联机运行里读数也没有毛病。',
+    '- 候选二（数字与量词被拆在两行）：没有做，也没有新的发现——056在真实构建上读回的1373个文本盒里金额离开量词的0处，联机运行在每一屏上都没有读到这一种毛病；053看到的三处054已经各改了一个词。找到会这样拆的句子之前不改。',
+    '- 候选三（054记下、055到057都没有做的）：没有做，原文在下面。',
+    '- 候选四（流程上的）：做了一半——联机驱动在试构建上按验收用的两个尺寸各跑了一遍（484、485），从057起每个驱动在验收里用到的尺寸都先在试构建上跑。用户2026-12-15另要求小改动走轻流程（见下面“下一步”）：试跑保留，排练之后的第二遍“正式”检查与切换前后的重复运行省掉。',
+    '- 候选五（没人加入过的等待房间）：做了，就是057。',
+    '',
+    '下一版的候选（都没有动手，先量再定）：',
+    '',
+    '- 候选一，054记下、055到057都没有做的，玩家看得见的小处：F8 千分位（编辑器里“拥有 6500”对页眉“6,500”）；F13 窗口提示的正文行偏左；战场帮助其余的拆行；页面第965行附近的报错句。适合按轻流程一版做一两处。',
+    '- 候选二，057留下的措辞：房间里从头到尾只有一个人的时候也写“双方都断开了连接”——要不要另说一句，先看页面拿到的房间里还留不留下人数，再定。',
+    '- 候选三，读法的界限（只关系到测试工具，排在玩家看得见的之后）：全是圆头字母的房间码读成偏高1个CSS像素；页面标签的字体不是Arial时尾巴与竖笔是什么样，没有量。',
+    '',
+    '053的候选里054到057都没有做的，原文照旧：',
+]) + '\n' + kept
+new_progress = progress[:at_running] + RUNNING_SECTION + NEXT_SECTION + progress[at_services:]
+new_progress = once(new_progress, '更新：2026-12-11，Online-056 已完成双尺寸验收并写入记录。', '更新：2026-12-15，Online-057 已验收并写入记录（小改动第一次走轻流程）。')
+new_progress = once(new_progress, '当前运行版本056已通过双尺寸实测', '当前运行版本057已实测（小改动，按轻流程验收）')
+new_progress = once(new_progress, '“指令结果未知”并成一句（056）；窗口太小', '“指令结果未知”并成一句（056），联机驱动读房间码输入框时不再被字母的尾巴带偏、没人加入过的等待房间不说“对局中止”（057）；窗口太小')
+new_progress = once(new_progress, '提示句与存档消息按子句折行、联机页按钮下的提示按子句折行 | 进行中 |', '提示句与存档消息按子句折行、联机页按钮下的提示按子句折行、没人加入过的等待房间的措辞 | 进行中 |')
+new_progress = once(new_progress, '| 当前试玩（056构建；联机与同版本地练习） | `shanhe-online-dev-056`，数据 `/tmp/shanhe-online-data-001` |', '| 当前试玩（057构建；联机与同版本地练习） | `shanhe-online-dev-057`，数据 `/tmp/shanhe-online-data-001` |')
+new_progress = once(new_progress, '| 同一056构建的第二个联机入口：身份库是2026-12-05另起的一个（这一版没有探测它），给新浏览器试用；和43146上的玩家不在同一个服务器里 | `shanhe-online-fresh-056`，数据 `/tmp/shanhe-online-data-002` |',
+                    '| 同一057构建的第二个联机入口：身份库是2026-12-05另起的一个（这一版没有探测它），给新浏览器试用；和43146上的玩家不在同一个服务器里 | `shanhe-online-fresh-057`，数据 `/tmp/shanhe-online-data-002` |')
+new_progress = once(new_progress, '不想要了就停掉容器 `shanhe-online-fresh-056`，数据目录留在磁盘。', '不想要了就停掉容器 `shanhe-online-fresh-057`，数据目录留在磁盘。')
+new_progress = once(new_progress, '与 `/tmp/shanhe-fault-authority-476`、`-477`、`-478` 保留。',
+                    '与 `/tmp/shanhe-fault-authority-476`、`-477`、`-478` 保留；057的临时静态服务43164（试构建的导出）、试跑联机驱动用的一次性权威服务（43165、43166，运行号484、485）与读房间码输入框的探针容器（43167，运行号486到503）也都已停止，数据目录 `/tmp/shanhe-trial-main-484`、`-485`、'
+                    '`/tmp/shanhe-trial-fault-484`、`-485`、`/tmp/shanhe-trial-probe-486`、`-492`、`-498`、`/tmp/shanhe-trial-block` 保留；切换后的联机运行只连主试玩，没有新的数据目录。')
+new_progress = once(new_progress, '- Windows工程 `D:\\YXGames\\Shanhe-Online-056`，导出 `D:\\YXBuilds\\shanhe-online-web-056\\build\\web-mobile`（试构建的工程 `D:\\YXGames\\Shanhe-Online-056-trial` 与导出 `D:\\YXBuilds\\shanhe-online-web-056-trial` 也留着）；055及更早的工程与导出均保留。',
+                    '- Windows工程 `D:\\YXGames\\Shanhe-Online-057`，导出 `D:\\YXBuilds\\shanhe-online-web-057\\build\\web-mobile`（试构建的工程 `D:\\YXGames\\Shanhe-Online-057-trial` 与导出 `D:\\YXBuilds\\shanhe-online-web-057-trial` 留着，游戏脚本包相同；构建第一次失败的运行目录 `shanhe-online-web-057-failed-1` 也留着）；056及更早的工程与导出均保留。')
+old_step = line_starting('1. 继续打磨可复现的操作、同步与反馈细节；没有依据不改平衡数值。每一版照旧：')
+new_step = ('1. 继续打磨可复现的操作、同步与反馈细节；没有依据不改平衡数值。**小改动走轻流程**（用户2026-12-15的要求：能省的步骤省掉，不要每版把整套走一遍）——改到的部分的测试与修复前对照、strict、驱动自检 → 只问清单里与改动相关的和挪了锚点的变异 → 一次构建（试构建就是这一版的构建）'
+            '→ 在真实构建上按要紧的尺寸跑一次改到的路径（联机驱动只带相关的旗子）→ 落地（补丁打到工作区＋工作区上的全套测试）→ 切换两个入口并读回 → 切换后打开改到的画面看一次 → 简短记录。'
+            '**大改动**（折行、协议、规则、多个页面）才走重流程：整遍检查先排练再正式跑、整份变异清单、切换前后的六次本地运行、联机两个尺寸带全部旗子、读回文字、逐张比截图。下一版（058）从上面“下一轮”的候选一开始，最多2个子任务并发。')
+new_progress = once(new_progress, old_step, new_step)
+new_progress = once(new_progress, line_starting('- 056的联机截图按玩家的眼光看了与055不同的64张里'), EYE['status'])
+after_services = new_progress.split('## 本机正在运行')[1]
+assert '## 下一轮（057，未动手）' not in new_progress and 'Online-056（已验收）' not in new_progress and '056没有探测它' not in after_services and 'Shanhe-Online-056`，导出' not in after_services
+assert new_progress.count('## 当前运行 Online-') == 1 and new_progress.count('## 下一轮（') == 1 and new_progress.count('## 本机正在运行') == 1 and new_progress.count('## 下一步') == 1
+
+# ---------------------------------------------------------------- README.md
+readme = (GAME / 'README.md').read_text(encoding='utf-8')
+readme_old = [line for line in readme.split('\n') if line.startswith('当前运行056联机页按钮下那句提示按子句折行')]
+assert len(readme_old) == 1
+new_readme = once(readme, readme_old[0], (
+    "当前运行057联机驱动读房间码输入框的量法改成“贯通竖笔”、没人加入过的等待房间不再说“对局中止”：056的桌面联机验收第一次停在“输入中的房间码在输入框里居中”这一项上——房间码里Q的尾巴把读数带偏了2.1个CSS像素——，当时只重跑通过；"
+    "没有开过对局的等待房间也说“对局已中断：…对局中止”。做法：联机驱动与探针读字站在哪里时，上取最高一行墨迹，下取“贯通竖笔”到达的最低一行；页面在房间没有对局也没有结果时说“房间已结束：双方都断开了连接”换行“没有开过对局，不判胜负。”；"
+    f"联机驱动的验收流程多一段（建一个没人加入的房间、离线76秒、读回）；各带规则：**247 tests passed, 0 failed**（[完整TAP]({EV}rule-tests.tap)）。规则数值、对局协议、服务端代码未改。带着定稿读法的探针在试构建导出上挑边界的房间码读了六次、切换后的桌面联机运行读了一次，都没有毛病。"
+    f"这一版按轻流程验收（小改动不把整套重流程走一遍）：检查一遍完整的、变异636种全部被发现；试构建上本地五个驱动与联机两个尺寸各跑一遍；切换后网页驱动11项与联机桌面{checks_512}项通过。真机上的样子这里量不了。逐版证据见 [screens-057](evidence/online/screens-057/)。"))
+linked.add('rule-tests.tap')
+new_readme = once(new_readme, '## 公共战场操作（Online-056）', '## 公共战场操作（Online-057）')
+new_readme = once(new_readme, '此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-056`。导出：`D:\\YXBuilds\\shanhe-online-web-056\\build\\web-mobile`（试构建的 `Shanhe-Online-056-trial`、`shanhe-online-web-056-trial` 也留着）。036与034（作废的草稿）、055、054、',
+                    '此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-057`。导出：`D:\\YXBuilds\\shanhe-online-web-057\\build\\web-mobile`（试构建的 `Shanhe-Online-057-trial`、`shanhe-online-web-057-trial` 也留着）。036与034（作废的草稿）、056、055、054、')
+
+# ---------------------------------------------------------------- the workflow document
+LESSONS = [
+    "小改动走轻流程，由做的人定哪些步骤省掉（《山河起业》057）：057只改了一处驱动读数和页面上的一句话，整套验证流程却要六个多小时——试跑联机两个尺寸55分钟、排练一遍检查45分钟、正式检查45分钟、正式联机两个尺寸55分钟，"
+    "用户看到还在跑就叫停了，之后明确要求：小改动能省的步骤就省，不要每版把整套走一遍。做法：把步骤分成“证明改对所必需的”和“证明没改坏所习惯的”。小改动（不碰规则、协议、服务端，改的面窄）只留前者：改到的部分的测试与修复前对照、只问相关的变异、一次构建、"
+    "在真实构建上按要紧的尺寸跑一次改到的路径、落地、切换并读回、打开改到的画面看一次、简短记录；排练过的检查不再跑第二遍“正式”的，切换前后的本地驱动、联机的另一个尺寸与其余旗子、文字读回、逐张比截图都省掉。大改动才走重流程。记录里写明省掉了什么。",
+    "读像素的量法要换时，旧截图上读对不算数，要在真实构建上挑边界的输入去问（《山河起业》057）：联机驱动按像素读“输入中的房间码在输入框里居中”，取所有墨迹的最小外框的中点，056的桌面运行因为房间码里有一个Q（Arial的大写Q有一条尾巴垂到基线以下）读成偏下2.1个CSS像素而停下。"
+    "057先照056记录里的话改成“按字身所在的带来量”：在055与056的14张截图上读得对，就写进了开发副本；到真实构建上用探针一问，`QAQAQA`（Q与后面的A相触，连成一段）与`QQQQAB`（四条尾巴成了多数）都读2.1。"
+    "定稿的读法（贯通竖笔：一列不间断的墨迹，起点在最高墨迹以下四分之一行以内、长度不少于墨迹总高度的一半）在32张真实截图上离中间最远0.78；带着它在真实构建上特意挑边界的码问——出过事的那一个、Q与A相间的、四个Q的、不带Q的——六次都没有毛病。"
+    "做法：一种读法在哪些输入上会错，先想清楚，再把这些输入一个个拿到真实构建上去问；旧截图只说明旧输入没错。",
+]
+flow = FLOW.read_text(encoding='utf-8')
+anchor = '`cocos-touch-smoke.py` 是通用触控驱动，不包含任何游戏逻辑。'
+new_flow = once(flow, anchor, '\n\n'.join(LESSONS) + '\n\n' + anchor)
+
+# ---------------------------------------------------------------- look, then write
+for name in linked:
+    assert (TREE / name).is_file(), f'a link into the evidence that is not there: {name}'
+for text in (new_acc, new_progress, new_readme):
+    for target in re.findall(r'\]\((evidence/[^)#]+)\)', text):
+        assert (GAME / target).exists(), target          # every link into the evidence leads somewhere
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')
+assert not SECRET.search('\n'.join((new_acc, new_progress, new_readme, new_flow)))
+print(f'links into the evidence: {len(linked)}; the online run of 512: {checks_512} checks, {n_screens} screens; the trial screens: {trial_screens}')
+print(f'the acceptance record: {len(acc)} → {len(new_acc)} characters; PROGRESS.md {len(progress)} → {len(new_progress)}; README.md {len(readme)} → {len(new_readme)}; the workflow document {len(flow)} → {len(new_flow)}')
+if DRY:
+    out = ROOT / 'records-preview'          # outside the repository, to be read before anything is written
+    out.mkdir(exist_ok=True)
+    for path, text in ((GAME / 'ONLINE-ACCEPTANCE.md', new_acc), (GAME / 'PROGRESS.md', new_progress), (GAME / 'README.md', new_readme), (FLOW, new_flow)):
+        (out / path.name).write_text(text, encoding='utf-8')
+    print('dry: nothing written to the repository; the four texts as they would be are in records-preview/')
+    sys.exit(0)
+assert not (ROOT / 'records-before').exists() and not (ROOT / 'logs/records-written.txt').exists(), 'written already'
+(ROOT / 'records-before').mkdir()
+for path in (GAME / 'ONLINE-ACCEPTANCE.md', GAME / 'PROGRESS.md', GAME / 'README.md', FLOW):
+    shutil.copyfile(path, ROOT / 'records-before' / path.name)
+GAME.joinpath('ONLINE-ACCEPTANCE.md').write_text(new_acc, encoding='utf-8')
+GAME.joinpath('PROGRESS.md').write_text(new_progress, encoding='utf-8')
+GAME.joinpath('README.md').write_text(new_readme, encoding='utf-8')
+FLOW.write_text(new_flow, encoding='utf-8')
+shutil.copyfile(Path(__file__), TREE / 'records-057.py.txt')
+shutil.copyfile(ROOT / 'logs/dev/eye-057.json', TREE / 'eye-057.json')
+(ROOT / 'logs/records-written.txt').write_text('written\n', encoding='utf-8')
+print('written')

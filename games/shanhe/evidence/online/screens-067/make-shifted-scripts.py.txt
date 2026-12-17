@@ -1,0 +1,29 @@
+"""067 — the scripts of the light way, shifted one version from 066's: every 066 becomes 067 and every 065 becomes 066. What is counted
+is counted by whole word, so that 0566 would not be touched; nothing else changes — run numbers, the names of the copies written wrong on
+purpose, of the halves of the change and the lists of screens are 066's until the scripts of 067 say what 067's are.
+
+The scripts of the flow are counted. The three that say what the version was (the record, the memory, the memory of the switch) are
+templates only: they are shifted to be rewritten by hand, and nothing of them is counted — a version number in them stands next to a
+Chinese character, where Python's \\b is not a boundary.
+
+    python3 -I make-shifted-scripts.py
+"""
+import re
+from pathlib import Path
+
+FROM, TO = Path('/tmp/shanhe-space-066/src'), Path('/tmp/shanhe-space-067/src')
+SHIFT = lambda text: re.sub(r'\b0(65|66)\b', lambda found: {'65': '066', '66': '067'}[found.group(1)], text)
+TEMPLATE = lambda text: re.sub(r'(?<![0-9A-Za-z])0(65|66)(?![0-9A-Za-z])', lambda found: {'65': '066', '66': '067'}[found.group(1)], text)
+for name in ('setup.sh', 'apply.sh', 'remake.sh', 'ask.sh', 'dev-tests.sh', 'build.sh', 'land.sh', 'switch.sh', 'switch-readback.sh', 'after-switch.sh', 'archive-066.py'):
+    old = (FROM / name).read_text(encoding='utf-8')
+    new = SHIFT(old)
+    assert new.count('065') == 0 and new.count('066') == old.count('065') and new.count('067') == old.count('066'), (name, old.count('065'), old.count('066'))
+    target = TO / name.replace('066', '067')
+    target.write_text(new, encoding='utf-8')
+    print(f'{name} → {target.name}: 065 {old.count("065")} → 066 {new.count("066")}; 066 {old.count("066")} → 067 {new.count("067")}')
+for name in ('records-066.py', 'memory-066.py', 'interim-memory.py'):
+    old = (FROM / name).read_text(encoding='utf-8')
+    new = TEMPLATE(old)
+    target = TO / name.replace('066', '067')
+    target.write_text(new, encoding='utf-8')
+    print(f'{name} → {target.name}: a template to be rewritten by hand (065 {old.count("065")} → 066, 066 {old.count("066")} → 067)')

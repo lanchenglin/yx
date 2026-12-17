@@ -1,0 +1,20 @@
+--- a/assets/ShanheGame.ts	2026-12-11 04:59:09.480321630 +0800
++++ b/assets/ShanheGame.ts	2026-12-11 09:59:37.829311058 +0800
+@@ -1108,9 +1108,15 @@
+         this.rect(24, 414, 732, 300, C.paper, 18);
+         this.text(room.result.winner === 'draw' ? '此战平局' : room.result.winner === room.side ? '此战告捷' : '整军再来', 48, 450, 36, C.ink, 684, 'center', 60, true);
+         this.text(`${this.battleReason(room.result.reason, room.result.winner, room.side)}\n已恢复服务器保存的终局结果。\n原统一档案与物资没有被消耗。`, 48, 540, 24, C.muted, 684, 'center', 140);
+-      } else {
++      } else if (room.reason === 'server restart') {
+         // The reason the server gives for a room it lost already says that the match was interrupted.
+-        this.text(`${room.reason === 'server restart' ? '' : '对局已中断：'}${this.battleReason(room.reason || '服务器会话结束')}\n没有可恢复的终局记录，不自动授予胜利。`, 48, 470, 29, C.ink, 684, 'left', 200);
++        this.text(`${this.battleReason(room.reason)}\n没有可恢复的终局记录，不自动授予胜利。`, 48, 470, 29, C.ink, 684, 'left', 200);
++      } else {
++        // From 057: a room the server did not lose and that has neither a battle nor a result never began a match — the server keeps
++        // the result of every match it ends. Until 056 this spoke of a match cut short to a player whose room had ended while they
++        // waited in it alone (the run 478 of 056 read it on the lobby page).
++        const ended: Record<string, string> = { 'both-disconnected': '双方都断开了连接' };
++        this.text(`房间已结束：${ended[room.reason || ''] || this.battleReason(room.reason || '服务器会话结束')}\n没有开过对局，不判胜负。`, 48, 470, 29, C.ink, 684, 'left', 200);
+       }
+       this.button('room-leave', '返回房间大厅', 24, 780, 732, 120, () => void this.sendServer({ type: 'leave-room' }), 'primary', true, 32); return;
+     }

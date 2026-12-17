@@ -1,0 +1,256 @@
+"""057 — what the records of 057 are to say, read of the working folder and asserted: the trials on the trial build, the probes, the rehearsal of the checks, the
+formal checks, the build, the readings of the texts, the landing, the switch, the runs on the static service and on the main preview, the two online runs and
+their comparisons against 056's. Read only. Prints a JSON; a part whose outputs are not there yet is said so under `missing` and nothing of it is read.
+
+    python3 -I facts-057.py            (every part)
+    python3 -I facts-057.py trials     (the trials, the probes and the rehearsal alone)
+"""
+import ast
+import hashlib
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path('/tmp/shanhe-space-057')
+GAME = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+WAS = Path('/tmp/shanhe-space-056')
+parts = sys.argv[1:] or ['trials', 'reading', 'checks', 'build', 'landing', 'switch', 'local', 'online']
+F, missing = {}, []
+
+
+def read(name):
+    return (ROOT / name).read_text(encoding='utf-8', errors='replace')
+
+
+def there(name):
+    if (ROOT / name).is_file():
+        return True
+    missing.append(name)
+    return False
+
+
+def receipt(name):
+    return json.loads((ROOT / 'runs' / name / 'receipt.json').read_text(encoding='utf-8'))
+
+
+def local(name):
+    """Of a local run: status, checks, screens, labels, the smallest size, the screens taken again."""
+    r = receipt(name)
+    text = r['text'] if 'text' in r else []            # the shell driver reads the shell of the page, not its screens
+    again = [(e['screen'], e['retaken']) for e in text if 'retaken' in e]
+    return {'status': r['status'], 'checks': len(r['checks']), 'screens': len(text), 'labels': sum(e['labels'] for e in text) if text else None, 'smallest': min(e['smallest'] for e in text) if text else None,
+            'retaken': again, 'shrunk': sum(len(e.get('shrunk', [])) for e in text)}
+
+
+def online(name):
+    """Of an online run: what local() reads, and the texts, the room left before a match and the readings of the input of the room code."""
+    r = receipt(name)
+    out = local(name)
+    out['texts'] = sum(len(e['texts']) for e in r['text'])
+    out['roomEnded'] = r.get('waitingRoomEnded')
+    out['ink'] = [(e['stage'], e['centre'], e['span'], e['faults']) for e in r['roomInputInk']]
+    out['capitals'] = r['capitals']
+    out['html'] = [(e['stage'] if 'stage' in e else at, e['letters'], e['faults']) for at, e in enumerate(r['htmlInput'])]
+    out['newScreens'] = [e['screen'] for e in r['text'] if e['screen'] == 'waiting-room-ended']
+    return out
+
+
+def counts(name):
+    """tests, pass, fail of a TAP file."""
+    return [int(a or b or d) for a, b, d in re.findall(r'^# tests (\d+)$|^# pass (\d+)$|^# fail (\d+)$', read(name), re.M)]
+
+
+def clock(name, pattern):
+    """The times a log says, by a pattern with one group."""
+    found = re.findall(pattern, read(name), re.M)
+    assert found, (name, pattern)
+    return found
+
+
+if 'trials' in parts:
+    t = {}
+    started, finished = clock('logs/trial-build.out', r'^trial build started (\d\d:\d\d:\d\d)$'), clock('logs/trial-build.out', r'^trial build finished (\d\d:\d\d:\d\d)$')
+    t['built'] = [started[0], finished[0]]          # the start is said twice in the launcher's output (the log, then the tail of it)
+    assert len(set(started)) == 1 and len(finished) == 1 and 'trial-build.sh exit 0' in read('logs/trial-build.out')
+    t['trialBuildExit'] = 0
+    t['local'] = {name: local(name) for name in ('shell-479', 'local360-480', 'local390-481', 'window-482', 'campaign-483')}
+    t['localDone'] = clock('logs/local-trial.txt', r'^local trial done (\d\d:\d\d:\d\d)$')[0]
+    t['campaignDone'] = clock('logs/campaign-trial.txt', r'^campaign trial done (\d\d:\d\d:\d\d)$')[0]
+    t['online'] = {}
+    for kind, number in (('touch', 484), ('desktop', 485)):
+        run = f'online-trial-{kind}-{number}'
+        t['online'][kind] = online(run)
+        log = read(f'logs/{run}.txt')
+        t['online'][kind]['started'] = re.findall(rf'^{run} started (\d\d:\d\d:\d\d)$', log, re.M)[0]
+        t['online'][kind]['done'] = re.findall(rf'^{run} done (\d\d:\d\d:\d\d)$', log, re.M)[0]
+    t['probes'] = []
+    for first, last, log in ((486, 491, 'logs/trial-probe.out'), (492, 497, 'logs/trial-probe-492-497.txt'), (498, 503, 'logs/trial-probe-498-503.txt')):
+        text = read(log)
+        for number in range(first, last + 1):
+            said = re.findall(rf'^probe-{number} exit (\d) (.*)$', text, re.M)
+            assert len(said) == 1, (number, log)
+            entry = {'run': number, 'exit': int(said[0][0])}
+            if (ROOT / 'runs' / f'probe-{number}' / 'receipt.json').is_file():
+                r = receipt(f'probe-{number}')
+                entry['viewport'], entry['dpr'] = r['viewport'], r['dpr']
+                entry['ink'] = [(e['stage'], e['centre'], e['span'], e['faults']) for e in r['ink']]
+                entry['code'] = r['typed']['code']
+            else:
+                entry['didNotRun'] = read(f'logs/probe-{number}.log').rstrip().splitlines()[-1]
+            t['probes'].append(entry)
+        t[f'probesDone{first}'] = re.findall(r'^the probes done (\d\d:\d\d:\d\d)$', text, re.M)
+    r = receipt('online-block-trial')
+    t['blockTrial'] = {'status': r['status'], 'checks': r['checks'], 'failure': r.get('failure')}
+    chain = read('logs/trial-chain.txt')
+    t['chainDone'] = re.findall(r'^the trial chain done (\d\d:\d\d:\d\d)$', chain, re.M)[0]
+    assert all(re.findall(rf'^{name} exit (\d)', chain, re.M) == ['0'] for name in ('trial-local.sh', 'trial-probe.sh', 'trial-online.sh 484 touch', 'trial-online.sh 485 desktop')), chain
+    if (ROOT / 'rehearsal/checks.out').is_file():
+        text = read('rehearsal/checks.out')
+        t['rehearsal'] = {'done': re.findall(r'^checks done (\d\d:\d\d:\d\d)$', text, re.M)[0], 'asReadThen': re.findall(r'^(\d+ of \d+ steps as expected.*)$', text, re.M)[-1],
+                          'ended': re.findall(r'^the rehearsal ended (\d\d:\d\d:\d\d)$', read('logs/rehearse-launcher.out'), re.M)[0],
+                          'launched': re.findall(r'^the rehearsal launched (\d\d:\d\d:\d\d)$', read('logs/rehearse-launcher.out'), re.M)[0],
+                          'mutations': re.findall(r'^(\d+ of \d+ mutations seen .*)$', read('rehearsal/mutations.txt'), re.M)[-1]}
+        if (ROOT / 'logs/dev/verify-on-the-rehearsal.txt').is_file():
+            t['rehearsal']['asReadNow'] = re.findall(r'^(\d+ of \d+ steps as expected.*)$', read('logs/dev/verify-on-the-rehearsal.txt'), re.M)[-1]
+    F['trials'] = t
+
+if 'checks' in parts and there('checks.out'):
+    text = read('checks.out')
+    c = {'done': re.findall(r'^checks done (\d\d:\d\d:\d\d)$', text, re.M)[0], 'verdict': re.findall(r'^(\d+ of \d+ steps as expected.*)$', text, re.M)[-1],
+         'verify': re.findall(r'^verify exit (\d)$', text, re.M), 'exit': re.findall(r'^checks.sh exit (\d)$', text, re.M)}
+    launcher = read('checks-launcher.out') if there('checks-launcher.out') else ''
+    c['started'] = re.findall(r'^the formal run of the checks started (\d\d:\d\d:\d\d)$', launcher, re.M)
+    c['ended'] = re.findall(r'^the formal run of the checks ended (\d\d:\d\d:\d\d)$', launcher, re.M)
+    m = read('mutations.txt')
+    c['mutations'] = re.findall(r'^(\d+ of \d+ mutations seen .*)$', m, re.M)[-1]
+    c['byCheck'] = re.search(r'by which check — (.*)$', text, re.M).group(1)
+    c['listSha'] = re.findall(r'^mutate\.py ([0-9a-f]{64})$', m, re.M)[0]
+    c['strict'] = read('strict.out').strip()
+    c['strictControl'] = re.findall(r'^(\S+\(\d+,\d+\)): error (TS\d+): (.+)$', read('strict-control.out'), re.M)
+    c['patch'] = re.findall(r'^057 patch: (.*)$', read('logs/patch.txt'), re.M)[-1]
+    c['keptCanaries'] = len(re.findall(r'^driver-check exit 1$', read('logs/kept-canary.txt'), re.M))
+    fit = read('text-fit-report.txt')
+    c['textBoxes'] = int(re.match(r'distinct text boxes: (\d+)', fit).group(1))
+    c['spare'] = re.findall(r'drawn one above the written size, the box having lines to spare \((\d+)\):', fit)
+    c['shrunk'] = re.findall(r'shrunk by the engine \((\d)\):', fit)
+
+    c['full'] = counts('full-stage.tap')
+    c['apart'] = {name: counts(f'stage-{name}-tests.tap')[0] for name in ('pages', 'network-client', 'archives', 'archive-storage', 'server')}
+    c['beforeFix'] = counts('before-fix.tap')
+    c['beforeFixFailed'] = re.findall(r'^not ok \d+ - (.+)$', read('before-fix.tap'), re.M)
+    c['patchFiles'] = len(re.findall(r'^057 patch: \S+ written$', read('logs/patch.txt'), re.M))
+    c['patchPlaces'] = [int(n) for n in re.findall(r' (\d+) in the ', read('logs/patch.txt'))]
+    c['patchExit'] = re.findall(r'^patch exit (\d)$', read('logs/patch.txt'), re.M)
+    c['selfCheck'] = re.search(r'^ok       the self-check of the seven tools: (.*)$', text, re.M).group(1)
+    c['list'] = [int(n) for n in re.search(r"against 056's: the same, entry for entry — (\d+) texts; (\d+) more, (\d+) fewer", text).groups()]
+    assert c['full'] == [247, 247, 0] and c['apart'] == {'pages': 48, 'network-client': 28, 'archives': 21, 'archive-storage': 29, 'server': 21} and c['beforeFix'] == [247, 246, 1], c
+    assert c['beforeFixFailed'] == ['the reason a battle ended is said from the side that reads it'] and c['patchFiles'] == 7 and sum(c['patchPlaces']) == 35 and c['patchExit'] == ['0'] and c['list'] == [1373, 0, 0], c
+    assert c['exit'] == ['0'] and c['verify'] == ['0'] and c['spare'] == ['382', '382'] and c['shrunk'] == ['1', '1'] and c['keptCanaries'] == 6, c
+    F['checks'] = c
+
+if 'build' in parts and there('build/build-against-056.txt'):
+    b = {'against': read('build/build-against-056.txt').splitlines()[0]}
+    result = json.loads(Path('/mnt/d/YXBuilds/shanhe-online-web-057/result.json').read_text(encoding='utf-8'))
+    b['creator'] = (result['creatorExit'], result['status'], result['finishedAt'])
+    b['log'] = read('logs/build-057.out').strip().splitlines()[:3]
+    b['files'] = len(read('build/export-057.sha256').splitlines())
+    assert result['status'] == 'passed' and result['creatorExit'] == 36 and b['files'] == 32 and b['against'].endswith("different: ['./assets/main/index.js']"), b
+    tail = read('logs/tail-a.out')
+    b['tail'] = [line for line in tail.splitlines() if 'wrap-readback' in line or 'the reading of' in line or 'build.sh' in line or 'static-runs' in line or 'tail-a done' in line]
+    was, now = json.loads((ROOT / 'readback-before/wrap-reading-056-export.json').read_text(encoding='utf-8')), json.loads((ROOT / 'readback/wrap-reading-noto.json').read_text(encoding='utf-8'))
+    count = lambda reading, key: sum(1 for box in reading[key] if box.get('met'))
+    b['reading'] = {key: [len(now[key]), count(now, key)] for key in ('drawnDiffer', 'linesDiffer', 'orphans', 'marks', 'shrunk', 'unmarked', 'recut', 'amounts')}
+    b['texts'] = now['texts']
+    b['met'] = sum(1 for box in now['detail'] if box.get('met'))
+    assert b['reading']['drawnDiffer'][0] == b['reading']['linesDiffer'][0] == b['reading']['orphans'][0] == b['reading']['marks'][0] == b['reading']['recut'][0] == b['reading']['amounts'][0] == 0
+    assert b['reading']['shrunk'][0] == 2 and b['reading']['unmarked'][0] == 9 and b['reading']['unmarked'][1] == 0
+    F['build'] = b
+
+if 'landing' in parts and there('logs/land.txt'):
+    text = read('logs/land.txt')
+    names = lambda folder: dict(line.split('  ', 1)[::-1] for line in subprocess.run(['bash', '-c', f'cd "{folder}" && find . -type f ! -path "*/__pycache__/*" -print0 | sort -z | xargs -0 sha256sum'], capture_output=True, text=True).stdout.splitlines())
+    was, now = names(WAS / 'stage/game'), names(ROOT / 'stage/game')
+    l = {'landed': re.findall(r'^landed (\d\d:\d\d:\d\d)$', text, re.M)[0],
+         'before': re.findall(r"^the workspace before the patch: (\d+) of (\d+) files of the pristine copy\) are 056's; others: \[\]$", text, re.M)[0],
+         'changed': sorted(name for name in was if name in now and was[name] != now[name]), 'added': sorted(set(now) - set(was)), 'removed': sorted(set(was) - set(now)),
+         'full': counts('workspace-full.tap'), 'fullExit': re.findall(r'^workspace-full exit (\d)$', read('workspace-full.tap'), re.M),
+         'apart': {name: counts(f'workspace-{name}.tap')[0] for name in ('pages', 'server', 'battle', 'rules', 'network-client')},
+         'apartExit': {name: re.findall(rf'^{name} exit (\d)$', read(f'workspace-{name}.tap'), re.M) for name in ('pages', 'server', 'battle', 'rules', 'network-client')},
+         'against': (ROOT / 'workspace-against-stage.txt').read_text(encoding='utf-8').strip(), 'notSame': (ROOT / 'workspace-before/not-056.txt').read_text(encoding='utf-8').strip(),
+         'driverCheck': read('workspace-driver-check.txt').strip().splitlines()[-1], 'icons': read('workspace-icons.txt').strip().splitlines()[-1]}
+    assert l['against'] == '' and l['notSame'] == '' and l['fullExit'] == ['0'] and l['full'] == [247, 247, 0] and not l['added'] and not l['removed'] and len(l['changed']) == 7, l
+    assert l['apart'] == {'pages': 48, 'server': 21, 'battle': 48, 'rules': 35, 'network-client': 28} and set(l['apartExit'].values()) == {['0']}, l
+    assert 'exit 0' in l['driverCheck'] and 'exit 0' in l['icons'], l
+    F['landing'] = l
+
+if 'switch' in parts and there('switch-readback.txt'):
+    text = read('logs/switch-057.out')
+    s = {'stopped': re.findall(r'^the two containers of 056 stopped (\d\d:\d\d:\d\d)$', text, re.M)[0], 'answered': re.findall(r'^the two containers of 057 answer (\d\d:\d\d:\d\d)$', text, re.M)[0]}
+    seconds = lambda said: int(said[:2]) * 3600 + int(said[3:5]) * 60 + int(said[6:8])
+    s['between'] = seconds(s['answered']) - seconds(s['stopped'])
+    s['http'] = re.findall(r'^43146 → HTTP (\d+); 43152 → HTTP (\d+)$', text, re.M)
+    back = read('switch-readback.txt').splitlines()
+    s['lines'] = len(back)
+    s['same'] = sum(1 for line in back if line.startswith('same  '))
+    s['different'] = [line for line in back if line.startswith('DIFFERENT')]
+    s['history'] = [line for line in back if 'historical preview' in line]
+    s['noBearer'] = [line.split(' → ')[-1] for line in back if 'without a bearer' in line]
+    s['probe'] = [line for line in back if 'POST /api/session' in line]
+    s['readOnly'] = read('logs/switch-read-only.out').strip().splitlines()[0] if there('logs/switch-read-only.out') else None
+    assert s['lines'] == 32 and s['same'] == 20 and not s['different'] and len(s['history']) == 3 and s['noBearer'] == ['HTTP 401', 'HTTP 401'] and s['http'] == [('200', '200')] and 0 <= s['between'] < 60, s
+    F['switch'] = s
+
+if 'local' in parts and all(there(f'runs/{name}/receipt.json') for name in ('shell-504', 'campaign-509', 'shell-511', 'campaign-516')):
+    L = {'static': {}, 'main': {}}
+    for mode, names in (('static', ('shell-504', 'local360-505', 'local390-506', 'window-507', 'campaign-508', 'campaign-509')), ('main', ('shell-511', 'local360-512', 'local390-513', 'window-514', 'campaign-515', 'campaign-516'))):
+        for name in names:
+            L[mode][name] = local(name)
+            assert L[mode][name]['status'] == 'passed' and L[mode][name]['shrunk'] == 0, (name, L[mode][name])
+    L['staticDone'] = re.findall(r'^static runs done (\d\d:\d\d:\d\d)$', read('logs/static-runs-launcher.out'), re.M)
+    L['mainDone'] = re.findall(r'^main runs done (\d\d:\d\d:\d\d)$', read('logs/main-runs.out'), re.M)
+    for mode in ('static', 'main'):
+        repeat = read(f'logs/campaign-repeat-{mode}.txt')
+        L[f'{mode}Repeat'] = re.findall(r'^pictures: (\d+) of (\d+) byte for byte the same; different: (\[.*\])$', repeat, re.M)[0]
+        L[f'{mode}RepeatLabels'] = re.findall(r'^entries whose labels and sizes read the same: (\d+) of (\d+)$', repeat, re.M)[0]
+        against = read(f'{"{mode}"}-against-056.txt'.replace('"{mode}"', mode))
+        L[f'{mode}Against'] = re.findall(r'^  texts not the same: (.*)$', against, re.M)
+        L[f'{mode}AgainstChecks'] = re.findall(r"^(\S+) against 056's \S+: (passed and passed; the \d+ checks the same one by one)", against, re.M)
+        pictures = read(f'{mode}-picture-differences.txt')
+        L[f'{mode}Pictures'] = re.findall(r'^(\S+) \((?:[^;]*); against 056\'s pictures [^)]*\): (\d+) pictures \([^)]*\), (\d+) the same bytes, (\d+) not$', pictures, re.M)
+        L[f'{mode}Outside'] = [line.strip() for line in pictures.splitlines() if line.startswith('  differing outside every place')]
+        L[f'{mode}NotSame'] = [line for line in pictures.splitlines() if re.match(r'^  \S+  057/056 \(', line)]
+    F['local'] = L
+
+if 'online' in parts and all(there(f'runs/online-{kind}-5{number}/receipt.json') for kind, number in (('touch', 17), ('desktop', 18))):
+    O = {'touch': online('online-touch-517'), 'desktop': online('online-desktop-518')}
+    for kind, run in O.items():
+        assert run['status'] == 'passed' and run['checks'] == 282 and run['screens'] == 66 and run['shrunk'] == 0 and len(run['newScreens']) == 1, (kind, run['status'], run['checks'], run['screens'])
+    O['touchLog'] = [line for line in read('logs/online-touch.txt').splitlines() if line.startswith('online-touch-517')]
+    O['desktopLog'] = [line for line in read('logs/online-desktop.txt').splitlines() if line.startswith('online-desktop-518')]
+    O['done'] = re.findall(r'^online runs done (\d\d:\d\d:\d\d)$', read('logs/online-runs.out'), re.M)
+    against = read('online-against-056.txt')
+    O['against'] = re.findall(r'^  texts not the same: (.*)$', against, re.M)
+    O['againstScreens'] = re.findall(r'^  screens (\d+) and (\d+), in the same order; (.*)$', against, re.M)
+    O['againstNew'] = [line for line in against.splitlines() if line.startswith('  waiting-room-ended') or ' waiting-room-ended' in line[:60]]
+    O['againstInk'] = re.findall(r'^  the input of the room code: (.*)$', against, re.M)
+    pictures = read('online-picture-differences.txt')
+    O['pictures'] = re.findall(r'^(touch|desktop) \((.*)\): (\d+) pictures \(([^)]*)\), (\d+) the same bytes, (\d+) not$', pictures, re.M)
+    O['outside'] = read('online-outside-where.txt').splitlines()[:3]
+    F['online'] = O
+
+if 'reading' in parts and there('logs/dev/compare-readings-final.txt'):
+    # The final reading asked of every real picture at hand (scratch/compare-readings-3.py on the two drivers of the development copy): a line a picture.
+    rows = re.findall(r'^(\S+) +(empty|typing|typed) +((?:\[[^\]]*\] *){6}) +((?:\d *){6})', read('logs/dev/compare-readings-final.txt'), re.M)
+    far = re.search(r"by reading: (\{.*\}) \((\d+) pictures\)$", read('logs/dev/compare-readings-final.txt'), re.M)
+    old = [row for row in rows if row[0].startswith('online-')]
+    said = lambda row: re.findall(r'\[([^\]]*)\]', row[2])            # the six readings of a picture, each “middle, height”
+    same = lambda row: said(row)[0] == said(row)[1]                 # the box and the reading of the driver
+    F['reading'] = {'pictures': len(rows), 'farthest': ast.literal_eval(far.group(1))['letters'], 'boxFarthest': ast.literal_eval(far.group(1))['box'], 'boxFaults': sum(row[3].split()[0] == '1' for row in rows),
+                    'newFaults': sum(row[3].split()[1] == '1' for row in rows), 'old': len(old), 'oldSame': sum(same(row) for row in old), 'oldDiffer': [f'{row[0]} {row[1]}' for row in old if not same(row)]}
+    assert F['reading'] == {'pictures': 32, 'farthest': 0.78, 'boxFarthest': 2.1, 'boxFaults': 7, 'newFaults': 0, 'old': 14, 'oldSame': 13, 'oldDiffer': ['online-desktop-477 typing']}, F['reading']
+    drivers = {name: hashlib.sha256((ROOT / 'dev/game/test' / name).read_bytes()).hexdigest() for name in ('online-smoke.py', 'room-input-probe.py')}
+    assert all(digest == hashlib.sha256((ROOT / 'stage/game/test' / name).read_bytes()).hexdigest() for name, digest in drivers.items()), 'the staged copy does not have the drivers the reading was measured with'
+
+print(json.dumps({'facts': F, 'missing': sorted(set(missing))}, ensure_ascii=False, indent=1))

@@ -1,0 +1,23 @@
+"""059 — the notice for a window too small, before (058) and after (059): the same crop of two pictures of the same window, enlarged,
+with the centre of the sheet drawn through both. Read only, but for the one picture it writes.
+
+    /home/lan/projects/bhsp/.venv/bin/python -I compare.py <before.png> <after.png> <x0> <y0> <x1> <y1> <centre x> <out.png> [times]
+"""
+import sys
+from PIL import Image, ImageDraw
+
+before, after = Image.open(sys.argv[1]).convert('RGB'), Image.open(sys.argv[2]).convert('RGB')
+assert before.size == after.size, (before.size, after.size)
+x0, y0, x1, y1, centre = map(int, sys.argv[3:8])
+times = int(sys.argv[9]) if len(sys.argv) > 9 else 4
+panels = []
+for picture in (before, after):
+    panel = picture.crop((x0, y0, x1, y1)).resize(((x1 - x0) * times, (y1 - y0) * times), Image.NEAREST)
+    ImageDraw.Draw(panel).line([(centre - x0) * times + times // 2, 0, (centre - x0) * times + times // 2, panel.height], fill=(255, 80, 80), width=1)
+    panels.append(panel)
+gap = 24
+out = Image.new('RGB', (panels[0].width * 2 + gap, panels[0].height), (255, 255, 255))
+out.paste(panels[0], (0, 0))
+out.paste(panels[1], (panels[0].width + gap, 0))
+out.save(sys.argv[8])
+print(sys.argv[8], out.size)

@@ -1,0 +1,25 @@
+"""065 — the same crop of two pictures (one of the build before the change, one of 065), enlarged, one over the other, with a label on
+each. Read only, but for the one picture it writes.
+
+    python -I pair.py <before.png> <after.png> <x0> <y0> <x1> <y1> <times> <out.png> [<label of the first> <label of the second>]
+"""
+import sys
+from PIL import Image, ImageDraw
+
+before, after = Image.open(sys.argv[1]).convert('RGB'), Image.open(sys.argv[2]).convert('RGB')
+assert before.size == after.size, (before.size, after.size)
+x0, y0, x1, y1, times = map(int, sys.argv[3:8])
+first, second = (sys.argv[9], sys.argv[10]) if len(sys.argv) == 11 else ('before', 'after')
+assert len(sys.argv) in (9, 11), sys.argv
+panels = []
+for picture in (before, after):
+    panels.append(picture.crop((x0, y0, x1, y1)).resize(((x1 - x0) * times, (y1 - y0) * times), Image.LANCZOS))
+gap, head = 16, 22
+out = Image.new('RGB', (panels[0].width, panels[0].height * 2 + gap + head * 2), (255, 255, 255))
+draw = ImageDraw.Draw(out)
+draw.text((6, 4), first, fill=(120, 0, 0))
+out.paste(panels[0], (0, head))
+draw.text((6, head + panels[0].height + gap + 4), second, fill=(0, 90, 0))
+out.paste(panels[1], (0, head + panels[0].height + gap + head))
+out.save(sys.argv[8])
+print(sys.argv[8], out.size)

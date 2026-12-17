@@ -1,0 +1,128 @@
+"""064 — the memory of the project brought up to date: 064 was accepted the light way on 2026-12-15, from beginning to end (three small
+things of the page's layout: the switch of a loadout narrowed and centred; the note over a region's map on a backing of paper; the
+progress and the hint of an empty archive's card apart). The bullet of 063 is made short; the bullet of 064 says what it was, where its
+things are and what is left. The memory of the light way says what 064 took. Each replacement must be found once. Once.
+
+    python3 -I memory-064.py --dry
+    python3 -I memory-064.py
+"""
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+MEMORY = Path('/home/lan/.claude/projects/-home-lan-projects/memory')
+status, index, light = MEMORY / 'shanhe-pvp-status.md', MEMORY / 'MEMORY.md', MEMORY / 'shanhe-light-flow-for-small-changes.md'
+TREE = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-064')
+DRY = sys.argv[1:] == ['--dry']
+assert DRY or not sys.argv[1:], sys.argv
+text = status.read_text(encoding='utf-8')
+index_text = index.read_text(encoding='utf-8')
+light_text = light.read_text(encoding='utf-8')
+
+
+def once(source, old, new):
+    assert source.count(old) == 1, (source.count(old), old[:60])
+    return source.replace(old, new)
+
+
+def line_starting(source, prefix):
+    found = [line for line in source.split('\n') if line.startswith(prefix)]
+    assert len(found) == 1, (prefix, len(found))
+    return found[0]
+
+
+# What is said below of the evidence and of the records is asked of the tree and of the files first.
+files = [path for path in TREE.rglob('*') if path.is_file()]
+assert len(files) + (0 if (TREE / 'memory-064.py.txt').is_file() else 1) == 98 and len([path for path in files if path.suffix == '.png']) == 18, (len(files))
+assert '写完一共98个文件，其中18张图' in (TREE / 'STATUS.md').read_text(encoding='utf-8')
+for name in ('campaign-receipt-537.json', 'online-receipt-536.json', 'shell-receipt-535.json', 'records-064.py.txt', 'eye-064.json', 'measure-before.txt', 'measure-of-063.txt', 'measure-after.txt'):
+    assert (TREE / name).is_file(), name
+progress = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/PROGRESS.md').read_text(encoding='utf-8')
+assert '## 下一轮（065，未动手）' in progress and '## 当前运行 Online-064' in progress and '## 当前运行 Online-063' not in progress
+assert (Path('/tmp/shanhe-space-064/dev/game/assets/ShanheGame.ts').is_file()
+        and Path('/tmp/shanhe-space-064/dev/game/assets/ShanheGame.ts').read_bytes() == Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/assets/ShanheGame.ts').read_bytes()
+        and not Path('/tmp/shanhe-space-064/records-written.txt').exists() and Path('/tmp/shanhe-space-064/logs/records-written.txt').is_file())
+online = json.loads((TREE / 'online-receipt-536.json').read_text(encoding='utf-8'))
+campaign = json.loads((TREE / 'campaign-receipt-537.json').read_text(encoding='utf-8'))
+assert online['status'] == 'passed' and len(online['checks']) == 139 and len(online['text']) == 31
+assert campaign['status'] == 'passed' and len(campaign['checks']) == 153 and len(campaign['text']) == 83
+
+WAS_063 = line_starting(text, '- **当前版063（已验收完，2026-12-15 19:22 切换后跑完；')
+NEW_063 = (
+    "- **上一版063（已验收完，2026-12-15 19:22 切换后跑完；小改动，从头到尾按轻流程）**：不能点的描边按钮不再是灰块（页面 helper `button`：描边的不能点时保留底色、不描边、字用 `C.muted`，实心的不变）；战场帮助六条提示 `byClauses(text, 39, 620, 5)` 按标点断行；身份卡第二段写死两行；改 3 个文件；全套 259 项。"
+    "第一次落地因 `battle.test.mjs` 的夹具不带页面 helper 而退回 062 重做（约十二分钟），从此开发副本上也跑全套。切换后网页驱动 531（11 项）、联机驱动 532（139 项、31 屏）、全程战役 533（153 项、83 屏）通过。"
+    "证据 `games/shanhe/evidence/online/screens-063/`（113 个文件、29 张图，入口 `STATUS.md`）；工作目录 `/tmp/shanhe-space-063/`。"
+    "`records-063.py`、`memory-063.py` **都已写过一次、不要再跑**。导出 `/mnt/d/YXBuilds/shanhe-online-web-063/build/web-mobile`，工程 `D:\\YXGames\\Shanhe-Online-063`（没有切换的第一次构建改名 `-first` 留着）。"
+)
+NEW_064 = (
+    "- **当前版064（已验收完，2026-12-15 20:34 切换后跑完；小改动，从头到尾按轻流程；全部未提交未推送）**：三处版面上的小处（来历是本地那份只看图的审读的第2、19、31条，动手前对着 063 的截图和源码量过、划掉四条）。"
+    "①出征配置页（联机档案页是同一份代码）的 `loadout:army`／`loadout:resources` 从各 356 宽、正压在下面两列上（像两列表头），改成 (134, 646, 248×120) 与 (398, 646, 248×120)——一对居中；"
+    "②地图角上的目标句先画纸色底 `rect(36, 548, 264, 行数×28+8, C.paper, 10)`，字框 `(44, 552, 266, 行数×28)`，一律 20 号（原来一行或两行放在 86 高的框里是 21 号、一行停在框的正中）；"
+    "③空档案卡片“本次进度 n/42”单独一段（ink、加粗、框 35），提示另起一段（两行、muted、框 70、y=742）。"
+    "改 2 个文件（页面、页面测试）；全套 262 项（页面测试 59，多 3 项）。开发副本 37/37、59/59、全套 262/262；修复前对照页面 54/59（第 26、51、57、58、59 项）；不留“切换”的只第 58 项，不留“底色”的第 26、57 项，不留“卡片”的第 51、59 项。"
+    "一次构建（20:18:50–20:19:58）；落地 20:21:46；切换 20:21:57 停、20:21:59 应答；切换后网页驱动 535（11 项）＋联机驱动 536（`--full --identity-storage-fault`，360×640，139 项、31 屏，六屏各重拍一次；故障容器 `shanhe-fault-dev-536` 已停，数据目录 `/tmp/shanhe-fault-authority-536` 留着）"
+    "＋全程战役 537（153 项、83 屏、无重拍；文字与 533 比：62 屏相同、21 屏不同＝空档案卡片一屏＋目标句 21→20 号的 20 屏地图）。"
+    "**从动手（19:53）到切换后跑完（20:34）四十一分钟**；之后归档、记录、这一条到 20:50 约十六分钟。**我定的两处（可逆）**：切换按钮各 248 宽、间隔 16；目标句一律 20 号。**看过没动的**：玩法说明的行距（约 0.4 字高，与别处一样）、军备卡片说明的断法、已归附卡片的空白、联机战场提示条上的按钮。"
+    "**064 的东西在哪**：证据 `games/shanhe/evidence/online/screens-064/`（98 个文件、18 张图，入口 `STATUS.md`；对照六张在 `review/`；工具 `measure-before.py.txt`／`measure-after.py.txt`（截图上量位置，改前改后同一把尺子）、`read-texts.py.txt`（两份回执里读指定屏的文字与字号）、`pair.py.txt`、`compare-receipts.py.txt`）；工作目录 `/tmp/shanhe-space-064/`：`src/` 是轻流程脚本集（`dev-064.py` 支持多处改动各可留空、`apply.sh` 为每处做一份留空副本、`interim-memory.py` 切换时写过渡记忆），`scratch/` 是量与比的小工具。"
+    "`records-064.py`、`memory-064.py` **都已写过一次、不要再跑**。导出 `/mnt/d/YXBuilds/shanhe-online-web-064/build/web-mobile`，工程 `D:\\YXGames\\Shanhe-Online-064`。"
+    "**基线：`/tmp/shanhe-space-064/dev/game`（＝落地后的工作区），是 065 的基线，不要删**；063…058 的也留着。"
+)
+text = once(text, WAS_063, NEW_063 + '\n' + NEW_064)
+description = re.search(r'^description: .*$', text, re.M).group(0)
+text = once(text, description, 'description: 《山河起业》pvp工作树的进度快照、本机运行服务与数据目录、未提交状态与待用户决定事项（2026-12-15：064 已按轻流程验收完——出征配置页“兵种／补给”收窄居中、地图上的目标句画在纸色底上、空档案卡片的进度行与提示分开；43146 与 43152 运行 064 构建；下一个运行号 538、下一个构建号 065；全部未提交）')
+text = once(text, '**064 从 `/tmp/shanhe-space-063/dev/game` 拷**', '**065 从 `/tmp/shanhe-space-064/dev/game` 拷**')
+assert '主试玩 127.0.0.1:43146（容器 shanhe-online-dev-064，数据' in text and '容器 shanhe-online-fresh-064，数据 /tmp/shanhe-online-data-002' in text
+INTERIM = re.compile(r'\*\*下一个运行号 538，下一个构建号 065\*\*（064 于 2026-12-15 20:22 切换：.*?基线 `dev/game`）')
+assert len(INTERIM.findall(text)) == 1
+text = INTERIM.sub('**下一个运行号 538，下一个构建号 065**', text)
+WAS_LESSONS = line_starting(text, '- **063新增的坑与做法**')
+LESSONS = (
+    "- **064新增的坑与做法**：①**候选先对着当前构建的截图、源码和夹具量一遍再定范围**：审读清单里有一半是口味或有意为之的（玩法说明的行距量下来与别处一样；军备卡片的断法是为了不让“占1”落在行尾；已归附卡片的空白是给战法排留的），量得出位置的才做。"
+    "②**页面文字是竖直居中画的**（`verticalAlign = CENTER`）：一行字放在三行高的框里会停在框的正中，而且框里空着一行时引擎画大一号——给文字配底色或分框时，框高要等于行数×行高（页面的 `lineHeight` 规则：`ceil(size*1.4)`，按框高除出可行行数），否则底色对不上字。"
+    "③**几处互不相干的小改动并成一版时，改动脚本让每处可按名字留空**（`dev-NNN.py <game> [名字…]`），`apply.sh` 为每处做一份只留空它的副本——每份应当只多失败自己那一项测试，一眼看得出测试是不是真的在看那一处。"
+    "④**改了一段文字的框之后，“交给引擎会排成什么样”会变**：旧测试钉着末行“政策。”，提示单独成段、框变矮之后引擎的末行是“策。”——改钉子前先在夹具里看一眼。"
+    "⑤**同一个坑摔了第二次**：改脚本的命令写在 heredoc 里，断言没过而命令链用 `;` 接着跑了一遍重做和问答（063 也摔过）——heredoc 后面用 `&&` 接下一条命令，或者用编辑工具改文件。"
+    "⑥**量图的工具先在改前的图上跑一遍**（取景范围量到了旁边的名签和下面的卡片，窗口收窄后才对）；改前改后用同一把尺子（`measure-after.py` 对 063 与 064 的截图各跑一次），读数并排归档。归档之前把工作笔记、脚本、工具都定稿；这次归档只跑了两遍。"
+)
+text = once(text, WAS_LESSONS, WAS_LESSONS + '\n' + LESSONS)
+HOW = re.compile(r'\*\*How to apply:\*\* 064 于 2026-12-15 20:22 切换到两个入口.*?大改动才照下面的重流程走：', re.S)
+assert len(HOW.findall(text)) == 1
+text = HOW.sub(lambda _: (
+    '**How to apply:** 064 已于 2026-12-15 按轻流程验收完（出征配置页“兵种／补给”收窄居中、地图上的目标句画在纸色底上、空档案卡片的进度行与提示分开），两个入口是 064 构建，正式记录与记忆已写，全部未提交；下一版 065 未动手，候选在 `PROGRESS.md` 的“下一轮（065，未动手）”：'
+    '候选一版面上的设计取舍（可用的描边按钮只有半像素的边；联机战场里兵力标记与提示条的夹缝、深色横条里最小的字——都在联机页面里，改了要跑联机驱动；“保存出征配置”右边的两行灰字离按钮 4 像素），先对着当前构建的截图和源码量一遍再定，或留给用户；'
+    '候选二数字与量词之间要不要空格（全游戏几十句话的写法，多半留给用户）。'
+    '小改动照 058–064 的做法走轻流程（[[shanhe-light-flow-for-small-changes]]，脚本集在 `/tmp/shanhe-space-064/src/`；挪脚本时把 `make-shifted-scripts.py` 的正则改成 `\\b0(63|64)\\b`），大改动才照下面的重流程走：'), text)
+for gone in ('当前版063', '收尾未完', '切换后的驱动在跑', '下一版 064 未动手', '下一轮（064，未动手）', 'shanhe-online-dev-063，数据'):
+    assert gone not in text, gone
+first = index_text.split('\n')[0]
+assert first.startswith('- [山河起业进度快照](shanhe-pvp-status.md) — '), first[:80]
+new_index = once(index_text, first, '- [山河起业进度快照](shanhe-pvp-status.md) — **2026-12-15：064 已按轻流程验收完（出征配置页“兵种／补给”收窄居中、地图上的目标句画在纸色底上、空档案卡片的进度行与提示分开；网页驱动 11 项、联机驱动 139 项、全程战役 153 项），43146 与 43152 运行 064 构建；下一个运行号 538、下一个构建号 065**；工作目录 /tmp/shanhe-space-064/（基线 `dev/game`）；全部未提交。')
+assert len(new_index.split('\n')) == len(index_text.split('\n')) and new_index.split('\n')[1:] == index_text.split('\n')[1:]      # the other lines of the index are not touched
+# The memory of the light way: what 064 took.
+light_anchor = '大改动（折行、协议、规则、多个页面）仍走重流程。做完一步直接做下一步'
+light_text = once(light_text, light_anchor, (
+    '**064 也照此做了一遍（2026-12-15；三处版面上的小处并成一版，只动页面和页面测试）**：从动手到切换后跑完四十一分钟（联机驱动五分钟、全程战役七分钟，其余是改脚本、三次做副本与问答、构建、落地、切换），之后归档与写记录约一刻钟。'
+    '动手前先花八分钟对着当前构建的截图、源码和夹具把审读的候选逐条量一遍，划掉四条口味或有意为之的——**这一步比多改一处值钱**。'
+    '几处互不相干的改动并成一版：改动脚本让每处可按名字留空，`apply.sh` 为每处做一份只留空它的副本，各自只多失败自己那一项测试。'
+    '切换时先用 `interim-memory.py` 把记忆写成过渡状态，再后台跑驱动。改前的图取自上一版切换后的同名运行（本地的取自上一版的全程战役，联机的取自上一版带同样旗子的联机运行）；量位置的工具对改前改后的截图各跑一次、读数并排归档。'
+    '**又摔在 063 的同一个坑**：改脚本的 heredoc 里断言没过、命令链接着跑了重做和问答——heredoc 后面用 `&&`，或用编辑工具改文件。'
+    '脚本集在 `/tmp/shanhe-space-064/src/`（`make-shifted-scripts.py` 挪版本号（下一版把正则改成 `\\b0(63|64)\\b`）→ `setup.sh` → `dev-NNN.py <game> [要留空的改动…]` → `apply.sh`／`remake.sh` → `ask.sh` → `dev-tests.sh` → `build.sh` → `land.sh` → `switch.sh`、`switch-readback.sh` → `interim-memory.py` → `after-switch.sh` → `archive-NNN.py` → `records-NNN.py --dry` 再真写 → `memory-NNN.py`）。\n\n' + light_anchor))
+print(f'the status memory: {len(status.read_text(encoding="utf-8"))} → {len(text)} characters; the light-way memory: {len(light.read_text(encoding="utf-8"))} → {len(light_text)}; the index line: {len(first)} → {len(new_index.splitlines()[0])}')
+if DRY:
+    out = Path('/tmp/shanhe-space-064/memory-preview')          # outside the memory, to be read before anything is written
+    out.mkdir(exist_ok=True)
+    for name, content in (('shanhe-pvp-status.md', text), ('MEMORY.md', new_index), ('shanhe-light-flow-for-small-changes.md', light_text)):
+        (out / name).write_text(content, encoding='utf-8')
+    print('dry: nothing written; the three texts as they would be are in memory-preview/')
+    sys.exit(0)
+assert not Path('/tmp/shanhe-space-064/memory-before').exists(), 'written already'
+Path('/tmp/shanhe-space-064/memory-before').mkdir()
+for path in (status, index, light):
+    shutil.copyfile(path, '/tmp/shanhe-space-064/memory-before/' + path.name)
+status.write_text(text, encoding='utf-8')
+index.write_text(new_index, encoding='utf-8')
+light.write_text(light_text, encoding='utf-8')
+shutil.copyfile(Path(__file__), TREE / 'memory-064.py.txt')
+print('written')

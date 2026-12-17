@@ -1,0 +1,52 @@
+"""064 — what was measured on the pictures of 063 (the campaign 533, 390×844; the page is 780×1688, so one pixel of the picture is two
+of the page) before anything was changed. Read only.
+
+  1. The note at the corner of a region's map: the rows of the picture in which its ink is, in the left part of its column, and
+     where the map begins (its top edge and its left edge). The note's box is at (44, 550) of the page, 266 × 86.
+  2. The card of an empty archive: the rows of the ink of its three lines (one text, one spacing).
+
+    python -I measure-before.py <folder of the campaign of 063> <out.txt>
+"""
+import sys
+from PIL import Image
+
+ROOT, OUT = sys.argv[1], sys.argv[2]
+lines = []
+
+
+def ink_rows(picture, x0, x1, y0, y1, dark):
+    pixels = picture.load()
+    rows = [(y, sum(1 for x in range(x0, x1) if dark(*pixels[x, y]))) for y in range(y0, y1)]
+    runs, start = [], None
+    for y, count in rows + [(None, 0)]:
+        if count >= 2 and start is None:
+            start = y
+        if count < 2 and start is not None:
+            runs.append((start, y - 1))
+            start = None
+    return runs
+
+
+GREY = lambda r, g, b: abs(r - g) < 30 and abs(g - b) < 40 and r < 170 and r > 60          # the muted grey of a hint
+lines.append('1. the note over the map (dark green ink, the left 120 pixels of its column); the page’s units are twice the picture’s')
+for name in ('world-initial', 'full-region-4', 'first-region-conquered', 'full-unified-world'):
+    picture = Image.open(f'{ROOT}/{name}.png').convert('RGB')
+    assert picture.size == (390, 844), picture.size
+    deep = lambda r, g, b: r < 70 and 70 < g < 110 and b < 95 and g > r + 15                            # C.deep #173e34
+    pixels = picture.load()
+    background = pixels[5, 500]
+    fill = lambda c: all(abs(c[i] - (224, 227, 201)[i]) <= 3 for i in range(3))          # the map's fill #e0e3c9
+    top = next(y for y in range(260, 400) if sum(1 for x in range(12, 378) if fill(pixels[x, y])) >= 150)          # a row mostly of the fill
+    left = next(x for x in range(0, 60) if fill(pixels[x, 430]))
+    runs = ink_rows(picture, 20, 140, 268, 330, deep)
+    lines.append(f'   {name}: the map begins at row {top} and column {left} of the picture (the page’s: 2 × the row, 2 × the column); the note’s ink in rows '
+                 + ', '.join(f'{a}–{b}' for a, b in runs) + f' — in the page’s units {", ".join(f"{2 * a}–{2 * b + 1}" for a, b in runs)}')
+lines.append('   (the box of the note: rows 550–636 of the page. Three lines fill it; one line stands in its middle, from 584.)')
+lines.append('2. the card of an empty archive: the rows of its three lines (grey ink, the middle of the card)')
+picture = Image.open(f'{ROOT}/empty-archive-hall.png').convert('RGB')
+runs = ink_rows(picture, 60, 330, 345, 412, GREY)
+lines.append('   empty-archive-hall: ' + ', '.join(f'{a}–{b}' for a, b in runs) + f' — in the page’s units {", ".join(f"{2 * a}–{2 * b + 1}" for a, b in runs)}'
+             + '; the pitch between two lines ' + ', '.join(str(runs[i + 1][0] - runs[i][0]) for i in range(len(runs) - 1)) + ' pixels of the picture')
+with open(OUT, 'w', encoding='utf-8') as out:
+    out.write('\n'.join(lines) + '\n')
+print('\n'.join(lines))

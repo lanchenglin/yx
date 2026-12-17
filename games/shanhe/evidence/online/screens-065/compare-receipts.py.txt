@@ -1,0 +1,39 @@
+"""065 — the texts a driver read on the 065 build against those it read on the 064 build, screen by screen, in the order of
+the run (the order of the names is the same in both; asked). Of a screen whose texts differ, every text that differs is printed. Then
+the texts that still hold five or more digits in a row are counted, on both builds. Read only, but for the one file it writes.
+
+    python3 -I compare-receipts.py <receipt of the campaign on the new build> <receipt on the build before> <out.txt>
+"""
+import collections
+import json
+import re
+import sys
+
+assert len(sys.argv) == 4, sys.argv
+sys.stdout = open(sys.argv[3], 'w', encoding='utf-8')          # the one file it writes
+now = json.load(open(sys.argv[1], encoding='utf-8'))
+was = json.load(open(sys.argv[2], encoding='utf-8'))
+names = [[entry['screen'] for entry in run['text']] for run in (now, was)]
+print(f'same order of names: {names[0] == names[1]} {len(names[0])} {len(names[1])}')
+for tag, run in (('now', now), ('was', was)):
+    print(f'names appearing more than once ({tag}):', {k: v for k, v in collections.Counter([entry['screen'] for entry in run['text']]).items() if v > 1})
+assert names[0] == names[1]
+same = differ = 0
+for i, (a, b) in enumerate(zip(now['text'], was['text'])):
+    if a['texts'] == b['texts']:
+        same += 1
+        continue
+    differ += 1
+    print(f"-- [{i}] {a['screen']}: {len(a['texts'])} texts now, {len(b['texts'])} before")
+    for x, y in zip(a['texts'], b['texts']):
+        if x != y:
+            print('   now  ', x)
+            print('   was  ', y)
+    if len(a['texts']) != len(b['texts']):
+        print('   count differs')
+print(f'screens with the same texts: {same}; different: {differ}')
+for tag, run in (('now', now), ('was', was)):
+    left = [(entry['screen'], text) for entry in run['text'] for text in entry['texts'] if re.search(r'\d{5,}', str(text[0]))]
+    print(f'texts with five or more digits in a row ({tag}): {len(left)}')
+    for item in left:
+        print('   ', item)

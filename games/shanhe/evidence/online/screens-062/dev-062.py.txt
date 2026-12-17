@@ -1,0 +1,107 @@
+"""062 — the change written into a copy of the base (the development copy, or a copy made wrong on purpose). One thing read on the 058
+build's pictures by the readers that look at pictures only:
+
+  amounts  the note under the button of the home card writes its amounts with their thousands separator — “木材库存不足：需405，现有96，
+           可采17,944；” —, as the header writes the capacity and the ledger its reserves (“可采17944” stood there while the line over
+           the button read “仓储上限 1,400”): the three sentences of the rules (budgetWarning) use `grouped`, from 061;
+  regex    the page reads the digits of those sentences back without the separator (listedNote), and writes the amount a resource is
+           short of as the page writes every amount.
+
+The tests are changed in the same way in every copy. The second argument names the changes to leave out (a copy written wrong on
+purpose, with the tests of 062): “amounts” (the rules of 061) or “regex” (the page of 061).
+
+    python3 -I dev-062.py <game folder> [<changes to leave out, by comma>]
+"""
+import sys
+from pathlib import Path
+
+assert 1 <= len(sys.argv) <= 3, sys.argv
+game = Path(sys.argv[1])
+LEFT_OUT = set(sys.argv[2].split(',')) if len(sys.argv) == 3 else set()
+assert LEFT_OUT <= {'amounts', 'regex'}, LEFT_OUT
+rules, page, test, rulestest = game / 'assets/Rules.ts', game / 'assets/ShanheGame.ts', game / 'test/pages.test.mjs', game / 'test/rules.test.mjs'
+
+
+def once(path, old, new):
+    source = path.read_text(encoding='utf-8')
+    assert source.count(old) == 1, (path.name, source.count(old), old[:70])
+    path.write_text(source.replace(old, new), encoding='utf-8')
+
+
+def kept(name):
+    return name not in LEFT_OUT
+
+
+# ---------------------------------------------------------------- the rules: three sentences with their amounts grouped
+if kept('amounts'):
+    once(rules, "    if (amount > capacity(state)) messages.push(`${RESOURCE_NAMES[key]}费用${amount}超过仓储上限${capacity(state)}，先扩仓`);\n"
+                "    if (amount > available) messages.push(`${RESOURCE_NAMES[key]}来源不足：库存${state.resources[key]}、可采${reserves[key]}，缺${amount - available}；未占领储备不计入，可回退检查点`);\n"
+                "    else if (amount > state.resources[key]) messages.push(`${RESOURCE_NAMES[key]}库存不足：需${amount}，现有${state.resources[key]}，可采${reserves[key]}`);\n",
+          "    // From 062: the amounts with their thousands separator, as the header writes the capacity and the ledger its reserves — “可采17944”\n"
+          "    // stood under the button of the home card while the line over the button read “仓储上限 1,400” (read on the 058 build's picture).\n"
+          "    if (amount > capacity(state)) messages.push(`${RESOURCE_NAMES[key]}费用${grouped(amount)}超过仓储上限${grouped(capacity(state))}，先扩仓`);\n"
+          "    if (amount > available) messages.push(`${RESOURCE_NAMES[key]}来源不足：库存${grouped(state.resources[key])}、可采${grouped(reserves[key])}，缺${grouped(amount - available)}；未占领储备不计入，可回退检查点`);\n"
+          "    else if (amount > state.resources[key]) messages.push(`${RESOURCE_NAMES[key]}库存不足：需${grouped(amount)}，现有${grouped(state.resources[key])}，可采${grouped(reserves[key])}`);\n")
+
+# ---------------------------------------------------------------- the page: the digits of those sentences read back
+if kept('regex'):
+    once(page, "    const SHORT = /^(\\S+?)(来源不足：库存\\d+、可采\\d+，缺(\\d+)|库存不足：需(\\d+)，现有(\\d+)，可采\\d+)$/,\n",
+          "    // From 062: the rules write the amounts with their thousands separator; the digits are read back without it, and what a resource is\n"
+          "    // short of is written as the page writes every amount.\n"
+          "    const SHORT = /^(\\S+?)(来源不足：库存[\\d,]+、可采[\\d,]+，缺([\\d,]+)|库存不足：需([\\d,]+)，现有([\\d,]+)，可采[\\d,]+)$/,\n")
+    once(page, "    const short = named.map(part => SHORT.exec(part)), shortBy = (found: RegExpExecArray) => found[3] ?? Number(found[4]) - Number(found[5]);\n",
+          "    const amount = (digits: string) => Number(digits.replace(/,/g, '')),\n"
+          "      short = named.map(part => SHORT.exec(part)), shortBy = (found: RegExpExecArray) => found[3] ? amount(found[3]) : amount(found[4]) - amount(found[5]);\n")
+    once(page, "const row = rows[rows.length - 1], said = found[1] + '缺' + shortBy(found);", "const row = rows[rows.length - 1], said = found[1] + '缺' + f(shortBy(found));")
+
+# ---------------------------------------------------------------- the tests of the rules
+TAIL = "  for (const entry of entries) assert.match(entry.replace(/^第\\d+日 · /, ''), TOLD, entry.slice(0, 24));\n});\n"
+assert rulestest.read_text(encoding='utf-8').endswith(TAIL), 'the rules tests end as 061 left them'
+rulestest.write_text(rulestest.read_text(encoding='utf-8') + r"""
+test('the sentences that say what is short write their amounts with their thousands separator, as the header and the ledger do', () => {
+  // From 062: “木材库存不足：需405，现有96，可采17944” stood under the button of the home card while the line over the button read
+  // “仓储上限 1,400” and the ledger “18,000” (read on the 058 build's pictures). The sentences of budgetWarning that carry an amount;
+  // the page reads them back with a regular expression that takes an amount with its separator for one (pages.test.mjs).
+  const grouped = amount => String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const state = newGame(), reserve = reserveSummary(state), room = capacity(state), stock = state.resources.food;
+  assert.ok(room >= 1000 && reserve.food >= 1000, `a storehouse of ${room} and a reserve of ${reserve.food} on the first day`);
+  const over = want => `粮食费用${grouped(want)}超过仓储上限${grouped(room)}，先扩仓`, short = want => `粮食来源不足：库存${grouped(stock)}、可采${grouped(reserve.food)}，缺${grouped(want - stock - reserve.food)}；未占领储备不计入，可回退检查点`;
+  assert.equal(budgetWarning(state, { food: 10 ** 6 }), `${over(10 ** 6)}；${short(10 ** 6)}。`, 'more than the storehouse holds and short of everything: both sentences, every amount with its separator');
+  assert.equal(budgetWarning(state, { food: room + 1 }), `${over(room + 1)}；粮食库存不足：需${grouped(room + 1)}，现有${grouped(stock)}，可采${grouped(reserve.food)}。`, 'more than the storehouse holds, to be made up from what can be collected');
+  fixtureStock(state, { food: 0 });
+  assert.equal(budgetWarning(state, { food: 1000 }), `粮食库存不足：需1,000，现有0，可采${grouped(reserve.food)}。`, 'short in stock alone: what can be collected makes it up');
+  assert.equal(budgetWarning(state, { food: 999 }), `粮食库存不足：需999，现有0，可采${grouped(reserve.food)}。`, 'an amount under a thousand is written as it is');
+});
+""", encoding='utf-8')
+
+# ---------------------------------------------------------------- the tests of the pages
+def swap(old, new, count=1):
+    source = test.read_text(encoding='utf-8')
+    assert source.count(old) == count, (source.count(old), count, old[:70])
+    test.write_text(source.replace(old, new), encoding='utf-8')
+
+
+# An amount with its separator is one in the shapes of the note.
+swap(r"shapes.add(box.value.replace(/\d+/g, '#'));", r"shapes.add(box.value.replace(/[\d,]+/g, '#'));   // from 062: an amount with its separator is one")
+# What the note says in three states, as the rules write it now.
+swap(r"['木材库存不足：需2250，现有0，可采6056；', '石料库存不足：需1625，现有0，可采5452；', '银两库存不足：需1250，现有0，可采7048。']",
+     r"['木材库存不足：需2,250，现有0，可采6,056；', '石料库存不足：需1,625，现有0，可采5,452；', '银两库存不足：需1,250，现有0，可采7,048。']")
+swap(r"/^需要议事厅4级。\n来源不足：木材缺\d+、石料缺\d+；\n铁锭缺\d+、银两缺\d+；\n", r"/^需要议事厅4级。\n来源不足：木材缺[\d,]+、石料缺[\d,]+；\n铁锭缺[\d,]+、银两缺[\d,]+；\n")
+swap(r"'木材库存不足：需560，现有59，可采6056。'", r"'木材库存不足：需560，现有59，可采6,056。'")
+# The list and the paragraph by themselves: the sentences of the rules as they write them from 062, and what the list makes of them.
+swap(r"  const list = (named, lead = '', hinted = true) => String(page.ctx.listedNote(", r"  const grouped = amount => String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, ',');   // the separator the rules write an amount with (from 062)" + "\n" + r"  const list = (named, lead = '', hinted = true) => String(page.ctx.listedNote(")
+swap(r"  const grouped = amount => String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, ',');" + "\n" + r"  assert.deepEqual([99, 999, 9999, 23378, 55, 8044, 9, 526].map(grouped),", r"  assert.deepEqual([99, 999, 9999, 23378, 55, 8044, 9, 526].map(grouped),")
+swap(r"const short = (name, amount) => `${name}来源不足：库存0、可采0，缺${amount}`, four = [short('木材', 3750), short('石料', 3000), short('铁锭', 2000), short('银两', 2500)];",
+     r"const short = (name, amount) => `${name}来源不足：库存0、可采0，缺${grouped(amount)}`, four = [short('木材', 3750), short('石料', 3000), short('铁锭', 2000), short('银两', 2500)];")
+swap(r"'来源不足：木材缺3750、石料缺3000；\n铁锭缺2000、银两缺2500；", r"'来源不足：木材缺3,750、石料缺3,000；\n铁锭缺2,000、银两缺2,500；")
+swap(r"'来源不足：木材缺3750、石料缺3000；\n铁锭缺2000、银两缺2500。'", r"'来源不足：木材缺3,750、石料缺3,000；\n铁锭缺2,000、银两缺2,500。'")
+swap(r"const row = digits => `来源不足：木材缺${'1'.repeat(digits)}、石料缺${'1'.repeat(digits)}；`;", r"const row = digits => `来源不足：木材缺${grouped('1'.repeat(digits))}、石料缺${grouped('1'.repeat(digits))}；`;")
+swap(r"`来源不足：木材缺${'1'.repeat(digits)}、石料缺${'1'.repeat(digits)}；\n铁锭缺2000、银两缺2500；\n", r"`来源不足：木材缺${grouped('1'.repeat(digits))}、石料缺${grouped('1'.repeat(digits))}；\n铁锭缺2,000、银两缺2,500；\n")
+swap(r"merged(['木材来源不足：库存0、可采0，缺3750', '石料来源不足：库存0、可采0，缺3000'], true), '木材来源不足，库存0、可采0，缺3750。石料来源不足，库存0、可采0，缺3000。",
+     r"merged(['木材来源不足：库存0、可采0，缺3,750', '石料来源不足：库存0、可采0，缺3,000'], true), '木材来源不足，库存0、可采0，缺3,750。石料来源不足，库存0、可采0，缺3,000。")
+swap(r"merged(['木材库存不足：需40，现有0，可采14000'], false), '木材库存不足，需40，现有0，可采14000。'", r"merged(['木材库存不足：需40，现有0，可采14,000'], false), '木材库存不足，需40，现有0，可采14,000。'")
+swap(r"const stocked = (name, need, have) => `${name}库存不足：需${need}，现有${have}，可采14000`;", r"const stocked = (name, need, have) => `${name}库存不足：需${grouped(need)}，现有${have}，可采14,000`;")
+swap(r"'库存不足，可采补足：木材缺1000、石料缺300；\n铁锭缺20、银两缺55。'", r"'库存不足，可采补足：木材缺1,000、石料缺300；\n铁锭缺20、银两缺55。'")
+swap(r"'来源不足：木材缺3750、铁锭缺2000；\n库存不足，可采补足：石料缺300、银两缺55；", r"'来源不足：木材缺3,750、铁锭缺2,000；\n库存不足，可采补足：石料缺300、银两缺55；")
+
+print(f'{game}: 062 written' + (f' wrong on purpose: without {",".join(sorted(LEFT_OUT))}' if LEFT_OUT else ''))

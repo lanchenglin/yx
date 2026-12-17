@@ -1,0 +1,126 @@
+--- a/test/driver-check.py	2026-12-11 04:59:09.481882240 +0800
++++ b/test/driver-check.py	2026-12-11 09:59:37.829676393 +0800
+@@ -27,9 +27,15 @@
+ From 056 the readback tool hands the reason under the button of the server campaign to the page's own connectNote on the build and asks itself first
+ of it (the two lines it does that with are kept); and the three drivers that read labels read them before the picture and again after it, and take the
+ picture again where the two readings differ — the three lines each does that with are kept in its source.
++From 057 the two drivers that read the room-code input read where the letters stand down of the highest ink and the line the
++full stems of the letters end on, not of the smallest box around the ink (ink_rows_of), which the tail of a Q does not move;
++nine pictures of letters made here — apart, a Q as Arial draws it last and first, six Q's, letters with an arm, letters made
++of slopes alone, a tail as long as a letter, a Q at three pixels of the device, letters round as O —
++are read by ink_of and ink_span_of as written, and the line each driver does it with is kept in its source; and a driver that parses
++but does not compile is said so: the probe of the first trial of 057 stopped on a name said to be global after it was used.
+ 
+ Usage: python3 -I games/shanhe/test/driver-check.py [driver ...]
+-Exit status 1 when a driver has an undefined name or does not parse.
++Exit status 1 when a driver has an undefined name, does not parse or does not compile.
+ """
+ import ast
+ import builtins
+@@ -366,17 +372,60 @@
+                      picture(100, 40, blocks=[(0, 10, 2, 20, (38, 60, 53))]), 100, [0, 0, 100, 40], 1, 3, None])
+ 
+ 
+-# From 054. The same pictures by ink_span_of: the smallest box around the ink, [width, height] in CSS pixels; None where ink_of
+-# reads nothing. Asked with ink_of, that the two read one definition of the ink (ink_pixels_of): one reading nothing where the other
+-# reads ink is found, and the other way about.
++# From 057. Letters made here for the line the letters stand on (ink_rows_of): six letters 8 by 13 pixels, 4 columns apart, from row
++# 14 to row 26, in the middle of an input 41 high, and what else is said of each. The smallest box around the ink, read until 056,
++# took in what one letter had below the line: the tail of a Q, three of the sixteen rows of the letter, drew the middle 1.5 CSS
++# pixels down and the code 16 high — 2.1 down in the run 477 of 056, past INK_OFF —, and a tail as long as a letter 6.5 down.
++# The reading of 057 takes the lowest row a full stem ends on: of a line of Q's and of a line of letters round as O it reads a
++# CSS pixel high, for the sides of a round letter end two rows above its foot; of letters apart, of letters with an arm, of
++# letters made of slopes alone (where no column is a full stem and the lowest ink is taken) and of a tail hanging from the foot
++# of a letter it reads what is written here.
++CODE = (38, 60, 53)
++ARIAL_Q = ('...#####...', '..#######..', '.##.....##.', '###.....###', *['##.......##'] * 5, '.##.....###', '.##.....##.',
++           '..#######..', '...#####...', '.....##....', '.....###...', '......#####')  # as the export of the trial of 057 drew it (the probe 493)
++ARIAL_O = ARIAL_Q[:13]  # the same letter without its tail
++
++
++def drawn(shape, x, y, scale=1):
++    """A letter drawn as rows of # and ., as the blocks of a picture, its corner at (x, y) and every pixel `scale` by `scale`."""
++    return [(x + scale * run.start(), y + scale * row, scale * len(run.group()), scale, CODE)
++            for row, line in enumerate(shape) for run in re.finditer(r'#+', line)]
++
++
++letters = lambda *others: [(16 + 12 * at, 14, 8, 13, CODE) for at in range(6)] + list(others)
++INK_OF_CASES += [
++    ['six letters apart', picture(100, 41, blocks=letters()), 100, [0, 0, 100, 41], 1, 3, [0.0, 0.0]],
++    ['a Q as Arial draws it, last of six letters: its tail below the line is not of the line',
++     picture(100, 41, blocks=letters()[:5] + drawn(ARIAL_Q, 76, 14)), 100, [0, 0, 100, 41], 1, 3, [1.5, 0.0]],
++    ['a Q as Arial draws it, first of six letters',
++     picture(100, 41, blocks=drawn(ARIAL_Q, 16, 14) + [(28 + 12 * at, 14, 8, 13, CODE) for at in range(5)]), 100, [0, 0, 100, 41], 1, 3, [0.0, 0.0]],
++    ["six Q's as Arial draws them, apart: their sides end two rows above their feet, and the line is read a pixel high",
++     picture(100, 41, blocks=[block for at in range(6) for block in drawn(ARIAL_Q, 16 + 12 * at, 14)]), 100, [0, 0, 100, 41], 1, 3, [1.5, -1.0]],
++    ['six letters with an arm, as T is drawn: most of their columns end on the arm; the stem is the full stem',
++     picture(100, 41, blocks=[block for at in range(6) for block in ((16 + 12 * at, 14, 8, 2, CODE), (19 + 12 * at, 16, 2, 11, CODE))]),
++     100, [0, 0, 100, 41], 1, 3, [0.0, 0.0]],
++    ['six letters made of slopes alone, as X is drawn: no column is a full stem, and the lowest ink is taken',
++     picture(100, 41, blocks=[(16 + 12 * at + step, row, 1, 1, CODE) for at in range(6) for step in range(8) for row in (14 + step, 26 - step)]),
++     100, [0, 0, 100, 41], 1, 3, [0.0, 0.0]],
++    ['a tail as long as a letter hanging from the foot of the last letter: no capital has one; a run that begins below the first quarter of the rows is no full stem',
++     picture(100, 45, blocks=[(16 + 12 * at, 16, 8, 13, CODE) for at in range(6)] + [(84, 29, 2, 13, CODE)]), 100, [0, 0, 100, 45], 1, 3, [1.0, 0.0]],
++    ['a Q as Arial draws it, last of six letters, at three pixels of the device to a CSS pixel',
++     picture(300, 123, blocks=[(48 + 36 * at, 42, 24, 39, CODE) for at in range(5)] + drawn(ARIAL_Q, 228, 42, 3)), 300, [0, 0, 100, 41], 3, 3, [1.5, 0.0]],
++    ["six letters round at the top and at the foot, as O is drawn, apart: read a pixel high, as the Q's are",
++     picture(100, 41, blocks=[block for at in range(6) for block in drawn(ARIAL_O, 16 + 12 * at, 14)]), 100, [0, 0, 100, 41], 1, 3, [1.5, -1.0]],
++]
++# From 054. The same pictures by ink_span_of: across, the smallest box around the ink; down, from 057, from the highest ink to the
++# line the full stems end on; [width, height] in CSS pixels; None where ink_of reads nothing. Asked with ink_of, that the two read one
++# definition of the ink (ink_pixels_of): one reading nothing where the other reads ink is found, and the other way about.
+ INK_SPANS = [None, None, [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], [10.0, 10.0], [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], None]
++INK_SPANS += [[68.0, 13.0], [71.0, 13.0], [68.0, 13.0], [71.0, 11.0], [68.0, 13.0], [68.0, 13.0], [70.0, 13.0], [71.0, 13.0], [71.0, 11.0]]
+ 
+ 
+ def ink_faults_of(source: str) -> list[str]:
+     """ink_faults and ink_of of a driver on INK_CASES and INK_OF_CASES, and from 054 ink_span_of on the same pictures; nothing where
+     it keeps neither."""
+     tree = ast.parse(source)
+-    kept = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name in ('ink_faults', 'ink_of', 'ink_pixels_of', 'ink_span_of'))
++    kept = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name in ('ink_faults', 'ink_of', 'ink_pixels_of', 'ink_span_of', 'ink_rows_of'))
+             or (isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'INK_OFF' for target in node.targets))]
+     if not kept:
+         return []
+@@ -562,7 +611,14 @@
+                         # From 056: the labels are read before the picture, and the picture is taken again where they changed across it.
+                         ('first,_=read_label_sizes(page)', 'the labels are not read before the picture: the picture can be of another moment than the receipt'),
+                         ('if sizes==first:break', 'the picture is not taken again where the labels changed across it'),
+-                        ("entry['retaken']=taken", 'a screen taken again is not said in the receipt of it')],
++                        ("entry['retaken']=taken", 'a screen taken again is not said in the receipt of it'),
++                        # From 057: down, where the letters stand is read of the highest ink and the line the full stems end on, not of the
++                        # smallest box around the ink.
++                        ('top, bottom = ink_rows_of(dark)', 'where the letters stand is not read of the highest ink and the line the full stems end on: a tail below the line moves it'),
++                        ("check('the page says of it that no match began',\n"
++                         "                '房间已结束：双方都断开了连接\\n没有开过对局，不判胜负。' in labels)", 'what the page says of a room that ended before a match began is not asked'),
++                        ("check('and not that a match was cut short',\n"
++                         "                not any('对局已中断' in s or '对局中止' in s or '没有可恢复的终局记录' in s for s in labels))", 'the page is not asked to say nothing of a match cut short on a room that ended before a match')],
+     # From 053: the probe reads what is drawn and the input of the engine, judges both, and keeps the alignment of the labels.
+     'room-input-probe.py': [("faults = centred_faults(reading['labels'], scale)", 'the reading of the probe is not judged by centred_faults'),
+                            ("centre = ink_of(list(image.convert('RGB').getdata()), image.width, [0, 0, box[2], box[3]], image.width / box[2])",
+@@ -581,7 +637,9 @@
+                            ("'span': span, 'faults': found", 'how wide and how high what is drawn in the room-code input is, is not kept'),
+                            ('page.keyboard.insert_text(SAMPLE.lower())', 'the sample is not typed in small letters: capitals are not told from what is typed'),
+                            ("report['capitals']['faults'] = capitals_faults(report['capitals']['typing'], report['capitals']['typed'], report['capitals']['textTransform'])",
+-                            'whether the code shows in capitals while it is typed is not judged')],
++                            'whether the code shows in capitals while it is typed is not judged'),
++                           # From 057.
++                           ('top, bottom = ink_rows_of(dark)', 'where the letters stand is not read of the highest ink and the line the full stems end on: a tail below the line moves it')],
+     'shell-smoke.py': [("icon_page.route('**/__icon-of-the-shell-driver'", "the page of the tab icon is not of the server's own origin"),
+                        ('await document.querySelector("img").decode()', 'the picture of the tab icon is not taken after the image is decoded'),
+                        ("const reply = await fetch(link('manifest').href);", 'the web app manifest is not fetched'),
+@@ -621,6 +679,14 @@
+             print(f'{driver.name}: does not parse: {error}')
+             failed = True
+             continue
++        # From 057: parsed is not compiled. A name used before it is said to be global is parsed and is not compiled, and the probe
++        # of the first trial of 057 stopped on it.
++        try:
++            compile(driver.read_text(encoding='utf-8'), driver.name, 'exec')
++        except SyntaxError as error:
++            print(f'{driver.name}: does not compile: {error}')
++            failed = True
++            continue
+         for name, line in missing:
+             print(f'{driver.name}:{line}: {name} is loaded but never defined in this file')
+             failed = True

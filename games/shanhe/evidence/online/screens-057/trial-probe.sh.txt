@@ -1,0 +1,54 @@
+#!/bin/bash
+# 057 — the probe of the room-code input on the trial build, with --code (new in 057): the reading by the line the full stems end on is tried
+# on a real build with a code that has a Q — the code of the run 477 of 056, whose tail drew the middle 2.1 CSS pixels down and stopped the
+# desktop run —, at the three windows the probe reads; with three letters that hang below the line, as many as share it (QAQAQA); and with
+# four (QQQQAB). The reading by letters, set aside, read 2.1 on the last two; no probe is expected to read a fault now. The sample (UOVCRU)
+# is read once more as it was. Run twice: the probes 492 to 497 with the reading by letters, 498 to 503 with the reading as it stands (the
+# 486 to 491 did not run: the probe parsed and did not compile). One container of its own (127.0.0.1 alone, 43167) with the tree's server,
+# the export of the trial build and a new private data directory; nothing of the main preview, of the second entrance or of their libraries is
+# touched. The runs are numbered with the others; the container is stopped at the end and its data directory kept.
+# Usage: trial-probe.sh <first run number>
+set -u
+root=/tmp/shanhe-space-057
+first=$1
+G=/home/lan/projects/yx-shanhe-pvp/games/shanhe
+X=/mnt/d/YXBuilds/shanhe-online-web-057-trial/build/web-mobile
+PY=/home/lan/projects/bhsp/.venv/bin/python
+DEVICE=/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf
+D=$root/dev/game
+number=$first
+log=$root/logs/trial-probe.txt
+data=/tmp/shanhe-trial-probe-$number
+name=shanhe-trial-probe-$number
+test -d "$X" && test -d "$D/test" && test ! -e "$data" && test ! -e "$log"
+! docker container inspect "$name" >/dev/null 2>&1
+! ss -ltn | grep -q ":43167 "
+mkdir -m 700 "$data"
+docker run -d --rm --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+  --mount "type=bind,src=$G,dst=/game,readonly" --mount "type=bind,src=$X,dst=/web,readonly" \
+  --mount "type=bind,src=$data,dst=/data" -p 127.0.0.1:43167:43167 -w /game node:22.19.0-bookworm-slim node server/main.mjs --host 0.0.0.0 --port 43167 --data /data/state.json --web-root /web > /dev/null
+for _ in $(seq 40); do curl -s -o /dev/null --max-time 2 "http://127.0.0.1:43167/" && break; sleep 0.5; done
+echo "$name up on 43167 (HTTP $(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://127.0.0.1:43167/")), the tree's server, the trial export, data $data" > "$log"
+one() { # window, then the arguments of the probe
+  local run=probe-$number
+  test ! -e "$root/runs/$run"
+  FONTCONFIG_FILE="$DEVICE" "$PY" -I "$D/test/room-input-probe.py" --port 43167 --out "$root/runs/$run" "$@" > "$root/logs/$run.log" 2>&1
+  local status=$?
+  echo "$run exit $status $(python3 -I -c "
+import json,sys
+r=json.load(open(sys.argv[1],encoding='utf-8'))
+print(r.get('status'), '|', ' | '.join(f\"{e['stage']} centre={e.get('centre')} span={e.get('span')} faults={e.get('faults')}\" for e in r.get('ink', [])), '| capitals', (r.get('capitals') or {}).get('faults'), '| typed', (r.get('capitals') or {}).get('typed'))" "$root/runs/$run/receipt.json" 2>&1 | tail -1)" >> "$log"
+}
+one --viewport 360x640 --code QMTKCB
+number=$((number + 1)); one --mouse --viewport 1280x900 --code QMTKCB
+number=$((number + 1)); one --viewport 360x800 --dpr 3 --code QMTKCB
+number=$((number + 1)); one --mouse --viewport 1280x900 --code QAQAQA
+number=$((number + 1)); one --mouse --viewport 1280x900 --code QQQQAB
+number=$((number + 1)); one --mouse --viewport 1280x900
+failed=0; for n in $(seq "$first" "$((number - 1))"); do grep -q "^probe-$n exit 0" "$log" || failed=$((failed + 1)); done
+docker stop "$name" > /dev/null 2>&1
+echo "$name stopped; its data directory is kept" >> "$log"
+date '+the probes done %H:%M:%S' >> "$log"
+cut -c1-420 "$log"
+echo "$failed of $((number - first + 1)) probes failed" | tee -a "$log"
+[ "$failed" = 0 ]

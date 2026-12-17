@@ -1,0 +1,159 @@
+"""064 — the change, written into the development copy (never the workspace).
+
+Three parts of the page (assets/ShanheGame.ts), each of which may be left out by name, to make a copy written wrong on purpose:
+  switch   the switch between the troops and the supplies of a loadout is a pair in the middle of its row, not two buttons each as
+           wide as the column under it (they read as the headers of two columns);
+  backing  the note over the map of a region — its description in the page's lines, or that the region is ours — stands on a backing
+           of paper, and its box is as high as its lines;
+  card     on the card of an empty archive the progress is a line of its own, in ink, and the hint under it a text of two lines.
+And what asks it: three tests at the end of test/pages.test.mjs, the pins of an older test (the note of the map: its box, its size) and
+one line of another (the card of an empty archive).
+
+    python3 -I dev-064.py <game> [switch|backing|card ...]
+"""
+import sys
+from pathlib import Path
+
+assert len(sys.argv) >= 2, __doc__
+game, left_out = Path(sys.argv[1]), set(sys.argv[2:])
+assert left_out <= {'switch', 'backing', 'card'}, left_out
+page = game / 'assets/ShanheGame.ts'
+text = page.read_text(encoding='utf-8')
+assert 'From 064' not in text, 'written already'
+
+
+def once(text, old, new):
+    assert text.count(old) == 1, (text.count(old), old[:80])
+    return text.replace(old, new)
+
+
+# ---------------------------------------------------------------- the switch of the loadout's two pages
+if 'switch' not in left_out:
+    text = once(text, "    this.button('loadout:army', '兵种', 24, 646, 356, 120, ", """    // From 064: the two were each as wide as the column under it and began where it begins, and read as the headers of two
+    // columns — “兵种” over 粮食、石料、银两 while the supplies were shown (read on the 058 build's pictures by a reader that
+    // looks at pictures only, its first finding of the local game; still so on 063's). A pair in the middle of the row now,
+    // narrower than a column.
+    this.button('loadout:army', '兵种', 134, 646, 248, 120, """)
+    text = once(text, "    this.button('loadout:resources', '补给', 400, 646, 356, 120, ", "    this.button('loadout:resources', '补给', 398, 646, 248, 120, ")
+
+# ---------------------------------------------------------------- the note over the map of a region
+if 'backing' not in left_out:
+    text = once(text, """    const whole = sites.every(site => this.state.owned[site.id] !== undefined);
+    this.text(whole ? (this.state.won ? '四十二城已归一统。' : `${REGIONS[this.region].name}已全境归附。`) : this.regionLines(this.region).join('\\n'), 44, 550, 20, C.deep, 266, 'left', 86);
+""", """    const whole = sites.every(site => this.state.owned[site.id] !== undefined);
+    const note = whole ? [this.state.won ? '四十二城已归一统。' : `${REGIONS[this.region].name}已全境归附。`] : this.regionLines(this.region);
+    // From 064: on a backing of paper, as the tags of the places are. The lines stood over the mountains and the trees of the map's
+    // corner and were hard to read — the first line at the map's top edge, the others across a tree (read on the 063 build's
+    // pictures; the reader of 058's had it too). The box is as high as its lines, so the engine draws them at 20: in a box of three,
+    // one line or two were drawn at 21, and one line stood in the middle of the box.
+    this.rect(36, 548, 264, note.length * 28 + 8, C.paper, 10);
+    this.text(note.join('\\n'), 44, 552, 20, C.deep, 266, 'left', note.length * 28);
+""")
+
+# ---------------------------------------------------------------- the card of an empty archive
+if 'card' not in left_out:
+    text = once(text, """      this.text(this.saveError ? '当前保存异常，档案不会被标为安全封存。\\n请返回重试保存或保留原档后重新开局。' : `本次进度 ${Object.keys(this.state.owned).length}/42\\n拿下最后一个据点后，\\n自动保存本次资源、军队、建筑和政策。`, 60, 695, 25, C.muted, 660, 'center', 126);
+""", """      // From 064: the progress and the hint under it were one text of three lines — of one colour and one spacing — and read as one
+      // sentence, “本次进度 0/42 拿下最后一个据点后，自动保存…” (read on the 058 build's pictures by a reader that looks at
+      // pictures only; still on 063's). The progress is a line of its own, in ink; the hint a text of two lines under it.
+      if (this.saveError) this.text('当前保存异常，档案不会被标为安全封存。\\n请返回重试保存或保留原档后重新开局。', 60, 695, 25, C.muted, 660, 'center', 126);
+      else {
+        this.text(`本次进度 ${Object.keys(this.state.owned).length}/42`, 60, 695, 25, C.ink, 660, 'center', 35, true);
+        this.text('拿下最后一个据点后，\\n自动保存本次资源、军队、建筑和政策。', 60, 742, 25, C.muted, 660, 'center', 70);
+      }
+""")
+page.write_text(text, encoding='utf-8')
+
+# ---------------------------------------------------------------- what asks it
+tests = game / 'test/pages.test.mjs'
+source = tests.read_text(encoding='utf-8')
+assert 'From 064' not in source, 'written already'
+# The note of the map: found where it is drawn now, in a box as high as its lines, drawn at 20.
+source = once(source, "box.x === 44 && box.y === 550) ?? assert.fail(", "box.x === 44 && box.y === 552) ?? assert.fail(")
+source = once(source, "[notes[region], '#deep', 266, 86, 20]", "[notes[region], '#deep', 266, notes[region].length * 28, 20]")
+source = once(source, "[region === 1 ? 21 : 20, lines.map(line => [line])], `${name}: each line as the page wrote it, at ${region === 1 ? 21 : 20} (in ${reading(read)})`",
+              "[20, lines.map(line => [line])], `${name}: each line as the page wrote it, at 20 (in ${reading(read)})`")
+source = once(source, "twelve em at the 21 it is drawn at", "twelve em at the 20 it is drawn at")
+source = once(source, "['四十二城已归一统。', '#deep', 266, 86, 20]", "['四十二城已归一统。', '#deep', 266, 28, 20]")
+source = once(source, "  // One line in a box of three: the engine draws it one above its size.\n", "  // From 064: one line in a box of one, drawn at its size (in a box of three the engine drew it one above).\n")
+source = once(source, "[21, [unified.value]], `the land unified: one line, drawn at 21 (in ${reading(read)})`", "[20, [unified.value]], `the land unified: one line, drawn at 20 (in ${reading(read)})`")
+source = once(source, "  // lines out (regionLines), broken after a mark; they are read here against the sentence of the rules, character for character.\n",
+              "  // lines out (regionLines), broken after a mark; they are read here against the sentence of the rules, character for character.\n"
+              "  // From 064: on a backing of paper, in a box as high as its lines (drawn at 20; one line or two in a box of 86 were drawn at 21).\n")
+# The card of an empty archive: the hint is a text of its own now (two lines), found by its first words.
+source = once(source, "empty = the('archive empty', '本次进度')", "empty = the('archive empty', '拿下最后一个据点后')")
+source = once(source, "    [empty, ['本次进度 7/42', '拿下最后一个据点后，', '自动保存本次资源、军队、建筑和政策。'], '后，\\n自动', '政策。'],",
+              "    // From 064: the hint alone, in a box of two lines — left to the engine's filling, it ends “策。”.\n"
+              "    [empty, ['拿下最后一个据点后，', '自动保存本次资源、军队、建筑和政策。'], '后，\\n自动', '策。'],")
+assert source.rstrip('\n').endswith('});')
+source = source.rstrip('\n') + r"""
+
+test('the note over the map of a region stands on a backing of paper that fits its lines and is over nothing', () => {
+  // From 064. The note — the description of a region in lines of the page’s own, or that the region is ours — stood over the mountains
+  // and the trees of the map’s corner and was hard to read: “云谷开疆：先修农田，” with its first line at the map’s top edge and the
+  // other two across a tree; one line (“苍岳州已全境归附。”) in the middle of a box of three (read on the 063 build’s pictures). It is
+  // drawn on a backing of paper, 264 wide and as high as its lines, at the corner of the map; its box is as high as its lines.
+  const NOTE = box => box.layer === 'Page' && box.x === 44 && box.y === 552 && box.color === '#deep';
+  const maps = [...textScreens()].filter(([, view]) => view.texts.some(NOTE));
+  assert.ok(maps.length >= 6, `${maps.length} maps carry the note`);
+  for (const [name, view] of maps) {
+    const note = view.texts.find(NOTE), lines = note.value.split('\n');
+    const backing = view.rectangles.find(box => box.layer === 'Page' && box.x === 36 && box.y === 548 && box.w === 264);
+    assert.ok(backing, `${name}: the backing of the note`);
+    assert.deepEqual([backing.fill, backing.h, note.w, note.h, note.size], ['#paper', lines.length * 28 + 8, 266, lines.length * 28, 20], `${name}: paper, as high as the note’s lines; the note in a box of as many`);
+    // Drawn just under it: nothing of the page is between the two (no mountain or tree over the backing).
+    const between = [...view.rectangles, ...view.polygons, ...view.circles, ...view.lines].filter(shape => shape.layer === 'Page' && shape.order > backing.order && shape.order < note.order);
+    assert.deepEqual(between, [], `${name}: nothing between the backing and the note`);
+    for (const read of READINGS) {
+      const size = drawnSize(note.value, note.w, note.h, note.size, note.lineHeight, read[1]);
+      assert.deepEqual([size, wrappedLines(note.value, size, note.w, read[1])], [20, lines], `${name}: drawn at 20, its lines as the page wrote them (in ${reading(read)})`);
+    }
+    // Inside the map (24, 542, 732 × 366), and over no control: the hit area of a place of the top row begins at 307, the backing ends at 300.
+    assert.ok(backing.y >= 542 && backing.y + backing.h <= 908, `${name}: inside the map`);
+    for (const control of view.controls.values()) {
+      assert.ok(control.x + control.w <= backing.x || control.x >= backing.x + backing.w || control.y + control.h <= backing.y || control.y >= backing.y + backing.h, `${name}: the backing is over no control (${control.id})`);
+    }
+  }
+});
+
+test('the switch between the troops and the supplies of a loadout is a pair in the middle of its row, not two headers as wide as the columns', () => {
+  // From 064. Each of the two was as wide as the column under it and began where it begins, and read as that column’s header —
+  // “兵种” over 粮食、石料、银两 while the supplies were shown (read on the 058 build’s pictures by a reader that looks at pictures
+  // only, its first finding of the local game; still on 063’s). They are 248 wide now with 16 between them, the pair as far from
+  // the left side of the page as from the right (110): over the edge of no column.
+  const views = [...textScreens()].filter(([, view]) => view.controls.has('loadout:army') && view.controls.has('loadout:resources'));
+  assert.ok(views.length >= 6, `${views.length} screens carry the switch`);
+  for (const [name, view] of views) {
+    const army = view.controls.get('loadout:army'), supplies = view.controls.get('loadout:resources');
+    assert.deepEqual([army.x, army.y, army.w, army.h, supplies.x, supplies.y, supplies.w, supplies.h], [134, 646, 248, 120, 398, 646, 248, 120], `${name}: a pair in the middle of the row`);
+    assert.deepEqual([army.x - 24, 756 - (supplies.x + supplies.w), supplies.x - (army.x + army.w)], [110, 110, 16], `${name}: as far from the left side of the page as from the right, 16 between the two`);
+    assert.ok(army.w < 356 && supplies.w < 356, `${name}: narrower than a column of the grid under it (356)`);
+    assert.ok((army.style === 'primary') !== (supplies.style === 'primary') && [army, supplies].every(button => button.enabled), `${name}: one of the two is the page shown, and both can be pressed`);
+  }
+});
+
+test('on the card of an empty archive the progress is a line of its own, in ink, and the hint under it a text of two lines', () => {
+  // From 064. The progress and the hint were one text of three lines — of one colour and one spacing — and read as one sentence:
+  // “本次进度 0/42 拿下最后一个据点后，自动保存…” (read on the 058 build’s pictures by a reader that looks at pictures only;
+  // still on 063’s). The progress is a line of its own now, in ink; the hint is a text of two lines under it, in the colour of a hint.
+  const HINT = '拿下最后一个据点后，\n自动保存本次资源、军队、建筑和政策。';
+  const views = [...textScreens()].filter(([, view]) => view.texts.some(box => String(box.value).startsWith('本次进度 ')));
+  assert.ok(views.length >= 1, `${views.length} screens carry the card of an empty archive`);
+  for (const [name, view] of views) {
+    const progress = view.texts.find(box => String(box.value).startsWith('本次进度 ')), hint = view.texts.find(box => box.value === HINT);
+    assert.match(progress.value, /^本次进度 \d{1,2}\/42$/, `${name}: the progress alone on its line`);
+    assert.ok(hint, `${name}: the hint under it, a text of its own`);
+    assert.deepEqual([progress.color, progress.x, progress.w, progress.align, progress.h, progress.size], ['#ink', 60, 660, 'center', 35, 25], `${name}: the progress, in ink, on a line of its own`);
+    assert.deepEqual([hint.color, hint.x, hint.w, hint.align, hint.h, hint.size, hint.y - (progress.y + progress.h)], ['#muted', 60, 660, 'center', 70, 25, 12], `${name}: the hint in two lines, a gap of 12 under the progress`);
+    for (const read of READINGS) {
+      const drawn = drawnSize(HINT, hint.w, hint.h, hint.size, hint.lineHeight, read[1]);
+      assert.deepEqual([drawn, wrappedLines(HINT, drawn, hint.w, read[1])], [25, HINT.split('\n')], `${name}: the hint at 25, its lines as the page wrote them (in ${reading(read)})`);
+      assert.equal(drawnSize(progress.value, progress.w, progress.h, progress.size, progress.lineHeight, read[1]), 25, `${name}: the progress at 25 (in ${reading(read)})`);
+    }
+    // No text and no control between the two: the progress is not read on with the hint.
+    assert.deepEqual(view.texts.filter(box => box.order > progress.order && box.order < hint.order), [], `${name}: nothing drawn between the progress and the hint`);
+  }
+});
+"""
+tests.write_text(source, encoding='utf-8')
+print(f'{game}: the page written (left out: {sorted(left_out) or "nothing"}); the tests of the pages: 59 tests')

@@ -1,0 +1,77 @@
+"""064 — the three things of 064 as they are on a build's pictures (the campaign, 390×844; the page is 780×1688, so one pixel of the
+picture is two of the page). Read only; it is asked of the pictures of 063 as well as of those of 064, so that the two readings stand
+side by side.
+
+  1. world-initial and full-region-4 — the note at the corner of the map: the box of paper (C.paper #fffaf0) behind it, if there is
+     one, and the rows of its ink (C.deep #173e34) in the left part of its column.
+  2. empty-archive-hall — the card of an empty archive: the rows of the ink (C.ink #263c35) and of the grey of a hint (C.muted
+     #697568) in the middle of the card.
+  3. saved-expedition — the switch of the loadout: the box of the green button (C.green #315f4c) and of the paper one (C.paper)
+     in the band of the switch.
+
+    python -I measure-after.py <folder of the campaign> <out.txt>
+"""
+import sys
+from PIL import Image
+
+ROOT, OUT = sys.argv[1], sys.argv[2]
+PAPER, DEEP, INK, MUTED, GREEN = (255, 250, 240), (23, 62, 52), (38, 60, 53), (105, 117, 104), (49, 95, 76)
+lines = []
+
+
+def near(color, tolerance=2):
+    return lambda c: all(abs(c[i] - color[i]) <= tolerance for i in range(3))
+
+
+def box(picture, x0, x1, y0, y1, is_color):
+    """The smallest box holding the pixels of a colour in a window, and how many they are."""
+    pixels, found = picture.load(), []
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            if is_color(pixels[x, y]):
+                found.append((x, y))
+    if not found:
+        return None
+    xs, ys = [p[0] for p in found], [p[1] for p in found]
+    return min(xs), min(ys), max(xs), max(ys), len(found)
+
+
+def ink_rows(picture, x0, x1, y0, y1, is_color):
+    pixels = picture.load()
+    runs, start = [], None
+    for y in list(range(y0, y1)) + [None]:
+        count = 0 if y is None else sum(1 for x in range(x0, x1) if is_color(pixels[x, y]))
+        if count >= 2 and start is None:
+            start = y
+        if count < 2 and start is not None:
+            runs.append((start, y - 1))
+            start = None
+    return runs
+
+
+def page(box_):
+    x0, y0, x1, y1 = box_[:4]
+    return f'columns {2 * x0}–{2 * x1 + 1}, rows {2 * y0}–{2 * y1 + 1} of the page'
+
+
+lines.append('1. the note at the corner of the map')
+for name in ('world-initial', 'full-region-4'):
+    picture = Image.open(f'{ROOT}/{name}.png').convert('RGB')
+    assert picture.size == (390, 844), picture.size
+    backing = box(picture, 0, 149, 266, 335, near(PAPER, 1))          # left of the tag of the first place of the top row (the page’s 300)
+    ink = ink_rows(picture, 20, 160, 266, 340, lambda c: c[0] < 70 and 70 < c[1] < 110 and c[2] < 95 and c[1] > c[0] + 15)
+    lines.append(f'   {name}: ' + ('no box of paper behind it; ' if backing is None else f'a box of paper behind it ({page(backing)}, {backing[4]} pixels); ')
+                 + 'the note’s ink in rows ' + ', '.join(f'{a}–{b}' for a, b in ink) + f' of the picture — {", ".join(f"{2 * a}–{2 * b + 1}" for a, b in ink)} of the page')
+lines.append('2. the card of an empty archive')
+picture = Image.open(f'{ROOT}/empty-archive-hall.png').convert('RGB')
+for what, color in (('ink', INK), ('the grey of a hint', MUTED)):
+    runs = ink_rows(picture, 60, 330, 345, 425, lambda c, col=color: all(abs(c[i] - col[i]) <= 14 for i in range(3)))
+    lines.append(f'   empty-archive-hall, {what}: rows ' + (', '.join(f'{a}–{b}' for a, b in runs) or 'none') + ' of the picture')
+lines.append('3. the switch of the loadout (the band of the page’s rows 646–766: the picture’s 323–383; the paper one is looked for on the left of the page)')
+picture = Image.open(f'{ROOT}/saved-expedition.png').convert('RGB')
+for what, color in (('the green button', GREEN), ('the paper button', PAPER)):
+    found = box(picture, 0, 390 if what == 'the green button' else 200, 322, 384, near(color, 1))
+    lines.append(f'   saved-expedition, {what}: ' + (page(found) if found else 'none'))
+with open(OUT, 'w', encoding='utf-8') as out:
+    out.write('\n'.join(lines) + '\n')
+print('\n'.join(lines))

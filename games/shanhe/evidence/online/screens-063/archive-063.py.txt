@@ -1,0 +1,121 @@
+"""063 — the evidence of 063 copied into the workspace, the light way. Under the names the records use. Never overwrites: a file that is
+there already must be the same bytes. Every text is looked at for a credential before it is copied; nothing of the browsers' private
+contexts or of the server's data is read (the run of the online driver is taken for its receipt, its log and its pictures alone). Of
+the runs after the switch the screens that show the change are taken, with the same screens as they were before: those of the online
+driver on the 057 build (the same viewport; the last run of the online driver before 063) and those of the campaign of 062. The first
+making — its build and its landing, neither switched — is taken too, under names that say so. The whole of every run stays in the
+working folders outside the repository.
+
+Usage: archive-063.py <run number of the shell> <run number of the online run> <run number of the campaign>
+"""
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-063')
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = game / 'evidence/online/screens-063'
+assert len(sys.argv) == 4 and all(n.isdigit() for n in sys.argv[1:]), sys.argv
+shell, online, campaign = f'shell-{sys.argv[1]}', f'online-touch-{sys.argv[2]}', f'campaign-{sys.argv[3]}'
+ONLINE_BEFORE = Path('/tmp/shanhe-space-057/runs/online-trial-touch-484')     # the online driver on the 057 build, 360×640 with touch
+CAMPAIGN_BEFORE = Path('/tmp/shanhe-space-062/runs/campaign-529')            # the campaign of 062: the build before the change
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')
+TEXTS = ('.json', '.txt', '.out', '.tap', '.log', '.py', '.sh', '.mjs', '.md', '.sha256', '.diff')
+CHANGED = ('assets/ShanheGame.ts', 'test/pages.test.mjs', 'test/driver-check.py')
+# What the runs drew of the change: the online screens and the local ones, with those of the runs before.
+SHOWN_ONLINE = ('battle-help-1', 'battle-help-2', 'battle-help-3', 'identity-write-rejected', 'archive-troops-large-targets', 'large-command-panel')
+SHOWN_LOCAL = ('overbudget-expedition', 'saved-expedition', 'full-unified-ledger')
+SCRIPTS = ('setup.sh', 'make-shifted-scripts.py', 'dev-063.py', 'apply.sh', 'remake.sh', 'ask.sh', 'dev-tests.sh', 'build.sh', 'land.sh', 'switch.sh',
+           'switch-readback.sh', 'after-switch.sh', 'archive-063.py', 'records-063.py', 'memory-063.py')
+copied = []
+
+
+def put(source, name):
+    """One file into the evidence, under the name the records use. A file that is there already must be the same bytes."""
+    source, target = Path(source), EV / name
+    assert source.is_file(), source
+    if source.suffix in TEXTS:
+        assert not SECRET.search(source.read_text(encoding='utf-8')), f'a credential in {source}'
+    if target.exists():
+        assert target.read_bytes() == source.read_bytes(), f'there already, and not the same bytes: {target}'
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+    copied.append(name)
+
+
+# The change: the three files as they are, and their diffs against 062's.
+for name in CHANGED:
+    put(root / 'dev/game' / name, name.split('/')[-1] + '.txt')
+    done = subprocess.run(['diff', '-u', str(root / 'base/game' / name), str(root / 'dev/game' / name)], capture_output=True, text=True)
+    assert done.returncode == 1, name
+    text = done.stdout.replace(str(root / 'base/game' / name) + '\t', 'a/' + name + '\t').replace(str(root / 'dev/game' / name) + '\t', 'b/' + name + '\t')
+    assert not SECRET.search(text)
+    target = EV / (name.split('/')[-1] + '.diff')
+    if target.exists():
+        assert target.read_text(encoding='utf-8') == text, f'there already, and not the same: {target}'
+    else:
+        target.write_text(text, encoding='utf-8')
+        copied.append(target.name)
+# What was asked, built, landed, switched and run.
+for source, name in (
+        # The questions of the development copy, of the control before the change and of the two copies written wrong on purpose (the
+        # fourth making), then strict, the syntax of the readback tool, the drivers' self-check and the whole suite on the development copy.
+        (root / 'logs/dev-game-rules.tap', 'rules-tests.tap'), (root / 'logs/dev-game-pages.tap', 'pages-tests.tap'),
+        (root / 'logs/control-game-rules.tap', 'before-fix-rules.tap'), (root / 'logs/control-game-pages.tap', 'before-fix.tap'),
+        (root / 'logs/variant-texts-rules.tap', 'wrong-texts-rules.tap'), (root / 'logs/variant-texts-pages.tap', 'wrong-texts-pages.tap'),
+        (root / 'logs/variant-button-rules.tap', 'wrong-button-rules.tap'), (root / 'logs/variant-button-pages.tap', 'wrong-button-pages.tap'),
+        (root / 'logs/ask-launcher.out', 'questions.out'), (root / 'logs/dev-tests-launcher.out', 'checks-launcher.out'),
+        (root / 'logs/strict.out', 'strict.out'), (root / 'logs/readback-syntax.txt', 'readback-syntax.txt'), (root / 'logs/driver-check.txt', 'driver-check.txt'),
+        (root / 'logs/dev-game-full.tap', 'rule-tests-of-the-development-copy.tap'),
+        # The build: the one that runs.
+        (root / 'result-063.json', 'creator-build.json'), (root / 'build-063.log', 'build-063.log'), (root / 'logs/build.out', 'build-launcher.out'),
+        (root / 'export-062.sha256', 'export-062.sha256'), (root / 'export-063.sha256', 'export-063.sha256'), (root / 'build-against-062.txt', 'build-against-062.txt'),
+        # The landing and the switch.
+        (root / 'logs/land.txt', 'land.log'), (root / 'logs/workspace-full.tap', 'rule-tests-on-the-workspace.tap'), (root / 'logs/workspace-before.txt', 'workspace-before.txt'),
+        (root / 'logs/workspace-against-dev.txt', 'workspace-against-dev.txt'), (root / 'logs/workspace-driver-check.txt', 'workspace-driver-check.txt'),
+        (root / 'logs/workspace-icons.txt', 'workspace-icons-check.txt'), (root / 'base.sha256', 'base.sha256'), (root / 'workspace-at-start.txt', 'workspace-at-start.txt'),
+        (root / 'logs/switch-read-only.out', 'switch-063-read-only-rehearsal.log'), (root / 'logs/switch.out', 'switch-063.log'),
+        (root / 'switch-readback.txt', 'switch-readback.txt'), (root / 'logs/switch-readback.out', 'switch-readback.log'),
+        # After the switch: the smoke of the shell; the online driver (its receipt, its log and its pictures of the change); the game driver
+        # through all 42 sites (the loadout with its steppers, the archive of one, a land that is won).
+        (root / 'runs' / shell / 'receipt.json', f'shell-receipt-{shell[6:]}.json'), (root / 'runs' / online / 'receipt.json', f'online-receipt-{sys.argv[2]}.json'),
+        (root / 'runs' / campaign / 'receipt.json', f'campaign-receipt-{campaign[9:]}.json'), (CAMPAIGN_BEFORE / 'receipt.json', 'campaign-receipt-529-of-062.json'),
+        (ONLINE_BEFORE / 'receipt.json', 'online-receipt-484-of-057.json'),
+        (root / 'logs/after-switch.txt', 'after-switch.log'), (root / 'logs/after-switch-launcher.out', 'after-switch-launcher.out'),
+        (root / f'logs/{shell}.log', 'shell-driver.log'), (root / f'logs/{online}.log', 'online-driver.log'), (root / f'logs/{campaign}.log', 'campaign-driver.log'),
+        # The first making, not switched: its build, its landing (where the whole suite found what the questions had not asked).
+        (root / 'logs/build-first/build-063.log', 'first-making-build.log'), (root / 'logs/build-first/result-063.json', 'first-making-build.json'),
+        (root / 'logs/build-first/build-against-062.txt', 'first-making-build-against-062.txt'), (root / 'logs/land-first/land.txt', 'first-making-landing.log'),
+        (root / 'logs/land-first/workspace-full.tap', 'first-making-rule-tests-on-the-workspace.tap'),
+        (root / 'logs/fourth/ask-launcher.out', 'third-making-questions.out'), (root / 'logs/third/ask-launcher-of-the-first-making.out', 'first-making-questions.out'),
+        # What was measured before deciding.
+        (root / 'logs/measure-wrap-on-the-base.txt', 'measure-wrap-on-the-base.txt'),
+        # The empty rows around a tip of the battle help, counted on the pictures before and after (what the eye notes say of it).
+        (root / 'logs/help-row-gaps.txt', 'help-row-gaps.txt')):
+    put(source, name)
+for screen in SHOWN_ONLINE:
+    put(ONLINE_BEFORE / f'{screen}.png', f'before-online-{screen}.png')
+    put(root / 'runs' / online / f'{screen}.png', f'online-{screen}.png')
+for screen in SHOWN_LOCAL:
+    put(CAMPAIGN_BEFORE / f'{screen}.png', f'before-{screen}.png')
+    put(root / 'runs' / campaign / f'{screen}.png', f'{screen}.png')
+# Seen with a player's eye: the same crop before and after, one over the other (tool pair.py), in review/; the explanation of the troops on
+# the 057 build as it is, enlarged.
+for picture in sorted((root / 'review').glob('*.png')):
+    put(picture, 'review/' + picture.name)
+for tool in ('pair.py', 'compare-receipts.py', 'redlines.py', 'count-buttons.mjs', 'read-online-texts.py', 'row-gaps.py'):
+    if (root / 'scratch' / tool).is_file():
+        put(root / 'scratch' / tool, tool + '.txt')
+for reading in ('campaign-texts-against-062.txt', 'online-texts-against-057.txt'):
+    if (root / 'logs' / reading).is_file():
+        put(root / 'logs' / reading, reading)
+put(root / 'scratch/measure-wrap.mjs', 'measure-wrap.mjs.txt')
+put(root / 'scratch/troops-057-small.png', 'review/troops-explanation-on-057-enlarged.png')
+for name in SCRIPTS:
+    if (root / 'src' / name).is_file():
+        put(root / 'src' / name, name + '.txt')
+put(root / 'NOTES.md', 'working-notes.md')
+print(f'{len(copied)} files copied into {EV}')

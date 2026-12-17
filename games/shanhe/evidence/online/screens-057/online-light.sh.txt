@@ -1,0 +1,24 @@
+#!/bin/bash
+# 057 — one run of the online driver on the switched main preview, the light way: a small change (a reading of the two drivers and one sentence of the page) is
+# asked only where it is. The driver of the tree at the desktop size with the mouse — the size at which the run 477 of 056 stopped —, with --full and
+# --waiting-room-ended alone: the base flow (a room joined by a code that is typed — the reading of the input —; a match to its result) and the room left before a
+# match. The twelve other flags of online.sh are blocks of code 057 does not touch: they are not run. No container on 43147 is made: the driver asks the fault port
+# in those blocks alone. The two test identities are those the run 478 of 056 left (the browser states given); nothing of the server's data is read.
+# Usage: online-light.sh <run number> <resume-contexts directory>
+set -u
+number=$1; resume=$2
+root=/tmp/shanhe-space-057
+G=/home/lan/projects/yx-shanhe-pvp/games/shanhe
+DEVICE=/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf
+PY=/home/lan/projects/bhsp/.venv/bin/python
+run=online-desktop-$number
+test ! -e "$root/runs/$run" && test ! -e "$root/logs/$run.log" && test ! -e "$root/logs/online-desktop.txt" && test -d "$resume"
+test "$(sha256sum "$G/test/online-smoke.py" | cut -d' ' -f1)" = "$(sha256sum "$root/stage/game/test/online-smoke.py" | cut -d' ' -f1)"   # the driver of the tree is the checked one
+date "+$run started %H:%M:%S" > "$root/logs/online-desktop.txt"
+FONTCONFIG_FILE="$DEVICE" "$PY" -I "$G/test/online-smoke.py" --port 43146 --full --waiting-room-ended --mouse --viewport 1280x900 --resume-contexts "$resume" \
+  --out "$root/runs/$run" > "$root/logs/$run.log" 2>&1
+status=$?
+echo "$run exit $status $(python3 -I -c "import json,sys;r=json.load(open(sys.argv[1],encoding='utf-8'));print(r['status'],len(r['checks']),'checks',r.get('failure',''))" "$root/runs/$run/receipt.json" 2>&1 | tail -1)" >> "$root/logs/online-desktop.txt"
+date "+$run done %H:%M:%S" >> "$root/logs/online-desktop.txt"
+tail -n 3 "$root/logs/online-desktop.txt" | cut -c1-300
+exit $status

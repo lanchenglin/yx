@@ -1,0 +1,92 @@
+"""057 — writes the third part of the change on the development copy (dev/game): the page says of a room that ended before a
+match began that none began, its tests, the scenarios and one test of the server; each replacement is found exactly once. Run
+once; a second run refuses.
+
+    python3 -I dev-057-c.py
+"""
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-057')
+game = root / 'dev/game'
+
+
+def once(name, old, new):
+    path = game / name
+    text = path.read_text(encoding='utf-8')
+    assert text.count(old) == 1, (name, text.count(old), old[:80])
+    path.write_text(text.replace(old, new), encoding='utf-8')
+
+
+MARK = (root / 'dev-written-c.txt')
+assert not MARK.exists(), 'the third part was written already'
+# ---------------------------------------------------------------- the page
+once('assets/ShanheGame.ts',
+     "      } else {\n"
+     "        // The reason the server gives for a room it lost already says that the match was interrupted.\n"
+     "        this.text(`${room.reason === 'server restart' ? '' : '对局已中断：'}${this.battleReason(room.reason || '服务器会话结束')}\\n没有可恢复的终局记录，不自动授予胜利。`, 48, 470, 29, C.ink, 684, 'left', 200);\n"
+     "      }\n",
+     "      } else if (room.reason === 'server restart') {\n"
+     "        // The reason the server gives for a room it lost already says that the match was interrupted.\n"
+     "        this.text(`${this.battleReason(room.reason)}\\n没有可恢复的终局记录，不自动授予胜利。`, 48, 470, 29, C.ink, 684, 'left', 200);\n"
+     "      } else {\n"
+     "        // From 057: a room the server did not lose and that has neither a battle nor a result never began a match — the server keeps\n"
+     "        // the result of every match it ends. Until 056 this spoke of a match cut short to a player whose room had ended while they\n"
+     "        // waited in it alone (the run 478 of 056 read it on the lobby page).\n"
+     "        const ended: Record<string, string> = { 'both-disconnected': '双方都断开了连接' };\n"
+     "        this.text(`房间已结束：${ended[room.reason || ''] || this.battleReason(room.reason || '服务器会话结束')}\\n没有开过对局，不判胜负。`, 48, 470, 29, C.ink, 684, 'left', 200);\n"
+     "      }\n")
+# ---------------------------------------------------------------- the tests of the pages
+once('test/pages.test.mjs',
+     "  // A room that has no result to show says why it was interrupted.\n",
+     "  // A room that has no result to show says why.\n")
+once('test/pages.test.mjs',
+     "  for (const [reason, first] of [['interrupted', '对局已中断：interrupted'], ['', '对局已中断：服务器会话结束']]) {\n"
+     "    const lost = { code: 'QINGHE', side: 'a', phase: 'ended', players: room('a').players, battle: null, ...(reason ? { reason } : {}) };\n"
+     "    const panel = online(snapshots.won, { tab: 'network', room: lost });\n"
+     "    assert.equal(panel.texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 470).value, `${first}\\n没有可恢复的终局记录，不自动授予胜利。`, `${reason}: said once`);\n"
+     "  }\n",
+     "  // The room lost in a restart says the other sentence: the page cannot know whether a match had begun in it.\n"
+     "  assert.ok(interrupted.texts.some(box => String(box.value).endsWith('没有可恢复的终局记录，不自动授予胜利。')));\n"
+     "  assert.ok(!interrupted.texts.some(box => /房间已结束|没有开过对局/.test(String(box.value))));\n"
+     "  // From 057: a room the server did not lose and that has neither a battle nor a result never began a match (server.test.mjs asks it\n"
+     "  // of the server), and the page says so: until 056 it spoke of a match cut short to a player whose room had ended while they waited\n"
+     "  // in it alone. The two reasons the server ends such a room by are said of the room; one the page does not know is shown as it is.\n"
+     "  const endedRoom = reason => ({ code: 'QINGHE', side: 'a', phase: 'ended', players: room('a').players, battle: null, ...(reason ? { reason } : {}) });\n"
+     "  for (const [reason, first] of [['both-disconnected', '房间已结束：双方都断开了连接'], ['disconnect', '房间已结束：一方断线超过了宽限时间'],\n"
+     "    ['interrupted', '房间已结束：interrupted'], ['', '房间已结束：服务器会话结束']]) {\n"
+     "    const panel = online(snapshots.won, { tab: 'network', room: endedRoom(reason) });\n"
+     "    const line = panel.texts.filter(box => box.layer === 'Page' && box.x === 48 && box.y === 470);\n"
+     "    assert.deepEqual(line.map(box => box.value), [`${first}\\n没有开过对局，不判胜负。`], `${reason}: said once`);\n"
+     "    // Nothing on the page speaks of such a room as a match that was cut short.\n"
+     "    assert.ok(!panel.texts.some(box => /对局已中断|对局中止|没有可恢复的终局记录|自动授予胜利/.test(String(box.value))), `${reason}: not spoken of as a match`);\n"
+     "  }\n")
+# ---------------------------------------------------------------- the scenarios
+once('test/screen-scenarios.mjs',
+     "      ['network interrupted match', online(snapshots.won, { tab: 'network', room: over({ reason: 'interrupted' }) }), ['room-leave'], true, true],\n",
+     "      // From 057: a match the server lost in a restart has the reason of its own; a room that ended before a match began has neither a battle nor a result.\n"
+     "      ['network interrupted match', online(snapshots.won, { tab: 'network', room: over({ reason: 'server restart' }) }), ['room-leave'], true, true],\n"
+     "      ['network room ended before a match', online(snapshots.won, { tab: 'network', room: over({ reason: 'both-disconnected' }) }), ['room-leave'], true, true],\n")
+# ---------------------------------------------------------------- the server
+once('test/server.test.mjs',
+     "  await t.test('two sides that only ask for the view once a second are heard the whole time, and a side that stops keeps the whole of its grace', async () => {\n",
+     "  // From 057: the page says of a room that is not lost in a restart and has neither a battle nor a result that no match began in it\n"
+     "  // (ShanheGame.ts): this is what it stands on.\n"
+     "  await t.test('a room that ends before a match begins has neither a battle nor a result, before and after a restart', async () => {\n"
+     "    await a.action({ type: 'leave-room' }); await b.action({ type: 'leave-room' });\n"
+     "    await a.action({ type: 'create-room', archiveId: archiveA.id });\n"
+     "    assert.equal(a.state.room.phase, 'waiting'); assert.equal(a.state.room.battle, null); assert.equal(a.state.room.result, undefined);\n"
+     "    f.jump(66);\n"
+     "    await wait(1150);\n"
+     "    await a.poll();\n"
+     "    assert.deepEqual([a.state.room.phase, a.state.room.reason, a.state.room.battle, a.state.room.result], ['ended', 'both-disconnected', null, undefined]);\n"
+     "    const saved = JSON.parse(await readFile(f.dataFile, 'utf8')).players.find(player => player.token === sessionA).room;\n"
+     "    assert.deepEqual([saved.phase, saved.reason, saved.result], ['ended', 'both-disconnected', undefined]);\n"
+     "    await f.restart();\n"
+     "    a = await serverPlayer(f.base, sessionA); b = await serverPlayer(f.base, sessionB);\n"
+     "    assert.deepEqual([a.state.room.phase, a.state.room.reason, a.state.room.battle, a.state.room.result], ['ended', 'both-disconnected', null, undefined]);\n"
+     "    assert.equal(b.state.room, null);\n"
+     "  });\n"
+     "\n"
+     "  await t.test('two sides that only ask for the view once a second are heard the whole time, and a side that stops keeps the whole of its grace', async () => {\n")
+MARK.write_text('written\n', encoding='utf-8')
+print('the third part is written on the development copy: the page, the tests of the pages, the scenarios and the server test')

@@ -1,0 +1,27 @@
+--- a/test/server.test.mjs	2026-12-11 02:39:21.939604797 +0800
++++ b/test/server.test.mjs	2026-12-11 09:59:37.830698810 +0800
+@@ -299,6 +299,24 @@
+     assert.equal((await a.action({ type: 'battle', order: { type: 'surrender' } }, { ok: false })).status, 409);
+   });
+ 
++  // From 057: the page says of a room that is not lost in a restart and has neither a battle nor a result that no match began in it
++  // (ShanheGame.ts): this is what it stands on.
++  await t.test('a room that ends before a match begins has neither a battle nor a result, before and after a restart', async () => {
++    await a.action({ type: 'leave-room' }); await b.action({ type: 'leave-room' });
++    await a.action({ type: 'create-room', archiveId: archiveA.id });
++    assert.equal(a.state.room.phase, 'waiting'); assert.equal(a.state.room.battle, null); assert.equal(a.state.room.result, undefined);
++    f.jump(66);
++    await wait(1150);
++    await a.poll();
++    assert.deepEqual([a.state.room.phase, a.state.room.reason, a.state.room.battle, a.state.room.result], ['ended', 'both-disconnected', null, undefined]);
++    const saved = JSON.parse(await readFile(f.dataFile, 'utf8')).players.find(player => player.token === sessionA).room;
++    assert.deepEqual([saved.phase, saved.reason, saved.result], ['ended', 'both-disconnected', undefined]);
++    await f.restart();
++    a = await serverPlayer(f.base, sessionA); b = await serverPlayer(f.base, sessionB);
++    assert.deepEqual([a.state.room.phase, a.state.room.reason, a.state.room.battle, a.state.room.result], ['ended', 'both-disconnected', null, undefined]);
++    assert.equal(b.state.room, null);
++  });
++
+   await t.test('two sides that only ask for the view once a second are heard the whole time, and a side that stops keeps the whole of its grace', async () => {
+     await readyPair(a, b);
+     // No order from either side for two and a half minutes: only what a page does once a second,

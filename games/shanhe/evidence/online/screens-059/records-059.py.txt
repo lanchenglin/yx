@@ -1,0 +1,259 @@
+"""059 — the records of 059, the light way: written by hand, the numbers copied from the outputs at hand (each is asked of the file it comes
+from — the evidence folder — before anything is written), put into the four records by replacements that must be found once. STATUS.md of the
+evidence folder is written by hand apart; what was seen on the pictures is in logs/eye-059.json.
+
+    python3 -I records-059.py --dry     says what it would change and looks for every link; writes nothing
+    python3 -I records-059.py            writes once (the records as they are are copied first to records-before/, outside the repository)
+"""
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+ROOT = Path('/tmp/shanhe-space-059')
+GAME = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+FLOW = Path('/home/lan/projects/yx-shanhe-pvp/docs/yx/new-game-workflow.zh-CN.md')
+EV = 'evidence/online/screens-059/'
+TREE = GAME / EV
+DRY = sys.argv[1:] == ['--dry']
+assert DRY or not sys.argv[1:], sys.argv
+
+
+def once(text, old, new):
+    assert text.count(old) == 1, (text.count(old), old[:70])
+    return text.replace(old, new)
+
+
+def L(words, name):
+    linked.add(name)
+    return f'[{words}]({EV}{name})'
+
+
+def said(name, part):
+    """What a text of the evidence says (the first place it is found; it must be there)."""
+    found = re.search(part, (TREE / name).read_text(encoding='utf-8'), re.M)
+    assert found, (name, part)
+    return found.group(0)
+
+
+def receipt(name):
+    return json.loads((TREE / name).read_text(encoding='utf-8'))
+
+
+def readings(name):
+    """Of the four pictures of a run: the offset from the sheet's centre, in design units, of the title, of the five lines of the body and of the button."""
+    out = {}
+    for block in re.split(r'(?m)^== ', (TREE / name).read_text(encoding='utf-8'))[1:]:
+        name_of_picture = block.split(' ')[0]
+        values = [float(pair[1]) for pair in re.findall(r'offset ([+-][\d.]+) px = ([+-][\d.]+) design', block)]
+        assert len(values) == 7, (name, name_of_picture, len(values))
+        pixels = [float(value) for value in re.findall(r'offset ([+-][\d.]+) px = ', block)]
+        out[name_of_picture] = (values[0], values[1:6], values[6], pixels[1:6])
+    return out
+
+
+linked = set()
+# ---------------------------------------------------------------- what the outputs say
+assert said('pages-tests.tap', r'^# tests 48$') and said('pages-tests.tap', r'^# pass 48$') and said('pages-tests.tap', r'^# fail 0$')
+assert said('before-fix.tap', r'^# tests 48$') and said('before-fix.tap', r'^# pass 47$') and said('before-fix.tap', r'^# fail 1$')
+assert said('before-fix.tap', r'^not ok 21 - a window too small for the sheet is told so over every control$') and said('before-fix.tap', r'“字会小到看不清。” is centred on its ink$')
+assert said('before-fix.tap', r'^    \+   0$') and said('before-fix.tap', r'^    -   18$')
+assert said('wrong-far-pages.tap', r'^# tests 48$') and said('wrong-far-pages.tap', r'^# pass 47$') and said('wrong-far-pages.tap', r'^# fail 1$')
+assert said('wrong-far-pages.tap', r'^not ok 21 - a window too small for the sheet is told so over every control$') and said('wrong-far-pages.tap', r'^    \+   36$')
+assert said('strict.out', r'^tsc exit 0$') and said('driver-check.txt', r'^driver-check exit 0$')
+before, after = readings('f13-before.txt'), readings('f13-after.txt')
+assert sorted(before) == sorted(after) == ['dense-sideways-opened.png', 'short-window-notice.png', 'sideways-notice.png', 'split-screen-notice.png'], sorted(before)
+body_before = [value for picture in before.values() for value in picture[1]]
+body_after_px = [value for picture in after.values() for value in picture[3]]
+body_after = [value for picture in after.values() for value in picture[1]]
+title = [picture[0] for picture in list(before.values()) + list(after.values())]
+assert (min(body_before), max(body_before)) == (-19.5, -15.0), (min(body_before), max(body_before))
+assert (min(body_after_px), max(body_after_px)) == (-0.5, 1.5), (min(body_after_px), max(body_after_px))
+assert max(body_after) == 3.8 and (min(title), max(title)) == (1.9, 3.6), (body_after, title)
+assert all(picture[2] == 0.0 for picture in list(before.values()) + list(after.values()))
+for picture in ('sideways-notice.png', 'split-screen-notice.png'):
+    assert max(abs(value) for value in after[picture][3]) == 0.5, picture
+assert after['short-window-notice.png'][3] == [0.0, 0.0, 0.0, 1.0, 0.0] and after['dense-sideways-opened.png'][3] == [0.0, 0.0, 0.0, 1.5, 0.0]
+assert before['sideways-notice.png'][1] == [-19.5, -19.5, -17.3, -17.3, -17.3] and before['dense-sideways-opened.png'][1] == [-18.1, -18.8, -18.1, -15.9, -17.3]
+in_em = [-value / size for picture in before.values() for value in picture[1][:4] for size in (60,)] + [-picture[1][4] / 56 for picture in before.values()]
+assert (round(min(in_em), 3), round(max(in_em), 3)) == (0.25, 0.325), (min(in_em), max(in_em))
+diff = (TREE / 'ShanheGame.ts.diff').read_text(encoding='utf-8')
+for line in ("+    this.text('字会小到看不清。', 58, 650, 60, C.paper, 700, 'center', 90);",
+             "+    this.text('手机请转回竖屏，\\n或退出分屏；\\n电脑请把窗口拉大。', 58, 770, 60, C.paper, 700, 'center', 252);",
+             "+    this.text('游戏不会因此暂停。', 57, 1050, 56, C.mint, 700, 'center', 84);"):
+    assert diff.count(line) == 1, line
+assert said('creator-build.json', r'^  "status": "passed",$') and said('build-against-058.txt', r'^# The 059 export against the 058 export: 32 files then, 32 now; the same names; the lines that differ\.$')
+assert said('build-against-058.txt', r'^\+ 7d7659f7\w+  \./assets/main/index\.js$') and said('build-against-058.txt', r'^- edbc215d\w+  \./assets/main/index\.js$')
+assert said('build-059.log', r'^Creator 36; static Web-mobile checks passed') and said('build-059.log', r'^build started 15:11:56$') and said('build-059.log', r'^build finished 15:13:01$')
+assert said('land.log', r'^the workspace before the change: 59 of 59 files of the base are 058\'s; others: \[\]$') and said('land.log', r"^the files the development copy changed: \['assets/ShanheGame\.ts', 'test/pages\.test\.mjs'\]$")
+assert said('land.log', r'^the workspace is the development copy, file for file \(59 files\)$') and said('land.log', r'^landed 15:14:38$')
+assert said('rule-tests-on-the-workspace.tap', r'^# tests 249$') and said('rule-tests-on-the-workspace.tap', r'^# pass 249$') and said('rule-tests-on-the-workspace.tap', r'^# fail 0$')
+assert said('switch-059.log', r'^the two containers of 058 stopped 15:14:52$') and said('switch-059.log', r'^the two containers of 059 answer 15:14:54$')
+readback = (TREE / 'switch-readback.txt').read_text(encoding='utf-8')
+assert len(re.findall(r'^same  ', readback, re.M)) == 20 and len(readback.rstrip('\n').split('\n')) == 32 and 'HTTP 503; no identity was created' in readback
+assert 'container shanhe-online-dev-059' in readback and 'container shanhe-online-fresh-059' in readback and 'run number 517' in readback
+shell, window, window_before = receipt('shell-receipt-518.json'), receipt('window-receipt-519.json'), receipt('window-receipt-516.json')
+assert shell['status'] == 'passed' and len(shell['checks']) == 11
+assert window['status'] == 'passed' and len(window['checks']) == 21 and len(window['text']) == 7
+assert window_before['status'] == 'passed' and len(window_before['checks']) == 21
+eye = json.loads((ROOT / 'logs/eye-059.json').read_text(encoding='utf-8'))
+
+# ---------------------------------------------------------------- the acceptance record
+LATEST = (
+    "最新059窗口太小时的提示，标题下面的五行正文挪正（054的审读留下的一处，F13）：引擎把一行字按字宽居中，这五行都以全角标点收尾，标点的墨迹只占字框左边三分之一，"
+    "于是墨迹整体偏左——标题“画面太小”和按钮“仍然继续”站在画面中线上，五行却偏左15.0到19.5个设计单位（横屏手机上4到4.5个CSS像素，最宽的一种窗口上11到13个）。"
+    "做法：三段文字的框各向右挪字号的十分之三（18、18、17个单位），仍落在画面以内；标题不动。"
+    f"各带规则：**249 tests passed, 0 failed**（{L('完整TAP', 'rule-tests-on-the-workspace.tap')}）——条数与058相同（新的断言在原有的一项测试里），修复前对照正好是这一项失败，把框挪过一倍时测试也拦下；"
+    f"strict通过，Creator退出36/passed，导出与058相比只有游戏脚本包不同（{L('对照', 'build-against-058.txt')}）。**小改动，从头到尾按轻流程**：开发副本上只问了页面测试、strict与驱动自检；"
+    f"没有变异清单、没有试构建；切换后只跑了网页驱动与窗口驱动（{L('窗口驱动21项', 'window-receipt-519.json')}，它在四种过小的窗口上画到这个提示），联机没有跑。"
+    "切换前后各量了一次：五行离中线从偏左15.0到19.5个设计单位，变成偏左0.5到偏右1.5个CSS像素之间。未提交、未推送。"
+    f"逐版证据见 [screens-059](evidence/online/screens-059/)。"
+)
+RUNNING = (
+    "- 当前运行、已验收的Windows副本（小改动，从头到尾走的是轻流程：切换后只跑了网页驱动与窗口驱动，联机没有跑）：`D:\\YXGames\\Shanhe-Online-059`；导出：`D:\\YXBuilds\\shanhe-online-web-059\\build\\web-mobile`。"
+    f"249项测试（条数与058相同；变异清单这一版没有加条目、没有跑）、strict（同一命令对故意写错的类型会报错）、Creator退出36/passed；导出与058相比只有游戏脚本包不同（{L('对照', 'build-against-058.txt')}）。"
+    f"落地后工作区上的全套249项通过（{L('rule-tests-on-the-workspace.tap', 'rule-tests-on-the-workspace.tap')}）；切换后{L('读回', 'switch-readback.txt')}，两个入口服务的十个文件都与导出逐字节相同；"
+    f"切换后{L('网页驱动11项', 'shell-receipt-518.json')}与窗口驱动{L('21项', 'window-receipt-519.json')}通过。证据见 [screens-059](evidence/online/screens-059/)。"
+)
+ENTRY = [
+    "- **已完成：059 窗口太小时的提示，标题下面的五行正文挪正。** 问题：手机横屏、分屏或桌面窗口过矮时盖住画面的那层提示（038起）——标题“画面太小”和按钮“仍然继续”站在画面中线上，"
+    "下面五行（“字会小到看不清。”“手机请转回竖屏，/或退出分屏；/电脑请把窗口拉大。”“游戏不会因此暂停。”）整体偏左：引擎把一行字按字宽居中，这五行都以全角标点收尾，"
+    "标点的墨迹只占字框左边三分之一，右边的空白把墨迹推左（054按玩家眼光看截图时读出的一处，F13；038起量过字号与点击区，没有量过这一点）。做法：三段文字的框各向右挪字号的十分之三。规则数值、对局协议、服务端代码未改。",
+    f"  - 改动（{L('页面差异', 'ShanheGame.ts.diff')}、{L('测试差异', 'pages.test.mjs.diff')}；2个文件）。`windowNotice()`里三个框的x从40改成58、58、57（60号的两段挪18，56号的一段挪17；宽700不变，右边落在758以内）。"
+    "没有取的做法：把行末的标点去掉——三句话的说法是定过的；按字体在运行时量标点的墨迹——多出一条只在部分浏览器里有的量法，而各种中文字体里这三个标点都靠字框左下，十分之三够用。",
+    f"  - 量过的数（{L('工具', 'f13.py.txt')}；{L('改前', 'f13-before.txt')}、{L('改后', 'f13-after.txt')}；这台机器的无头Chrome，Noto Sans SC；改前是058构建上的窗口驱动{L('516', 'window-receipt-516.json')}，改后是{L('519', 'window-receipt-519.json')}）："
+    "四种过小的窗口——横屏手机844×390、分屏390×422、矮窗口1280×450、像素比3的横屏2532×1170。五行离画面中线：改前偏左15.0到19.5个设计单位（按字号算在一个字宽的0.25到0.33之间），标题偏右1.9到3.6（它的字如此），按钮0；"
+    "改后五行在偏左0.5到偏右1.5个CSS像素之间——横屏手机与分屏在半个像素之内，矮窗口里有一行（“电脑请把窗口拉大。”）偏右1个像素（3.8个设计单位），最宽的一种里也是这一行偏右1.5个像素（2.2个设计单位）；标题与按钮不变。",
+    f"  - 测试（{L('页面测试', 'pages-tests.tap')}，48项，条数与058相同）。原来的一项“a window too small for the sheet is told so over every control”里多问两句：标题下面三段文字每一行都以标点收尾、标题不是；"
+    "四个框都居中——标题对着画面中线，另外三个对着挪过十分之三字号的中线（60号18、56号17）——，都落在画面以内。"
+    f"修复前对照（058的页面配059的测试）：正好是这一项失败（{L('对照', 'before-fix.tap')}：“字会小到看不清。” is centred on its ink，读到0、应当18）；把框挪过一倍（十分之六）：也是这一项失败（{L('留档', 'wrong-far-pages.tap')}，读到36）。"
+    f"全套{L('249项', 'rule-tests-on-the-workspace.tap')}，{L('strict', 'strict.out')}与{L('驱动自检', 'driver-check.txt')}通过。**没有做的**：变异清单没有加条目、没有整份跑；没有试构建与试跑；没有排练。",
+    f"  - 构建、落地、切换（2026-12-15）。构建一次通过（退出36/passed，15:11:56到15:13:01；{L('构建', 'creator-build.json')}）；导出32个文件，只有游戏脚本包与058不同（{L('对照', 'build-against-058.txt')}）。"
+    f"落地（15:14:38，{L('输出', 'land.log')}）：动工作区之前，基线的59个文件在工作区里都是058的；开发副本改的正好是这2个文件；换上之后工作区与开发副本逐文件相同；全套249项通过，驱动的自检与图标检查通过。"
+    f"切换（15:14:52停、15:14:54两个入口应答，中间2秒；{L('日志', 'switch-059.log')}）：两个入口换成059构建（容器`shanhe-online-dev-059`与`shanhe-online-fresh-059`，数据目录不变；058及更早的工程与导出保留）；"
+    f"脚本先读完、比对完两条起新容器的命令才停旧容器（{L('演练', 'switch-059-read-only-rehearsal.log')}），停之前两个入口上没有连接；读回32行（{L('读数', 'switch-readback.txt')}）：两个入口服务的十个文件都与导出逐字节相同，"
+    "三个历史预览是200，不带凭据401/401，公开会话探测（运行号517，只探43146）是503——主库是满的，没有新建身份；43152的身份库没有探测。",
+    f"  - 切换后（主试玩43146上，驱动是工作区里的，导出是059的）：网页驱动518，11项，通过（{L('回执', 'shell-receipt-518.json')}）；窗口驱动519，{L('21项、7屏', 'window-receipt-519.json')}，通过（{L('日志', 'after-switch.log')}）。从量数到切换后跑完约一刻钟。",
+    eye['acceptance'],
+    "  - 没解决的，如实写：①游戏里别的居中文字，行末有标点的仍按字宽居中、没有动：同一段文字里各行结尾不同（有的以标点收尾、有的以汉字收尾），一个挪法对不上所有的行；"
+    "这一版只看了这个提示，别的提示与对话框里有没有看得出来的偏移没有量。②那三个十分之几只在这台机器的Noto Sans SC上量过；别的字体上这三个标点在字框里占多宽没有量——偏了也只是差的那一点，不像改前偏出去一半。"
+    "③这一版没有跑的：联机的几次运行与本地360×640、默认尺寸两个驱动和全程战役——联机驱动在对局中把窗口缩小那一步也画到这个提示（它只读提示在不在），这一版没有在真实构建上跑它；没有与058的别的画面比对。",
+]
+acc = (GAME / 'ONLINE-ACCEPTANCE.md').read_text(encoding='utf-8')
+new_acc = once(acc, '\n最新058出征配置页每个步进器下面的', '\n' + LATEST + '\n---\n上一版058出征配置页每个步进器下面的')
+new_acc = once(new_acc, '- 另一个联机入口（058构建；', '- 另一个联机入口（059构建；')
+new_acc = once(new_acc, '，058没有探测它）：`http://127.0.0.1:43152/?mode=online`，容器 `shanhe-online-fresh-058`', '，059没有探测它）：`http://127.0.0.1:43152/?mode=online`，容器 `shanhe-online-fresh-059`')
+old_running = '- 当前运行、已验收的Windows副本（小改动，走的是轻流程：切换后只跑了网页驱动与全程战役，联机没有跑）：`D:\\YXGames\\Shanhe-Online-058`'
+new_acc = once(new_acc, old_running, RUNNING + '\n- 上一版（小改动，走的是轻流程：切换后只跑了网页驱动与全程战役，联机没有跑）的Windows副本：`D:\\YXGames\\Shanhe-Online-058`')
+new_acc = once(new_acc, '\n- **已完成：058 出征配置页每个步进器下面的', '\n' + '\n'.join(ENTRY) + '\n- **已完成：058 出征配置页每个步进器下面的')
+
+# ---------------------------------------------------------------- the progress file
+progress = (GAME / 'PROGRESS.md').read_text(encoding='utf-8')
+new_progress = once(progress, '更新：2026-12-15，Online-058 已验收并写入记录（小改动，走轻流程）。', '更新：2026-12-15，Online-059 已验收并写入记录（小改动，走轻流程）。')
+new_progress = once(new_progress, '当前运行版本058已实测（小改动，按轻流程验收）', '当前运行版本059已实测（小改动，按轻流程验收）')
+new_progress = once(new_progress, '、出征配置页“拥有”一行的千分位 | 进行中 |', '、出征配置页“拥有”一行的千分位、窗口太小时的提示正文对齐 | 进行中 |')
+start = new_progress.index('## 当前运行 Online-058（已验收；小改动，走的是轻流程）\n')
+end = new_progress.index('- 没解决的：', start)
+new_progress = new_progress[:start] + '\n'.join([
+    '## 当前运行 Online-059（已验收；小改动，从头到尾走的是轻流程）', '',
+    f"- 改动：窗口太小时的提示，标题下面的五行正文挪正——引擎按字宽居中，行末的全角标点把墨迹推左15.0到19.5个设计单位；三段文字的框各向右挪字号的十分之三"
+    f"（{L('页面差异', 'ShanheGame.ts.diff')}、{L('测试差异', 'pages.test.mjs.diff')}；2个文件）。规则数值、对局协议、服务端代码未改。",
+    f"- 已通过：开发副本上{L('页面测试48项', 'pages-tests.tap')}（条数与058相同；新的断言在原有的一项里），修复前对照正好是这一项失败（{L('对照', 'before-fix.tap')}），"
+    f"把框挪过一倍时测试也拦下（{L('留档', 'wrong-far-pages.tap')}）；strict、驱动自检通过。构建一次通过，导出只有游戏脚本包与058不同；落地后工作区上的全套{L('249项', 'rule-tests-on-the-workspace.tap')}通过；"
+    f"切换后{L('读回', 'switch-readback.txt')}两个入口服务的文件都与导出逐字节相同；切换后{L('网页驱动11项', 'shell-receipt-518.json')}与窗口驱动{L('21项', 'window-receipt-519.json')}通过（{L('日志', 'after-switch.log')}）。",
+    '- 按玩家眼光看过：' + eye['progress'],
+]) + '\n' + new_progress[end:]
+new_progress = once(new_progress, '054留下的（F3、F14、F15、F16、F17；F8千分位、F13窗口提示的正文行偏左、战场帮助其余的拆行、页面第965行附近的报错句）',
+                    '054留下的（F3、F14、F15、F16、F17；战场帮助其余的拆行）；059留下的——游戏里别的居中文字行末有标点的仍按字宽居中（同一段文字里各行结尾不同，一个挪法对不上），别的提示与对话框里有没有看得出来的偏移没有量')
+new_progress = once(new_progress, '- 量不到的部分：这一版改的是出征配置页一行说明的写法，在真机上的样子——没有手机，量不了；量到的只有无头Chrome里的截图与读数。字体不是Noto Sans SC时页面自己量、放不下就退回原来的写法，别的字体上只用估算器量过。',
+                    '- 量不到的部分：这一版改的是窗口太小时的提示，在真机上的样子——没有手机，量不了；量到的只有无头Chrome里的截图与读数。那三个十分之几只在这台机器的Noto Sans SC上量过，别的字体上全角标点在字框里占多宽没有量。')
+new_progress = once(new_progress, '- 上一版057：', '- 上一版058：出征配置页“拥有”一行带千分位，[screens-058](evidence/online/screens-058/)；057：')
+start = new_progress.index('## 下一轮（059，未动手）\n')
+end = new_progress.index('053的候选里054到058都没有做的，原文照旧：', start)
+new_progress = new_progress[:start] + '\n'.join([
+    '## 下一轮（060，未动手）', '',
+    '059记录的候选各自的去向（细节见 [验收记录](ONLINE-ACCEPTANCE.md) 里059的一条）：', '',
+    '- 候选一（054记下、055到058都没有做的）：做了一处——F13窗口提示的正文行偏左，就是059。页面第965行附近的报错句核实过：056已经修掉（`connectNote()`，按标点或子句断行），划掉。战场帮助其余的拆行没有做，还在下面的候选里。',
+    '- 候选二（同一页上别的数要不要也带千分位）：量过了，放得下（见下）；没有做。',
+    '- 候选三（057留下的措辞与读法的界限）：没有做，还在下面的候选里。', '',
+    '下一版的候选（都没有动手，先量再定）：', '',
+    '- 候选零：两个只看图的审读在059动手时通读当前构建的截图（058的全程战役35张、057的联机小屏68张与桌面31张），交回的清单逐条在放大图、像素与源码里核实之后，挑要紧的做。',
+    '- 候选一，同一页上别的数也带千分位（横幅“载重 … / …”“军力价值 … / …”、说明行“基础战力 …”、结算的理由句）：量过了（估算器，六种读法）——横幅两行在345宽里最宽286.1，说明行在700宽里最宽414.5，带逗号都放得下、不会被缩小；'
+    '但理由句、页面测试钉住的几句和三个驱动里的读法都要跟着改，比轻流程大一圈。',
+    '- 候选二，战场帮助其余的拆行（“…完成42”换行“点…”、“…加入6”换行“位码房间…”）：折行，走重流程。',
+    '- 候选三，057留下的措辞（留给你定）与读法的界限（只关系到测试工具）。', '',
+]) + new_progress[end:]
+new_progress = once(new_progress, '053的候选里054到058都没有做的，原文照旧：', '053的候选里054到059都没有做的，原文照旧：')
+new_progress = once(new_progress, '| 当前试玩（058构建；联机与同版本地练习） | `shanhe-online-dev-058`，数据 `/tmp/shanhe-online-data-001` |', '| 当前试玩（059构建；联机与同版本地练习） | `shanhe-online-dev-059`，数据 `/tmp/shanhe-online-data-001` |')
+new_progress = once(new_progress, '| 同一058构建的第二个联机入口：身份库是2026-12-05另起的一个（这一版没有探测它），给新浏览器试用；和43146上的玩家不在同一个服务器里 | `shanhe-online-fresh-058`，数据 `/tmp/shanhe-online-data-002` |',
+                    '| 同一059构建的第二个联机入口：身份库是2026-12-05另起的一个（这一版没有探测它），给新浏览器试用；和43146上的玩家不在同一个服务器里 | `shanhe-online-fresh-059`，数据 `/tmp/shanhe-online-data-002` |')
+new_progress = once(new_progress, '不想要了就停掉容器 `shanhe-online-fresh-058`', '不想要了就停掉容器 `shanhe-online-fresh-059`')
+new_progress = once(new_progress, '- Windows工程 `D:\\YXGames\\Shanhe-Online-058`，导出 `D:\\YXBuilds\\shanhe-online-web-058\\build\\web-mobile`；057的工程与导出（',
+                    '- Windows工程 `D:\\YXGames\\Shanhe-Online-059`，导出 `D:\\YXBuilds\\shanhe-online-web-059\\build\\web-mobile`；058的工程与导出、057的工程与导出（')
+new_progress = once(new_progress, '下一版（059）从上面“下一轮”的候选一开始', '下一版（060）从上面“下一轮”的候选一开始')
+start = new_progress.index('- 058按轻流程验收：')
+end = new_progress.index('\n- 真机与前后台生命周期', start)
+new_progress = new_progress[:start] + eye['limits'] + new_progress[end:]
+assert new_progress.count('Online-058（已验收') == 0 and '下一轮（059，未动手）' not in new_progress
+
+# ---------------------------------------------------------------- the README
+readme = (GAME / 'README.md').read_text(encoding='utf-8')
+new_readme = once(readme, '## 公共战场操作（Online-058）', '## 公共战场操作（Online-059）')
+new_readme = once(new_readme, '当前运行058出征配置页每个步进器下面的',
+                  '当前运行059把窗口太小时的提示挪正：标题下面的五行正文原来整体偏左（引擎按字宽居中，行末的全角标点把墨迹推左15.0到19.5个设计单位），现在按墨迹与标题、按钮对齐。'
+                  f"各带规则：**249 tests passed, 0 failed**（{L('完整TAP', 'rule-tests-on-the-workspace.tap')}）——条数与058相同，新的断言在原有的一项里，修复前对照正好是这一项失败。规则数值、对局协议、服务端代码未改。"
+                  f"小改动按轻流程：开发副本上只问了页面测试，切换后跑了网页驱动11项与窗口驱动21项（{L('回执', 'window-receipt-519.json')}）；联机这一版没有跑。真机上的样子这里量不了。"
+                  '上一版058出征配置页每个步进器下面的')
+old = ('。各带规则：**249 tests passed, 0 failed**（[完整TAP](evidence/online/screens-058/rule-tests-on-the-workspace.tap)）——比057多2项档案测试，修复前对照正好是这2项失败。规则数值、对局协议、服务端代码未改。'
+       '小改动按轻流程收尾：开发副本上问了档案与页面两个测试文件，切换后跑了网页驱动11项与全程战役153项（[回执](evidence/online/screens-058/campaign-receipt-515.json)）；联机这一版没有跑。真机上的样子这里量不了。'
+       '上一版057把联机驱动读房间码输入框的量法改成“贯通竖笔”、没人加入过的等待房间改说“房间已结束：…没有开过对局，不判胜负。”（[screens-057](evidence/online/screens-057/)）。逐版证据见 [screens-058](evidence/online/screens-058/)。')
+new_readme = once(new_readme, old, '（[screens-058](evidence/online/screens-058/)）。')
+new_readme = once(new_readme, '只留“仍然继续”；窗口变大后提示自动消失，底下的游戏不做任何改动。',
+                  '只留“仍然继续”；窗口变大后提示自动消失，底下的游戏不做任何改动。059把提示里标题下面的五行挪正：引擎按字宽居中，行末的全角标点让它们整体偏左15.0到19.5个设计单位，现在按墨迹与标题、按钮对齐（[screens-059](evidence/online/screens-059/)）。')
+new_readme = once(new_readme, '此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-058`。导出：`D:\\YXBuilds\\shanhe-online-web-058\\build\\web-mobile`（057 的试构建',
+                  '此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-059`。导出：`D:\\YXBuilds\\shanhe-online-web-059\\build\\web-mobile`（057 的试构建')
+new_readme = once(new_readme, '036与034（作废的草稿）、057、056、', '036与034（作废的草稿）、058、057、056、')
+
+# ---------------------------------------------------------------- the workflow document
+flow = FLOW.read_text(encoding='utf-8')
+LESSON = (
+    "居中的提示要看墨迹落在哪里，不是看字宽（《山河起业》059）：引擎把一行字按字宽居中；行末的全角标点（，；。）的墨迹只在字框左边三分之一里，这一行的墨迹就整体偏左。"
+    "窗口太小时的提示，标题和按钮以汉字收尾、站在中线上，下面五行都以标点收尾、偏左15到19.5个设计单位——038起的十几版里量过字号、量过点击区，没有量过这一点，054按玩家眼光看截图才读出来。"
+    "做法：按玩家眼光看截图时量“墨迹的中心离中线多远”，不只量字号与点击区；同一段文字各行以同一类标点收尾时，把它的框整体挪过半个空白（这里是一个字宽的十分之三），并在真实构建上用像素读回来；"
+    "一段文字里各行结尾不同时，一个挪法对不上所有的行，要另外想办法。\n\n"
+)
+new_flow = once(flow, '`cocos-touch-smoke.py` 是通用触控驱动，不包含任何游戏逻辑。', LESSON + '`cocos-touch-smoke.py` 是通用触控驱动，不包含任何游戏逻辑。')
+new_flow = once(new_flow, '大改动才走重流程。记录里写明省掉了什么。',
+                '大改动才走重流程。记录里写明省掉了什么。059（窗口提示的五行挪正）照此从头做到尾：量数、改开发副本、问页面测试与修复前对照、strict、自检、一次构建、落地、切换并读回、切换后跑窗口驱动、读像素，约一刻钟。')
+
+# ---------------------------------------------------------------- every link leads somewhere; nothing written twice
+for text in (new_acc, new_progress, new_readme):
+    for target in re.findall(r'\]\((evidence/[^)#]+)\)', text):
+        assert (GAME / target).exists(), target          # every link into the evidence leads somewhere
+for text in (new_acc, new_progress, new_readme, new_flow):
+    assert not re.search(r'\]\[[^\]]*\]\(', text), 'a link inside the words of a link'
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')
+assert not SECRET.search('\n'.join((new_acc, new_progress, new_readme, new_flow)))
+print(f'links into the evidence: {len(linked)}; the window driver of 519: {len(window["checks"])} checks, {len(window["text"])} pictures; '
+      f'the body before {min(body_before)}…{max(body_before)} design, after {min(body_after_px)}…{max(body_after_px)} px')
+print(f'the acceptance record: {len(acc)} → {len(new_acc)} characters; PROGRESS.md {len(progress)} → {len(new_progress)}; README.md {len(readme)} → {len(new_readme)}; the workflow document {len(flow)} → {len(new_flow)}')
+if DRY:
+    out = ROOT / 'records-preview'          # outside the repository, to be read before anything is written
+    out.mkdir(exist_ok=True)
+    for path, text in ((GAME / 'ONLINE-ACCEPTANCE.md', new_acc), (GAME / 'PROGRESS.md', new_progress), (GAME / 'README.md', new_readme), (FLOW, new_flow)):
+        (out / path.name).write_text(text, encoding='utf-8')
+    print('dry: nothing written to the repository; the four texts as they would be are in records-preview/')
+    sys.exit(0)
+assert not (ROOT / 'records-before').exists() and not (ROOT / 'logs/records-written.txt').exists(), 'written already'
+(ROOT / 'records-before').mkdir()
+for path in (GAME / 'ONLINE-ACCEPTANCE.md', GAME / 'PROGRESS.md', GAME / 'README.md', FLOW):
+    shutil.copyfile(path, ROOT / 'records-before' / path.name)
+GAME.joinpath('ONLINE-ACCEPTANCE.md').write_text(new_acc, encoding='utf-8')
+GAME.joinpath('PROGRESS.md').write_text(new_progress, encoding='utf-8')
+GAME.joinpath('README.md').write_text(new_readme, encoding='utf-8')
+FLOW.write_text(new_flow, encoding='utf-8')
+shutil.copyfile(Path(__file__), TREE / 'records-059.py.txt')
+shutil.copyfile(ROOT / 'logs/eye-059.json', TREE / 'eye-059.json')
+(ROOT / 'logs/records-written.txt').write_text('written\n', encoding='utf-8')
+print('written')

@@ -1,0 +1,28 @@
+--- a/rchives.ts.diff	2026-12-15 22:06:52.000000000 +0800
++++ b/rchives.ts.diff	2026-12-15 23:17:45.467583591 +0800
+@@ -177,6 +177,8 @@
+     army: Object.fromEntries(UNITS.map(unit => [unit.id, 0])),
+     resources: { food: 0, wood: 0, stone: 0, iron: 0, gold: 0 } });
+ }
++// From 067: an amount with its thousands separator, by the rule of the digits the rules give the strengths of a report (061).
++const grouped = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+ /** Owned over-budget drafts remain editable; readiness is assessed separately. */
+ export function validateLoadout(archive: Archive, value: unknown): Loadout {
+   return checkedLoadout(validateArchive(archive), value);
+@@ -207,10 +209,13 @@
+   const { weightLimit, valueLimit } = EXPEDITION_RULES;
+   const reasons: string[] = [];
+   if (troops < 1) reasons.push('至少选择1名兵员。');
+-  if (draft.resources.food < Math.ceil(troops / 2)) reasons.push(`行军粮草不足，至少需要${Math.ceil(troops / 2)}粮食。`);
++  // From 067: the amounts of a reason carry their thousands separator, by the rule of the digits — as the rules write the strengths of
++  // a report (061) and the page writes the amounts of the loadout page —, not by the locale: the server and the tests read the same
++  // digits as the page does. Until 066 a reason read “运输重量1388超过上限800。” under a banner that read “军力价值 2429 / 4000”.
++  if (draft.resources.food < Math.ceil(troops / 2)) reasons.push(`行军粮草不足，至少需要${grouped(Math.ceil(troops / 2))}粮食。`);
+   if (!Number.isSafeInteger(weight) || weight <= 0 || !Number.isSafeInteger(value) || value <= 0) reasons.push('运输重量和出征价值必须为有限正整数。');
+-  if (weight > weightLimit) reasons.push(`运输重量${weight}超过上限${weightLimit}。`);
+-  if (value > valueLimit) reasons.push(`出征价值${value}超过上限${valueLimit}。`);
++  if (weight > weightLimit) reasons.push(`运输重量${grouped(weight)}超过上限${grouped(weightLimit)}。`);
++  if (value > valueLimit) reasons.push(`出征价值${grouped(value)}超过上限${grouped(valueLimit)}。`);
+   return { ready: reasons.length === 0, weight, weightLimit, value, valueLimit,
+     power: power({ ...checked.finalState, army: draft.army }), reasons };
+ }

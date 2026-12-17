@@ -1,0 +1,17 @@
+#!/bin/bash
+# 064 — the tests of the pages and the tests of the rules, on the development copy, the control before the change and the two copies
+# written wrong on purpose (a container of its own for each copy and each file). An existing output is not written over.
+# Usage: ask.sh
+set -u
+root=/tmp/shanhe-space-064
+for v in dev/game control-game variant/switch variant/backing variant/card; do
+  n=$(echo "$v" | tr / -)
+  test -d "$root/$v/test"
+  for file in rules pages; do
+    test ! -e "$root/logs/$n-$file.tap"
+    docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges \
+      --mount "type=bind,src=$root/$v,dst=/game,readonly" -w /game node:22.19.0-bookworm-slim node --test --test-reporter=tap "test/$file.test.mjs" > "$root/logs/$n-$file.tap" 2>&1
+    echo "$file exit $?" >> "$root/logs/$n-$file.tap"
+    echo "$v $file: $(grep -h '^# tests\|^# pass\|^# fail' "$root/logs/$n-$file.tap" | tr '\n' ' ') | $(grep -h '^not ok\|^    not ok' "$root/logs/$n-$file.tap" | cut -c1-170 | tr '\n' ';')"
+  done
+done

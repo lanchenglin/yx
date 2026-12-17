@@ -1,0 +1,25 @@
+#!/bin/bash
+# 057 — a rehearsal of the formal checks, whole, in a copy of the working folder: the scripts (src/), the staged copy as it is before the patch (stage/game)
+# and the development copy (dev/game) are copied under rehearsal/, and checks.sh runs there with its root line changed for the copy's. It comes to
+# the same as the formal run would — the patch and its canaries, the self-check and its canaries, the icons, the whole suite, the control, the
+# mutations (every one), strict and its control, the text report, the list of the readback, and the verdict of verify-checks.py — and nothing of
+# the working folder is written: what is not as expected is read here first (in 055 the formal checks ran three times).
+# Usage: rehearse.sh            (in the background: about fifty minutes, the mutations most of them)
+set -u
+root=/tmp/shanhe-space-057
+R=$root/rehearsal
+test ! -e "$R" || { echo "the rehearsal's folder is there already: $R"; exit 2; }
+mkdir -p "$R/logs" "$R/readback"
+cp -r "$root/src" "$R/src" || exit 2
+# The two copies go under folders of their own, made here: cp does not make the folder above the one it is told to make (the first rehearsal stopped on that).
+mkdir -p "$R/stage" "$R/dev" || exit 2
+cp -r /tmp/shanhe-space-056/stage/game "$R/stage/game" || exit 2
+cp -r "$root/dev/game" "$R/dev/game" || exit 2
+cmp <(cd "$R/stage/game" && find . -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum) /tmp/shanhe-space-056/checked-stage.sha256 || { echo "the staged copy of the rehearsal is not 056's checked one"; exit 2; }
+cmp <(cd "$R/dev/game" && find . -type f -print0 | sort -z | xargs -0 sha256sum) <(cd "$root/dev/game" && find . -type f -print0 | sort -z | xargs -0 sha256sum) || { echo "the development copy was not copied whole"; exit 2; }
+sed -i 's#^root=/tmp/shanhe-space-057$#root=/tmp/shanhe-space-057/rehearsal#' "$R/src/checks.sh"
+grep -n '^root=' "$R/src/checks.sh"
+bash "$R/src/checks.sh" > "$R/checks.out" 2>&1
+echo "checks.sh exit $?" >> "$R/checks.out"
+date '+the rehearsal ended %H:%M:%S'
+tail -n 6 "$R/checks.out" | cut -c1-400

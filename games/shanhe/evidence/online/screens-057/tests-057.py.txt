@@ -1,0 +1,120 @@
+"""057 — the page tests, the scenarios and the tests of the server, from the staged copy of 056 to the development copy. Every change is an
+exchange of a passage that is read to be in the file exactly once, as it is when the exchanges before it are made. The exchanges are
+those of the patch (patch.py, sha256 eeaae685c86eca1a…): this file is written from it by make-tests-script.py, so that no copy of a passage
+could differ from the patch's. The page tests: a room that has neither a battle nor a result and was not lost in a restart reads the
+sentence of a room that ended before a match, on four reasons, once, and nothing on the page speaks of it as a match — one rule, asked
+of itself first on the room lost in a restart, which keeps its sentence; the rule reads the two scenarios of the text report. The
+scenarios: the interrupted match is the room lost in a restart, and a room that ended before a match is a screen of its own. The tests
+of the server: a room that ends before a match begins has neither a battle nor a result, before and after a restart.
+
+    python3 -I tests-057.py            writes the three files of the development copy from the staged copy
+    python3 -I tests-057.py --check    says whether the development copy is what this file would write (every file; writes none)
+"""
+import sys
+from pathlib import Path
+
+SPACE = Path('/tmp/shanhe-space-057')
+STAGED = Path('/tmp/shanhe-space-056/stage/game/test')      # 056's checked staged copy: what the staged copy of 057 is before the patch (after a formal run the working folder's is the patched one)
+DEVELOPED = SPACE / 'dev/game'
+CHECK = sys.argv[1:] == ['--check']
+assert CHECK or not sys.argv[1:], 'no argument, or --check'
+
+
+def once(text, old, new, what):
+    assert text.count(old) == 1, (what, text.count(old))
+    return text.replace(old, new, 1)
+
+
+# The page tests: [the name of the exchange, the passage as it is in the staged copy, the passage from 057]
+PAGES = [
+    ['its note says why (lines 561 to 561 of the staged copy)',
+     r'''  // A room that has no result to show says why it was interrupted.
+''',
+     r'''  // A room that has no result to show says why.
+'''],
+    ['the rule of a room that ended before a match, asked of itself first on the room lost in a restart; the two scenarios of the text report; four rooms without a result read the new sentence, and nothing on the page speaks of them as a match (lines 565 to 568 of the staged copy)',
+     r'''  for (const [reason, first] of [['interrupted', '对局已中断：interrupted'], ['', '对局已中断：服务器会话结束']]) {
+    const lost = { code: 'QINGHE', side: 'a', phase: 'ended', players: room('a').players, battle: null, ...(reason ? { reason } : {}) };
+    const panel = online(snapshots.won, { tab: 'network', room: lost });
+    assert.equal(panel.texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 470).value, `${first}\n没有可恢复的终局记录，不自动授予胜利。`, `${reason}: said once`);
+''',
+     r'''  // From 057: a room the server did not lose and that has neither a battle nor a result never began a match (server.test.mjs asks it
+  // of the server), and the page says so: until 056 it spoke of a match cut short to a player whose room had ended while they waited
+  // in it alone. The rule reads the sentence at its place and any word of a match cut short on the page, and is asked of itself first,
+  // on the room lost in a restart, which is a match cut short: the page cannot know whether a match had begun in it, and keeps that
+  // sentence. The two reasons the server ends such a room by are said of the room; one the page does not know is shown as it is.
+  const endedBeforeAMatch = view => [
+    ...view.texts.filter(box => box.layer === 'Page' && box.x === 48 && box.y === 470).map(box => box.value),
+    ...view.texts.filter(box => /对局已中断|对局中止|没有可恢复的终局记录|自动授予胜利/.test(String(box.value))).map(box => `of a match: ${box.value}`)];
+  const ofAMatchCutShort = ['服务器重启，对局已中断\n没有可恢复的终局记录，不自动授予胜利。', 'of a match: 服务器重启，对局已中断\n没有可恢复的终局记录，不自动授予胜利。'];
+  assert.deepEqual(endedBeforeAMatch(interrupted), ofAMatchCutShort, 'the rule of a room that ended before a match finds the room lost in a restart');
+  const endedRoom = reason => ({ code: 'QINGHE', side: 'a', phase: 'ended', players: room('a').players, battle: null, ...(reason ? { reason } : {}) });
+  // The scenarios of the text report give both rooms: the one that ended before a match — its one button, and none to make a room —,
+  // and the match lost in a restart.
+  const beforeAMatch = [...textScreens()].find(([name]) => name === 'network room ended before a match');
+  assert.ok(beforeAMatch, 'the screen of a room that ended before a match is given');
+  assert.deepEqual(endedBeforeAMatch(beforeAMatch[1]), ['房间已结束：双方都断开了连接\n没有开过对局，不判胜负。']);
+  assert.ok(beforeAMatch[1].controls.has('room-leave') && !beforeAMatch[1].controls.has('room-create'), 'the room that ended before a match has its one button, and none to make a room');
+  const lostInARestart = [...textScreens()].find(([name]) => name === 'network interrupted match');
+  assert.ok(lostInARestart, 'the screen of the match lost in a restart is given');
+  assert.deepEqual(endedBeforeAMatch(lostInARestart[1]), ofAMatchCutShort);
+  for (const [reason, first] of [['both-disconnected', '房间已结束：双方都断开了连接'], ['disconnect', '房间已结束：一方断线超过了宽限时间'],
+    ['interrupted', '房间已结束：interrupted'], ['', '房间已结束：服务器会话结束']]) {
+    const panel = online(snapshots.won, { tab: 'network', room: endedRoom(reason) });
+    assert.deepEqual(endedBeforeAMatch(panel), [`${first}\n没有开过对局，不判胜负。`], `${reason}: said once, and not as a match`);
+'''],
+]
+# The scenarios: [the name of the exchange, the passage as it is in the staged copy, the passage from 057]
+SCENARIOS = [
+    ['the interrupted match is the room lost in a restart; a room that ended before a match is a screen of its own (lines 127 to 127 of the staged copy)',
+     r'''      ['network interrupted match', online(snapshots.won, { tab: 'network', room: over({ reason: 'interrupted' }) }), ['room-leave'], true, true],
+''',
+     r'''      // From 057: a match the server lost in a restart has the reason of its own; a room that ended before a match began has neither a battle nor a result.
+      ['network interrupted match', online(snapshots.won, { tab: 'network', room: over({ reason: 'server restart' }) }), ['room-leave'], true, true],
+      ['network room ended before a match', online(snapshots.won, { tab: 'network', room: over({ reason: 'both-disconnected' }) }), ['room-leave'], true, true],
+'''],
+]
+# The tests of the server: [the name of the exchange, the passage as it is in the staged copy, the passage from 057]
+SERVER = [
+    ['a room that ends before a match begins has neither a battle nor a result (after line 301 of the staged copy)',
+     r'''    assert.equal((await a.action({ type: 'battle', order: { type: 'surrender' } }, { ok: false })).status, 409);
+  });
+
+''',
+     r'''    assert.equal((await a.action({ type: 'battle', order: { type: 'surrender' } }, { ok: false })).status, 409);
+  });
+
+  // From 057: the page says of a room that is not lost in a restart and has neither a battle nor a result that no match began in it
+  // (ShanheGame.ts): this is what it stands on.
+  await t.test('a room that ends before a match begins has neither a battle nor a result, before and after a restart', async () => {
+    await a.action({ type: 'leave-room' }); await b.action({ type: 'leave-room' });
+    await a.action({ type: 'create-room', archiveId: archiveA.id });
+    assert.equal(a.state.room.phase, 'waiting'); assert.equal(a.state.room.battle, null); assert.equal(a.state.room.result, undefined);
+    f.jump(66);
+    await wait(1150);
+    await a.poll();
+    assert.deepEqual([a.state.room.phase, a.state.room.reason, a.state.room.battle, a.state.room.result], ['ended', 'both-disconnected', null, undefined]);
+    const saved = JSON.parse(await readFile(f.dataFile, 'utf8')).players.find(player => player.token === sessionA).room;
+    assert.deepEqual([saved.phase, saved.reason, saved.result], ['ended', 'both-disconnected', undefined]);
+    await f.restart();
+    a = await serverPlayer(f.base, sessionA); b = await serverPlayer(f.base, sessionB);
+    assert.deepEqual([a.state.room.phase, a.state.room.reason, a.state.room.battle, a.state.room.result], ['ended', 'both-disconnected', null, undefined]);
+    assert.equal(b.state.room, null);
+  });
+
+'''],
+]
+for file, staged, table, said in (('test/pages.test.mjs', STAGED / 'pages.test.mjs', PAGES, 'the page tests'), ('test/screen-scenarios.mjs', STAGED / 'screen-scenarios.mjs', SCENARIOS, 'the scenarios'), ('test/server.test.mjs', STAGED / 'server.test.mjs', SERVER, 'the tests of the server'),):
+    text = staged.read_text(encoding='utf-8')
+    for label, old, new in table:
+        text = once(text, old, new, label)
+    lines = text.split(chr(10))
+    if CHECK:
+        if (DEVELOPED / file).read_text(encoding='utf-8') != text:
+            print(f'{said}: THE DEVELOPMENT COPY DIFFERS from what this file would write')
+            sys.exit(1)
+        print(f'{said}: the development copy is what this file would write')
+    else:
+        (DEVELOPED / file).write_text(text, encoding='utf-8')
+        before = staged.read_text(encoding='utf-8').split(chr(10))
+        print(f'written: {DEVELOPED / file} - {len(lines) - 1} lines (the staged copy has {len(before) - 1}); {sum(1 for line in lines if line.startswith("test("))} tests')

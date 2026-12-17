@@ -1,0 +1,233 @@
+"""057 — writes the patch of 057 (patch.py) from what the development copy has that the staged copy of 056 does not: seven
+files. Every hunk of every file is one replacement with an anchor — what was there, and what is there from 057 — and the anchor is
+made long enough, with whole lines taken from the equal lines about it, to be found once in the file as it is before the patch.
+The patch is tried on the staged copy here: every anchor once, in their order, on the text as the replacements before it left it,
+and what it makes is the development copy, file for file. Nothing is written if one of these is not so.
+
+The name of each replacement is written here, by its file and by the first words of its first line, so that a label can never
+sit beside the wrong hunk.
+
+    python3 -I make-patch.py            (python3 -I make-patch.py list: the hunks, to name them)
+"""
+import difflib
+import hashlib
+import sys
+from pathlib import Path
+
+ROOT = Path('/tmp/shanhe-space-057')
+# The staged copy the patch is made against is 056's checked one, where it is kept (it is ROOT/stage/game too, file for file, as
+# long as that is not patched): after a formal run ROOT/stage/game is the patched one, and the generator would read the patch's words in it.
+STAGE, DEV, OUT = Path('/tmp/shanhe-space-056/stage/game'), ROOT / 'dev/game', ROOT / 'src/patch.py'
+
+# The files, what they are called in the patch, the words that say the patch was already written to them, and the name of every
+# replacement in the order of the file: (the first words of the first line the hunk changes — of the line above it, where
+# nothing was there —, the name).
+INK = 'xs, ys = [column for column, _ in dark], [row for _, row in dark]'
+WHERE = '"""Where what is drawn in the room-code input stands, read from a picture of it: the middle of the smallest box'
+SPAN = '"""From 054: how wide and how high what is drawn in the room-code input is, read from a picture of it: the smallest box'
+FILES = [
+    ('assets/ShanheGame.ts', 'the page', 'From 057', [
+        ('this.text(`${this.battleReason(room.result.reason,', 'the room lost in a restart keeps its sentence, by a branch of its own'),
+        ('// The reason the server gives for a room it lost already says', 'a room that ended before a match began is told as that'),
+    ]),
+    ('test/driver-check.py', 'the self-check of the drivers', 'From 057', [
+        ('picture again where the two readings differ — the three lines each does that with', 'its note says what it keeps from 057, and that it compiles'),
+        ('Exit status 1 when a driver has an undefined name or does not parse.', 'its usage says a driver that does not compile fails it'),
+        ('# From 054. The same pictures by ink_span_of: the smallest box around the ink', 'nine pictures of letters, made here'),
+        ('INK_SPANS = [None, None, [20.0, 10.0]', 'the note of the spans, and the nine readings'),
+        ("kept = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name in ('ink_faults'", 'the reading by the full stems is kept with the functions of the ink'),
+        ("(\"entry['retaken']=taken\", 'a screen taken again is not said in the receipt of it')],",
+         'the online driver: the line of the letters is kept, and the one that asks what the page says of a room that ended before a match'),
+        ("'whether the code shows in capitals while it is typed is not judged')],", 'the probe: the line of the letters is kept'),
+        ("print(f'{driver.name}: does not parse: {error}')", 'every driver is compiled after it is parsed'),
+    ]),
+    ('test/online-smoke.py', 'the online driver', 'From 057', [
+        ("the engine's input, and judged (capitals_faults); the reading is kept in the receipt", 'its note says what changes from 057'),
+        ('INK_OFF = 2  # CSS pixels either way', 'its note says why the tail of a Q is not read'),
+        ('', 'the reading by the full stems: ink_rows_of, before ink_of'),
+        (WHERE, 'ink_of: its note, and down read of the line'),
+        (INK, 'ink_of: the reading'),
+        (SPAN, 'ink_span_of: its note, and down read of the line'),
+        (INK, 'ink_span_of: the reading'),
+        ("p.add_argument('--natural-victory', action='store_true'", 'the flag --waiting-room-ended'),
+        ("if args.score_victory and not args.full:p.error('--score-victory requires --full')", 'the flag asks for --full'),
+        ("shot(page,'ended-loadout-editable');tap(page,'loadout-to-room')", 'the block waiting_room_ended, before score_victory_match'),
+        ("if not args.retain_ended_room:tap(a,'room-leave');tap(b,'room-leave')", 'the block is run after the natural victory'),
+        ("('supply_cutoff',('supply-cutoff-panel','supply-cutoff-attrition')),('supply_detour'", 'its screen is asked for at the end'),
+    ]),
+    ('test/pages.test.mjs', 'the tests of the pages', 'From 057', [
+        ('// A room that has no result to show says why it was interrupted.', 'its note says why'),
+        ("for (const [reason, first] of [['interrupted', '对局已中断：interrupted'], ['', '对局已中断：服务器会话结束']]) {",
+         'the rule of a room that ended before a match, asked of itself first on the room lost in a restart; the two scenarios of the text report; four rooms without a result read the new sentence, and nothing on the page speaks of them as a match'),
+    ]),
+    ('test/room-input-probe.py', 'the probe of the room-code input', 'From 057', [
+        ("(capitals_faults; kept in the receipt under `capitals`, whatever it says).", 'its note says what changes from 057'),
+        ('', 'the reading by the full stems: ink_rows_of, before ink_of'),
+        (WHERE, 'ink_of: its note, and down read of the line'),
+        (INK, 'ink_of: the reading'),
+        (SPAN, 'ink_span_of: its note, and down read of the line'),
+        (INK, 'ink_span_of: the reading'),
+        ("p.add_argument('--dpr', type=int, default=1", '--code'),
+        ('args = p.parse_args()', 'the code given is six letters, in capitals'),
+        ("'typed': {'letters': len(SAMPLE), 'aRoomHasIt': False}}", 'the code typed is kept in the receipt'),
+    ]),
+    ('test/screen-scenarios.mjs', 'the scenarios', 'From 057', [
+        ("['network interrupted match', online(snapshots.won, { tab: 'network', room: over({ reason: 'interrupted' }) })",
+         'the interrupted match is the room lost in a restart; a room that ended before a match is a screen of its own'),
+    ]),
+    ('test/server.test.mjs', 'the tests of the server', 'From 057', [
+        ('', 'a room that ends before a match begins has neither a battle nor a result'),
+    ]),
+]
+
+
+def literal(text):
+    """A Python literal for a passage of a file, as it is: raw and between three quotes where that is exact, repr() otherwise."""
+    if text and '\r' not in text and "'''" not in text and not text.startswith('\n') and not text.endswith(("'", '\\')) and not text.endswith('\\\n'):
+        return "r'''" + text + "'''"
+    return repr(text)
+
+
+def hunks(was, now):
+    """The hunks between two files: for each, (the lines it takes away, the lines it puts there, the room of equal lines above and below)."""
+    a, b = was.splitlines(keepends=True), now.splitlines(keepends=True)
+    blocks = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+    found = []
+    for at, (tag, i1, i2, j1, j2) in enumerate(blocks):
+        if tag == 'equal':
+            continue
+        above = blocks[at - 1] if at > 0 else ('equal', i1, i1, j1, j1)
+        below = blocks[at + 1] if at + 1 < len(blocks) else ('equal', i2, i2, j2, j2)
+        found.append((i1, i2, j1, j2, i1 - above[1], below[1] - i2))
+    return a, b, found
+
+
+def anchor(a, b, whole, i1, i2, j1, j2, up_room, down_room):
+    """The anchor of a hunk: the lines it changes, with as many equal lines about it as it takes to be found once."""
+    up, down = (1, 0) if i1 == i2 else (0, 0)
+    assert up <= up_room, 'nothing above an insertion'
+    while True:
+        was, now = ''.join(a[i1 - up:i2 + down]), ''.join(b[j1 - up:j2 + down])
+        if was and whole.count(was) == 1:
+            return was, now, up, down
+        if up < up_room:
+            up += 1
+        elif down < down_room:
+            down += 1
+        else:
+            raise SystemExit(f'the hunk at line {i1 + 1} cannot be made to stand alone: {was[:80]!r}')
+
+
+only = sys.argv[1:]
+out = ['"""057 — the patch of the reading of the room-code input in the two drivers that read it and of the self-check of the drivers, of\n'
+       'the page (what it says of a room that ended before a match began) with its tests, its scenarios and one test of the server, and\n'
+       'of the online driver. It is written by make-patch.py from the development copy, and what it writes is checked to be that\n'
+       'copy, file for file.\n\n'
+       'The reading.\n'
+       ' 1. Where the letters stand, down, is read of the highest ink and of the lowest row a full stem ends on (ink_rows_of), in ink_of\n'
+       '    and in ink_span_of alike; across, the smallest box around the ink as before. A full stem is a column’s unbroken run of ink\n'
+       '    that begins among the first quarter of the rows and is half the height of the ink at the least — the side of a B, the stem of\n'
+       '    a T, the left side of a Q; where no column is one (letters made of slopes alone), the lowest ink is taken. What hangs below\n'
+       '    the line is no stem: the tail of a Q in Arial is three rows of the sixteen of the letter, and it begins low. Until 056 the\n'
+       '    smallest box around all the ink was taken: that tail drew the middle 2.1 CSS pixels down and the code 3 higher, past INK_OFF,\n'
+       '    in the run 477 of 056 (the code QMTKCB at 1280x900), and the run stopped, the letters standing as in every other run. On the\n'
+       '    thirty-two real pictures at hand — the fourteen of the runs 453, 454, 476, 477 and 478 of 055 and 056 and the eighteen of\n'
+       '    the probes 492 to 497 on the trial build — the new reading is never farther from the middle of the input than 0.78 CSS\n'
+       '    pixels, where the box drew 2.1 on seven; on the thirteen pictures of 055 and 056 where no letter hangs below the line it\n'
+       '    gives what the old one gave, centre and height both. A line of round letters alone — six Q’s, six O’s — is read a CSS pixel\n'
+       '    high, for their sides end two rows above their feet: within INK_OFF. Two readings were tried and set aside: the line most\n'
+       '    letters share (on the trial build QAQAQA and QQQQAB read 2.1 all the same — a Q that touches the letter after it is one run\n'
+       '    with it, and four tails of six are the most —) and the line by the width of the rows (three tails are wider than a quarter\n'
+       '    or a third of the letter, and at half the A, the V, the M and the T are lost). The probe takes --code, to type a code given.\n'
+       ' 2. The self-check keeps ink_rows_of with the functions of the ink, reads nine pictures of letters made there (INK_OF_CASES\n'
+       '    11 → 20) — six letters apart; a Q as Arial draws it, last and first; six Q’s; letters with an arm, as T is drawn; letters\n'
+       '    made of slopes alone, as X is drawn; a tail as long as a letter; a Q at three pixels of the device; six O’s —, and keeps in\n'
+       '    each driver the line that reads the line of the stems, and in the online driver the two checks it makes of a room that ended\n'
+       '    before a match; and it compiles every driver after parsing it (the probe of the first trial of 057 parsed and did not compile:\n'
+       '    a name was said to be global after it was used).\n\n'
+       'The page.\n'
+       ' 3. A room without a battle and without a result says that no match began in it, unless the server lost it in a restart:\n'
+       '    “房间已结束：双方都断开了连接” / “没有开过对局，不判胜负。” (“一方断线超过了宽限时间” for the one side that left; a reason\n'
+       '    the page does not know is shown as it is). Until 056 every such room read “对局已中断：双方断线，对局中止” / “没有可恢复\n'
+       '    的终局记录，不自动授予胜利。” — the run 478 of 056 read it on the lobby page of a player whose room had ended while\n'
+       '    they waited in it alone, no match ever begun. The room lost in a restart keeps that sentence: the page cannot know\n'
+       '    whether a match had begun in it. The server gives every match it ends a result and keeps it: one subtest more asks it\n'
+       '    of the server. The tests of the pages read the new sentence on four rooms and no word of a match on them; the scenarios\n'
+       '    have a screen for the room that ended before a match, and the interrupted match is the room lost in a restart. The rule of the tests is\n'
+       '    asked of itself first, on the room lost in a restart, which is a match cut short, and reads the two scenarios.\n\n'
+       'The online driver.\n'
+       ' 4. With --waiting-room-ended (and --full), after the natural victory: a room is made with nobody in it but one player, the\n'
+       '    page is offline for 76 seconds, and the room is read — ended by both-disconnected, no battle, no result, the new sentence\n'
+       '    on the page and no word of a match cut short; the screen waiting-room-ended is kept, and its screen is asked for at the end.\n\n'
+       'Every replacement must find its anchor exactly once in the file as it is when it comes to it; nothing is written if one does\n'
+       'not, or if what the patch made of a file is not what it was checked on (the digest of the development copy).\n\n'
+       '    python3 -I patch.py <game directory>        (a copy of 056’s checked staged copy, file for file)\n'
+       '"""\n'
+       'import hashlib\nimport sys\nfrom pathlib import Path\n\n'
+       'game = Path(sys.argv[1])\n\n'
+       '# [the file, what it is called here, [the name of the change, the lines as they are, the lines from 057]]\n'
+       'CHANGES = [\n']
+if only:
+    # "list": the hunks with their first lines, to name them.
+    for name, called, already, names in FILES:
+        a, b, found = hunks((STAGE / name).read_bytes().decode('utf-8'), (DEV / name).read_bytes().decode('utf-8'))
+        print(f'== {name}: {len(found)} hunks, {len(names)} names')
+        for i1, i2, j1, j2, up_room, down_room in found:
+            head = a[i1] if i1 < i2 else a[i1 - 1]
+            print(f'   {i1 + 1}-{i2} (+{j2 - j1}, room {up_room}/{down_room}): {head.strip()[:110]!r}')
+    sys.exit(0)
+made, count = {}, {}
+for name, called, already, names in FILES:
+    was, now = (STAGE / name).read_bytes(), (DEV / name).read_bytes()
+    assert already.encode() not in was, (name, 'the staged copy has the words of the patch already')
+    assert already.encode() in now, (name, 'the development copy does not say it is from 057')
+    a, b, found = hunks(was.decode('utf-8'), now.decode('utf-8'))
+    assert len(found) == len(names), (name, len(found), 'hunks', len(names), 'names')
+    out.append(f'    [\'{name}\', \'{called}\', [\n')
+    text, kept = was.decode('utf-8'), []
+    for (i1, i2, j1, j2, up_room, down_room), (first, label) in zip(found, names):
+        old, new, up, down = anchor(a, b, text, i1, i2, j1, j2, up_room, down_room)
+        # The hunk is named by the first words of the first line it changes — or of the line above it, where it puts lines where none were.
+        head = a[i1] if i1 < i2 else a[i1 - 1]
+        assert head.lstrip().startswith(first), (name, i1 + 1, first, head[:90])
+        assert text.count(old) == 1, (name, label, text.count(old))
+        text = text.replace(old, new)
+        kept.append(label)
+        where_ = f'lines {i1 + 1} to {i2} of the staged copy' if i1 < i2 else f'after line {i1} of the staged copy'
+        out.append(f'        [{(label + " (" + where_ + ")")!r},  # {head.strip()[:100]!r}\n')
+        out.append(f'         {literal(old)},\n         {literal(new)}],\n')
+    assert text.encode('utf-8') == now, (name, 'what the replacements make is not the development copy')
+    made[name] = hashlib.sha256(now).hexdigest()
+    count[name] = len(found)
+    out.append('    ]],\n')
+out.append(']\n\n'
+           '# What every file must be once it is patched: the development copy the checks were made on.\n'
+           'AFTER = {\n')
+for name in made:
+    out.append(f"    '{name}': '{made[name]}',\n")
+out.append('}\n\n'
+           'if len(sys.argv) != 2 or not (game / \'assets/ShanheGame.ts\').is_file():\n'
+           '    raise SystemExit(\'usage: patch.py <game directory>\')\n\n'
+           '# Everything is made first and nothing is written until every file is made as it was checked to be.\n'
+           'made = {}\n'
+           'for name, called, changes in CHANGES:\n'
+           '    path = game / name\n'
+           '    data = path.read_bytes()\n'
+           '    if hashlib.sha256(data).hexdigest() == AFTER[name]:\n'
+           '        raise SystemExit(f\'{called} is patched already ({path})\')\n'
+           '    text = data.decode(\'utf-8\')\n'
+           '    for label, was, now in changes:\n'
+           '        found = text.count(was)\n'
+           '        if found != 1:\n'
+           '            raise SystemExit(f\'{called}: "{label}" is found {found} times, not once ({path})\')\n'
+           '        text = text.replace(was, now)\n'
+           '    if hashlib.sha256(text.encode(\'utf-8\')).hexdigest() != AFTER[name]:\n'
+           '        raise SystemExit(f\'{called}: what the patch made is not what it was checked on ({path})\')\n'
+           '    made[path] = text.encode(\'utf-8\')\n'
+           'for path, data in made.items():\n'
+           '    path.write_bytes(data)\n'
+           '    print(f\'057 patch: {path.name} written\')\n'
+           'print("057 patch: " + "; ".join(f\'{len(changes)} in {called}\' for _, called, changes in CHANGES))\n')
+
+OUT.write_text(''.join(out), encoding='utf-8')
+print('written', OUT, len(OUT.read_text(encoding='utf-8').splitlines()), 'lines;', ', '.join(f'{count[n]} in {c}' for n, c, _, _ in FILES))

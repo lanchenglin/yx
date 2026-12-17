@@ -1,0 +1,146 @@
+"""057 — writes tail-a.sh, switch.sh and rehearse.sh of 057 from those of 056: the versions as 057 reads them (what 056's scripts call 055
+is 056, and what they call 056 is 057), the port of the temporary static service (43150, which another session may take, is 43164, the
+port of the trial of 057), and the first part of tail-a.sh: the control of the readback tool has no canary of its own in 057 — the tool and
+its list are 056's —, so on the 056 export the tool must read as 056 read its own export; and the pictures of the eye, which were of the
+texts 056 broke, are not taken: the page of 057 draws one sentence otherwise, which the real runs show at both sizes.
+Every replacement must find its anchor as many times as said; nothing is written if one does not.
+
+    python3 -I make-tail.py
+"""
+from pathlib import Path
+
+WAS, NOW = Path('/tmp/shanhe-space-056/src'), Path('/tmp/shanhe-space-057/src')
+
+
+def shifted(text):
+    """The versions as 057 reads them: what the file of 056 calls 055 is 056, and what it calls 056 is 057."""
+    assert 'WASHERE' not in text and 'NOWHERE' not in text
+    return text.replace('055', 'WASHERE').replace('056', 'NOWHERE').replace('WASHERE', '056').replace('NOWHERE', '057')
+
+
+def write(name, text, swaps):
+    for old, new, count in swaps:
+        if count is None:
+            count = text.count(old)
+        assert count and text.count(old) == count, (name, text.count(old), count, old[:80])
+        text = text.replace(old, new)
+    (NOW / name).write_text(text, encoding='utf-8')
+    (NOW / name).chmod(0o755)
+    print('written', name, 'checked')
+
+
+def between(text, start, end):
+    """What stands from the line that starts with `start` up to (not including) the line that starts with `end`."""
+    assert text.count(start) == 1 and text.count(end) == 1, (text.count(start), text.count(end), start[:60])
+    a, b = text.index(start), text.index(end)
+    assert a < b
+    return text[a:b]
+
+
+# switch.sh: the two of 056 are stopped and the two of 057 started. The history said in its note stays as it was (in 055 the two of 053
+# were stopped first).
+text = shifted((WAS / 'switch.sh').read_text(encoding='utf-8'))
+write('switch.sh', text, [
+    ('in 056 the two of\n#     053 were stopped first', 'in 055 the two of\n#     053 were stopped first', 1),
+])
+
+# rehearse.sh: the staged copy it copies is 056's checked one.
+text = (WAS / 'rehearse.sh').read_text(encoding='utf-8')
+write('rehearse.sh', text, [
+    ('/tmp/shanhe-space-056', '/tmp/shanhe-space-057', 3),              # the root, and the two of the sed that changes it for the copy
+    ('# 056 — a rehearsal of the formal checks', '# 057 — a rehearsal of the formal checks', 1),
+    ('cp -r /tmp/shanhe-space-055/stage/game "$R/stage/game"', 'cp -r /tmp/shanhe-space-056/stage/game "$R/stage/game"', 1),
+    ('/tmp/shanhe-space-055/checked-stage.sha256', '/tmp/shanhe-space-056/checked-stage.sha256', 1),
+    ('the staged copy of the rehearsal is not 055\'s checked one', 'the staged copy of the rehearsal is not 056\'s checked one', 1),
+])
+
+# tail-a.sh.
+text = (WAS / 'tail-a.sh').read_text(encoding='utf-8')
+HEADER = '''# 057 — after the checks passed: the control of the readback tool on the export of 056; the build (Creator, by build.sh), the export
+# fingerprinted and set against 056's; a temporary static service of the 057 export on 43164 (127.0.0.1 alone; local practice only: no
+# identity, no server), on it the reading of the texts (wrap-readback.py) with the list the checks made; the six local runs of the temporary
+# static service (static-runs.sh); then the service is stopped.
+#  1. The control of the tool: the tool of 057 is 056's — the patch of 057 does not touch it — and the list the checks made is 056's, entry
+#     for entry (verify-checks.py). So it has no canary of its own on the 056 export: it must read every text there, leave 0, and read as 056
+#     read its own export (readback/wrap-reading-noto.json of 056): the same reading but for the origin.
+#     (In 056 the tool stopped on its canary of the reason under its button: the page of 055 had no connectNote.)
+'''
+PART_ONE = '''# 1. The control of the readback tool on the 056 export.
+serve "$WAS"
+say "the static service of the 056 export up on 43164 (HTTP $code), pid $server"
+[ "$code" = 200 ] || { stop; exit 5; }
+"$PY" -I "$G/test/wrap-readback.py" --port 43164 "$root/readback/boxes-057.json" "$root/readback-before/wrap-reading-056-export.json" > "$root/readback-before/wrap-reading-056-export.log" 2>&1; code=$?
+echo "readback exit $code" >> "$root/readback-before/wrap-reading-056-export.log"
+stop
+say "wrap-readback.py, the tool of 057 with the list of 057, on the 056 export: exit $code"
+tail -n 1 "$root/readback-before/wrap-reading-056-export.log" | head -c 1200 | tee -a "$root/logs/tail-a.out"; echo
+[ $code -eq 0 ] && test -s "$root/readback-before/wrap-reading-056-export.json" || { say "the control of the readback tool on the 056 export is not as expected: it was to read every text and leave 0"; exit 6; }
+"$PY" -I - "$root/readback-before/wrap-reading-056-export.json" /tmp/shanhe-space-056/readback/wrap-reading-noto.json <<'PY' | tee -a "$root/logs/tail-a.out"
+import json, sys
+from pathlib import Path
+now, was = [json.loads(Path(name).read_text(encoding='utf-8')) for name in sys.argv[1:]]
+but_origin = lambda reading: {key: value for key, value in reading.items() if key != 'origin'}
+same = but_origin(now) == but_origin(was)
+print(f"the reading of the 056 export by the tool of 057 is 056's own reading of it but for the origin: {'yes' if same else 'NO'} ({now['origin']} against {was['origin']}; "
+      f"{now['texts']} texts read now, {was['texts']} then; of its lists, drawn at another size {len(now['drawnDiffer'])}, broken elsewhere {len(now['linesDiffer'])}, shrunk {len(now['shrunk'])})")
+sys.exit(0 if same else 1)
+PY
+[ "${PIPESTATUS[0]}" -eq 0 ] || { say "the reading of the 056 export is not 056's own reading of it"; exit 6; }
+
+'''
+PART_THREE = '''# 3. The temporary static service of the 057 export, and the reading of the texts on it: the same list and the same tool. The page of 057
+# draws one sentence otherwise than 056's — of a room that ended before a match began —, which the list does not read: the page gives its
+# two lines itself, and they come nowhere near the edge of their box (the runs show the screen at both sizes). So the reading must be the
+# reading of the 056 export but for the origin and the hash of the game script (tried on the trial export before the checks: scratch/readback-try).
+# Not asked here beyond that: what is not read well is for the records to say.
+serve "$X"
+say "the static service of the 057 export up on 43164 (HTTP $code), pid $server"
+[ "$code" = 200 ] || { stop; exit 5; }
+"$PY" -I "$G/test/wrap-readback.py" --port 43164 "$root/readback/boxes-057.json" "$root/readback/wrap-reading-noto.json" > "$root/readback/wrap-reading-noto.log" 2>&1; code=$?
+echo "readback exit $code" >> "$root/readback/wrap-reading-noto.log"
+say "wrap-readback.py exit $code"; tail -n 1 "$root/readback/wrap-reading-noto.log" | head -c 1500 | tee -a "$root/logs/tail-a.out"; echo
+[ $code -eq 0 ] || exit $code
+"$PY" -I - "$root/readback/wrap-reading-noto.json" "$root/readback-before/wrap-reading-056-export.json" <<'PY' | tee -a "$root/logs/tail-a.out"
+import json, sys
+from pathlib import Path
+now, was = [json.loads(Path(name).read_text(encoding='utf-8')) for name in sys.argv[1:]]
+but_origin = lambda reading: {key: value for key, value in reading.items() if key not in ('origin', 'scriptSha256')}   # the origin: another port; the script's hash: the page of 057 is another file
+same = but_origin(now) == but_origin(was) and now['scriptSha256'] != was['scriptSha256']
+print(f"the reading of the 057 export is the reading of the 056 export but for the origin and the hash of the game script (the page is another file): {'yes' if same else 'NO'}; a player can meet: "
+      f"{sum(bool(box.get('met')) for box in now['detail'])} texts, drawn at another size {sum(1 for box in now['drawnDiffer'] if box.get('met'))}, "
+      f"shrunk {sum(1 for box in now['shrunk'] if box.get('met'))}, an amount off its measure {sum(1 for box in now['amounts'] if box.get('met'))}")
+sys.exit(0 if same else 1)
+PY
+[ "${PIPESTATUS[0]}" -eq 0 ] || { say "the reading of the 057 export is not the reading of the 056 export"; exit 7; }
+
+'''
+for old, new in [(between(text, '# 056 — after the checks passed:', '# Usage: tail-a.sh\n'), HEADER),
+                 (between(text, '# 1. The control of the readback tool on the 055 export.\n', '# 2. The build, and the export against 055\'s.\n'), PART_ONE),
+                 (between(text, '# 3. The temporary static service of the 056 export, and the reading of the texts on it.\n', '# 4. The six local runs of the temporary static service.\n'), PART_THREE),
+                 ('''image=node:22.19.0-bookworm-slim
+run='docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges'
+''', '')]:
+    assert text.count(old) == 1, (text.count(old), old[:70])
+    text = text.replace(old, new)
+write('tail-a.sh', text, [
+    ('root=/tmp/shanhe-space-056', 'root=/tmp/shanhe-space-057', 1),
+    ('X=/mnt/d/YXBuilds/shanhe-online-web-056/build/web-mobile', 'X=/mnt/d/YXBuilds/shanhe-online-web-057/build/web-mobile', 1),
+    ('WAS=/mnt/d/YXBuilds/shanhe-online-web-055/build/web-mobile', 'WAS=/mnt/d/YXBuilds/shanhe-online-web-056/build/web-mobile', 1),
+    ('43150', '43164', None),            # every place of the port of the temporary static service (the log, the pid, the tests and the answers)
+    ('test ! -e "$root/logs/build-056.out"', 'test ! -e "$root/logs/build-057.out"', 1),
+    ('bash "$root/src/build.sh" > "$root/logs/build-056.out" 2>&1; code=$?', 'bash "$root/src/build.sh" > "$root/logs/build-057.out" 2>&1; code=$?', 1),
+    ('tail -n 3 "$root/logs/build-056.out"', 'tail -n 3 "$root/logs/build-057.out"', 1),
+    ('/mnt/d/YXBuilds/shanhe-online-web-056/result.json', '/mnt/d/YXBuilds/shanhe-online-web-057/result.json', 1),
+    ('"$root/build/export-056.sha256"', '"$root/build/export-057.sha256"', 1),
+    ('cp /tmp/shanhe-space-055/build/export-055.sha256 "$root/build/export-055.sha256"', 'cp /tmp/shanhe-space-056/build/export-056.sha256 "$root/build/export-056.sha256"', 1),
+    ("# 2. The build, and the export against 055's.", "# 2. The build, and the export against 056's.", 1),
+    ("for v in ('055', '056')]", "for v in ('056', '057')]", 1),
+    ("print(f'the 056 export against the 055 export:", "print(f'the 057 export against the 056 export:", 1),
+    ("(folder / 'build-against-055.txt').write_text('# The 056 export against the 055 export:", "(folder / 'build-against-056.txt').write_text('# The 057 export against the 056 export:", 1),
+    ('say "the export is not as expected against 055\'s"', 'say "the export is not as expected against 056\'s"', 1),
+])
+for name in ('switch.sh', 'tail-a.sh', 'rehearse.sh'):
+    left = [line for line in (NOW / name).read_text(encoding='utf-8').splitlines() if '055' in line or 'eye' in line or '43150' in line]
+    print(name, 'lines that still say 055, eye or 43150:', len(left))
+    for line in left:
+        print('   ', line[:230])

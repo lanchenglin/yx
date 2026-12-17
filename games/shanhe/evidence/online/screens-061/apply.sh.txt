@@ -1,0 +1,27 @@
+#!/bin/bash
+# 061 — the change into the development copy (which is the base until then), then the control (the rules and the page of 060 with the
+# tests of 061) and two copies written wrong on purpose beside it: “ungrouped” (the sentence of the rules left as it was) and “stale” (the
+# card of the capital and the confirmation of a rewind left as they were), each with the tests of 061. For the first making; remake.sh is
+# for the ones after.
+# Usage: apply.sh
+set -eu
+cd /tmp/shanhe-space-061
+test ! -e control-game && test ! -e variant
+diff -rq base/game dev/game > /dev/null && echo 'the development copy is the base'
+python3 -I src/dev-061.py /tmp/shanhe-space-061/dev/game
+cp -r dev/game control-game
+cp base/game/assets/Rules.ts control-game/assets/Rules.ts
+cp base/game/assets/ShanheGame.ts control-game/assets/ShanheGame.ts
+mkdir variant
+for wrong in ungrouped:sentence stale:card,rewind; do
+  name=${wrong%%:*}; left=${wrong#*:}
+  cp -r base/game "variant/$name"
+  python3 -I src/dev-061.py "/tmp/shanhe-space-061/variant/$name" "$left"
+  test "$name" = stale && cp dev/game/assets/Rules.ts "variant/$name/assets/Rules.ts"   # ungrouped keeps the rules of 060
+  cp dev/game/test/pages.test.mjs dev/game/test/rules.test.mjs dev/game/test/wrap-readback.mjs "variant/$name/test/"
+done
+for v in dev/game control-game variant/ungrouped variant/stale; do test -d "$PWD/$v/test"; done
+echo '--- what differs from the development copy (the rules or the page alone in each)'
+diff -rq dev/game control-game || true
+diff -rq dev/game variant/ungrouped || true
+diff -rq dev/game variant/stale || true

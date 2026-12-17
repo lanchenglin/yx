@@ -1,0 +1,29 @@
+#!/bin/bash
+# 059 — after the switch, on the main preview (43146; the drivers are those of the tree, the export is 059's), the light way: the smoke of
+# the shell, and the window driver — the one run that draws what 059 changes (the notice for a window too small, at the sizes it is
+# shown in; the first of its pictures that matter is taken at the sideways phone, then the split screen, the short window and the dense
+# one). Local practice only: no identity, no server, no container is made here. The other three local drivers and the online runs are
+# left out: the change touches nothing they read (see STATUS.md of the evidence).
+# Usage: after-switch.sh <run number of the shell>
+set -u
+first=$1
+root=/tmp/shanhe-space-059
+G=/home/lan/projects/yx-shanhe-pvp/games/shanhe
+PY=/home/lan/projects/bhsp/.venv/bin/python
+export FONTCONFIG_FILE="/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf"
+second=$((first + 1))
+# the drivers of the tree are the ones the questions were asked with
+for driver in shell-smoke.py window-smoke.py; do
+  test "$(sha256sum "$G/test/$driver" | cut -d' ' -f1)" = "$(sha256sum "$root/dev/game/test/$driver" | cut -d' ' -f1)"
+done
+test ! -e "$root/runs/shell-$first" && test ! -e "$root/runs/window-$second" && test ! -e "$root/logs/after-switch.txt"
+date "+after the switch began %T" > "$root/logs/after-switch.txt"
+"$PY" -I "$G/test/shell-smoke.py" --port 43146 --out "$root/runs/shell-$first" > "$root/logs/shell-$first.log" 2>&1
+echo "shell-$first exit $?" >> "$root/logs/after-switch.txt"
+"$PY" -I "$G/test/window-smoke.py" --port 43146 --out "$root/runs/window-$second" > "$root/logs/window-$second.log" 2>&1
+echo "window-$second exit $?" >> "$root/logs/after-switch.txt"
+for name in "shell-$first" "window-$second"; do
+  python3 -I -c "import json,sys;r=json.load(open(sys.argv[1],encoding='utf-8'));print(sys.argv[2],r['status'],len(r['checks']),'checks',len(r.get('text') or []),'screens',r.get('failure',r.get('error','')))" "$root/runs/$name/receipt.json" "$name" >> "$root/logs/after-switch.txt" 2>&1
+done
+date "+after the switch done %T" >> "$root/logs/after-switch.txt"
+cut -c1-300 "$root/logs/after-switch.txt"

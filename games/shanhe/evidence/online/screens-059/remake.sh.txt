@@ -1,0 +1,23 @@
+#!/bin/bash
+# 059 — the development copy made from the base once more with dev-059.py as it stands, and the control (the page of 058 with the tests of
+# 059) and the page written wrong on purpose (the boxes moved by six tenths) with it; what was there is moved aside first
+# (<thing>-before-<name>, logs/<name>/), nothing deleted.
+# Usage: remake.sh <name of the try that is kept>
+set -eu
+cd /tmp/shanhe-space-059
+kept=$1
+mkdir -p "logs/$kept"
+for f in logs/*.tap; do test -e "$f" && mv "$f" "logs/$kept/"; done
+for what in dev control-game variant; do if test -e "$what"; then mv "$what" "$what-before-$kept"; fi; done
+mkdir dev && cp -r base/game dev/game
+python3 -I src/dev-059.py /tmp/shanhe-space-059/dev/game
+cp -r dev/game control-game
+cp base/game/assets/ShanheGame.ts control-game/assets/ShanheGame.ts
+mkdir variant
+cp -r base/game variant/far
+python3 -I src/dev-059.py /tmp/shanhe-space-059/variant/far far
+cp dev/game/test/pages.test.mjs variant/far/test/pages.test.mjs
+test -d "$PWD/dev/game/test" && test -d "$PWD/control-game/test" && test -d "$PWD/variant/far/test"
+echo '--- what differs from the development copy (the page alone in each)'
+diff -rq dev/game control-game || true
+diff -rq dev/game variant/far || true

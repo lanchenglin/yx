@@ -1,0 +1,47 @@
+"""057 — writes the sixth part of the change on the development copy (dev/game), after the first five: the self-check compiles every
+driver as well as parsing it. A name said to be global after it is used parses, and does not compile: the probe of the first trial
+of 057 (runs 486 to 491) stopped on it, and the self-check had passed it. Each replacement is found exactly once. Run once; a second
+run refuses.
+
+    python3 -I dev-057-f.py
+"""
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-057')
+game = root / 'dev/game'
+
+
+def once(name, old, new):
+    path = game / name
+    text = path.read_text(encoding='utf-8')
+    assert text.count(old) == 1, (name, text.count(old), old[:80])
+    path.write_text(text.replace(old, new), encoding='utf-8')
+
+
+MARK = (root / 'dev-written-f.txt')
+assert not MARK.exists(), 'the sixth part was written already'
+assert (root / 'dev-written-e.txt').exists(), 'the fifth part was not written'
+D = 'test/driver-check.py'
+once(D, "are read by ink_of and ink_span_of as written, and the line each driver does it with is kept in its source.\n",
+        "are read by ink_of and ink_span_of as written, and the line each driver does it with is kept in its source; and a driver that parses\n"
+        "but does not compile is said so: the probe of the first trial of 057 stopped on a name said to be global after it was used.\n")
+once(D, "Exit status 1 when a driver has an undefined name or does not parse.\n",
+        "Exit status 1 when a driver has an undefined name, does not parse or does not compile.\n")
+once(D, "        except SyntaxError as error:\n"
+        "            print(f'{driver.name}: does not parse: {error}')\n"
+        "            failed = True\n"
+        "            continue\n",
+        "        except SyntaxError as error:\n"
+        "            print(f'{driver.name}: does not parse: {error}')\n"
+        "            failed = True\n"
+        "            continue\n"
+        "        # From 057: parsed is not compiled. A name used before it is said to be global is parsed and is not compiled, and the probe\n"
+        "        # of the first trial of 057 stopped on it.\n"
+        "        try:\n"
+        "            compile(driver.read_text(encoding='utf-8'), driver.name, 'exec')\n"
+        "        except SyntaxError as error:\n"
+        "            print(f'{driver.name}: does not compile: {error}')\n"
+        "            failed = True\n"
+        "            continue\n")
+MARK.write_text('written\n', encoding='utf-8')
+print('the sixth part is written on the development copy: the self-check compiles every driver')

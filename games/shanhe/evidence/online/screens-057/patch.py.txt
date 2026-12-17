@@ -1,0 +1,556 @@
+"""057 — the patch of the reading of the room-code input in the two drivers that read it and of the self-check of the drivers, of
+the page (what it says of a room that ended before a match began) with its tests, its scenarios and one test of the server, and
+of the online driver. It is written by make-patch.py from the development copy, and what it writes is checked to be that
+copy, file for file.
+
+The reading.
+ 1. Where the letters stand, down, is read of the highest ink and of the lowest row a full stem ends on (ink_rows_of), in ink_of
+    and in ink_span_of alike; across, the smallest box around the ink as before. A full stem is a column’s unbroken run of ink
+    that begins among the first quarter of the rows and is half the height of the ink at the least — the side of a B, the stem of
+    a T, the left side of a Q; where no column is one (letters made of slopes alone), the lowest ink is taken. What hangs below
+    the line is no stem: the tail of a Q in Arial is three rows of the sixteen of the letter, and it begins low. Until 056 the
+    smallest box around all the ink was taken: that tail drew the middle 2.1 CSS pixels down and the code 3 higher, past INK_OFF,
+    in the run 477 of 056 (the code QMTKCB at 1280x900), and the run stopped, the letters standing as in every other run. On the
+    thirty-two real pictures at hand — the fourteen of the runs 453, 454, 476, 477 and 478 of 055 and 056 and the eighteen of
+    the probes 492 to 497 on the trial build — the new reading is never farther from the middle of the input than 0.78 CSS
+    pixels, where the box drew 2.1 on seven; on the thirteen pictures of 055 and 056 where no letter hangs below the line it
+    gives what the old one gave, centre and height both. A line of round letters alone — six Q’s, six O’s — is read a CSS pixel
+    high, for their sides end two rows above their feet: within INK_OFF. Two readings were tried and set aside: the line most
+    letters share (on the trial build QAQAQA and QQQQAB read 2.1 all the same — a Q that touches the letter after it is one run
+    with it, and four tails of six are the most —) and the line by the width of the rows (three tails are wider than a quarter
+    or a third of the letter, and at half the A, the V, the M and the T are lost). The probe takes --code, to type a code given.
+ 2. The self-check keeps ink_rows_of with the functions of the ink, reads nine pictures of letters made there (INK_OF_CASES
+    11 → 20) — six letters apart; a Q as Arial draws it, last and first; six Q’s; letters with an arm, as T is drawn; letters
+    made of slopes alone, as X is drawn; a tail as long as a letter; a Q at three pixels of the device; six O’s —, and keeps in
+    each driver the line that reads the line of the stems, and in the online driver the two checks it makes of a room that ended
+    before a match; and it compiles every driver after parsing it (the probe of the first trial of 057 parsed and did not compile:
+    a name was said to be global after it was used).
+
+The page.
+ 3. A room without a battle and without a result says that no match began in it, unless the server lost it in a restart:
+    “房间已结束：双方都断开了连接” / “没有开过对局，不判胜负。” (“一方断线超过了宽限时间” for the one side that left; a reason
+    the page does not know is shown as it is). Until 056 every such room read “对局已中断：双方断线，对局中止” / “没有可恢复
+    的终局记录，不自动授予胜利。” — the run 478 of 056 read it on the lobby page of a player whose room had ended while
+    they waited in it alone, no match ever begun. The room lost in a restart keeps that sentence: the page cannot know
+    whether a match had begun in it. The server gives every match it ends a result and keeps it: one subtest more asks it
+    of the server. The tests of the pages read the new sentence on four rooms and no word of a match on them; the scenarios
+    have a screen for the room that ended before a match, and the interrupted match is the room lost in a restart. The rule of the tests is
+    asked of itself first, on the room lost in a restart, which is a match cut short, and reads the two scenarios.
+
+The online driver.
+ 4. With --waiting-room-ended (and --full), after the natural victory: a room is made with nobody in it but one player, the
+    page is offline for 76 seconds, and the room is read — ended by both-disconnected, no battle, no result, the new sentence
+    on the page and no word of a match cut short; the screen waiting-room-ended is kept, and its screen is asked for at the end.
+
+Every replacement must find its anchor exactly once in the file as it is when it comes to it; nothing is written if one does
+not, or if what the patch made of a file is not what it was checked on (the digest of the development copy).
+
+    python3 -I patch.py <game directory>        (a copy of 056’s checked staged copy, file for file)
+"""
+import hashlib
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1])
+
+# [the file, what it is called here, [the name of the change, the lines as they are, the lines from 057]]
+CHANGES = [
+    ['assets/ShanheGame.ts', 'the page', [
+        ['the room lost in a restart keeps its sentence, by a branch of its own (after line 1110 of the staged copy)',  # 'this.text(`${this.battleReason(room.result.reason, room.result.winner, room.side)}\\n已恢复服务器保存的终局结果。\\n'
+         r'''        this.text(`${this.battleReason(room.result.reason, room.result.winner, room.side)}\n已恢复服务器保存的终局结果。\n原统一档案与物资没有被消耗。`, 48, 540, 24, C.muted, 684, 'center', 140);
+''',
+         r'''        this.text(`${this.battleReason(room.result.reason, room.result.winner, room.side)}\n已恢复服务器保存的终局结果。\n原统一档案与物资没有被消耗。`, 48, 540, 24, C.muted, 684, 'center', 140);
+      } else if (room.reason === 'server restart') {
+        // The reason the server gives for a room it lost already says that the match was interrupted.
+        this.text(`${this.battleReason(room.reason)}\n没有可恢复的终局记录，不自动授予胜利。`, 48, 470, 29, C.ink, 684, 'left', 200);
+'''],
+        ['a room that ended before a match began is told as that (lines 1112 to 1113 of the staged copy)',  # '// The reason the server gives for a room it lost already says that the match was interrupted.'
+         r'''        // The reason the server gives for a room it lost already says that the match was interrupted.
+        this.text(`${room.reason === 'server restart' ? '' : '对局已中断：'}${this.battleReason(room.reason || '服务器会话结束')}\n没有可恢复的终局记录，不自动授予胜利。`, 48, 470, 29, C.ink, 684, 'left', 200);
+''',
+         r'''        // From 057: a room the server did not lose and that has neither a battle nor a result never began a match — the server keeps
+        // the result of every match it ends. Until 056 this spoke of a match cut short to a player whose room had ended while they
+        // waited in it alone (the run 478 of 056 read it on the lobby page).
+        const ended: Record<string, string> = { 'both-disconnected': '双方都断开了连接' };
+        this.text(`房间已结束：${ended[room.reason || ''] || this.battleReason(room.reason || '服务器会话结束')}\n没有开过对局，不判胜负。`, 48, 470, 29, C.ink, 684, 'left', 200);
+'''],
+    ]],
+    ['test/driver-check.py', 'the self-check of the drivers', [
+        ['its note says what it keeps from 057, and that it compiles (after line 29 of the staged copy)',  # 'picture again where the two readings differ — the three lines each does that with are kept in its so'
+         r'''picture again where the two readings differ — the three lines each does that with are kept in its source.
+''',
+         r'''picture again where the two readings differ — the three lines each does that with are kept in its source.
+From 057 the two drivers that read the room-code input read where the letters stand down of the highest ink and the line the
+full stems of the letters end on, not of the smallest box around the ink (ink_rows_of), which the tail of a Q does not move;
+nine pictures of letters made here — apart, a Q as Arial draws it last and first, six Q's, letters with an arm, letters made
+of slopes alone, a tail as long as a letter, a Q at three pixels of the device, letters round as O —
+are read by ink_of and ink_span_of as written, and the line each driver does it with is kept in its source; and a driver that parses
+but does not compile is said so: the probe of the first trial of 057 stopped on a name said to be global after it was used.
+'''],
+        ['its usage says a driver that does not compile fails it (lines 32 to 32 of the staged copy)',  # 'Exit status 1 when a driver has an undefined name or does not parse.'
+         r'''Exit status 1 when a driver has an undefined name or does not parse.
+''',
+         r'''Exit status 1 when a driver has an undefined name, does not parse or does not compile.
+'''],
+        ['nine pictures of letters, made here (lines 369 to 371 of the staged copy)',  # '# From 054. The same pictures by ink_span_of: the smallest box around the ink, [width, height] in CS'
+         r'''# From 054. The same pictures by ink_span_of: the smallest box around the ink, [width, height] in CSS pixels; None where ink_of
+# reads nothing. Asked with ink_of, that the two read one definition of the ink (ink_pixels_of): one reading nothing where the other
+# reads ink is found, and the other way about.
+''',
+         r'''# From 057. Letters made here for the line the letters stand on (ink_rows_of): six letters 8 by 13 pixels, 4 columns apart, from row
+# 14 to row 26, in the middle of an input 41 high, and what else is said of each. The smallest box around the ink, read until 056,
+# took in what one letter had below the line: the tail of a Q, three of the sixteen rows of the letter, drew the middle 1.5 CSS
+# pixels down and the code 16 high — 2.1 down in the run 477 of 056, past INK_OFF —, and a tail as long as a letter 6.5 down.
+# The reading of 057 takes the lowest row a full stem ends on: of a line of Q's and of a line of letters round as O it reads a
+# CSS pixel high, for the sides of a round letter end two rows above its foot; of letters apart, of letters with an arm, of
+# letters made of slopes alone (where no column is a full stem and the lowest ink is taken) and of a tail hanging from the foot
+# of a letter it reads what is written here.
+CODE = (38, 60, 53)
+ARIAL_Q = ('...#####...', '..#######..', '.##.....##.', '###.....###', *['##.......##'] * 5, '.##.....###', '.##.....##.',
+           '..#######..', '...#####...', '.....##....', '.....###...', '......#####')  # as the export of the trial of 057 drew it (the probe 493)
+ARIAL_O = ARIAL_Q[:13]  # the same letter without its tail
+
+
+def drawn(shape, x, y, scale=1):
+    """A letter drawn as rows of # and ., as the blocks of a picture, its corner at (x, y) and every pixel `scale` by `scale`."""
+    return [(x + scale * run.start(), y + scale * row, scale * len(run.group()), scale, CODE)
+            for row, line in enumerate(shape) for run in re.finditer(r'#+', line)]
+
+
+letters = lambda *others: [(16 + 12 * at, 14, 8, 13, CODE) for at in range(6)] + list(others)
+INK_OF_CASES += [
+    ['six letters apart', picture(100, 41, blocks=letters()), 100, [0, 0, 100, 41], 1, 3, [0.0, 0.0]],
+    ['a Q as Arial draws it, last of six letters: its tail below the line is not of the line',
+     picture(100, 41, blocks=letters()[:5] + drawn(ARIAL_Q, 76, 14)), 100, [0, 0, 100, 41], 1, 3, [1.5, 0.0]],
+    ['a Q as Arial draws it, first of six letters',
+     picture(100, 41, blocks=drawn(ARIAL_Q, 16, 14) + [(28 + 12 * at, 14, 8, 13, CODE) for at in range(5)]), 100, [0, 0, 100, 41], 1, 3, [0.0, 0.0]],
+    ["six Q's as Arial draws them, apart: their sides end two rows above their feet, and the line is read a pixel high",
+     picture(100, 41, blocks=[block for at in range(6) for block in drawn(ARIAL_Q, 16 + 12 * at, 14)]), 100, [0, 0, 100, 41], 1, 3, [1.5, -1.0]],
+    ['six letters with an arm, as T is drawn: most of their columns end on the arm; the stem is the full stem',
+     picture(100, 41, blocks=[block for at in range(6) for block in ((16 + 12 * at, 14, 8, 2, CODE), (19 + 12 * at, 16, 2, 11, CODE))]),
+     100, [0, 0, 100, 41], 1, 3, [0.0, 0.0]],
+    ['six letters made of slopes alone, as X is drawn: no column is a full stem, and the lowest ink is taken',
+     picture(100, 41, blocks=[(16 + 12 * at + step, row, 1, 1, CODE) for at in range(6) for step in range(8) for row in (14 + step, 26 - step)]),
+     100, [0, 0, 100, 41], 1, 3, [0.0, 0.0]],
+    ['a tail as long as a letter hanging from the foot of the last letter: no capital has one; a run that begins below the first quarter of the rows is no full stem',
+     picture(100, 45, blocks=[(16 + 12 * at, 16, 8, 13, CODE) for at in range(6)] + [(84, 29, 2, 13, CODE)]), 100, [0, 0, 100, 45], 1, 3, [1.0, 0.0]],
+    ['a Q as Arial draws it, last of six letters, at three pixels of the device to a CSS pixel',
+     picture(300, 123, blocks=[(48 + 36 * at, 42, 24, 39, CODE) for at in range(5)] + drawn(ARIAL_Q, 228, 42, 3)), 300, [0, 0, 100, 41], 3, 3, [1.5, 0.0]],
+    ["six letters round at the top and at the foot, as O is drawn, apart: read a pixel high, as the Q's are",
+     picture(100, 41, blocks=[block for at in range(6) for block in drawn(ARIAL_O, 16 + 12 * at, 14)]), 100, [0, 0, 100, 41], 1, 3, [1.5, -1.0]],
+]
+# From 054. The same pictures by ink_span_of: across, the smallest box around the ink; down, from 057, from the highest ink to the
+# line the full stems end on; [width, height] in CSS pixels; None where ink_of reads nothing. Asked with ink_of, that the two read one
+# definition of the ink (ink_pixels_of): one reading nothing where the other reads ink is found, and the other way about.
+'''],
+        ['the note of the spans, and the nine readings (after line 372 of the staged copy)',  # 'INK_SPANS = [None, None, [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], [10.0, 10.0], [20.0'
+         r'''INK_SPANS = [None, None, [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], [10.0, 10.0], [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], None]
+''',
+         r'''INK_SPANS = [None, None, [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], [10.0, 10.0], [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], None]
+INK_SPANS += [[68.0, 13.0], [71.0, 13.0], [68.0, 13.0], [71.0, 11.0], [68.0, 13.0], [68.0, 13.0], [70.0, 13.0], [71.0, 13.0], [71.0, 11.0]]
+'''],
+        ['the reading by the full stems is kept with the functions of the ink (lines 379 to 379 of the staged copy)',  # "kept = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name in ('ink_faul"
+         r'''    kept = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name in ('ink_faults', 'ink_of', 'ink_pixels_of', 'ink_span_of'))
+''',
+         r'''    kept = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name in ('ink_faults', 'ink_of', 'ink_pixels_of', 'ink_span_of', 'ink_rows_of'))
+'''],
+        ['the online driver: the line of the letters is kept, and the one that asks what the page says of a room that ended before a match (lines 565 to 565 of the staged copy)',  # '("entry[\'retaken\']=taken", \'a screen taken again is not said in the receipt of it\')],'
+         r'''                        ("entry['retaken']=taken", 'a screen taken again is not said in the receipt of it')],
+''',
+         r'''                        ("entry['retaken']=taken", 'a screen taken again is not said in the receipt of it'),
+                        # From 057: down, where the letters stand is read of the highest ink and the line the full stems end on, not of the
+                        # smallest box around the ink.
+                        ('top, bottom = ink_rows_of(dark)', 'where the letters stand is not read of the highest ink and the line the full stems end on: a tail below the line moves it'),
+                        ("check('the page says of it that no match began',\n"
+                         "                '房间已结束：双方都断开了连接\\n没有开过对局，不判胜负。' in labels)", 'what the page says of a room that ended before a match began is not asked'),
+                        ("check('and not that a match was cut short',\n"
+                         "                not any('对局已中断' in s or '对局中止' in s or '没有可恢复的终局记录' in s for s in labels))", 'the page is not asked to say nothing of a match cut short on a room that ended before a match')],
+'''],
+        ['the probe: the line of the letters is kept (lines 584 to 584 of the staged copy)',  # "'whether the code shows in capitals while it is typed is not judged')],"
+         r'''                            'whether the code shows in capitals while it is typed is not judged')],
+''',
+         r'''                            'whether the code shows in capitals while it is typed is not judged'),
+                           # From 057.
+                           ('top, bottom = ink_rows_of(dark)', 'where the letters stand is not read of the highest ink and the line the full stems end on: a tail below the line moves it')],
+'''],
+        ['every driver is compiled after it is parsed (after line 621 of the staged copy)',  # "print(f'{driver.name}: does not parse: {error}')"
+         r'''            print(f'{driver.name}: does not parse: {error}')
+''',
+         r'''            print(f'{driver.name}: does not parse: {error}')
+            failed = True
+            continue
+        # From 057: parsed is not compiled. A name used before it is said to be global is parsed and is not compiled, and the probe
+        # of the first trial of 057 stopped on it.
+        try:
+            compile(driver.read_text(encoding='utf-8'), driver.name, 'exec')
+        except SyntaxError as error:
+            print(f'{driver.name}: does not compile: {error}')
+'''],
+    ]],
+    ['test/online-smoke.py', 'the online driver', [
+        ['its note says what changes from 057 (after line 11 of the staged copy)',  # "the engine's input, and judged (capitals_faults); the reading is kept in the receipt under `capitals"
+         r'''the engine's input, and judged (capitals_faults); the reading is kept in the receipt under `capitals`.
+''',
+         r'''the engine's input, and judged (capitals_faults); the reading is kept in the receipt under `capitals`.
+From 057 where the letters stand in the input is read down of the highest ink and the line the full stems of the letters end on
+(ink_rows_of): until 056 the smallest box around the ink took in the tail of a Q, and the run 477 of 056 stopped on a code that stood
+as every other. With --waiting-room-ended (and --full) a room nobody joined is left for longer than the grace, and the page is read on
+what it says of a room that ended before a match began.
+'''],
+        ['its note says why the tail of a Q is not read (after line 176 of the staged copy)',  # 'INK_OFF = 2  # CSS pixels either way that what is drawn in the input may stand from its middle'
+         r'''INK_OFF = 2  # CSS pixels either way that what is drawn in the input may stand from its middle
+''',
+         r'''INK_OFF = 2  # CSS pixels either way that what is drawn in the input may stand from its middle
+# From 057: down, where the letters stand is read of the line the full stems of the letters end on (ink_rows_of): the tail of a Q in Arial hangs below the
+# line, and the smallest box around all the ink read it 2.1 CSS pixels under the middle in the run 477 of 056 (the letters stood as in
+# every other run), past INK_OFF.
+'''],
+        ['the reading by the full stems: ink_rows_of, before ink_of (after line 200 of the staged copy)',  # ''
+         r'''            if sum(pixels[row * width + column]) < paper * 0.8]
+
+
+''',
+         r'''            if sum(pixels[row * width + column]) < paper * 0.8]
+
+
+def ink_rows_of(dark):
+    """From 057: where the letters stand, down, of the pixels that are ink (ink_pixels_of): [the top, the bottom]. The top is
+    the highest ink. The bottom is the lowest row a full stem ends on: a full stem is a column's unbroken run of ink that
+    begins among the first quarter of the rows and is half the height of the ink at the least — the side of a B, the stem of a
+    T, the left side of a Q. What hangs below the line is no stem: the tail of a Q in Arial begins low, and where it shares a
+    column with the top of the letter, it is broken from it there. Where no column is a full stem — letters made of slopes
+    alone, as A, V and X are —, the bottom is the lowest ink. Until 056 the smallest box around all the ink was taken: in the
+    run 477 of 056 the tail of a Q drew the middle 2.1 CSS pixels down and the run stopped, the letters standing as in every
+    other run. Tried on the thirty-two real pictures at hand when it was written (the runs 453, 454, 476, 477 and 478 of
+    055 and 056, the probes 492 to 497 of 057): no reading is farther from the middle of the input than 0.78 CSS pixels,
+    where the box drew 2.1 on seven of them (INK_OFF is 2). None when nothing is ink."""
+    if not dark:
+        return None
+    rows = {}
+    for column, row in dark:
+        rows[column] = rows.get(column, set()) | {row}
+    highest, lowest = min(min(ink) for ink in rows.values()), max(max(ink) for ink in rows.values())
+    bottom = None
+    for ink in rows.values():
+        begin = None
+        for row in range(highest, lowest + 2):
+            if row in ink:
+                if begin is None:
+                    begin = row
+            elif begin is not None:
+                if begin - highest <= (lowest - highest + 1) / 4 and row - begin >= (lowest - highest + 1) / 2:
+                    bottom = row - 1 if bottom is None else max(bottom, row - 1)
+                begin = None          # the run is over: the next ink of the column is another run
+    return [highest, lowest if bottom is None else bottom]
+'''],
+        ['ink_of: its note, and down read of the line (lines 202 to 203 of the staged copy)',  # '"""Where what is drawn in the room-code input stands, read from a picture of it: the middle of the s'
+         r'''    """Where what is drawn in the room-code input stands, read from a picture of it: the middle of the smallest box around the
+    pixels darker than the paper of the input, from the middle of the input, in CSS pixels (x to the right, y downwards).
+''',
+         r'''    """Where what is drawn in the room-code input stands, read from a picture of it: from the middle of the pixels darker
+    than the paper of the input, in CSS pixels (x to the right, y downwards) — across, the middle of the smallest box
+    around them; down, from 057, the highest ink and the line the full stems end on (ink_rows_of), which a tail below the line
+    does not move.
+'''],
+        ['ink_of: the reading (lines 214 to 215 of the staged copy)',  # 'xs, ys = [column for column, _ in dark], [row for _, row in dark]'
+         r'''    xs, ys = [column for column, _ in dark], [row for _, row in dark]
+    return [round((min(xs) + max(xs) + 1) / 2 / ratio - x - w / 2, 2), round((min(ys) + max(ys) + 1) / 2 / ratio - y - h / 2, 2)]
+''',
+         r'''    xs = [column for column, _ in dark]
+    top, bottom = ink_rows_of(dark)
+    return [round((min(xs) + max(xs) + 1) / 2 / ratio - x - w / 2, 2), round((top + bottom + 1) / 2 / ratio - y - h / 2, 2)]
+'''],
+        ['ink_span_of: its note, and down read of the line (lines 219 to 221 of the staged copy)',  # '"""From 054: how wide and how high what is drawn in the room-code input is, read from a picture of i'
+         r'''    """From 054: how wide and how high what is drawn in the room-code input is, read from a picture of it: the smallest box
+    around the pixels that are ink (ink_pixels_of), [width, height] in CSS pixels. What ink_of takes, it takes. None when
+    nothing is drawn there."""
+''',
+         r'''    """From 054: how wide and how high what is drawn in the room-code input is, read from a picture of it, [width, height]
+    in CSS pixels: across, the smallest box around the pixels that are ink (ink_pixels_of); down, from 057, from the
+    highest ink to the line the full stems end on (ink_rows_of), for a tail below the line made a code higher while it was
+    typed than after, by more
+    than the two CSS pixels capitals_faults allows. What ink_of takes, it takes. None when nothing is drawn there."""
+'''],
+        ['ink_span_of: the reading (lines 225 to 226 of the staged copy)',  # 'xs, ys = [column for column, _ in dark], [row for _, row in dark]'
+         r'''    xs, ys = [column for column, _ in dark], [row for _, row in dark]
+    return [round((max(xs) - min(xs) + 1) / ratio, 2), round((max(ys) - min(ys) + 1) / ratio, 2)]
+''',
+         r'''    xs = [column for column, _ in dark]
+    top, bottom = ink_rows_of(dark)
+    return [round((max(xs) - min(xs) + 1) / ratio, 2), round((bottom - top + 1) / ratio, 2)]
+'''],
+        ['the flag --waiting-room-ended (after line 316 of the staged copy)',  # "p.add_argument('--natural-victory', action='store_true', help='Play another actual-input match throu"
+         r'''    p.add_argument('--natural-victory', action='store_true', help='Play another actual-input match through a home siege without surrender')
+''',
+         r'''    p.add_argument('--natural-victory', action='store_true', help='Play another actual-input match through a home siege without surrender')
+    p.add_argument('--waiting-room-ended', action='store_true', help='With full, leave a room nobody joined for longer than the grace and read what the page says of it (about 80 seconds)')
+'''],
+        ['the flag asks for --full (after line 344 of the staged copy)',  # "if args.score_victory and not args.full:p.error('--score-victory requires --full')"
+         r'''    if args.score_victory and not args.full:p.error('--score-victory requires --full')
+''',
+         r'''    if args.score_victory and not args.full:p.error('--score-victory requires --full')
+    if args.waiting_room_ended and not args.full:p.error('--waiting-room-ended requires --full')
+'''],
+        ['the block waiting_room_ended, before score_victory_match (after line 994 of the staged copy)',  # "shot(page,'ended-loadout-editable');tap(page,'loadout-to-room')"
+         r'''            shot(page,'ended-loadout-editable');tap(page,'loadout-to-room')
+''',
+         r'''            shot(page,'ended-loadout-editable');tap(page,'loadout-to-room')
+        def waiting_room_ended(page, context):
+            # From 057: a room that ends before a match begins — here its only player is not heard from for longer than the grace — has
+            # neither a battle nor a result, and the page says that none began. Until 056 it spoke of a match cut short: the run 478 of
+            # 056 read that on the lobby page of a player whose room had ended while they waited in it alone. The page is taken offline
+            # for 76 seconds, longer than the five seconds before the grace and the minute of it, and is heard again before anything is read.
+            tap(page,'tab:network')
+            check('the player is in the lobby before the room is made',snap(page)['server']['room'] is None)
+            tap(page,'room-create');wait(page,"s.server.room?.phase==='waiting'")
+            code=snap(page)['server']['room']['code']
+            context.set_offline(True)
+            try:
+                page.wait_for_timeout(76000)
+            finally:context.set_offline(False)
+            wait(page,"!s.netError && s.server.room?.phase==='ended'",90000)
+            room=snap(page)['server']['room']
+            check('a room left before a match began has neither a battle nor a result',
+                room['code']==code and room.get('reason')=='both-disconnected' and room['battle'] is None and room.get('result') is None)
+            labels=page_labels(page)
+            check('the page says of it that no match began',
+                '房间已结束：双方都断开了连接\n没有开过对局，不判胜负。' in labels)
+            check('and not that a match was cut short',
+                not any('对局已中断' in s or '对局中止' in s or '没有可恢复的终局记录' in s for s in labels))
+            shot(page,'waiting-room-ended')
+            report['waitingRoomEnded']={'code':code,'reason':room.get('reason'),'offlineMs':76000,
+                'note':'the only player of a waiting room was not heard from past the grace; the room ended with no match begun'}
+            tap(page,'room-leave');wait(page,'s.server.room===null')
+            check('leaving it comes back to the lobby',
+                next(x for x in snap(page)['buttons'] if x['id']=='room-create')['enabled'])
+'''],
+        ['the block is run after the natural victory (after line 1957 of the staged copy)',  # "if not args.retain_ended_room:tap(a,'room-leave');tap(b,'room-leave')"
+         r'''                    if not args.retain_ended_room:tap(a,'room-leave');tap(b,'room-leave')
+''',
+         r'''                    if not args.retain_ended_room:tap(a,'room-leave');tap(b,'room-leave')
+                if args.waiting_room_ended:waiting_room_ended(a,contexts[0])
+'''],
+        ['its screen is asked for at the end (lines 1973 to 1973 of the staged copy)',  # "('supply_cutoff',('supply-cutoff-panel','supply-cutoff-attrition')),('supply_detour',('supply-detour"
+         r'''                    ('supply_cutoff',('supply-cutoff-panel','supply-cutoff-attrition')),('supply_detour',('supply-detour-camp-enabled','supply-detour-restored'))):
+''',
+         r'''                    ('supply_cutoff',('supply-cutoff-panel','supply-cutoff-attrition')),('supply_detour',('supply-detour-camp-enabled','supply-detour-restored')),
+                    ('waiting_room_ended',('waiting-room-ended',))):
+'''],
+    ]],
+    ['test/pages.test.mjs', 'the tests of the pages', [
+        ['its note says why (lines 561 to 561 of the staged copy)',  # '// A room that has no result to show says why it was interrupted.'
+         r'''  // A room that has no result to show says why it was interrupted.
+''',
+         r'''  // A room that has no result to show says why.
+'''],
+        ['the rule of a room that ended before a match, asked of itself first on the room lost in a restart; the two scenarios of the text report; four rooms without a result read the new sentence, and nothing on the page speaks of them as a match (lines 565 to 568 of the staged copy)',  # "for (const [reason, first] of [['interrupted', '对局已中断：interrupted'], ['', '对局已中断：服务器会话结束']]) {"
+         r'''  for (const [reason, first] of [['interrupted', '对局已中断：interrupted'], ['', '对局已中断：服务器会话结束']]) {
+    const lost = { code: 'QINGHE', side: 'a', phase: 'ended', players: room('a').players, battle: null, ...(reason ? { reason } : {}) };
+    const panel = online(snapshots.won, { tab: 'network', room: lost });
+    assert.equal(panel.texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 470).value, `${first}\n没有可恢复的终局记录，不自动授予胜利。`, `${reason}: said once`);
+''',
+         r'''  // From 057: a room the server did not lose and that has neither a battle nor a result never began a match (server.test.mjs asks it
+  // of the server), and the page says so: until 056 it spoke of a match cut short to a player whose room had ended while they waited
+  // in it alone. The rule reads the sentence at its place and any word of a match cut short on the page, and is asked of itself first,
+  // on the room lost in a restart, which is a match cut short: the page cannot know whether a match had begun in it, and keeps that
+  // sentence. The two reasons the server ends such a room by are said of the room; one the page does not know is shown as it is.
+  const endedBeforeAMatch = view => [
+    ...view.texts.filter(box => box.layer === 'Page' && box.x === 48 && box.y === 470).map(box => box.value),
+    ...view.texts.filter(box => /对局已中断|对局中止|没有可恢复的终局记录|自动授予胜利/.test(String(box.value))).map(box => `of a match: ${box.value}`)];
+  const ofAMatchCutShort = ['服务器重启，对局已中断\n没有可恢复的终局记录，不自动授予胜利。', 'of a match: 服务器重启，对局已中断\n没有可恢复的终局记录，不自动授予胜利。'];
+  assert.deepEqual(endedBeforeAMatch(interrupted), ofAMatchCutShort, 'the rule of a room that ended before a match finds the room lost in a restart');
+  const endedRoom = reason => ({ code: 'QINGHE', side: 'a', phase: 'ended', players: room('a').players, battle: null, ...(reason ? { reason } : {}) });
+  // The scenarios of the text report give both rooms: the one that ended before a match — its one button, and none to make a room —,
+  // and the match lost in a restart.
+  const beforeAMatch = [...textScreens()].find(([name]) => name === 'network room ended before a match');
+  assert.ok(beforeAMatch, 'the screen of a room that ended before a match is given');
+  assert.deepEqual(endedBeforeAMatch(beforeAMatch[1]), ['房间已结束：双方都断开了连接\n没有开过对局，不判胜负。']);
+  assert.ok(beforeAMatch[1].controls.has('room-leave') && !beforeAMatch[1].controls.has('room-create'), 'the room that ended before a match has its one button, and none to make a room');
+  const lostInARestart = [...textScreens()].find(([name]) => name === 'network interrupted match');
+  assert.ok(lostInARestart, 'the screen of the match lost in a restart is given');
+  assert.deepEqual(endedBeforeAMatch(lostInARestart[1]), ofAMatchCutShort);
+  for (const [reason, first] of [['both-disconnected', '房间已结束：双方都断开了连接'], ['disconnect', '房间已结束：一方断线超过了宽限时间'],
+    ['interrupted', '房间已结束：interrupted'], ['', '房间已结束：服务器会话结束']]) {
+    const panel = online(snapshots.won, { tab: 'network', room: endedRoom(reason) });
+    assert.deepEqual(endedBeforeAMatch(panel), [`${first}\n没有开过对局，不判胜负。`], `${reason}: said once, and not as a match`);
+'''],
+    ]],
+    ['test/room-input-probe.py', 'the probe of the room-code input', [
+        ['its note says what changes from 057 (lines 19 to 19 of the staged copy)',  # '(capitals_faults; kept in the receipt under `capitals`, whatever it says).'
+         r'''(capitals_faults; kept in the receipt under `capitals`, whatever it says).
+''',
+         r'''(capitals_faults; kept in the receipt under `capitals`, whatever it says). From 057 --code gives the six letters typed instead
+of the sample, to read a letter whose shape hangs below the line, as the tail of a Q does in Arial; and where the letters stand
+is read down of the line the full stems of the letters end on (ink_rows_of), which such a tail does not move.
+'''],
+        ['the reading by the full stems: ink_rows_of, before ink_of (after line 114 of the staged copy)',  # ''
+         r'''            if sum(pixels[row * width + column]) < paper * 0.8]
+
+
+''',
+         r'''            if sum(pixels[row * width + column]) < paper * 0.8]
+
+
+def ink_rows_of(dark):
+    """From 057: where the letters stand, down, of the pixels that are ink (ink_pixels_of): [the top, the bottom]. The top is
+    the highest ink. The bottom is the lowest row a full stem ends on: a full stem is a column's unbroken run of ink that
+    begins among the first quarter of the rows and is half the height of the ink at the least — the side of a B, the stem of a
+    T, the left side of a Q. What hangs below the line is no stem: the tail of a Q in Arial begins low, and where it shares a
+    column with the top of the letter, it is broken from it there. Where no column is a full stem — letters made of slopes
+    alone, as A, V and X are —, the bottom is the lowest ink. Until 056 the smallest box around all the ink was taken: in the
+    run 477 of 056 the tail of a Q drew the middle 2.1 CSS pixels down and the run stopped, the letters standing as in every
+    other run. Tried on the thirty-two real pictures at hand when it was written (the runs 453, 454, 476, 477 and 478 of
+    055 and 056, the probes 492 to 497 of 057): no reading is farther from the middle of the input than 0.78 CSS pixels,
+    where the box drew 2.1 on seven of them (INK_OFF is 2). None when nothing is ink."""
+    if not dark:
+        return None
+    rows = {}
+    for column, row in dark:
+        rows[column] = rows.get(column, set()) | {row}
+    highest, lowest = min(min(ink) for ink in rows.values()), max(max(ink) for ink in rows.values())
+    bottom = None
+    for ink in rows.values():
+        begin = None
+        for row in range(highest, lowest + 2):
+            if row in ink:
+                if begin is None:
+                    begin = row
+            elif begin is not None:
+                if begin - highest <= (lowest - highest + 1) / 4 and row - begin >= (lowest - highest + 1) / 2:
+                    bottom = row - 1 if bottom is None else max(bottom, row - 1)
+                begin = None          # the run is over: the next ink of the column is another run
+    return [highest, lowest if bottom is None else bottom]
+'''],
+        ['ink_of: its note, and down read of the line (lines 116 to 117 of the staged copy)',  # '"""Where what is drawn in the room-code input stands, read from a picture of it: the middle of the s'
+         r'''    """Where what is drawn in the room-code input stands, read from a picture of it: the middle of the smallest box around the
+    pixels darker than the paper of the input, from the middle of the input, in CSS pixels (x to the right, y downwards).
+''',
+         r'''    """Where what is drawn in the room-code input stands, read from a picture of it: from the middle of the pixels darker
+    than the paper of the input, in CSS pixels (x to the right, y downwards) — across, the middle of the smallest box
+    around them; down, from 057, the highest ink and the line the full stems end on (ink_rows_of), which a tail below the line
+    does not move.
+'''],
+        ['ink_of: the reading (lines 128 to 129 of the staged copy)',  # 'xs, ys = [column for column, _ in dark], [row for _, row in dark]'
+         r'''    xs, ys = [column for column, _ in dark], [row for _, row in dark]
+    return [round((min(xs) + max(xs) + 1) / 2 / ratio - x - w / 2, 2), round((min(ys) + max(ys) + 1) / 2 / ratio - y - h / 2, 2)]
+''',
+         r'''    xs = [column for column, _ in dark]
+    top, bottom = ink_rows_of(dark)
+    return [round((min(xs) + max(xs) + 1) / 2 / ratio - x - w / 2, 2), round((top + bottom + 1) / 2 / ratio - y - h / 2, 2)]
+'''],
+        ['ink_span_of: its note, and down read of the line (lines 133 to 135 of the staged copy)',  # '"""From 054: how wide and how high what is drawn in the room-code input is, read from a picture of i'
+         r'''    """From 054: how wide and how high what is drawn in the room-code input is, read from a picture of it: the smallest box
+    around the pixels that are ink (ink_pixels_of), [width, height] in CSS pixels. What ink_of takes, it takes. None when
+    nothing is drawn there."""
+''',
+         r'''    """From 054: how wide and how high what is drawn in the room-code input is, read from a picture of it, [width, height]
+    in CSS pixels: across, the smallest box around the pixels that are ink (ink_pixels_of); down, from 057, from the
+    highest ink to the line the full stems end on (ink_rows_of), for a tail below the line made a code higher while it was
+    typed than after, by more
+    than the two CSS pixels capitals_faults allows. What ink_of takes, it takes. None when nothing is drawn there."""
+'''],
+        ['ink_span_of: the reading (lines 139 to 140 of the staged copy)',  # 'xs, ys = [column for column, _ in dark], [row for _, row in dark]'
+         r'''    xs, ys = [column for column, _ in dark], [row for _, row in dark]
+    return [round((max(xs) - min(xs) + 1) / ratio, 2), round((max(ys) - min(ys) + 1) / ratio, 2)]
+''',
+         r'''    xs = [column for column, _ in dark]
+    top, bottom = ink_rows_of(dark)
+    return [round((max(xs) - min(xs) + 1) / ratio, 2), round((bottom - top + 1) / ratio, 2)]
+'''],
+        ['--code (after line 241 of the staged copy)',  # "p.add_argument('--dpr', type=int, default=1, help='device pixel ratio of the window: 1, 2 or 3 (the "
+         r'''    p.add_argument('--dpr', type=int, default=1, help='device pixel ratio of the window: 1, 2 or 3 (the engine keeps to 2 at 3)')
+''',
+         r'''    p.add_argument('--dpr', type=int, default=1, help='device pixel ratio of the window: 1, 2 or 3 (the engine keeps to 2 at 3)')
+    # From 057: the letters typed, instead of the sample of the page tests — six letters, to read a code with a letter whose shape
+    # hangs below the line, as the tail of a Q does in Arial (the server makes a code of six capitals out of twenty-six).
+    global SAMPLE  # From 057: said before the name is used, as Python asks
+    p.add_argument('--code', default=SAMPLE, help='the six letters typed instead of the sample (UOVCRU)')
+'''],
+        ['the code given is six letters, in capitals (after line 242 of the staged copy)',  # 'args = p.parse_args()'
+         r'''    args = p.parse_args()
+''',
+         r'''    args = p.parse_args()
+    if not re.fullmatch(r'[A-Za-z]{6}', args.code):
+        p.error('--code requires six letters')
+    SAMPLE = args.code.upper()
+'''],
+        ['the code typed is kept in the receipt (lines 254 to 254 of the staged copy)',  # "'typed': {'letters': len(SAMPLE), 'aRoomHasIt': False}}"
+         r'''              'typed': {'letters': len(SAMPLE), 'aRoomHasIt': False}}
+''',
+         r'''              'typed': {'letters': len(SAMPLE), 'code': SAMPLE, 'aRoomHasIt': False}}
+'''],
+    ]],
+    ['test/screen-scenarios.mjs', 'the scenarios', [
+        ['the interrupted match is the room lost in a restart; a room that ended before a match is a screen of its own (lines 127 to 127 of the staged copy)',  # "['network interrupted match', online(snapshots.won, { tab: 'network', room: over({ reason: 'interrup"
+         r'''      ['network interrupted match', online(snapshots.won, { tab: 'network', room: over({ reason: 'interrupted' }) }), ['room-leave'], true, true],
+''',
+         r'''      // From 057: a match the server lost in a restart has the reason of its own; a room that ended before a match began has neither a battle nor a result.
+      ['network interrupted match', online(snapshots.won, { tab: 'network', room: over({ reason: 'server restart' }) }), ['room-leave'], true, true],
+      ['network room ended before a match', online(snapshots.won, { tab: 'network', room: over({ reason: 'both-disconnected' }) }), ['room-leave'], true, true],
+'''],
+    ]],
+    ['test/server.test.mjs', 'the tests of the server', [
+        ['a room that ends before a match begins has neither a battle nor a result (after line 301 of the staged copy)',  # ''
+         r'''    assert.equal((await a.action({ type: 'battle', order: { type: 'surrender' } }, { ok: false })).status, 409);
+  });
+
+''',
+         r'''    assert.equal((await a.action({ type: 'battle', order: { type: 'surrender' } }, { ok: false })).status, 409);
+  });
+
+  // From 057: the page says of a room that is not lost in a restart and has neither a battle nor a result that no match began in it
+  // (ShanheGame.ts): this is what it stands on.
+  await t.test('a room that ends before a match begins has neither a battle nor a result, before and after a restart', async () => {
+    await a.action({ type: 'leave-room' }); await b.action({ type: 'leave-room' });
+    await a.action({ type: 'create-room', archiveId: archiveA.id });
+    assert.equal(a.state.room.phase, 'waiting'); assert.equal(a.state.room.battle, null); assert.equal(a.state.room.result, undefined);
+    f.jump(66);
+    await wait(1150);
+    await a.poll();
+    assert.deepEqual([a.state.room.phase, a.state.room.reason, a.state.room.battle, a.state.room.result], ['ended', 'both-disconnected', null, undefined]);
+    const saved = JSON.parse(await readFile(f.dataFile, 'utf8')).players.find(player => player.token === sessionA).room;
+    assert.deepEqual([saved.phase, saved.reason, saved.result], ['ended', 'both-disconnected', undefined]);
+    await f.restart();
+    a = await serverPlayer(f.base, sessionA); b = await serverPlayer(f.base, sessionB);
+    assert.deepEqual([a.state.room.phase, a.state.room.reason, a.state.room.battle, a.state.room.result], ['ended', 'both-disconnected', null, undefined]);
+    assert.equal(b.state.room, null);
+  });
+
+'''],
+    ]],
+]
+
+# What every file must be once it is patched: the development copy the checks were made on.
+AFTER = {
+    'assets/ShanheGame.ts': '09d44d8d0a9443b064bfd334f88c4de1029bbf301cf0aded1bdca97bb2974bf9',
+    'test/driver-check.py': 'c6cbafde92a211f9786f277ea4c16f8a29fd955cd97644b56c8a3fa2d21ae08e',
+    'test/online-smoke.py': '4ae55fc0eec8b8684308f15785a00a860e8d09ebbaccdaaf6bd07240d73ad1e3',
+    'test/pages.test.mjs': '2c9a7a9de120ced09465680127442fbda1b09391d552c2bd00801eee0ca7f8ed',
+    'test/room-input-probe.py': '85fe730a10961568164f82979446b6f745c386649b81d98296b2ee57daa4ac1c',
+    'test/screen-scenarios.mjs': '386d0e6d94cfc8c2c024e514a6c18e3fe06e53a5dd54f2b03f46a2bb1020f615',
+    'test/server.test.mjs': 'dcaffc0583ef60e9bb3a7d0f49cc648bf33495ee8511e40a1aa70ae59dae2b60',
+}
+
+if len(sys.argv) != 2 or not (game / 'assets/ShanheGame.ts').is_file():
+    raise SystemExit('usage: patch.py <game directory>')
+
+# Everything is made first and nothing is written until every file is made as it was checked to be.
+made = {}
+for name, called, changes in CHANGES:
+    path = game / name
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() == AFTER[name]:
+        raise SystemExit(f'{called} is patched already ({path})')
+    text = data.decode('utf-8')
+    for label, was, now in changes:
+        found = text.count(was)
+        if found != 1:
+            raise SystemExit(f'{called}: "{label}" is found {found} times, not once ({path})')
+        text = text.replace(was, now)
+    if hashlib.sha256(text.encode('utf-8')).hexdigest() != AFTER[name]:
+        raise SystemExit(f'{called}: what the patch made is not what it was checked on ({path})')
+    made[path] = text.encode('utf-8')
+for path, data in made.items():
+    path.write_bytes(data)
+    print(f'057 patch: {path.name} written')
+print("057 patch: " + "; ".join(f'{len(changes)} in {called}' for _, called, changes in CHANGES))

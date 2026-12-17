@@ -1,0 +1,30 @@
+"""067 — the amounts of the loadout page as the drivers read them, on the build before the change and on the 067 build, screen by
+screen: the two labels of the banner, the index line and the line of reasons — what each said before and what it says now, with the
+size the engine drew each at (a size in the source is only a ceiling). Then, on both builds, how many of these lines hold an amount of
+four or more digits in a row — a number written without its separator. Read only, but for the one file it writes.
+
+    python3 -I amounts.py <out.txt> <name of the pair of runs> <receipt on the build before> <receipt on the 067 build> [...]
+"""
+import json
+import re
+import sys
+
+assert len(sys.argv) >= 5 and (len(sys.argv) - 2) % 3 == 0, __doc__
+sys.stdout = open(sys.argv[1], 'w', encoding='utf-8')          # the one file it writes
+LINE = re.compile(r'^(载重|军力价值) |基础战力 [\d,]+|超过上限|至少选择|粮草不足')          # sought anywhere in a line but for the two labels, which begin it
+BARE = re.compile(r'\d{4,}')
+total = [0, 0]
+for at in range(2, len(sys.argv), 3):
+    name, before, now = sys.argv[at], json.load(open(sys.argv[at + 1], encoding='utf-8')), json.load(open(sys.argv[at + 2], encoding='utf-8'))
+    print(f'# {name}: the run {before["status"]} on the build before ({len(before["text"])} screens), {now["status"]} on 067 ({len(now["text"])} screens)')
+    assert [entry['screen'] for entry in before['text']] == [entry['screen'] for entry in now['text']], 'the two runs do not name the same screens in the same order'
+    bare = [0, 0]
+    for was, is_ in zip(before['text'], now['text']):
+        rows = [(a, b) for a, b in zip(was['texts'], is_['texts']) if LINE.search(str(a[0])) or LINE.search(str(b[0]))]
+        for (a, b) in rows:
+            changed = ' → ' if a != b else ' = '
+            print(f'  {is_["screen"]:32} {str(a[0]).replace(chr(10), " ⏎ ")} ({a[1]}){changed}{str(b[0]).replace(chr(10), " ⏎ ")} ({b[1]})')
+            bare[0] += bool(BARE.search(str(a[0]))); bare[1] += bool(BARE.search(str(b[0])))
+    print(f'  lines with an amount of four or more digits in a row: {bare[0]} on the build before, {bare[1]} on 067')
+    total = [total[0] + bare[0], total[1] + bare[1]]
+print(f'# both runs: lines with an amount of four or more digits in a row: {total[0]} on the build before, {total[1]} on 067')

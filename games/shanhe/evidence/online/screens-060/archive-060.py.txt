@@ -1,0 +1,94 @@
+"""060 — the evidence of 060 copied into the workspace, the light way. Under the names the records use. Never overwrites: a file that is
+there already must be the same bytes. Every text is looked at for a credential before it is copied; nothing of the browsers' private
+contexts or of the server's data is read. Of the run of the campaign the screens that show the six changes are taken, with the same
+screens of the campaign of 058 (the 058 build) as they were before; the two reports of the readers that look at pictures only are taken
+whole. The whole of the run stays in the working folder outside the repository.
+
+Usage: archive-060.py <run number of the shell> <run number of the campaign>
+"""
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-060')
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = game / 'evidence/online/screens-060'
+assert len(sys.argv) == 3 and all(n.isdigit() for n in sys.argv[1:]), sys.argv
+shell, campaign = f'shell-{sys.argv[1]}', f'campaign-{sys.argv[2]}'
+BEFORE = Path('/tmp/shanhe-space-058/runs/campaign-515')          # the campaign of 058: the build the readers looked at
+READERS = Path('/tmp/shanhe-space-058/review')
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')
+TEXTS = ('.json', '.txt', '.out', '.tap', '.log', '.py', '.sh', '.mjs', '.md', '.sha256', '.diff')
+SHOWN = ('finite-ledger', 'world-initial', 'imperial-region', 'first-region-conquered', 'battle-loss', 'overbudget-expedition', 'full-unified-ledger', 'full-unified-world')
+copied = []
+
+
+def put(source, name):
+    """One file into the evidence, under the name the records use. A file that is there already must be the same bytes."""
+    source, target = Path(source), EV / name
+    assert source.is_file(), source
+    if source.suffix in TEXTS:
+        assert not SECRET.search(source.read_text(encoding='utf-8')), f'a credential in {source}'
+    if target.exists():
+        assert target.read_bytes() == source.read_bytes(), f'there already, and not the same bytes: {target}'
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+    copied.append(name)
+
+
+# The change: the two files as they are, and their diffs against 059's.
+for name in ('assets/ShanheGame.ts', 'test/pages.test.mjs'):
+    put(root / 'dev/game' / name, name.split('/')[-1] + '.txt')
+    done = subprocess.run(['diff', '-u', str(root / 'base/game' / name), str(root / 'dev/game' / name)], capture_output=True, text=True)
+    assert done.returncode == 1, name
+    text = done.stdout.replace(str(root / 'base/game' / name) + '\t', 'a/' + name + '\t').replace(str(root / 'dev/game' / name) + '\t', 'b/' + name + '\t')
+    assert not SECRET.search(text)
+    target = EV / (name.split('/')[-1] + '.diff')
+    if target.exists():
+        assert target.read_text(encoding='utf-8') == text, f'there already, and not the same: {target}'
+    else:
+        target.write_text(text, encoding='utf-8')
+        copied.append(target.name)
+# Where the six came from: the reports of the two readers, and what the scenarios drew before anything was changed.
+for source, name in (
+        (READERS / 'REPORT-campaign.md', 'readers/REPORT-campaign.md'), (READERS / 'REPORT-online.md', 'readers/REPORT-online.md'), (READERS / 'b-index.txt', 'readers/zoom-index.txt'),
+        (root / 'scratch/look.mjs', 'look.mjs.txt'), (root / 'logs/look.txt', 'look-before.txt'),
+        # The questions of the development copy.
+        (root / 'logs/dev-game-pages.tap', 'pages-tests.tap'), (root / 'logs/control-game-pages.tap', 'before-fix.tap'),
+        (root / 'logs/variant-short-pages.tap', 'wrong-short-pages.tap'), (root / 'logs/variant-plain-pages.tap', 'wrong-plain-pages.tap'),
+        (root / 'logs/ask-pages.out', 'questions-of-the-pages.out'),
+        (root / 'logs/strict.out', 'strict.out'), (root / 'logs/driver-check.txt', 'driver-check.txt'), (root / 'logs/dev-tests-launcher.out', 'questions-launcher.out'),
+        # The build: one.
+        (root / 'result-060.json', 'creator-build.json'), (root / 'build-060.log', 'build-060.log'), (root / 'logs/build.out', 'build-launcher.out'),
+        (root / 'export-059.sha256', 'export-059.sha256'), (root / 'export-060.sha256', 'export-060.sha256'), (root / 'build-against-059.txt', 'build-against-059.txt'),
+        # The landing and the switch.
+        (root / 'logs/land.txt', 'land.log'), (root / 'logs/workspace-full.tap', 'rule-tests-on-the-workspace.tap'), (root / 'logs/workspace-before.txt', 'workspace-before.txt'),
+        (root / 'logs/workspace-against-dev.txt', 'workspace-against-dev.txt'), (root / 'logs/workspace-driver-check.txt', 'workspace-driver-check.txt'),
+        (root / 'logs/workspace-icons.txt', 'workspace-icons-check.txt'), (root / 'base.sha256', 'base.sha256'), (root / 'workspace-at-start.txt', 'workspace-at-start.txt'),
+        (root / 'logs/switch-read-only.out', 'switch-060-read-only-rehearsal.log'), (root / 'logs/switch.out', 'switch-060.log'),
+        (root / 'switch-readback.txt', 'switch-readback.txt'), (root / 'logs/switch-readback.out', 'switch-readback.log'),
+        # After the switch: the smoke of the shell, and the campaign — the run that draws the six changes.
+        (root / 'runs' / shell / 'receipt.json', f'shell-receipt-{shell[6:]}.json'), (root / 'runs' / campaign / 'receipt.json', f'campaign-receipt-{campaign[9:]}.json'),
+        (BEFORE / 'receipt.json', 'campaign-receipt-515-of-058.json'),
+        (root / 'logs/after-switch.txt', 'after-switch.log'), (root / f'logs/{shell}.log', 'shell-driver.log'), (root / f'logs/{campaign}.log', 'campaign-driver.log'),
+        # A probe of its own: the six maps at the first day, for the description of each region (the campaign driver pictures a region's map
+        # only once it is taken, and the first and the capital before).
+        (root / 'runs/region-maps-523/receipt.json', 'region-maps-receipt-523.json'), (root / 'scratch/region-maps-probe.py', 'region-maps-probe.py.txt')):
+    put(source, name)
+for region in range(6):
+    put(root / 'runs/region-maps-523' / f'region-map-{region}.png', f'region-map-{region}.png')
+for name in ('map-left-before-after.png', 'report-lost-before-after.png', 'overbudget-verdict-before-after.png', 'overbudget-banner-before-after.png'):
+    put(root / 'review' / name, f'review/{name}')
+for screen in SHOWN:
+    put(BEFORE / f'{screen}.png', f'before-{screen}.png')
+    put(root / 'runs' / campaign / f'{screen}.png', f'{screen}.png')
+# The scripts of the version, and the notes.
+for name in ('setup.sh', 'dev-060.py', 'apply.sh', 'remake.sh', 'ask-pages.sh', 'dev-tests.sh', 'build.sh', 'land.sh', 'switch.sh', 'switch-readback.sh',
+             'after-switch.sh', 'archive-060.py', 'records-060.py', 'memory-060.py'):
+    if (root / 'src' / name).is_file():
+        put(root / 'src' / name, name + '.txt')
+put(root / 'NOTES.md', 'working-notes.md')
+print(f'{len(copied)} files copied into {EV}')

@@ -1,0 +1,45 @@
+"""067 — the memory brought to the interim state at the switch (the drivers after the switch are running; the wrap-up is not done).
+Once. The final memory is written by memory-067.py at the end.
+
+    python3 -I interim-memory.py
+"""
+import re
+import sys
+from pathlib import Path
+
+MEMORY = Path('/home/lan/.claude/projects/-home-lan-projects/memory')
+status, index = MEMORY / 'shanhe-pvp-status.md', MEMORY / 'MEMORY.md'
+assert not Path('/tmp/shanhe-space-067/logs/interim-memory-written.txt').exists(), 'written already'
+assert Path('/tmp/shanhe-space-067/logs/after-switch.txt').is_file() and Path('/tmp/shanhe-space-067/logs/land.txt').is_file()
+text = status.read_text(encoding='utf-8')
+index_text = index.read_text(encoding='utf-8')
+
+
+def once(source, old, new):
+    assert source.count(old) == 1, (source.count(old), old[:60])
+    return source.replace(old, new)
+
+
+WHAT = '出征配置页上的数带千分位（横条“军力价值 2,429 / 4,000”、索引行“基础战力 1,632”、不够预算时的三句理由——最后这三句在 Archives.ts 里，服务端校验时也用）'
+description = re.search(r'^description: .*$', text, re.M).group(0)
+assert description.startswith('description: 《山河起业》pvp工作树的进度快照、本机运行服务与数据目录、未提交状态与待用户决定事项（2026-12-15：066 已按轻流程验收完')
+text = once(text, description, f'description: 《山河起业》pvp工作树的进度快照、本机运行服务与数据目录、未提交状态与待用户决定事项（2026-12-15 23:27：067 已切换到两个入口——{WHAT}；切换后的驱动在跑（547–549），收尾未完；工作目录 /tmp/shanhe-space-067/；全部未提交）')
+text = once(text, '**下一个运行号 546，下一个构建号 067**（运行号要唯一',
+            f'**下一个运行号 550，下一个构建号 068**（067 于 2026-12-15 23:27 切换：{WHAT}；落地后全套 264 项；切换后驱动运行号 547、548、549；**收尾未完**：图未看、回执未比、证据未归档、四份记录与状态记忆未写——工作目录 `/tmp/shanhe-space-067/`，基线 `dev/game`）（运行号要唯一')
+text = once(text, '主试玩 127.0.0.1:43146（容器 shanhe-online-dev-066，数据', '主试玩 127.0.0.1:43146（容器 shanhe-online-dev-067，数据')
+text = once(text, '容器 shanhe-online-fresh-066，数据 /tmp/shanhe-online-data-002', '容器 shanhe-online-fresh-067，数据 /tmp/shanhe-online-data-002')
+HOW = re.compile(r'\*\*How to apply:\*\* 066 已于 2026-12-15 按轻流程验收完.*?大改动才照下面的重流程走：', re.S)
+assert len(HOW.findall(text)) == 1
+text = HOW.sub(lambda _: (
+    '**How to apply:** 067 于 2026-12-15 23:27 切换到两个入口（' + WHAT + '），切换后的驱动在跑（547–549），**收尾未完**（看图、比回执、归档、四份记录、状态记忆）：'
+    '先读 `/tmp/shanhe-space-067/logs/after-switch.txt`，再照 066 的收尾做（脚本集 `/tmp/shanhe-space-067/src/`；归档、记录、记忆三个脚本是 066 的挪了版本号、内容还是 066 的，要照 067 改：`archive-067.py`、`records-067.py`、`memory-067.py`；'
+    '归档只在三个脚本都定稿之后跑一次——记录脚本与记忆脚本写入时会自己拷进证据树）；改前的读数在 066 的回执里（本地 `/tmp/shanhe-space-066/runs/campaign-545/receipt.json` 的 saved-expedition 与 overbudget-expedition、联机 `/tmp/shanhe-space-066/runs/online-touch-544/receipt.json` 的 archive-supplies-large-targets 与 archive-troops-large-targets），切换后拿同名画面对；066 已收尾完。'
+    '小改动照 058–067 的做法走轻流程（[[shanhe-light-flow-for-small-changes]]，脚本集在 `/tmp/shanhe-space-067/src/`），大改动才照下面的重流程走：'), text)
+first = index_text.split('\n')[0]
+assert first.startswith('- [山河起业进度快照](shanhe-pvp-status.md) — '), first[:80]
+new_index = once(index_text, first, f'- [山河起业进度快照](shanhe-pvp-status.md) — **2026-12-15 23:27：067 已切换到 43146 与 43152（{WHAT}；落地后全套 264 项），切换后的驱动在跑（运行号 547、548、549），收尾未完：图未看、回执未比、证据未归档、四份记录与状态记忆未写**；工作目录 /tmp/shanhe-space-067/（基线 `dev/game`）；066 已收尾，全部未提交。')
+assert new_index.split('\n')[1:] == index_text.split('\n')[1:]
+status.write_text(text, encoding='utf-8')
+index.write_text(new_index, encoding='utf-8')
+Path('/tmp/shanhe-space-067/logs/interim-memory-written.txt').write_text('written\n', encoding='utf-8')
+print('the interim memory written')

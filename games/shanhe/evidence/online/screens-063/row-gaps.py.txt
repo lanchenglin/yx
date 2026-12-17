@@ -1,0 +1,47 @@
+"""063 — how much room is left around a tip of the battle help, on the pictures of the online driver: the rows of the screenshot
+(360×640) in which there is ink in the column of the text (x 36–325), telling the green of a heading from the dark ink of a tip,
+on the build before the change (057, run 484) and on 063 (run 532). Between the last row of a tip and the first row of the heading
+under it there are so many empty rows; between the heading above and the first row of the tip so many. Read only.
+
+    python -I row-gaps.py <folder of the run before> <folder of the run of 063>
+"""
+import sys
+from PIL import Image
+
+BEFORE, AFTER = sys.argv[1], sys.argv[2]
+
+
+def runs_of(path):
+    picture = Image.open(path).convert('RGB')
+    assert picture.size == (360, 640), picture.size
+    pixels = picture.load()
+    rows = []
+    for y in range(640):
+        green = ink = 0
+        for x in range(36, 326):
+            r, g, b = pixels[x, y]
+            if r < 90 and g > 80 and g > r + 20 and b < 110:
+                green += 1                                  # C.green #315f4c: a heading
+            elif r < 110 and g < 110 and b < 110 and abs(r - g) < 25:
+                ink += 1                                    # C.ink: the tip under it
+        rows.append('heading' if green >= 3 and green > ink // 3 else 'tip' if ink >= 3 else '.')
+    runs, start = [], None
+    for y, kind in enumerate(rows + ['.']):
+        if kind != '.' and start is None:
+            start, what = y, kind
+        if kind == '.' and start is not None:
+            runs.append((start, y - 1, what))
+            start = None
+    return runs
+
+
+for page in (1, 2, 3):
+    for name, folder in (('before 057', BEFORE), ('after 063', AFTER)):
+        runs = runs_of(f'{folder}/battle-help-{page}.png')
+        first = next(i for i, run in enumerate(runs) if run[2] == 'heading' and run[0] > 150 and run[0] < 200)
+        top, lines, bottom = runs[first], runs[first + 1:next(i for i in range(first + 1, len(runs)) if runs[i][2] == 'heading')], runs[next(i for i in range(first + 1, len(runs)) if runs[i][2] == 'heading')]
+        assert all(run[2] == 'tip' for run in lines), runs
+        print(f'battle-help-{page} {name}: the heading above in rows {top[0]}–{top[1]}; the tip in {len(lines)} lines, '
+              f'rows {lines[0][0]}–{lines[-1][1]}; the heading under it in rows {bottom[0]}–{bottom[1]}; '
+              f'empty rows between the heading and the tip {lines[0][0] - top[1] - 1}, between the tip and the heading under it {bottom[0] - lines[-1][1] - 1}')
+        print('   the lines:', ', '.join(f'{a}–{b}' for a, b, _ in lines))

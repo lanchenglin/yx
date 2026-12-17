@@ -1,0 +1,22 @@
+"""059 — three scripts of 058's set shifted by one version (058 → 059, then 057 → 058): build.sh (the Windows project made from 058's,
+the 059 export compared with the 058 export) and the two switch scripts (the containers that run are 058's, those to come 059's). The
+occurrences of the two versions are counted before and after; other versions a comment names are left as they are. A script already made
+must be the same bytes. Nothing is run here.
+
+    python3 -I make-shifted-scripts.py
+"""
+from pathlib import Path
+
+was, now = Path('/tmp/shanhe-space-058/src'), Path('/tmp/shanhe-space-059/src')
+for name in ('build.sh', 'switch.sh', 'switch-readback.sh'):
+    text = (was / name).read_text(encoding='utf-8')
+    old_058, old_057 = text.count('058'), text.count('057')
+    # Occurrences, not lines (a line may name a version twice: in 058 the lines were counted, and the generator was made three times).
+    assert (old_058, old_057) == {'build.sh': (21, 11), 'switch.sh': (21, 18), 'switch-readback.sh': (9, 0)}[name], (name, old_058, old_057)
+    text = text.replace('058', '059').replace('057', '058')
+    assert (text.count('059'), text.count('058'), text.count('057')) == (old_058, old_057, 0), (name, text.count('059'), text.count('058'), text.count('057'))
+    if (now / name).exists():
+        assert (now / name).read_text(encoding='utf-8') == text, f'{name} is there already, and not the same'
+    else:
+        (now / name).write_text(text, encoding='utf-8')
+    print(f'{name}: 059 x{text.count("059")}, 058 x{text.count("058")}, 057 x{text.count("057")}')

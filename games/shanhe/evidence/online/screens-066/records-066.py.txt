@@ -1,0 +1,297 @@
+"""066 — the records of 066, the light way: written by hand, the numbers copied from the outputs at hand (the counts and times are asked
+of the files they come from before anything is written; what the runs drew on the export is asked of the receipts; what the lines came
+to on the pictures is asked of the readings and of what was counted before the build), put into the four records by replacements that must
+be found once. STATUS.md of the evidence folder is written by hand apart; what was seen on the pictures is in logs/eye-066.json.
+
+    python3 -I records-066.py --dry     says what it would change and looks for every link; writes nothing
+    python3 -I records-066.py            writes once (the records as they are are copied first to records-before/, outside the repository)
+"""
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+ROOT = Path('/tmp/shanhe-space-066')
+GAME = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+FLOW = Path('/home/lan/projects/yx-shanhe-pvp/docs/yx/new-game-workflow.zh-CN.md')
+EV = 'evidence/online/screens-066/'
+TREE = GAME / EV
+DRY = sys.argv[1:] == ['--dry']
+assert DRY or not sys.argv[1:], sys.argv
+
+
+def once(text, old, new):
+    assert text.count(old) == 1, (text.count(old), old[:70])
+    return text.replace(old, new)
+
+
+def L(words, name):
+    linked.add(name)
+    return f'[{words}]({EV}{name})'
+
+
+def said(name, part):
+    """What a text of the evidence says (the first place it is found; it must be there)."""
+    found = re.search(part, (TREE / name).read_text(encoding='utf-8'), re.M)
+    assert found, (name, part)
+    return found.group(0)
+
+
+def receipt(name):
+    return json.loads((TREE / name).read_text(encoding='utf-8'))
+
+
+linked = set()
+# ---------------------------------------------------------------- what the outputs say
+for name, tests, good, bad, failing in (('pages-tests.tap', 60, 60, 0, ''), ('rules-tests.tap', 37, 37, 0, ''), ('rule-tests-of-the-development-copy.tap', 263, 263, 0, ''),
+                                        ('rule-tests-on-the-workspace.tap', 263, 263, 0, ''), ('before-fix-rules.tap', 37, 37, 0, ''), ('before-fix.tap', 60, 58, 2, '56|60'),
+                                        ('wrong-colour-rules.tap', 37, 37, 0, ''), ('wrong-colour-pages.tap', 60, 58, 2, '56|60'),
+                                        ('wrong-outside-rules.tap', 37, 37, 0, ''), ('wrong-outside-pages.tap', 60, 59, 1, '60')):
+    assert said(name, rf'^# tests {tests}$') and said(name, rf'^# pass {good}$') and said(name, rf'^# fail {bad}$'), name
+    numbers = re.findall(r'^not ok (\d+) - ', (TREE / name).read_text(encoding='utf-8'), re.M)
+    assert '|'.join(numbers) == failing, (name, numbers)
+assert said('questions.out', r'^dev/game pages: # tests 60 # pass 60 # fail 0  \| $') and said('questions.out', r'^control-game pages: # tests 60 # pass 58 # fail 2  \| not ok 56 - ')
+assert said('questions.out', r'^variant/colour pages: # tests 60 # pass 58 # fail 2  \| not ok 56 - ') and said('questions.out', r'^variant/outside pages: # tests 60 # pass 59 # fail 1  \| not ok 60 - ')
+assert said('trial-1-full.tap', r'^# tests 263$') and said('trial-1-full.tap', r'^# pass 262$') and said('trial-2-pages.tap', r'^# pass 60$')
+assert said('strict.out', r'^tsc exit 0$') and said('driver-check.txt', r'^driver-check exit 0$') and said('readback-syntax.txt', r'^node --check exit 0$')
+page = (TREE / 'ShanheGame.ts.txt').read_text(encoding='utf-8')
+for line in ("const outlined = style === 'secondary' && !faded;", "const frame = outlined && this.layer?.name === 'Overlay' ? 3 : 0;", "if (frame) this.rect(x, y, w, h, C.edge, 12);",
+             "this.rect(x + frame, y + frame, w - 2 * frame, h - 2 * frame, fill, 12 - frame, outlined && !frame ? C.line : undefined);",
+             "stroke?: string) {", "this.g.lineWidth = 2; this.g.stroke(); }", "line: '#d8d1bd', edge: '#ada797',"):
+    assert line in page, line[:50]
+assert 'strokeWidth' not in page and "this.rect(x, y, w, h, fill, 12, outline," not in page
+shell, online, campaign, online_before = (receipt(name) for name in ('shell-receipt-543.json', 'online-receipt-544.json', 'campaign-receipt-545.json', 'online-receipt-540-of-065.json'))
+assert shell['status'] == 'passed' and len(shell['checks']) == 11
+assert campaign['status'] == 'passed' and len(campaign['checks']) == 153 and len(campaign['text']) == 83 and not campaign.get('failure') and not campaign.get('errors')
+assert not any(entry.get('retaken') for entry in campaign['text']) and not any(entry.get('shrunk') for entry in campaign['text']) and min(entry['smallest'] for entry in campaign['text']) == 19
+assert online['status'] == 'passed' and not online.get('failure') and not online.get('errors') and len(online['text']) >= 20
+assert [(entry['screen'], entry['retaken']) for entry in online['text'] if entry.get('retaken')] == [('battle-help-3', 2)]          # taken twice: the labels changed across the picture
+assert not any(entry.get('shrunk') for entry in online['text']) and min(entry['smallest'] for entry in online['text']) == 19 and online['viewport'] == {'width': 360, 'height': 640}
+assert online['checks'] == online_before['checks'], 'the checks of the online run are not those of 540'
+ONLINE, SCREENS = len(online['checks']), len(online['text'])
+assert said('campaign-texts-against-065.txt', r'^screens with the same texts: 83; different: 0$')
+assert said('online-texts-all-against-065.txt', r'^screens with the same texts: 14; different: 17$')
+assert said('build-against-065.txt', r'^# The 066 export against the 065 export: 32 files then, 32 now; the same names; the lines that differ\.$')
+assert said('creator-build.json', r'^  "status": "passed",$') and said('build-066.log', r'^Creator 36; static Web-mobile checks passed') and said('build-066.log', r'^build started 22:13:13$') and said('build-066.log', r'^build finished 22:14:20$')
+assert said('land.log', r'^landed 22:15:23$') and said('land.log', r'^the workspace is the development copy, file for file \(59 files\)$')
+assert said('switch-066.log', r'^the two containers of 065 stopped 22:15:34$') and said('switch-066.log', r'^the two containers of 066 answer 22:15:36$')
+readback = (TREE / 'switch-readback.txt').read_text(encoding='utf-8')
+assert len(re.findall(r'^same  ', readback, re.M)) == 20 and len(readback.rstrip('\n').split('\n')) == 32 and 'HTTP 503; no identity was created' in readback and 'run number 542' in readback
+after = (TREE / 'after-switch.log').read_text(encoding='utf-8')
+BEGAN, DONE = re.search(r'^after the switch began (\d\d:\d\d:\d\d)$', after, re.M).group(1), re.search(r'^after the switch done (\d\d:\d\d:\d\d)$', after, re.M).group(1)
+assert 'shell-543 exit 0' in after and 'online-touch-544 exit 0' in after and 'campaign-545 exit 0' in after and 'fault container shanhe-fault-dev-544 up (HTTP 200)' in after and 'shanhe-fault-dev-544 stopped; its data directory is kept' in after
+minutes = (int(DONE[:2]) * 60 + int(DONE[3:5])) - (21 * 60 + 57)
+assert minutes == 30, minutes          # from the making of the working folder (21:57) to the end of the runs: half an hour, as it is written
+# What was counted before the build.
+counted = (TREE / 'frame-counted-before-the-build.txt').read_text(encoding='utf-8')
+for part in (r'^360x640: scale 0\.3791; the frame is three units = 1\.14 pixels wide',
+             r'^    left  : the band 62\.46–63\.60: pixel 62 at 50 %, pixel 63 at 50 %; the darkest 50 % of C\.edge = \(214, 208, 196\), 1\.48 to 1',
+             r'^    right : the band 133\.36–134\.50: pixel 133 at 75 %, pixel 134 at 50 %; the darkest 75 % of C\.edge = \(194, 188, 173\), 1\.82 to 1',
+             r'^    top   : the band 437\.54–438\.67: pixel 437 at 50 %, pixel 438 at 75 %; the darkest 75 % of C\.edge = \(194, 188, 173\), 1\.82 to 1',
+             r'^    bottom: the band 481\.90–483\.03: pixel 482 at 100 %; the darkest 100 % of C\.edge = \(173, 167, 151\), 2\.31 to 1',
+             r'^390x844: scale 0\.5000; the frame is three units = 1\.50 pixels wide',
+             r'^    left  : the band 40\.00–41\.50: pixel 40 at 100 %, pixel 41 at 50 %; the darkest 100 % of C\.edge = \(173, 167, 151\), 2\.31 to 1'):
+    assert re.search(part, counted, re.M), part
+# The readings of both builds, edge by edge (the darkest pixel across the edge: its distance from the paper in red, of 82).
+table = (TREE / 'lines-before-and-after.txt').read_text(encoding='utf-8')
+for button, edge, was, now in (('上一页', 'left', '49', '41'), ('上一页', 'right', '49', '61'), ('上一页', 'top', '49', '62'), ('上一页', 'bottom', '3', '82'),
+                               ('下一页', 'left', '49', '41'), ('下一页', 'right', '49', '61'), ('下一页', 'top', '49', '62'), ('下一页', 'bottom', '3', '82'),
+                               ('上一页(不能点)', 'left', '0', '0'), ('上一页(不能点)', 'bottom', '1', '1'),
+                               ('兵种', 'left', '49', '41'), ('兵种', 'right', '41', '61'), ('兵种', 'top', '6', '61'), ('兵种', 'bottom', '33', '61'),
+                               ('补兵数', 'left', '41', '61'), ('补兵数', 'right', '49', '61'), ('补兵数', 'top', '6', '61'), ('补兵数', 'bottom', '33', '61'),
+                               ('撤出此战', 'left', '49', '41'), ('撤出此战', 'right', '49', '61'), ('撤出此战', 'top', '33', '62'), ('撤出此战', 'bottom', '6', '82'),
+                               ('重民生', 'left', '9', '82'), ('重民生', 'top', '9', '82'), ('暂不决定/返回', 'right', '9', '82'), ('暂不决定/返回', 'bottom', '9', '82'),
+                               ('青岚州', 'left', '9', '82'), ('青岚州', 'top', '69', '82'), ('苍岳州', 'right', '9', '82'), ('苍岳州', 'bottom', '69', '82'),
+                               ('继续当前征程', 'left', '9', '82'), ('继续当前征程', 'bottom', '9', '82')):
+    assert re.search(rf'^  {re.escape(button)}\s+{edge}\s+{was}\s+[\d.]+ to 1\s+{now}\s+[\d.]+ to 1', table, re.M), (button, edge)
+# What was counted and what was measured, side by side in the table: the same on four edges of the pager's first button and on the top of the second;
+# one sample point apart on the left and the right of the second.
+for button, edge, counted_ in (('上一页', 'left', '50 %  1.48 to 1'), ('上一页', 'right', '75 %  1.82 to 1'), ('上一页', 'top', '75 %  1.82 to 1'), ('上一页', 'bottom', '100 %  2.31 to 1'),
+                               ('下一页', 'top', '75 %  1.82 to 1'), ('下一页', 'bottom', '100 %  2.31 to 1')):
+    assert re.search(rf'^  {re.escape(button)}\s+{edge}\s+\d+\s+[\d.]+ to 1\s+\d+\s+[\d.]+ to 1\s+{re.escape(counted_)}$', table, re.M), (button, edge)
+assert re.search(r'^  下一页\s+left\s+49\s+1\.59 to 1\s+41\s+1\.47 to 1\s+75 %\s+1\.82 to 1$', table, re.M) and re.search(r'^  下一页\s+right\s+49\s+1\.59 to 1\s+61\s+1\.82 to 1\s+50 %\s+1\.48 to 1$', table, re.M)
+assert said('lines-before-and-after.txt', r'^  重民生\s+left\s+9\s+1\.08 to 1\s+82\s+2\.31 to 1')
+assert said('least-and-most.txt', r'^measure-of-065\.txt 360x640: 24 edges of buttons that can be pressed; the darkest pixel of an edge is 3 from the paper at the least \(1\.03 to 1; 上一页, bottom\) and 49 at the most \(1\.59 to 1\); an edge holds 0\.06 to 0\.62 pixels of C\.edge$')
+assert said('least-and-most.txt', r'^measure-of-065\.txt 390x844: 20 edges of buttons that can be pressed; the darkest pixel of an edge is 9 from the paper at the least \(1\.08 to 1; 重民生, left\) and 69 at the most \(1\.99 to 1\); an edge holds 0\.22 to 1\.71 pixels of C\.edge$')
+assert said('least-and-most.txt', r'^measure-after\.txt 360x640: 24 edges of buttons that can be pressed; the darkest pixel of an edge is 41 from the paper at the least \(1\.47 to 1; 上一页, left\) and 82 at the most \(2\.31 to 1\); an edge holds 1\.00 to 1\.28 pixels of C\.edge$')
+assert said('least-and-most.txt', r'^measure-after\.txt 390x844: 20 edges of buttons that can be pressed; the darkest pixel of an edge is 82 from the paper at the least \(2\.31 to 1; 重民生, left\) and 82 at the most \(2\.31 to 1\); an edge holds 1\.50 to 3\.02 pixels of C\.edge$')
+measure = (TREE / 'measure-after.txt').read_text(encoding='utf-8')
+for part in (r'left  \(a row across the left edge, from outside in\): 41 from the paper in red, 1\.47 to 1 against it; the run holds 1\.00 pixels of C\.edge',
+             r'      255,250,240  255,250,240  255,250,240  214,209,196  214,209,196  255,250,240  255,250,240',
+             r'bottom\(a column across the bottom edge, from below up\): 82 from the paper in red, 2\.31 to 1 against it; the run holds 1\.02 pixels of C\.edge',
+             r'      255,250,240  255,250,240  255,250,240  255,250,240  173,167,151  254,249,239  254,249,239'):
+    assert re.search(part, measure, re.M), part
+assert said('before-the-change.txt', r'^#   ledger:region:0 at 226, 146 wide; ledger:region:1 at 380\)')
+
+
+def labels(run, name):
+    entry = next((item for item in run['text'] if item['screen'] == name), None)
+    assert entry is not None, name
+    return {str(text[0]): text[1] for text in entry['texts']}
+
+
+assert labels(campaign, 'rewind-confirmation')['继续当前征程'] == 29 and labels(online, 'battle-help-2')['上一页'] == 33 and labels(online_before, 'battle-help-2')['上一页'] == 33
+eye = json.loads((ROOT / 'logs/eye-066.json').read_text(encoding='utf-8'))
+
+# ---------------------------------------------------------------- the acceptance record
+LATEST = (
+    "最新066接着065把这条线画匀：对话框纸色面板上能点的描边按钮，边线改成填色的框，不再用描边（2026-12-15；小改动，按轻流程从头做到尾）："
+    "065把这条线改成3个设计单位宽、`C.edge`之后量到，引擎把细描边画得比标称细——边落在像素中间时约一半，正好落在两个像素的交界上时几乎不画（360宽时翻页按钮的底边1.03:1；390宽时所有直边1.08:1），而旁边实心按钮的抗锯齿是准的。"
+    "现在这条线是“与按钮同大小的一块`C.edge`圆角矩形，上面再画按钮自己的纸色、四边各缩进3个单位”：宽度、颜色都沿用065，只换了画法；画在按钮自己的范围里，点击区域不动，账本里相隔8个单位的州页签也不会贴在一起。页面上的描边按钮照旧（`C.line`、宽2）。"
+    f"各带规则：**263 tests passed, 0 failed**（{L('完整TAP', 'rule-tests-on-the-workspace.tap')}）——测试数与065相同（页面测试60项，第56项与第60项按“框”改写）；修复前对照正好是动到的2项失败，两种各留一半的副本（框用旧颜色`C.line`、框画在按钮外面）；"
+    f"strict通过，Creator退出36/passed，导出与065相比只有游戏脚本包不同（{L('对照', 'build-against-065.txt')}）。规则数值、对局协议、服务端代码、驱动未改。"
+    "**小改动，从头到尾按轻流程**：动手前在065构建的截图上叠画了五种框、量了页签之间的距离，并且先按填充的抗锯齿采样点把“该是什么样”算了出来（{L('算出来的样子', 'frame-counted-before-the-build.txt')}）；开发副本上问了规则测试、页面测试和全套，strict、驱动自检；没有变异清单、没有试构建。"
+    f"切换后跑了网页驱动（11项）、联机驱动（`--full`加`--identity-storage-fault`，360×640，{L(f'{ONLINE}项、{SCREENS}屏', 'online-receipt-544.json')}）与全程战役（{L('153项、83屏', 'campaign-receipt-545.json')}）；其余旗子与另外三个本地驱动没有跑。未提交、未推送。"
+    f"**量到的与算出来的相同**（同一把尺子量065与066的截图，{L('并排的表', 'lines-before-and-after.txt')}；{L('各版本的最淡与最深', 'least-and-most.txt')}）：能点的十个按钮四十四条边里，360宽时最淡的像素从1.03:1变成1.47:1，每条边 holds 的颜色从0.06–0.62个像素变成1.00–1.28个像素的`C.edge`；390宽时每条边从1.08:1（页签的上下边1.99:1）变成2.31:1、1.50个像素。“上一页”的四条边、“下一页”的上下两边与算的相同到颜色的一个单位；“下一页”的左右两边各差一个采样点。"
+    f"逐版证据见 [screens-066](evidence/online/screens-066/)。"
+)
+RUNNING = (
+    "- 当前运行、已验收的Windows副本（小改动，从头到尾走的是轻流程：切换后跑了网页驱动、联机驱动带两个旗子和全程战役）：`D:\\YXGames\\Shanhe-Online-066`；导出：`D:\\YXBuilds\\shanhe-online-web-066\\build\\web-mobile`。"
+    f"263项测试（与065相同；变异清单这一版没有加条目、没有跑）、strict（同一命令对故意写错的类型会报错）、Creator退出36/passed；导出与065相比只有游戏脚本包不同（{L('对照', 'build-against-065.txt')}）。"
+    f"开发副本上的全套{L('263项', 'rule-tests-of-the-development-copy.tap')}、落地后工作区上的全套{L('263项', 'rule-tests-on-the-workspace.tap')}都通过；切换后{L('读回', 'switch-readback.txt')}，两个入口服务的十个文件都与导出逐字节相同；"
+    f"切换后{L('网页驱动11项', 'shell-receipt-543.json')}、联机驱动{L(f'{ONLINE}项、{SCREENS}屏', 'online-receipt-544.json')}与全程战役{L('153项', 'campaign-receipt-545.json')}通过。"
+    f"面板上描边按钮的边线四边都匀了（360宽时最淡的像素1.47:1、390宽时每条边2.31:1；065上是1.03与1.08），量到的与按采样点算出来的相同。证据见 [screens-066](evidence/online/screens-066/)。"
+)
+ENTRY = [
+    "- **已完成：066 对话框上能点的描边按钮，边线改成填色的框（接着065）。** 来历：065切换后量到引擎的细描边画得比标称细、落在像素交界上的边几乎不画（线还不匀），当时的记录就写了下一版改成填色的框。动手前在065构建的截图上叠画了五种框（3个与4个单位、三种深浅），量了账本州页签之间的距离（8个设计单位），并用填充的采样点把框该有的样子算了出来。",
+    f"  - 改动（{L('页面差异', 'ShanheGame.ts.diff')}、{L('页面测试差异', 'pages.test.mjs.diff')}；2个文件，夹具没动）。按钮helper里：`outlined`（能点的描边按钮）、`frame`（在`Overlay`层时是3，否则0）；有框时先画`this.rect(x, y, w, h, C.edge, 12)`，再画`this.rect(x + frame, y + frame, w - 2 * frame, h - 2 * frame, fill, 12 - frame, …)`——框与按钮同大小，按钮的纸色盖在上面、四边各缩3个单位、圆角从12变成9（同一个圆心）；没框时与065之前一样（`C.line`、宽2的描边）。`rect()`去掉了065加的描边宽度参数（已经没人用）。点击区域、文字都没动。",
+    f"  - 测试（{L('规则测试', 'rules-tests.tap')}37项不变、{L('页面测试', 'pages-tests.tap')}60项，数目与065相同）。第56项（按钮helper）：每个按钮问五样——第一个矩形的底色、描边、字色、描边宽、画了几个矩形（有框的2个，其余1个），四个钉子改成`['#edge', null, '#ink', null, 2]`与`['#paper', null, '#muted', null, 1]`。第60项按框改写：页面的源码（调色板、`rect()`与065之前一样、helper里的四行、`C.edge`在代码里只出现一次），对比度与宽度（2.31、1.47；1.14、0.76、1.50、1.00像素），以及helper单独拿出来在十个对话框的20个按钮上的画法——在面板上是两个矩形`[x, y, w, h, '#edge', 12]`与`[x+3, y+3, w-6, h-6, '#paper', 9]`、字是深色、字的框在纸色里面；假设在页面上或不知道层时是一个矩形`[x, y, w, h, '#paper', 12, '#line']`；另外问了两件：账本相邻两个页签相隔8个单位，不能点的那个翻页按钮没有框。"
+    f"修复前对照（065的页面配066的测试）：规则{L('37/37', 'before-fix-rules.tap')}、页面{L('58/60', 'before-fix.tap')}（第56、60项）。各留一半的两种副本：框用`C.line`的{L('第56、60项', 'wrong-colour-pages.tap')}，框画在按钮外面的{L('只有第60项', 'wrong-outside-pages.tap')}（矩形的几何只有它看）。"
+    f"开发副本上的全套{L('263项', 'rule-tests-of-the-development-copy.tap')}，{L('strict', 'strict.out')}、{L('驱动自检', 'driver-check.txt')}通过。"
+    f"正式做副本之前，先在一份草稿副本上问了全套（{L('262/263', 'trial-1-full.tap')}：只有我新写的那一项没过——一处下标写错；多出来的那个矩形没有碰着任何别的测试），改后{L('页面60/60', 'trial-2-pages.tap')}。第一次做副本在做到第一份留空的副本时停了（还没开始问答）：我把“留空的一半”定义成了“不留填充”，那等于页面还是065的、与对照一模一样，脚本按设计拒绝了；改成“框用旧颜色”和“框画在按钮外面”后重做，做到一半的副本挪开留着。**没有做的**：变异清单没有加条目、没有整份跑；没有试构建与试跑（第一次看到真实构建上的画面是切换之后——但框该是什么样是动手前就算好的）；没有排练；重流程用的文字读回没有跑。",
+    f"  - 构建、落地、切换（2026-12-15）。构建一次通过（退出36/passed，22:13:13到22:14:20；{L('构建', 'creator-build.json')}）；导出32个文件，只有游戏脚本包与065不同（{L('对照', 'build-against-065.txt')}）。"
+    f"落地（22:15:23，{L('输出', 'land.log')}）：动工作区之前，基线的59个文件在工作区里都是065的；开发副本改的正好是这2个文件；换上之后工作区与开发副本逐文件相同；全套263项通过，驱动的自检与图标检查通过。"
+    f"切换（22:15:34停、22:15:36两个入口应答，中间2秒；{L('日志', 'switch-066.log')}）：两个入口换成066构建（容器`shanhe-online-dev-066`与`shanhe-online-fresh-066`，数据目录不变；065及更早的工程与导出保留）；"
+    f"停之前两个入口上没有连接，脚本先读完、比对完两条起新容器的命令（{L('演练', 'switch-066-read-only-rehearsal.log')}）；读回32行（{L('读数', 'switch-readback.txt')}）：两个入口服务的十个文件都与导出逐字节相同，三个历史预览是200，不带凭据401/401，公开会话探测（运行号542，只探43146）是503——主库是满的，没有新建身份。",
+    f"  - 切换后（主试玩43146上，驱动是工作区里的，导出是066的；{BEGAN}到{DONE}，{L('日志', 'after-switch.log')}）：网页驱动543，11项，通过（{L('回执', 'shell-receipt-543.json')}）。"
+    f"联机驱动544（360×640，触摸；`--full`加`--identity-storage-fault`），{L(f'{ONLINE}项、{SCREENS}屏', 'online-receipt-544.json')}，通过，检查项与065那次（540）逐条相同：两个测试身份沿用057那次运行留下的浏览器状态；身份卡那一屏经过43147上的一次性容器看（同一份导出、新建的数据目录 `/tmp/shanhe-fault-authority-544`，不往满的主库里建身份；跑完停掉、数据目录留着）；有一屏拍的时候标签变了、重拍了一次。"
+    f"全程战役545（390×844），{L('153项、83屏', 'campaign-receipt-545.json')}，通过，没有一屏重拍、没有被缩小的文字；83屏的文字{L('全部与065那次（541）逐条相同', 'campaign-texts-against-065.txt')}（这一版没有改文字）；联机31屏里14屏逐条相同，其余17屏不同的只是房间码、计时和带秒数的战报行（{L('逐屏的比较', 'online-texts-all-against-065.txt')}）。",
+    f"  - 算出来的与量到的（动手前{L('按采样点算的样子', 'frame-counted-before-the-build.txt')}；改前改后同一把尺子的读数{L('065的', 'measure-of-065.txt')}、{L('066的', 'measure-after.txt')}、{L('并排的表', 'lines-before-and-after.txt')}、{L('最淡与最深', 'least-and-most.txt')}；工具{L('predict-frame.py', 'predict-frame.py.txt')}、{L('measure-edge.py', 'measure-edge.py.txt')}、{L('lines-table.py', 'lines-table.py.txt')}）：填充按每像素四个采样点抗锯齿（边正好半个像素时就是一半，绿色按钮上量过），把3个单位宽的框摆到按钮边上，数每个像素有几个采样点落在框里，就是它该有的深浅。"
+    f"算出来：360宽时翻页按钮“上一页”左边两个像素各50%（(214,208,196)，1.48:1）、右边75%加50%（(194,188,173)，1.82:1）、上边50%加75%、底边一个像素100%（(173,167,151)，2.31:1）；390宽时每条边一个像素100%加一个50%。"
+    f"量到：“上一页”左边(214,209,196)、(214,209,196)，1.47:1；右边(214,209,196)、(194,188,174)，1.82:1；上边(214,209,196)、(193,188,173)，1.82:1；底边(173,167,151)，2.31:1——与算的相同到颜色的一个单位（算的时候208.5舍成208，引擎画的是209）。"
+    f"十一个按钮里能点的十个、四十四条边（{L('表', 'lines-before-and-after.txt')}）：360宽的24条边，改前最淡的像素离纸色3/255（1.03:1，翻页按钮的底边）、最深49（1.59:1），每条边 holds 0.06–0.62个像素的`C.edge`；改后最淡41（1.47:1）、最深82（2.31:1），每条边 holds 1.00–1.28个像素。390宽的20条边，改前9（1.08:1）到69（1.99:1，页签的上下边）、0.22–1.71个像素；改后每条边都是82（2.31:1）、1.50–1.54个像素（读到旁边那一排页签的框的两条是3.02）。"
+    f"与算的不相同的只有“下一页”的左右两边：算的是左边75%加50%、右边两个50%，量到的是左边两个50%、右边75%加50%——各差一个采样点，那两条边上一个采样点离框的边不到0.03像素，画布横向从哪里开始只知道到百分之一像素。不能点的那个翻页按钮两个版本都没有线。",
+    f"从建工作目录（21:57）到切换后跑完（{DONE[:5]}）半小时；其中约一刻钟是叠画、算框的样子和草稿副本上的问答，四分钟是第一次做副本停下重来。",
+    eye['acceptance'],
+    "  - 没解决的，如实写：①这条边的深浅随按钮落在像素的哪里变——落在像素中间的边是两个各一半颜色的柔像素（1.47:1），落在像素边界上的是一个整像素（2.31:1）；每条边的颜色总量一样，按眼看是匀的，但不是每个像素一样深。②颜色（#ada797，对纸色2.31:1，不到无障碍常用的3:1）和宽度（3个设计单位）是065定的、这一版沿用，可逆。③这一版没有跑的：联机驱动的其余旗子与桌面尺寸、本地360×640与默认尺寸（390×844以外的）、窗口驱动；本地画面只在390×844上量过、联机画面只在360×640上量过，别的像素比与尺寸上没有量。④以前留下的照旧（见PROGRESS.md“没解决的”）。",
+]
+acc = (GAME / 'ONLINE-ACCEPTANCE.md').read_text(encoding='utf-8')
+new_acc = once(acc, '\n最新065一处画法上的小改动：对话框纸色面板上能点的描边按钮，边线加宽加深', '\n' + LATEST + '\n---\n上一版065一处画法上的小改动：对话框纸色面板上能点的描边按钮，边线加宽加深')
+new_acc = once(new_acc, '- 另一个联机入口（065构建；', '- 另一个联机入口（066构建；')
+new_acc = once(new_acc, '，065没有探测它）：`http://127.0.0.1:43152/?mode=online`，容器 `shanhe-online-fresh-065`', '，066没有探测它）：`http://127.0.0.1:43152/?mode=online`，容器 `shanhe-online-fresh-066`')
+old_running = '- 当前运行、已验收的Windows副本（小改动，从头到尾走的是轻流程：切换后跑了网页驱动、联机驱动带两个旗子和全程战役）：`D:\\YXGames\\Shanhe-Online-065`'
+new_acc = once(new_acc, old_running, RUNNING + '\n- 上一版（小改动，从头到尾走的是轻流程：切换后跑了网页驱动、联机驱动带两个旗子和全程战役）的Windows副本：`D:\\YXGames\\Shanhe-Online-065`')
+new_acc = once(new_acc, '\n- **已完成：065 对话框纸色面板上能点的描边按钮边线加宽加深。**', '\n' + '\n'.join(ENTRY) + '\n- **已完成：065 对话框纸色面板上能点的描边按钮边线加宽加深。**')
+
+# ---------------------------------------------------------------- the progress file
+progress = (GAME / 'PROGRESS.md').read_text(encoding='utf-8')
+new_progress = once(progress, '更新：2026-12-15，Online-065 已验收并写入记录（小改动，走轻流程）。', '更新：2026-12-15，Online-066 已验收并写入记录（小改动，走轻流程）。')
+new_progress = once(new_progress, '当前运行版本065已实测（小改动，按轻流程验收）', '当前运行版本066已实测（小改动，按轻流程验收）')
+new_progress = once(new_progress, '、空档案卡片分行、对话框上能点的描边按钮边线加宽加深 | 进行中 |', '、空档案卡片分行、对话框上能点的描边按钮边线加宽加深、这条边线改成填色的框 | 进行中 |')
+start = new_progress.index('## 当前运行 Online-065（已验收；小改动，从头到尾走的是轻流程）\n')
+end = new_progress.index('- 没解决的：', start)
+new_progress = new_progress[:start] + '\n'.join([
+    '## 当前运行 Online-066（已验收；小改动，从头到尾走的是轻流程）', '',
+    "- 改动：接着065，对话框纸色面板上能点的描边按钮的边线改成填色的框——与按钮同大小的一块`C.edge`圆角矩形，上面再画按钮自己的纸色、四边各缩进3个单位；宽度与颜色沿用065（3个设计单位、#ada797），只换了画法（引擎把细描边画得比标称细，填充是准的）。画在按钮自己的范围里，点击区域不动；页面上的描边按钮照旧"
+    f"（{L('页面差异', 'ShanheGame.ts.diff')}、{L('页面测试差异', 'pages.test.mjs.diff')}；2个文件）。规则数值、对局协议、服务端代码、驱动未改。",
+    f"- 已通过：开发副本上{L('规则测试37项', 'rules-tests.tap')}、{L('页面测试60项', 'pages-tests.tap')}与{L('全套263项', 'rule-tests-of-the-development-copy.tap')}，修复前对照正好是动到的2项失败（页面{L('第56、60项', 'before-fix.tap')}），两种各留一半的副本是这2项或其中1项"
+    f"（[框用旧颜色的]({EV}wrong-colour-pages.tap)、[框画在按钮外面的]({EV}wrong-outside-pages.tap)）；strict、驱动自检通过。构建一次通过，导出只有游戏脚本包与065不同；落地后工作区上的全套{L('263项', 'rule-tests-on-the-workspace.tap')}通过；"
+    f"切换后{L('读回', 'switch-readback.txt')}两个入口服务的文件都与导出逐字节相同；切换后{L('网页驱动11项', 'shell-receipt-543.json')}、联机驱动{L(f'{ONLINE}项', 'online-receipt-544.json')}（360×640，`--full`加`--identity-storage-fault`）与全程战役{L('153项', 'campaign-receipt-545.json')}通过（{L('日志', 'after-switch.log')}）。",
+    '- 按玩家眼光看过：' + eye['progress'],
+    '- 边线的读数（同一把尺子量065与066的截图，并与动手前按采样点算出来的并排，' + L('表', 'lines-before-and-after.txt') + '、' + L('最淡与最深', 'least-and-most.txt') + '）：360宽时改前最淡的像素1.03:1、最深1.59:1，改后最淡1.47:1、最深2.31:1；390宽时改前每条边1.08:1（页签的上下边1.99:1），改后每条边2.31:1。量到的与算出来的相同，只有“下一页”的左右两边各差一个采样点。',
+]) + '\n' + new_progress[end:]
+old_done_065 = '065留下的——面板上描边按钮的边线还不匀：引擎的细描边画得比标称细，落在像素交界上的边几乎不画（360宽时翻页按钮的底边1.03:1；390宽时所有直边1.08:1），下一版改成填色的框；边线的颜色（#ada797，对纸色2.31:1，不到3:1）与宽度（3个设计单位）是我定的（可逆）；'
+new_progress = once(new_progress, old_done_065, '边线的颜色（#ada797，对纸色2.31:1，不到3:1）与宽度（3个设计单位）是我定的（可逆；065定、066沿用）；066留下的——这条边的深浅随按钮落在像素的哪里变（两个各一半颜色的柔像素1.47:1，或一个整像素2.31:1），每条边的总量一样，看着匀；别的尺寸与像素比上没有量；')
+old_done_063 = '（“可用的描边按钮在小屏上只有半像素的边”065做了：加宽加深，线还不匀，见下面065留下的；）'
+new_progress = once(new_progress, old_done_063, '（“可用的描边按钮在小屏上只有半像素的边”065加宽加深、066改成填色的框，都做了；）')
+new_progress = once(new_progress, '- 量不到的部分：065改的是一条线的宽度与颜色，它画成什么样全看引擎和屏幕怎么把设计单位换成像素——没有手机，量不了；量到的只有无头Chrome里360×640与390×844两种尺寸的截图（像素比1；064的按钮宽度与底色、063的按钮画法也一样）。别的尺寸（414×896、430×932）上这条边落在像素的哪里没有量；桌面尺寸（1280×900）上的样子这一版没有看。',
+                    '- 量不到的部分：066改的是一条线的画法，它画成什么样全看引擎和屏幕怎么把设计单位换成像素——没有手机，量不了；量到的只有无头Chrome里360×640与390×844两种尺寸的截图（像素比1；065的线宽与颜色、064的按钮宽度与底色也一样）。别的地方是算出来的：填充按每像素四个采样点抗锯齿，这两个尺寸上算的与量的相同（差的地方是一个采样点，离框的边不到0.03像素）；别的尺寸与像素比上没有量，桌面尺寸（1280×900）上的样子这一版没有看。')
+new_progress = once(new_progress, '- 上一版064：出征配置页“兵种／补给”收窄居中、地图目标句画在纸色底上、空档案卡片分行，',
+                    '- 上一版065：对话框上能点的描边按钮边线加宽加深，[screens-065](evidence/online/screens-065/)；064：出征配置页“兵种／补给”收窄居中、地图目标句画在纸色底上、空档案卡片分行，')
+start = new_progress.index('## 下一轮（066，未动手）\n')
+end = new_progress.index('053的候选里054到065都没有做的，原文照旧：', start)
+new_progress = new_progress[:start] + '\n'.join([
+    '## 下一轮（067，未动手）', '',
+    '066记录的候选各自的去向（细节见 [验收记录](ONLINE-ACCEPTANCE.md) 里066的一条）：', '',
+    '- 候选一里接着065做完的就是066：这条边线改成填色的框，四边都匀了。',
+    '- 候选三（数字与量词之间要不要空格）：没有做，还在下面。', '',
+    '下一版的候选（都没有动手，先量再定）：', '',
+    '- 候选一，版面上的，设计层面的取舍（先量再定，或留给你定）：联机战场里兵力标记“我45”夹在名牌和圆点之间（小屏2与3像素）、深色提示条夹在两排按钮之间（上1像素、下2像素）、深色横条里两行是全游戏最小的字（手机上约7–8像素高，第二行“上限为调试参数，非正式匹配标准”是给开发看的）——这几处都在联机页面里，改了要跑联机驱动；“保存出征配置”按钮右边两行灰字离按钮只有4像素。',
+    '- 候选二，数字与量词之间要不要空格（按钮下的红字、灰掉的招募按钮、纪事里都紧贴，页眉写“开元 163 日”）：是全游戏几十句话的写法，改之前先定规矩、数一数有多少处，多半要留给你定。',
+    '- 仍然留着的：战场帮助里的措辞（“六位码房间”对“6位房间码”、“返回大厅”等，联机审读第17–29条，口味问题）；出征配置页上别的数带千分位（059量过放得下，但要连理由句、测试钉子和三个驱动的读法一起改）；057留下的措辞（留给你定）。',
+    '',
+]) + new_progress[end:]
+new_progress = once(new_progress, '053的候选里054到065都没有做的，原文照旧：', '053的候选里054到066都没有做的，原文照旧：')
+new_progress = once(new_progress, '| 当前试玩（065构建；联机与同版本地练习） | `shanhe-online-dev-065`，数据 `/tmp/shanhe-online-data-001` |', '| 当前试玩（066构建；联机与同版本地练习） | `shanhe-online-dev-066`，数据 `/tmp/shanhe-online-data-001` |')
+new_progress = once(new_progress, '| 同一065构建的第二个联机入口：身份库是2026-12-05另起的一个（这一版没有探测它），给新浏览器试用；和43146上的玩家不在同一个服务器里 | `shanhe-online-fresh-065`，数据 `/tmp/shanhe-online-data-002` |',
+                    '| 同一066构建的第二个联机入口：身份库是2026-12-05另起的一个（这一版没有探测它），给新浏览器试用；和43146上的玩家不在同一个服务器里 | `shanhe-online-fresh-066`，数据 `/tmp/shanhe-online-data-002` |')
+new_progress = once(new_progress, '不想要了就停掉容器 `shanhe-online-fresh-065`', '不想要了就停掉容器 `shanhe-online-fresh-066`')
+new_progress = once(new_progress, '- Windows工程 `D:\\YXGames\\Shanhe-Online-065`，导出 `D:\\YXBuilds\\shanhe-online-web-065\\build\\web-mobile`；064的工程与导出、063的工程与导出（连同没有切换的第一次构建',
+                    '- Windows工程 `D:\\YXGames\\Shanhe-Online-066`，导出 `D:\\YXBuilds\\shanhe-online-web-066\\build\\web-mobile`；065的工程与导出、064的工程与导出、063的工程与导出（连同没有切换的第一次构建')
+new_progress = once(new_progress, '下一版（066）从上面“下一轮”的候选一开始', '下一版（067）从上面“下一轮”的候选一开始')
+new_progress = once(new_progress, '；065的一处（已做、可逆）——面板上能点的描边按钮边线3个设计单位宽、颜色#ada797。',
+                    '；065的一处（已做、可逆）——面板上能点的描边按钮边线3个设计单位宽、颜色#ada797（066沿用，只把画法改成填充，没有新的）。')
+start = new_progress.index('- 065按轻流程验收：')
+end = new_progress.index('\n- 真机与前后台生命周期', start)
+new_progress = new_progress[:start] + eye['limits'] + new_progress[end:]
+assert new_progress.count('Online-065（已验收') == 0 and '下一轮（066，未动手）' not in new_progress
+
+# ---------------------------------------------------------------- the README
+readme = (GAME / 'README.md').read_text(encoding='utf-8')
+new_readme = once(readme, '## 公共战场操作（Online-065）', '## 公共战场操作（Online-066）')
+i, j = new_readme.index('当前运行065是一处画法上的小改动：'), new_readme.index('上一版060是两个只看图的审读通读截图后读出的六处小改动')
+new_readme = new_readme[:i] + (
+    '当前运行066接着065把对话框纸色面板上能点的描边按钮的边线画匀：改成填色的框（与按钮同大小的一块`C.edge`圆角矩形，上面再画按钮自己的纸色、四边各缩进3个单位），不再用描边——引擎把细描边画得比标称细，填充是准的。宽度与颜色沿用065；页面上的描边按钮不变。'
+    f"各带规则：**263 tests passed, 0 failed**（{L('完整TAP', 'rule-tests-on-the-workspace.tap')}）——测试数与065相同，修复前对照正好是动到的2项失败。"
+    f"规则数值、对局协议、服务端代码未改。小改动按轻流程：动手前按填充的采样点把框的样子算了出来，开发副本上问了规则测试、页面测试和全套，切换后跑了网页驱动11项、联机驱动{ONLINE}项（360×640）与全程战役153项（{L('回执', 'campaign-receipt-545.json')}）；联机驱动的其余旗子没有跑。"
+    f"量到的与算出来的相同：360宽时每条边最淡的像素1.47:1、最深的2.31:1（065上是1.03–1.59），390宽时每条边2.31:1（065上是1.08），这条线画匀了（{L('并排的表', 'lines-before-and-after.txt')}）。真机上的样子这里量不了。"
+    '上一版065是一处画法上的小改动：对话框上能点的描边按钮边线加宽加深（量到引擎的细描边比标称细，线还不匀；[screens-065](evidence/online/screens-065/)）。'
+    '上一版064是三处版面上的小改动：出征配置页的“兵种／补给”收窄居中、天下舆图角上的目标句画在纸色底上、空档案卡片的进度行与提示分开（[screens-064](evidence/online/screens-064/)）。'
+    '上一版063是一处画法上的小改动加两段文字：不能点的描边按钮不再是灰块，战场帮助的提示与身份卡的一段按标点断行（[screens-063](evidence/online/screens-063/)）。'
+    '上一版062是一处小改动：家园页红字里的数带千分位（[screens-062](evidence/online/screens-062/)）。上一版061是三处小改动并成一版：战报那句话里的数带千分位、统一之后帝都的卡片改口、回退确认一句一行（[screens-061](evidence/online/screens-061/)）。'
+) + new_readme[j:]
+new_readme = once(new_readme, '此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-065`。导出：`D:\\YXBuilds\\shanhe-online-web-065\\build\\web-mobile`（063 的第一次构建没有切换',
+                  '此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-066`。导出：`D:\\YXBuilds\\shanhe-online-web-066\\build\\web-mobile`（063 的第一次构建没有切换')
+new_readme = once(new_readme, '036与034（作废的草稿）、064、063、062、061、060、059、058、057、056、', '036与034（作废的草稿）、065、064、063、062、061、060、059、058、057、056、')
+
+# ---------------------------------------------------------------- the workflow document
+flow = FLOW.read_text(encoding='utf-8')
+anchor = '所以这一版的结论是“比改前强，但线还不匀”，下一版改成填色的框。切换后用同一把尺子量改前改后的截图这一步，在这种改动上不能省。'
+new_flow = once(flow, anchor, anchor +
+                '066把它改成填充：动手前先按填充的采样点把“该是什么样”逐个像素算了出来（`predict-frame.py`），切换后量的与算的相同（只有两条边各差一个采样点），四边都匀了。'
+                '**问“引擎怎么画”的改动，答案有时可以先算再建**：填充按每像素四个采样点抗锯齿，算得出；描边算不出（065量到它比标称细、落在像素交界上的边几乎不画），所以细线用填充画。'
+                '动手前在草稿副本上问一遍全套，还能提前知道改动碰不碰得着别的测试（这次没有）。'
+                '**归档别赶在脚本定稿之前**：066第一遍归档时把还没改写的记录脚本与记忆脚本（只是上一版挪了版本号）也拷了进去，只好再挪出来。')
+
+# ---------------------------------------------------------------- every link leads somewhere; nothing written twice
+for text in (new_acc, new_progress, new_readme):
+    for target in re.findall(r'\]\((evidence/[^)#]+)\)', text):
+        assert (GAME / target).exists(), target          # every link into the evidence leads somewhere
+for text in (new_acc, new_progress, new_readme, new_flow):
+    assert not re.search(r'\]\[[^\]]*\]\(', text), 'a link inside the words of a link'
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')
+assert not SECRET.search('\n'.join((new_acc, new_progress, new_readme, new_flow)))
+print(f'links into the evidence: {len(linked)}; the online run: {ONLINE} checks, {SCREENS} screens; after the switch {BEGAN} to {DONE}, {minutes} minutes')
+print(f'the acceptance record: {len(acc)} → {len(new_acc)} characters; PROGRESS.md {len(progress)} → {len(new_progress)}; README.md {len(readme)} → {len(new_readme)}; the workflow document {len(flow)} → {len(new_flow)}')
+if DRY:
+    out = ROOT / 'records-preview'          # outside the repository, to be read before anything is written
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir()
+    for path, text in ((GAME / 'ONLINE-ACCEPTANCE.md', new_acc), (GAME / 'PROGRESS.md', new_progress), (GAME / 'README.md', new_readme), (FLOW, new_flow)):
+        (out / path.name).write_text(text, encoding='utf-8')
+    print('dry: nothing written to the repository; the four texts as they would be are in records-preview/')
+    sys.exit(0)
+assert not (ROOT / 'records-before').exists() and not (ROOT / 'logs/records-written.txt').exists(), 'written already'
+(ROOT / 'records-before').mkdir()
+for path in (GAME / 'ONLINE-ACCEPTANCE.md', GAME / 'PROGRESS.md', GAME / 'README.md', FLOW):
+    shutil.copyfile(path, ROOT / 'records-before' / path.name)
+GAME.joinpath('ONLINE-ACCEPTANCE.md').write_text(new_acc, encoding='utf-8')
+GAME.joinpath('PROGRESS.md').write_text(new_progress, encoding='utf-8')
+GAME.joinpath('README.md').write_text(new_readme, encoding='utf-8')
+FLOW.write_text(new_flow, encoding='utf-8')
+shutil.copyfile(Path(__file__), TREE / 'records-066.py.txt')
+shutil.copyfile(ROOT / 'logs/eye-066.json', TREE / 'eye-066.json')
+(ROOT / 'logs/records-written.txt').write_text('written\n', encoding='utf-8')
+print('written')

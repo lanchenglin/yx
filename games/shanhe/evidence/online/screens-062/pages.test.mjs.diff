@@ -1,0 +1,96 @@
+--- a/test/pages.test.mjs	2026-12-15 17:13:05.000000000 +0800
++++ b/test/pages.test.mjs	2026-12-15 17:49:24.483974029 +0800
+@@ -1491,7 +1491,7 @@
+       if (state.construction || state.buildings[building.id] >= building.maxLevel) continue;
+       const box = screen(state, { selected: building.id }).texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 1190);
+       if (!box.value.includes('不足')) continue;
+-      shapes.add(box.value.replace(/\d+/g, '#'));
++      shapes.add(box.value.replace(/[\d,]+/g, '#'));   // from 062: an amount with its separator is one
+       const how = `${label}, ${stock}, ${building.id}`;
+       for (const read of READINGS) {
+         const [, widths] = read, size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths);
+@@ -1786,7 +1786,7 @@
+   fits(text, 'three resources short');
+   // A paragraph a resource (047): as one paragraph the note took three lines and ended with the last reserve
+   // alone (“… 现有0，可采” / “7048。”), in every reading, by the rule that counts words.
+-  assert.deepEqual(text.value.split('\n'), ['木材库存不足：需2250，现有0，可采6056；', '石料库存不足：需1625，现有0，可采5452；', '银两库存不足：需1250，现有0，可采7048。'], 'a paragraph a resource');
++  assert.deepEqual(text.value.split('\n'), ['木材库存不足：需2,250，现有0，可采6,056；', '石料库存不足：需1,625，现有0，可采5,452；', '银两库存不足：需1,250，现有0，可采7,048。'], 'a paragraph a resource');
+   for (const [font, widths] of FONTS) {
+     const size = drawnSize(text.value, text.w, text.h, text.size, text.lineHeight, widths);
+     assert.deepEqual([size, ...text.value.split('\n').map(line => wrappedLines(line, size, text.w, widths).length)], [23, 1, 1, 1], `three lines, one a resource, at 23 (in ${font})`);
+@@ -1805,7 +1805,7 @@
+   // From 050 two to a line behind one heading, the hint last, behind the reason of the hall: four whole lines at the
+   // written size. (Three lines, without a reason before them, leave the fourth unused and are drawn one size larger:
+   // the test of every shape reads that.)
+-  assert.match(text.value, /^需要议事厅4级。\n来源不足：木材缺\d+、石料缺\d+；\n铁锭缺\d+、银两缺\d+；\n库存加可采仍不够；未占领储备不计入，可回退检查点。$/, 'four resources short: two to a line behind one heading, the hint last');
++  assert.match(text.value, /^需要议事厅4级。\n来源不足：木材缺[\d,]+、石料缺[\d,]+；\n铁锭缺[\d,]+、银两缺[\d,]+；\n库存加可采仍不够；未占领储备不计入，可回退检查点。$/, 'four resources short: two to a line behind one heading, the hint last');
+   for (const [font, widths] of FONTS) {
+     const size = drawnSize(text.value, text.w, text.h, text.size, text.lineHeight, widths);
+     assert.deepEqual([size, ...text.value.split('\n').map(line => wrappedLines(line, size, text.w, widths).length)], [22, 1, 1, 1, 1], `four whole lines at the written size (in ${font})`);
+@@ -1825,7 +1825,7 @@
+   // While the crew is busy the work is named beside the title and the note keeps its lines.
+   view = page(building, 'lumber');
+   assert.equal(besideTitle(view)?.value, '施工中：伐木场 · 剩余 2 日', 'work in progress is named beside the title');
+-  assert.equal(note(view).value, '木材库存不足：需560，现有59，可采6056。', 'the shortage of the selected building is still told');
++  assert.equal(note(view).value, '木材库存不足：需560，现有59，可采6,056。', 'the shortage of the selected building is still told');
+   assert.equal(note(view).color, '#red');
+   assert.equal(mentions(view, /施工队忙碌/).length, 0, 'the busy crew is not said twice');
+   fits(note(view), 'work in progress and a shortage');
+@@ -2014,20 +2014,21 @@
+   // offered only where each is whole as the engine will draw it — a note that leaves a line of its box unused is drawn one
+   // size larger — and where they are no more than the box has lines; otherwise '' is given back and the caller leaves the
+   // reasons to the engine. The numbers are those of the note: 22 written, a line of 28, 114 high, 684 wide.
++  const grouped = amount => String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, ',');   // the separator the rules write an amount with (from 062)
+   const list = (named, lead = '', hinted = true) => String(page.ctx.listedNote(named, lead, '未占领储备不计入，可回退检查点', hinted, 22, 28, 114, 684));
+-  const short = (name, amount) => `${name}来源不足：库存0、可采0，缺${amount}`, four = [short('木材', 3750), short('石料', 3000), short('铁锭', 2000), short('银两', 2500)];
+-  assert.equal(list(four), '来源不足：木材缺3750、石料缺3000；\n铁锭缺2000、银两缺2500；\n库存加可采仍不够；未占领储备不计入，可回退检查点。', 'four resources short and the hint: three lines');
+-  assert.equal(list(four, '', false), '来源不足：木材缺3750、石料缺3000；\n铁锭缺2000、银两缺2500。', 'without the hint the last row ends with a full stop');
++  const short = (name, amount) => `${name}来源不足：库存0、可采0，缺${grouped(amount)}`, four = [short('木材', 3750), short('石料', 3000), short('铁锭', 2000), short('银两', 2500)];
++  assert.equal(list(four), '来源不足：木材缺3,750、石料缺3,000；\n铁锭缺2,000、银两缺2,500；\n库存加可采仍不够；未占领储备不计入，可回退检查点。', 'four resources short and the hint: three lines');
++  assert.equal(list(four, '', false), '来源不足：木材缺3,750、石料缺3,000；\n铁锭缺2,000、银两缺2,500。', 'without the hint the last row ends with a full stop');
+   assert.equal(list(four, '需要议事厅4级。'), list(four), 'a reason before is counted and measured, and written by the caller');
+   // A row that is not whole where three lines are drawn (one size larger) is not offered; whole where four are drawn (the
+   // written size) it is. The count of digits is taken from the widths of the font, not written here.
+-  const row = digits => `来源不足：木材缺${'1'.repeat(digits)}、石料缺${'1'.repeat(digits)}；`;
++  const row = digits => `来源不足：木材缺${grouped('1'.repeat(digits))}、石料缺${grouped('1'.repeat(digits))}；`;
+   let digits = 1;
+   while (lineWidth(row(digits), 23, FONTS[0][1]) <= 684) digits++;
+   assert.ok(lineWidth(row(digits), 22, FONTS[0][1]) <= 684, `a row of ${digits} digits in each amount: more than a line at 23, a line at 22`);
+   const wide = [short('木材', '1'.repeat(digits)), short('石料', '1'.repeat(digits)), short('铁锭', 2000), short('银两', 2500)];
+   assert.equal(list(wide), '', 'three lines are drawn at 23: the row would not be whole there, and nothing is offered');
+-  assert.equal(list(wide, '需要议事厅4级。'), `来源不足：木材缺${'1'.repeat(digits)}、石料缺${'1'.repeat(digits)}；\n铁锭缺2000、银两缺2500；\n库存加可采仍不够；未占领储备不计入，可回退检查点。`,
++  assert.equal(list(wide, '需要议事厅4级。'), `来源不足：木材缺${grouped('1'.repeat(digits))}、石料缺${grouped('1'.repeat(digits))}；\n铁锭缺2,000、银两缺2,500；\n库存加可采仍不够；未占领储备不计入，可回退检查点。`,
+     'four lines are drawn at 22: the same row is whole there, and offered');
+   // More lines than the box has are not offered, however narrow they are.
+   assert.equal(list([...four, '粮草不足：可征0，缺10'], '需要议事厅4级。'), '', 'a reason, four resources short on two rows, another reason and the hint: five lines');
+@@ -2035,17 +2036,17 @@
+   assert.equal(list(['粮草不足：可征0，缺10', '工匠不足：现有0、上限5'], '需要议事厅4级。'), '', 'no resource short as the rule knows it: nothing is offered');
+   // What the list cannot hold is left to the engine as one paragraph (mergedNote), closed with the marks it carries down.
+   const merged = (named, hinted) => String(page.ctx.mergedNote(named, '未占领储备不计入，可回退检查点', hinted));
+-  assert.equal(merged(['木材来源不足：库存0、可采0，缺3750', '石料来源不足：库存0、可采0，缺3000'], true), '木材来源不足，库存0、可采0，缺3750。石料来源不足，库存0、可采0，缺3000。\n未占领储备不计入，可回退检查点。',
++  assert.equal(merged(['木材来源不足：库存0、可采0，缺3,750', '石料来源不足：库存0、可采0，缺3,000'], true), '木材来源不足，库存0、可采0，缺3,750。石料来源不足，库存0、可采0，缺3,000。\n未占领储备不计入，可回退检查点。',
+     'the reasons as one paragraph, closed with full stops and commas, the hint in another');
+-  assert.equal(merged(['木材库存不足：需40，现有0，可采14000'], false), '木材库存不足，需40，现有0，可采14000。', 'and without the hint');
++  assert.equal(merged(['木材库存不足：需40，现有0，可采14,000'], false), '木材库存不足，需40，现有0，可采14,000。', 'and without the hint');
+   assert.equal(list(four, '需要议事厅4级。'.repeat(6)), '', 'a reason before too long for a line is measured too: nothing is offered');
+   // The other form of the rules: short in stock alone. The amount is what the stock is short of; what can be collected
+   // is not said — the heading says it makes it up.
+-  const stocked = (name, need, have) => `${name}库存不足：需${need}，现有${have}，可采14000`;
+-  assert.equal(list([stocked('木材', 1400, 400), stocked('石料', 300, 0), stocked('铁锭', 20, 0), stocked('银两', 55, 0)], '需要议事厅4级。', false), '库存不足，可采补足：木材缺1000、石料缺300；\n铁锭缺20、银两缺55。',
++  const stocked = (name, need, have) => `${name}库存不足：需${grouped(need)}，现有${have}，可采14,000`;
++  assert.equal(list([stocked('木材', 1400, 400), stocked('石料', 300, 0), stocked('铁锭', 20, 0), stocked('银两', 55, 0)], '需要议事厅4级。', false), '库存不足，可采补足：木材缺1,000、石料缺300；\n铁锭缺20、银两缺55。',
+     'four resources short in stock and a reason before: the reason, then two rows behind one heading');
+   assert.equal(list([short('木材', 3750), stocked('石料', 300, 0), short('铁锭', 2000), stocked('银两', 55, 0)]),
+-    '来源不足：木材缺3750、铁锭缺2000；\n库存不足，可采补足：石料缺300、银两缺55；\n库存加可采仍不够；未占领储备不计入，可回退检查点。', 'of both kinds: a row a kind, behind the heading of its kind');
++    '来源不足：木材缺3,750、铁锭缺2,000；\n库存不足，可采补足：石料缺300、银两缺55；\n库存加可采仍不够；未占领储备不计入，可回退检查点。', 'of both kinds: a row a kind, behind the heading of its kind');
+   // Every sentence the rules write for a battle — their own words, as assets/Rules.ts writes them —, with every count
+   // of digits a campaign reaches: a strength to five digits (23,378 is what a campaign built up by rule actions to
+   // the end of its ledger forecasts against the capital), a defense to four, losses to three behind a strength of four
+@@ -2055,7 +2056,6 @@
+   assert.ok(source.includes("const grouped = (n: number) => String(n).replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',');"), 'the rules group the digits of an amount by threes, with a comma');
+   assert.ok(source.includes("const text = `${won ? '攻克' : '未能攻克'}${site.name}，战力${grouped(estimate.attack)}对${grouped(estimate.defense)}，损失${grouped(losses)}。${won ? '战利品已入库，溢出不保留；请安抚属地。' : '未获得战利品，可休养征兵后再战。'}`"), 'the rules still write the sentence of a battle as it is read here');
+   const far = rules.SITES.map(site => site.name).sort((a, b) => b.length - a.length)[0], near = rules.SITES[0].name;
+-  const grouped = amount => String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+   assert.deepEqual([99, 999, 9999, 23378, 55, 8044, 9, 526].map(grouped), ['99', '999', '9,999', '23,378', '55', '8,044', '9', '526'], 'what the separator makes of every amount read here');
+   assert.deepEqual([far.length, near.length, rules.SITES.every(site => site.name.length === 3 || site.name === far)], [4, 3, true], 'places are named with three characters, the capital with four');
+   const sentences = [];

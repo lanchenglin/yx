@@ -1,0 +1,122 @@
+"""067 — the evidence of 067 copied into the workspace, the light way. Under the names the records use. Never overwrites: a file that is
+there already must be the same bytes. Every text is looked at for a credential before it is copied; nothing of the browsers' private
+contexts or of the server's data is read (the run of the online driver is taken for its receipt, its log and its pictures alone). Of
+the runs after the switch the screens that show the change are taken, with the same screens as they were before: those of the online
+driver on the 066 build (the same viewport, the same flags) and those of the campaign of 066. The whole of every run stays in the
+working folders outside the repository.
+
+Run once, after the working notes, the tools and the readings are final: the script of the records and the script of the memory are not
+taken here — each copies itself into the evidence when it writes (in 066 the archive, run before they were written, took their templates).
+
+Usage: archive-067.py <run number of the shell> <run number of the online run> <run number of the campaign>
+"""
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-067')
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = game / 'evidence/online/screens-067'
+assert len(sys.argv) == 4 and all(n.isdigit() for n in sys.argv[1:]), sys.argv
+shell, online, campaign = f'shell-{sys.argv[1]}', f'online-touch-{sys.argv[2]}', f'campaign-{sys.argv[3]}'
+ONLINE_BEFORE = Path('/tmp/shanhe-space-066/runs/online-touch-544')     # the online driver on the 066 build, 360×640 with touch
+CAMPAIGN_BEFORE = Path('/tmp/shanhe-space-066/runs/campaign-545')       # the campaign of 066: the build before the change
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')
+TEXTS = ('.json', '.txt', '.out', '.tap', '.log', '.py', '.sh', '.mjs', '.md', '.sha256', '.diff')
+CHANGED = ('assets/ShanheGame.ts', 'assets/Archives.ts', 'test/pages.test.mjs')
+# What the runs drew of the change: the loadout page online (its banner and its index line, twice) and locally (as the loadout can be
+# saved, and as it is over its budget: the line of reasons), with those of the runs before.
+SHOWN_ONLINE = ('archive-supplies-large-targets', 'archive-troops-large-targets')
+SHOWN_LOCAL = ('saved-expedition', 'overbudget-expedition')
+SCRIPTS = ('setup.sh', 'make-shifted-scripts.py', 'dev-067.py', 'apply.sh', 'remake.sh', 'ask.sh', 'dev-tests.sh', 'build.sh', 'land.sh', 'switch.sh',
+           'switch-readback.sh', 'after-switch.sh', 'interim-memory.py', 'archive-067.py')
+TOOLS = (('crop.py', 'crop.py'), ('ink-box.py', 'ink-box.py'), ('pair.py', 'pair.py'), ('compare-receipts.py', 'compare-receipts.py'), ('amounts.py', 'amounts.py'))
+READINGS = ('campaign-texts-against-066.txt', 'online-texts-against-066.txt', 'amounts-before-and-after.txt', 'before-the-change.txt')
+# The change script asked of scratch copies three times before the first making (what the first two got wrong is in the working notes).
+TRIALS = (('trial-1-before/pages.tap', 'trial-1-pages.tap'), ('trial-2-before/pages.tap', 'trial-2-pages.tap'),
+          ('trial-3/pages.tap', 'trial-3-pages.tap'), ('trial-3/full.tap', 'trial-3-full.tap'))
+copied = []
+
+
+def put(source, name):
+    """One file into the evidence, under the name the records use. A file that is there already must be the same bytes."""
+    source, target = Path(source), EV / name
+    assert source.is_file(), source
+    if source.suffix in TEXTS:
+        assert not SECRET.search(source.read_text(encoding='utf-8')), f'a credential in {source}'
+    if target.exists():
+        assert target.read_bytes() == source.read_bytes(), f'there already, and not the same bytes: {target}'
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+    copied.append(name)
+
+
+def put_diff(before, after, name):
+    done = subprocess.run(['diff', '-u', str(before), str(after)], capture_output=True, text=True)
+    assert done.returncode == 1, (before, after)
+    text = done.stdout.replace(str(before) + '\t', 'a/' + name[1:] + '\t').replace(str(after) + '\t', 'b/' + name[1:] + '\t')
+    assert not SECRET.search(text)
+    target = EV / name
+    if target.exists():
+        assert target.read_text(encoding='utf-8') == text, f'there already, and not the same: {target}'
+    else:
+        target.write_text(text, encoding='utf-8')
+        copied.append(target.name)
+
+
+# The change: the three files as they are, and their diffs against 066's.
+for name in CHANGED:
+    put(root / 'dev/game' / name, name.split('/')[-1] + '.txt')
+    put_diff(root / 'base/game' / name, root / 'dev/game' / name, name.split('/')[-1] + '.diff')
+# What was asked, built, landed, switched and run.
+for source, name in (
+        # The questions of the development copy, of the control before the change and of the two copies with a half left out (the lines
+        # of the page, or the reasons of the module), then strict, the syntax of the readback tool, the drivers' self-check and the whole
+        # suite on the development copy.
+        (root / 'logs/dev-game-rules.tap', 'rules-tests.tap'), (root / 'logs/dev-game-pages.tap', 'pages-tests.tap'),
+        (root / 'logs/control-game-rules.tap', 'before-fix-rules.tap'), (root / 'logs/control-game-pages.tap', 'before-fix.tap'),
+        (root / 'logs/variant-banner-rules.tap', 'wrong-banner-rules.tap'), (root / 'logs/variant-banner-pages.tap', 'wrong-banner-pages.tap'),
+        (root / 'logs/variant-reasons-rules.tap', 'wrong-reasons-rules.tap'), (root / 'logs/variant-reasons-pages.tap', 'wrong-reasons-pages.tap'),
+        (root / 'logs/apply.out', 'making.out'), (root / 'logs/ask-launcher.out', 'questions.out'), (root / 'logs/dev-tests-launcher.out', 'checks-launcher.out'),
+        (root / 'logs/strict.out', 'strict.out'), (root / 'logs/readback-syntax.txt', 'readback-syntax.txt'), (root / 'logs/driver-check.txt', 'driver-check.txt'),
+        (root / 'logs/dev-game-full.tap', 'rule-tests-of-the-development-copy.tap'),
+        # The build: the one that runs.
+        (root / 'result-067.json', 'creator-build.json'), (root / 'build-067.log', 'build-067.log'), (root / 'logs/build-launcher.out', 'build-launcher.out'),
+        (root / 'export-066.sha256', 'export-066.sha256'), (root / 'export-067.sha256', 'export-067.sha256'), (root / 'build-against-066.txt', 'build-against-066.txt'),
+        # The landing and the switch.
+        (root / 'logs/land.txt', 'land.log'), (root / 'logs/workspace-full.tap', 'rule-tests-on-the-workspace.tap'), (root / 'logs/workspace-before.txt', 'workspace-before.txt'),
+        (root / 'logs/workspace-against-dev.txt', 'workspace-against-dev.txt'), (root / 'logs/workspace-driver-check.txt', 'workspace-driver-check.txt'),
+        (root / 'logs/workspace-icons.txt', 'workspace-icons-check.txt'), (root / 'base.sha256', 'base.sha256'), (root / 'workspace-at-start.txt', 'workspace-at-start.txt'),
+        (root / 'logs/switch-read-only.out', 'switch-067-read-only-rehearsal.log'), (root / 'logs/switch.out', 'switch-067.log'),
+        (root / 'switch-readback.txt', 'switch-readback.txt'), (root / 'logs/switch-readback.out', 'switch-readback.log'),
+        # After the switch: the smoke of the shell; the online driver (its receipt, its log and its pictures of the change); the game driver
+        # through all 42 sites (the loadout as it can be saved and as it is over its budget).
+        (root / 'runs' / shell / 'receipt.json', f'shell-receipt-{shell[6:]}.json'), (root / 'runs' / online / 'receipt.json', f'online-receipt-{sys.argv[2]}.json'),
+        (root / 'runs' / campaign / 'receipt.json', f'campaign-receipt-{campaign[9:]}.json'), (CAMPAIGN_BEFORE / 'receipt.json', 'campaign-receipt-545-of-066.json'),
+        (ONLINE_BEFORE / 'receipt.json', 'online-receipt-544-of-066.json'),
+        (root / 'logs/after-switch.txt', 'after-switch.log'), (root / 'logs/after-switch-launcher.out', 'after-switch-launcher.out'),
+        (root / f'logs/{shell}.log', 'shell-driver.log'), (root / f'logs/{online}.log', 'online-driver.log'), (root / f'logs/{campaign}.log', 'campaign-driver.log')):
+    put(source, name)
+for source, name in TRIALS:
+    put(root / 'scratch' / source, name)
+for screen in SHOWN_ONLINE:
+    put(ONLINE_BEFORE / f'{screen}.png', f'before-online-{screen}.png')
+    put(root / 'runs' / online / f'{screen}.png', f'online-{screen}.png')
+for screen in SHOWN_LOCAL:
+    put(CAMPAIGN_BEFORE / f'{screen}.png', f'before-{screen}.png')
+    put(root / 'runs' / campaign / f'{screen}.png', f'{screen}.png')
+# Seen with a player's eye: the same crop before and after, one over the other (tool pair.py), in review/.
+for picture in sorted((root / 'review').glob('*.png')):
+    put(picture, 'review/' + picture.name)
+for tool, name in TOOLS:
+    put(root / 'scratch' / tool, name + '.txt')
+for reading in READINGS:
+    assert (root / 'logs' / reading).is_file(), reading
+    put(root / 'logs' / reading, reading)
+for name in SCRIPTS:
+    put(root / 'src' / name, name + '.txt')
+put(root / 'NOTES.md', 'working-notes.md')
+print(f'{len(copied)} files copied into {EV}')

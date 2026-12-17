@@ -1,0 +1,17 @@
+--- a/assets/Rules.ts	2026-12-15 17:13:05.000000000 +0800
++++ b/assets/Rules.ts	2026-12-15 17:49:24.431547839 +0800
+@@ -297,9 +297,11 @@
+     const amount = cost[key] || 0;
+     if (!amount) continue;
+     const available = state.resources[key] + reserves[key];
+-    if (amount > capacity(state)) messages.push(`${RESOURCE_NAMES[key]}费用${amount}超过仓储上限${capacity(state)}，先扩仓`);
+-    if (amount > available) messages.push(`${RESOURCE_NAMES[key]}来源不足：库存${state.resources[key]}、可采${reserves[key]}，缺${amount - available}；未占领储备不计入，可回退检查点`);
+-    else if (amount > state.resources[key]) messages.push(`${RESOURCE_NAMES[key]}库存不足：需${amount}，现有${state.resources[key]}，可采${reserves[key]}`);
++    // From 062: the amounts with their thousands separator, as the header writes the capacity and the ledger its reserves — “可采17944”
++    // stood under the button of the home card while the line over the button read “仓储上限 1,400” (read on the 058 build's picture).
++    if (amount > capacity(state)) messages.push(`${RESOURCE_NAMES[key]}费用${grouped(amount)}超过仓储上限${grouped(capacity(state))}，先扩仓`);
++    if (amount > available) messages.push(`${RESOURCE_NAMES[key]}来源不足：库存${grouped(state.resources[key])}、可采${grouped(reserves[key])}，缺${grouped(amount - available)}；未占领储备不计入，可回退检查点`);
++    else if (amount > state.resources[key]) messages.push(`${RESOURCE_NAMES[key]}库存不足：需${grouped(amount)}，现有${grouped(state.resources[key])}，可采${grouped(reserves[key])}`);
+     else if (amount === available) messages.push(`${RESOURCE_NAMES[key]}将耗尽当前可用预算`);
+   }
+   return messages.length ? `${messages.join('；')}。` : '';

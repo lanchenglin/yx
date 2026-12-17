@@ -1,0 +1,63 @@
+--- a/test/archives.test.mjs	2026-12-11 02:39:21.000000000 +0800
++++ b/test/archives.test.mjs	2026-12-15 14:27:33.595928360 +0800
+@@ -10,9 +10,12 @@
+ import { completeCampaign } from './campaign-helper.mjs';
+ import { storageMessages } from './storage-messages.mjs';
+ import { lineWidth, FONTS } from './font-widths.mjs';
++import { renderedSize } from './text-fit.mjs';
+ import * as networkStatus from '../assets/NetworkClient.ts';
+ 
+ const STORAGE = storageMessages();
++// The page's f (the amounts of the header, with their thousands separator). Until 057 the editor was given String in its place.
++const f = (n) => Math.floor(n).toLocaleString('en-US');
+ const clone = value => structuredClone(value);
+ // A text as its sentence, whatever lines the page broke it into (from 055).
+ const unbroken = value => String(value).replaceAll('\n', '');
+@@ -70,7 +73,7 @@
+   const { atMarks, atClauses, byClauses } = new Function('measureText',
+     `${stripTypeScriptTypes(helpers.replaceAll('private ', 'function '))}; return { atMarks, atClauses, byClauses };`)((text, size) => lineWidth(text, size, FONTS[0][1]));
+   const dependencies = { ...networkStatus, RESOURCE_KEYS, UNITS, emptyLoadout, assessLoadout, EXPEDITION_RULES,
+-    C: { ink: '', paper: '', muted: '', deep: '' }, f: String,
++    C: { ink: '', paper: '', muted: '', deep: '' }, f, measureText: (text, size) => lineWidth(text, size, FONTS[0][1]),
+     RESOURCE_NAMES: { food: '粮食', wood: '木材', stone: '石料', iron: '铁锭', gold: '银两' } };
+   const draw = new Function(...Object.keys(dependencies), `${stripTypeScriptTypes(section)}; return archives;`)(...Object.values(dependencies));
+   const buttons = new Map(), labels = [], sent = [], rectangles = [], textBoxes = [];
+@@ -87,6 +90,38 @@
+   draw.call(ctx);
+   return { ctx, buttons, labels, sent, rectangles, textBoxes };
+ }
++// From 058: what the player owns under a stepper of the loadout editor is written as the header of the page writes the same amount —
++// with its thousands separator — where that fits the line of 104. The largest storehouse (a hall and a granary of the sixth level)
++// holds 11,400 of a kind, and “拥有 11,400” is 105.5 wide at 20 in Noto Sans SC — the engine would draw it at 19 —; so from ten
++// thousand on the digits stand as they are. Until 057 the line was plain at every amount (“拥有 6500” under a header of “6,500”).
++// The editor is run with the campaign's own archive, and its five lines are read; each must stand at 20.
++test('what the player owns under a stepper is written as the header writes it', async () => {
++  const panel = await archiveEditor(null, false);
++  Object.assign(panel.ctx, { archiveView: 'loadout', draftPage: 'resources' });
++  panel.textBoxes.length = 0; panel.labels.length = 0;
++  panel.ctx.archives();
++  const owned = panel.textBoxes.filter(box => box.value.startsWith('拥有 '));
++  assert.deepEqual(owned.map(box => box.value), ['拥有 6,500', '拥有 883', '拥有 6,500', '拥有 3,682', '拥有 6,500']);
++  for (const box of owned) assert.deepEqual([box.w, box.h, renderedSize(box.value, box.w, box.h, 20, 28)], [104, 28, 20], `${box.value}: its line holds it at 20`);
++});
++
++// The line itself, as the page writes it, for amounts no archive of the tests owns (a save is checked by its ledger, and none is made
++// here that would hold five digits): the expression of the page is taken from its source and read with the page's f and the measure of
++// the tests. Every amount must come out with its separator where the line holds it, and stand at 20.
++test('the line of what the player owns keeps its separator only where the line holds it', async () => {
++  const source = await readFile(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
++  const lines = [...source.matchAll(/const ownedText = (.*);\n/g)].map(match => match[1]);
++  assert.equal(lines.length, 1, 'the expression of the line is in the page, once');
++  const measure = (text, size) => lineWidth(text, size, FONTS[0][1]);
++  const line = owned => new Function('measureText', 'f', 'owned', `return ${lines[0]};`)(measure, f, owned);
++  const expected = new Map([[0, '拥有 0'], [5, '拥有 5'], [999, '拥有 999'], [1000, '拥有 1,000'], [1250, '拥有 1,250'], [6500, '拥有 6,500'],
++    [9999, '拥有 9,999'], [10000, '拥有 10000'], [11400, '拥有 11400']]);
++  for (const [amount, value] of expected) {
++    assert.equal(`拥有 ${line(amount)}`, value, `${amount}`);
++    assert.equal(renderedSize(value, 104, 28, 20, 28), 20, `${value}: its line holds it at 20`);
++  }
++});
++
+ test('ready and playing rooms lock archive edits before server submission', async () => {
+   for (const room of [
+     { phase: 'waiting', side: 'a', players: [{ side: 'a', ready: true }] },

@@ -1,0 +1,255 @@
+"""058 — the records of 058, the light way: written by hand, the numbers copied from the outputs at hand (each is asked of the file it comes
+from — the evidence folder — before anything is written), put into the four records by replacements that must be found once. STATUS.md of the
+evidence folder is written by hand apart; what was seen on the pictures is in logs/dev/eye-058.json.
+
+    python3 -I records-058.py --dry     says what it would change and looks for every link; writes nothing
+    python3 -I records-058.py            writes once (the records as they are are copied first to records-before/, outside the repository)
+"""
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+ROOT = Path('/tmp/shanhe-space-058')
+GAME = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+FLOW = Path('/home/lan/projects/yx-shanhe-pvp/docs/yx/new-game-workflow.zh-CN.md')
+EV = 'evidence/online/screens-058/'
+TREE = GAME / EV
+DRY = sys.argv[1:] == ['--dry']
+assert DRY or not sys.argv[1:], sys.argv
+
+
+def once(text, old, new):
+    assert text.count(old) == 1, (text.count(old), old[:70])
+    return text.replace(old, new)
+
+
+def L(words, name):
+    linked.add(name)
+    return f'[{words}]({EV}{name})'
+
+
+def said(name, part):
+    """What a text of the evidence says (the first place it is found; it must be there)."""
+    found = re.search(part, (TREE / name).read_text(encoding='utf-8'), re.M)
+    assert found, (name, part)
+    return found.group(0)
+
+
+def receipt(name):
+    return json.loads((TREE / name).read_text(encoding='utf-8'))
+
+
+linked = set()
+# ---------------------------------------------------------------- what the outputs say
+assert said('archives-tests.tap', r'^# tests 23$') and said('archives-tests.tap', r'^# pass 23$') and said('archives-tests.tap', r'^# fail 0$')
+assert said('before-fix.tap', r'^# tests 23$') and said('before-fix.tap', r'^# pass 21$') and said('before-fix.tap', r'^# fail 2$')
+assert said('before-fix.tap', r'^not ok 1 - what the player owns under a stepper is written as the header writes it$') and said('before-fix.tap', r'^not ok 2 - the line of what the player owns keeps its separator only where the line holds it$')
+assert said('wrong-always-archives.tap', r'^# pass 22$') and said('wrong-always-archives.tap', r'^# fail 1$') and said('wrong-always-archives.tap', r'^not ok 2 - the line of what the player owns keeps its separator only where the line holds it$')
+assert said('wrong-never-archives.tap', r'^# pass 21$') and said('wrong-never-archives.tap', r'^# fail 2$')
+assert said('pages-tests.tap', r'^# tests 48$') and said('pages-tests.tap', r'^# pass 48$') and said('before/pages-tests.tap', r'^# pass 48$')
+assert said('strict.out', r'^tsc exit 0$') and said('driver-check.txt', r'^driver-check exit 0$')
+row = lambda text: said('f8-measure.txt', r'^' + re.escape(text) + r' .*$')
+widths = lambda text: row(text).split('width@20:')[1].split('|')[0].split()          # Noto Sans SC, Arial, and the Latin part of each at -5% and +5%
+assert widths('拥有 6,500') == ['94.4', '91.7', '97.2', '95.6', '92.8', '98.4'] and widths('拥有 11,400') == widths('拥有 10,000') == ['105.5', '102.3', '108.8', '106.7', '103.4', '110.1']
+assert row('拥有 11,400').endswith('19/19 20/19 19/19 19/19 20/19 18/18') and row('拥有 99999').endswith('20/19 20/19 20/19 20/19 20/19 19/19')
+assert said('creator-build.json', r'^  "status": "passed",$') and said('build-against-057.txt', r'^# The 058 export against the 057 export: 32 files then, 32 now; the same names; the lines that differ\.$')
+assert said('build-against-057.txt', r'^\+ edbc215d\w+  \./assets/main/index\.js$') and said('build-058.log', r'^Creator 36; static Web-mobile checks passed')
+assert said('build-058.log', r'^build started 14:29:57$') and said('build-058.log', r'^build finished 14:32:04$')
+assert said('land.log', r'^the workspace before the change: 59 of 59 files of the base are 057\'s; others: \[\]$') and said('land.log', r"^the files the development copy changed: \['assets/ShanheGame\.ts', 'test/archives\.test\.mjs'\]$")
+assert said('land.log', r'^the workspace is the development copy, file for file \(59 files\)$') and said('land.log', r'^landed 14:33:16$')
+assert said('rule-tests-on-the-workspace.tap', r'^# tests 249$') and said('rule-tests-on-the-workspace.tap', r'^# pass 249$') and said('rule-tests-on-the-workspace.tap', r'^# fail 0$')
+assert said('switch-058.log', r'^the two containers of 057 stopped 14:34:18$') and said('switch-058.log', r'^the two containers of 058 answer 14:34:21$')
+readback = (TREE / 'switch-readback.txt').read_text(encoding='utf-8')
+assert len(re.findall(r'^same  ', readback, re.M)) == 20 and len(readback.rstrip('\n').split('\n')) == 32 and 'HTTP 503; no identity was created' in readback
+assert 'container shanhe-online-dev-058' in readback and 'container shanhe-online-fresh-058' in readback and 'run number 513' in readback
+shell = receipt('shell-receipt-514.json')
+assert shell['status'] == 'passed' and len(shell['checks']) == 11
+run = receipt('campaign-receipt-515.json')
+assert run['status'] == 'passed' and not run.get('errors') and not run.get('failure') and len(run['checks']) == 153 and len(run['text']) == 83
+screens = {e['screen']: e for e in run['text']}
+for name in ('saved-expedition', 'overbudget-expedition'):
+    owned = [str(t[0]) for t in screens[name]['texts'] if str(t[0]).startswith('拥有 ')]
+    assert owned == ['拥有 6,500', '拥有 933', '拥有 6,500', '拥有 3,704', '拥有 6,500'], (name, owned)
+    assert min(t[1] for t in screens[name]['texts'] if str(t[0]).startswith('拥有 ')) == 20
+again = sorted(e['screen'] for e in run['text'] if 'retaken' in e)
+said_again = '没有一屏重拍' if not again else '重拍过的屏：' + '、'.join(f'`{s}`' for s in again)
+assert said('after-switch.log', r'^shell-514 exit 0$') and said('after-switch.log', r'^campaign-515 exit 0$')
+EYE = json.loads((ROOT / 'logs/dev/eye-058.json').read_text(encoding='utf-8'))
+assert sorted(EYE) == ['acceptance', 'progress', 'status'] and '6,500' in EYE['acceptance']
+
+# ---------------------------------------------------------------- the acceptance record
+LATEST = (
+    "最新058出征配置页每个步进器下面的“拥有 6500”写成与页眉一致的“拥有 6,500”（054的审读留下的一处，F8）：那一行只有104宽，带逗号的五个数字放不下——“拥有 11,400”在Noto Sans SC的20号里宽105.5，"
+    "引擎会把它画成19号——所以一万以上仍写不带逗号的数（“拥有 11400”）。做法：页面按它量别处的办法先量一下（`measureText`，用设备自己的字体），放得下就写带逗号的，放不下写原来的；字体比Noto宽的设备自己退回原来的写法。"
+    f"各带规则：**249 tests passed, 0 failed**（{L('完整TAP', 'rule-tests-on-the-workspace.tap')}）——比057多2项档案测试，修复前对照正好是这2项失败，页面写成“总带逗号”“从不带逗号”两种错法时测试各拦下一次；strict通过，Creator退出36/passed，"
+    f"导出与057相比只有游戏脚本包不同（{L('对照', 'build-against-057.txt')}）。**小改动，按轻流程收尾**：开发副本上只问了档案与页面两个测试文件、strict与驱动自检；变异清单没有加条目、也没有整份跑（这一行没有清单里的锚点）；没有试构建与试跑；"
+    f"切换后只跑了网页驱动与全程战役（{L('全程战役153项', 'campaign-receipt-515.json')}，要紧的尺寸一次），联机没有跑。未提交、未推送。逐版证据见 [screens-058](evidence/online/screens-058/)。"
+)
+RUNNING = (
+    "- 当前运行、已验收的Windows副本（小改动，走的是轻流程：切换后只跑了网页驱动与全程战役，联机没有跑）：`D:\\YXGames\\Shanhe-Online-058`；导出：`D:\\YXBuilds\\shanhe-online-web-058\\build\\web-mobile`。"
+    f"249项测试（比057多2项；变异清单这一版没有加条目、没有跑）、strict（同一命令对故意写错的类型会报错）、Creator退出36/passed；导出与057相比只有游戏脚本包不同（{L('对照', 'build-against-057.txt')}）。落地后工作区上的全套249项通过"
+    f"（{L('rule-tests-on-the-workspace.tap', 'rule-tests-on-the-workspace.tap')}）；切换后{L('读回', 'switch-readback.txt')}，两个入口服务的十个文件都与导出逐字节相同；切换后{L('网页驱动11项', 'shell-receipt-514.json')}与全程战役"
+    f"{L('153项', 'campaign-receipt-515.json')}通过。证据见 [screens-058](evidence/online/screens-058/)。"
+)
+ENTRY = [
+    "- **已完成：058 出征配置页每个步进器下面的“拥有 6500”写成与页眉一致的“拥有 6,500”。** 问题：同一个数量，页眉写“6,500”，它下面的步进器写“拥有 6500”（054按玩家眼光看图时读出的一处，F8；当时留下：104宽的一行放不下带逗号的五个数字）。"
+    "做法：放得下就写带逗号的；一万以上放不下，仍写原来的。规则数值、对局协议、服务端代码未改。",
+    f"  - 改动（{L('页面差异', 'ShanheGame.ts.diff')}、{L('测试差异', 'archives.test.mjs.diff')}；2个文件）。"
+    "页面一行：`const ownedText = measureText(`拥有 ${f(owned)}`, 20) <= 104 ? f(owned) : `${owned}`;`——量法是页面量别处的那个（`measureText`：浏览器的画布，设备自己的字体）。"
+    "没有取的做法：用页眉的`short()`（一万以上写成“11.4k”）——同一张卡片里它上面的数量写的是全数，两行会对不上；把这一行写成19或18号——360宽里只有7.2或6.8个CSS像素；把两个步进按钮改窄——每个步进器的点击区都要挪。",
+    f"  - 量过的数（{L('工具', 'f8-measure.mjs.txt')}、{L('读数', 'f8-measure.txt')}；仓库里的估算器，Noto Sans SC与Arial、拉丁部分各±5%，六种读法）：“拥有 6,500”在20号里宽94.4（最宽的一种98.4），放得下；“拥有 10,000”“拥有 11,400”宽105.5（最宽110.1），"
+    "引擎会画成19号（Arial再宽5%时18号）。一份存档每种资源最多存11,400（议事厅与粮仓都六级：1200＋6×200＋6×1500），所以五位数是到得了的。",
+    f"  - 测试（{L('档案测试', 'archives-tests.tap')}，比057多2项）。①真的编辑器带着战役自己的档案，五行读出来是“拥有 6,500”“拥有 883”“拥有 6,500”“拥有 3,682”“拥有 6,500”，每一行在Noto Sans SC里都画20号；②把页面里那一行的式子从源码里取出来，用页面的`f`与测试的量法读0、5、999、1000、1250、6500、9999、10000、11400——"
+    "该带逗号的带、不该带的没有，并且都放得下（测试里没有哪份档案存得到五位数：存档有它自己的检查）。测试的助手把页面自己的`f`交给编辑器（此前顶替它的是`String`：它画的数都不带分隔符）和它的量法。"
+    f"修复前对照（057的页面配058的测试）：正好是这2项失败（{L('对照', 'before-fix.tap')}）。页面写成“总带逗号”：第②项失败（{L('留档', 'wrong-always-archives.tap')}）；写成“从不带逗号”：两项都失败（{L('留档', 'wrong-never-archives.tap')}）。"
+    f"全套{L('249项', 'rule-tests-on-the-workspace.tap')}，{L('strict', 'strict.out')}与{L('驱动自检', 'driver-check.txt')}通过，页面测试48项（{L('读数', 'pages-tests.tap')}）。"
+    "**没有做的**：变异清单没有加条目、没有整份跑（这一行没有清单里的锚点；两种写错的写法就是它的变异，各问了一次）；没有试构建与试跑；没有排练。",
+    f"  - 构建、落地、切换（2026-12-15）。构建一次通过（退出36/passed，14:29:57到14:32:04；{L('构建', 'creator-build.json')}）；导出32个文件，只有游戏脚本包与057不同（{L('对照', 'build-against-057.txt')}）。"
+    f"落地（14:33:16，{L('输出', 'land.log')}）：动工作区之前，基线的59个文件在工作区里都是057的；开发副本改的正好是这2个文件；换上之后工作区与开发副本逐文件相同；全套249项通过，驱动的自检与图标检查通过。"
+    f"切换（14:34:18停、14:34:21两个入口应答，中间3秒；{L('日志', 'switch-058.log')}）：两个入口换成058构建（容器`shanhe-online-dev-058`与`shanhe-online-fresh-058`，数据目录不变；057及更早的工程与导出保留）；"
+    f"脚本先读完、比对完两条起新容器的命令才停旧容器（{L('演练', 'switch-058-read-only-rehearsal.log')}），停之前两个入口上没有连接；读回32行（{L('读数', 'switch-readback.txt')}）：两个入口服务的十个文件都与导出逐字节相同，三个历史预览是200，不带凭据401/401，"
+    "公开会话探测（运行号513，只探43146）是503——主库是满的，没有新建身份；43152的身份库没有探测。",
+    f"  - 切换后（主试玩43146上，驱动是工作区里的，导出是058的）：网页驱动514，11项，通过（{L('回执', 'shell-receipt-514.json')}）；全程战役515（390×844），{L('153项、83屏', 'campaign-receipt-515.json')}，通过（{L('日志', 'after-switch.log')}）；"
+    f"它的两屏`scaled-expedition`之外画到这一行的是`saved-expedition`与`overbudget-expedition`，五行都是新写法，20号。{said_again}。".replace("它的两屏`scaled-expedition`之外画到这一行的是", "画到这一行的是"),
+    "画到这一行的是`saved-expedition`与`overbudget-expedition`两屏，五行都是新写法，20号。" + f"{said_again}。",
+    "  - 没解决的，如实写：①一万以上仍是“拥有 11400”（这一行放不下带逗号的五个数字；要改只能动版面）。②同一页上别的数仍不带分隔符：横幅“载重 705 / 800”“军力价值 2429 / 4000”、说明行“基础战力 1632”、结算的理由句——改它们要动测试钉住的句子与会折行的框（054的审读试过：页面测试两处不过），是比轻流程大的一版。"
+    "③量不到的部分：这一行在真机上的样子——没有手机，量不了；字体不是Noto Sans SC时页面自己量、放不下就退回原来的写法，这一条只在这台机器的无头Chrome上读过，别的字体上只用估算器的Arial±5%三种读法量过（只有Arial再宽5%时“拥有 11400”会被画成19号，那是原来就有的）。"
+    "④这一版没有跑的：联机的几次运行与本地360×640、默认尺寸、窗口三个驱动——联机驱动也画到这一行（它的`archive-supplies-large-targets`等几屏）；没有与057的截图逐张比对。",
+]
+acc = (GAME / 'ONLINE-ACCEPTANCE.md').read_text(encoding='utf-8')
+new_acc = once(acc, '\n最新057联机驱动读房间码输入框的量法改成“贯通竖笔”', '\n' + LATEST + '\n---\n上一版057联机驱动读房间码输入框的量法改成“贯通竖笔”')
+new_acc = once(new_acc, '- 另一个联机入口（057构建；', '- 另一个联机入口（058构建；')
+new_acc = once(new_acc, '，057没有探测它）：`http://127.0.0.1:43152/?mode=online`，容器 `shanhe-online-fresh-057`', '，058没有探测它）：`http://127.0.0.1:43152/?mode=online`，容器 `shanhe-online-fresh-058`')
+new_acc = once(new_acc, '\n- 当前运行、已验收的Windows副本（小改动走的是轻流程：切换后联机只跑了桌面尺寸一次，小屏是试构建上的那一次，两个构建的游戏脚本包逐字节相同）：`D:\\YXGames\\Shanhe-Online-057`；',
+                  '\n' + RUNNING + '\n- 上一版（按轻流程收尾：切换后联机只跑了桌面尺寸一次，小屏是试构建上的那一次，两个构建的游戏脚本包逐字节相同）的Windows副本：`D:\\YXGames\\Shanhe-Online-057`；')
+new_acc = once(new_acc, '\n- **已完成：057 联机驱动读房间码输入框的量法改成“贯通竖笔”', '\n' + '\n'.join(ENTRY) + '\n- **已完成：057 联机驱动读房间码输入框的量法改成“贯通竖笔”')
+assert new_acc.count('更新时间：') == 1 and new_acc.index('最新058') < new_acc.index('上一版057') < new_acc.index('上一版056')
+
+# ---------------------------------------------------------------- PROGRESS.md
+progress = (GAME / 'PROGRESS.md').read_text(encoding='utf-8')
+lines = progress.split('\n')
+
+
+def line_starting(prefix):
+    found = [line for line in lines if line.startswith(prefix)]
+    assert len(found) == 1, (prefix, len(found))
+    return found[0]
+
+
+font_line, was_line, still_line = line_starting('- 字体这一条：'), line_starting('- 上一版056：'), line_starting('- 仍未改：')
+old_unsolved = line_starting('- 没解决的：读法的界限——')
+unsolved_rest = old_unsolved[old_unsolved.index('读法的界限——'):]
+head_running, head_next, head_services = '## 当前运行 Online-057（已验收；小改动，走的是轻流程）', '## 下一轮（058，未动手）', '## 本机正在运行'
+at_running, at_next, at_services = progress.index(head_running), progress.index(head_next), progress.index(head_services)
+assert at_running < at_next < at_services
+kept = progress[progress.index('- 053的候选三（054只做了一部分）'):at_services]
+kept = once(kept, '- 053的候选三（054只做了一部分）：', '- 053的候选三（054做了一部分，058又做了“拥有”那一行）：')
+kept = once(kept, '编辑器“拥有 6500”对页眉“6,500”；', '')
+RUNNING_SECTION = '\n'.join([
+    '## 当前运行 Online-058（已验收；小改动，走的是轻流程）',
+    '',
+    "- 改动：出征配置页每个步进器下面的“拥有 6500”写成与页眉一致的“拥有 6,500”；一万以上那一行放不下带逗号的五个数字，仍写“拥有 11400”。页面先量一下（设备自己的字体），放得下才带逗号"
+    f"（{L('页面差异', 'ShanheGame.ts.diff')}、{L('测试差异', 'archives.test.mjs.diff')}；2个文件）。规则数值、对局协议、服务端代码未改。",
+    f"- 已通过：开发副本上{L('档案测试23项', 'archives-tests.tap')}（比057多2项：真编辑器带战役自己的档案读五行；那一行的式子从源码里取出来读九个数），修复前对照正好是这2项失败（{L('对照', 'before-fix.tap')}），页面写成“总带逗号”“从不带逗号”两种错法时测试各拦下一次；"
+    f"页面测试48项、strict、驱动自检通过。构建一次通过，导出只有游戏脚本包与057不同；落地后工作区上的全套[249项]({EV}rule-tests-on-the-workspace.tap)通过；切换后[读回]({EV}switch-readback.txt)两个入口服务的文件都与导出逐字节相同；"
+    f"切换后[网页驱动11项]({EV}shell-receipt-514.json)与全程战役[153项]({EV}campaign-receipt-515.json)通过。**这一版没有做的**：变异清单没有加条目、没有整份跑；没有试构建与试跑；联机与另外三个本地驱动切换后没有跑。经过记在 [验收记录](ONLINE-ACCEPTANCE.md) 里058的一条。",
+    f"- 按玩家眼光看过：{EYE['progress']}",
+    "- 没解决的：一万以上仍是“拥有 11400”；同一页上别的数（横幅“载重 … / …”“军力价值 … / …”、说明行“基础战力 …”、结算的理由句）仍不带分隔符，改它们要动测试钉住的句子与会折行的框；" + unsolved_rest,
+    font_line,
+    "- 量不到的部分：这一版改的是出征配置页一行说明的写法，在真机上的样子——没有手机，量不了；量到的只有无头Chrome里的截图与读数。字体不是Noto Sans SC时页面自己量、放不下就退回原来的写法，别的字体上只用估算器量过。"
+    "像素比只量了1与3（引擎在3时取2），2没有量。主屏幕图标与网页清单在真机上的效果（051起）同样没有量过。字体只在这台Windows机器的无头Chrome与Edge上量过；有界面的窗口、手机、Mac与其他Linux没有量，浏览器改过字体设置时也可能不同。",
+    f"- 上一版057：联机驱动读房间码输入框的量法改成“贯通竖笔”、没人加入过的等待房间不说“对局中止”、联机驱动在试构建上按两个尺寸各试跑一遍，[screens-057](evidence/online/screens-057/)；{was_line[len('- 上一版056：'):]}",
+    still_line,
+    '',
+])
+NEXT_SECTION = '\n'.join([
+    '## 下一轮（059，未动手）',
+    '',
+    '058记录的候选各自的去向（细节见 [验收记录](ONLINE-ACCEPTANCE.md) 里058的一条）：',
+    '',
+    '- 候选一（054记下、055到057都没有做的）：做了一处——F8千分位，就是058。F13窗口提示的正文行偏左、战场帮助其余的拆行、页面第965行附近的报错句没有做，还在下面的候选里。',
+    '- 候选二（057留下的措辞：房间里从头到尾只有一个人的时候也写“双方都断开了连接”）：没有做，留给你定。',
+    '- 候选三（读法的界限）：没有做，还在下面的候选里。',
+    '',
+    '下一版的候选（都没有动手，先量再定）：',
+    '',
+    '- 候选一，054记下、055到058都没有做的：F13 窗口提示的正文行偏左（引擎按字宽居中，行末的全角标点把字推左16到19个单位；054的审读试过一个挪一挪的做法，页面测试都过——要在四种过小的窗口上看过再定）；页面第965行附近的报错句；战场帮助其余的拆行（折行，走重流程）。',
+    '- 候选二，同一页上别的数要不要也带千分位（横幅“载重 705 / 800”“军力价值 2429 / 4000”、说明行“基础战力 1632”、结算的理由句）：改它们要动测试钉住的句子与会折行的框（054的审读试过，页面测试两处不过），比轻流程大，先量再定。',
+    '- 候选三，057留下的措辞（留给你定）与读法的界限（只关系到测试工具）。',
+    '',
+    '053的候选里054到058都没有做的，原文照旧：',
+]) + '\n' + kept
+new_progress = progress[:at_running] + RUNNING_SECTION + NEXT_SECTION + progress[at_services:]
+new_progress = once(new_progress, '更新：2026-12-15，Online-057 已验收并写入记录（小改动第一次走轻流程）。', '更新：2026-12-15，Online-058 已验收并写入记录（小改动，走轻流程）。')
+new_progress = once(new_progress, '当前运行版本057已实测（小改动，按轻流程验收）', '当前运行版本058已实测（小改动，按轻流程验收）')
+new_progress = once(new_progress, '没人加入过的等待房间不说“对局中止”（057）；窗口太小', '没人加入过的等待房间不说“对局中止”（057），出征配置页步进器下面的“拥有”与页眉一样带千分位（058）；窗口太小')
+new_progress = once(new_progress, '联机页按钮下的提示按子句折行、没人加入过的等待房间的措辞 | 进行中 |', '联机页按钮下的提示按子句折行、没人加入过的等待房间的措辞、出征配置页“拥有”一行的千分位 | 进行中 |')
+new_progress = once(new_progress, '| 当前试玩（057构建；联机与同版本地练习） | `shanhe-online-dev-057`，数据 `/tmp/shanhe-online-data-001` |', '| 当前试玩（058构建；联机与同版本地练习） | `shanhe-online-dev-058`，数据 `/tmp/shanhe-online-data-001` |')
+new_progress = once(new_progress, '| 同一057构建的第二个联机入口：身份库是2026-12-05另起的一个（这一版没有探测它），给新浏览器试用；和43146上的玩家不在同一个服务器里 | `shanhe-online-fresh-057`，数据 `/tmp/shanhe-online-data-002` |',
+                    '| 同一058构建的第二个联机入口：身份库是2026-12-05另起的一个（这一版没有探测它），给新浏览器试用；和43146上的玩家不在同一个服务器里 | `shanhe-online-fresh-058`，数据 `/tmp/shanhe-online-data-002` |')
+new_progress = once(new_progress, '不想要了就停掉容器 `shanhe-online-fresh-057`，数据目录留在磁盘。', '不想要了就停掉容器 `shanhe-online-fresh-058`，数据目录留在磁盘。')
+new_progress = once(new_progress, '切换后的联机运行只连主试玩，没有新的数据目录。', '切换后的联机运行只连主试玩，没有新的数据目录。058没有用任何临时服务，也没有新的数据目录。')
+new_progress = once(new_progress, line_starting('- Windows工程 `D:\\YXGames\\Shanhe-Online-057`，导出'),
+                    '- Windows工程 `D:\\YXGames\\Shanhe-Online-058`，导出 `D:\\YXBuilds\\shanhe-online-web-058\\build\\web-mobile`；057的工程与导出（连同试构建的 `Shanhe-Online-057-trial`、`shanhe-online-web-057-trial`、构建第一次失败的 `shanhe-online-web-057-failed-1`）及更早的都保留。')
+new_progress = once(new_progress, '下一版（058）从上面“下一轮”的候选一开始，最多2个子任务并发。', '下一版（059）从上面“下一轮”的候选一开始，最多2个子任务并发。')
+new_progress = once(new_progress, '一次构建（试构建就是这一版的构建）', '一次构建（直接从开发副本建，058起不再另做试构建）')
+new_progress = once(new_progress, line_starting('- 057按轻流程验收：'), EYE['status'])
+after_services = new_progress.split('## 本机正在运行')[1]
+assert 'Online-057（已验收' not in new_progress and '下一轮（058' not in new_progress and 'Shanhe-Online-057`，导出' not in after_services
+assert new_progress.count('## 当前运行 Online-') == 1 and new_progress.count('## 下一轮（') == 1 and new_progress.count('## 本机正在运行') == 1
+
+# ---------------------------------------------------------------- README.md
+readme = (GAME / 'README.md').read_text(encoding='utf-8')
+readme_old = [line for line in readme.split('\n') if line.startswith('当前运行057联机驱动读房间码输入框的量法')]
+assert len(readme_old) == 1
+new_readme = once(readme, readme_old[0], (
+    "当前运行058出征配置页每个步进器下面的“拥有 6500”写成与页眉一致的“拥有 6,500”（一万以上那一行放不下逗号，仍写“拥有 11400”）：页面先量一下（设备自己的字体），放得下才带逗号。"
+    f"各带规则：**249 tests passed, 0 failed**（[完整TAP]({EV}rule-tests-on-the-workspace.tap)）——比057多2项档案测试，修复前对照正好是这2项失败。规则数值、对局协议、服务端代码未改。"
+    f"小改动按轻流程收尾：开发副本上问了档案与页面两个测试文件，切换后跑了网页驱动11项与全程战役153项（{L('回执', 'campaign-receipt-515.json')}）；联机这一版没有跑。真机上的样子这里量不了。"
+    "上一版057把联机驱动读房间码输入框的量法改成“贯通竖笔”、没人加入过的等待房间改说“房间已结束：…没有开过对局，不判胜负。”（[screens-057](evidence/online/screens-057/)）。逐版证据见 [screens-058](evidence/online/screens-058/)。"))
+new_readme = once(new_readme, '## 公共战场操作（Online-057）', '## 公共战场操作（Online-058）')
+new_readme = once(new_readme, '此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-057`。导出：`D:\\YXBuilds\\shanhe-online-web-057\\build\\web-mobile`（试构建的 `Shanhe-Online-057-trial`、`shanhe-online-web-057-trial` 也留着）。036与034（作废的草稿）、056、055、054、',
+                    '此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-058`。导出：`D:\\YXBuilds\\shanhe-online-web-058\\build\\web-mobile`（057 的试构建 `Shanhe-Online-057-trial`、`shanhe-online-web-057-trial` 也留着）。036与034（作废的草稿）、057、056、055、054、')
+
+# ---------------------------------------------------------------- the workflow document
+LESSON = (
+    "给一行写法做测试，别硬造一份“到得了、测试里却没有”的存档（《山河起业》058）：要问“拥有一万一千四百时这一行怎么写”，而测试里战役的档案最多存六千五。先想改存档：石料11600——超出仓储上限；把议事厅和粮仓都升到六级——资源账本不守恒；拿封存好的档案铺开改数——摘要与最终战役状态不一致。"
+    "三次都被存档自己的检查拒了。做法：拆成两条——真的编辑器带着现成的档案走一遍（它到得了的那几种数），再把那一行的式子从页面源码里取出来，用页面的`f`和测试的量法直接问其余的数；并且把页面写成错的两种样子各问一次（总带逗号、从不带逗号），看测试拦不拦。"
+)
+flow = FLOW.read_text(encoding='utf-8')
+anchor = '`cocos-touch-smoke.py` 是通用触控驱动，不包含任何游戏逻辑。'
+new_flow = once(flow, anchor, LESSON + '\n\n' + anchor)
+
+# ---------------------------------------------------------------- look, then write
+for name in linked:
+    assert (TREE / name).is_file(), f'a link into the evidence that is not there: {name}'
+for text in (new_acc, new_progress, new_readme):
+    for target in re.findall(r'\]\((evidence/[^)#]+)\)', text):
+        assert (GAME / target).exists(), target          # every link into the evidence leads somewhere
+for text in (new_acc, new_progress, new_readme, new_flow):
+    assert not re.search(r'\]\[[^\]]*\]\(', text), 'a link inside the words of a link'
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')
+assert not SECRET.search('\n'.join((new_acc, new_progress, new_readme, new_flow)))
+print(f'links into the evidence: {len(linked)}; the campaign of 515: {len(run["checks"])} checks, {len(run["text"])} screens; retaken: {again}')
+print(f'the acceptance record: {len(acc)} → {len(new_acc)} characters; PROGRESS.md {len(progress)} → {len(new_progress)}; README.md {len(readme)} → {len(new_readme)}; the workflow document {len(flow)} → {len(new_flow)}')
+if DRY:
+    out = ROOT / 'records-preview'          # outside the repository, to be read before anything is written
+    out.mkdir(exist_ok=True)
+    for path, text in ((GAME / 'ONLINE-ACCEPTANCE.md', new_acc), (GAME / 'PROGRESS.md', new_progress), (GAME / 'README.md', new_readme), (FLOW, new_flow)):
+        (out / path.name).write_text(text, encoding='utf-8')
+    print('dry: nothing written to the repository; the four texts as they would be are in records-preview/')
+    sys.exit(0)
+assert not (ROOT / 'records-before').exists() and not (ROOT / 'logs/records-written.txt').exists(), 'written already'
+(ROOT / 'records-before').mkdir()
+for path in (GAME / 'ONLINE-ACCEPTANCE.md', GAME / 'PROGRESS.md', GAME / 'README.md', FLOW):
+    shutil.copyfile(path, ROOT / 'records-before' / path.name)
+GAME.joinpath('ONLINE-ACCEPTANCE.md').write_text(new_acc, encoding='utf-8')
+GAME.joinpath('PROGRESS.md').write_text(new_progress, encoding='utf-8')
+GAME.joinpath('README.md').write_text(new_readme, encoding='utf-8')
+FLOW.write_text(new_flow, encoding='utf-8')
+shutil.copyfile(Path(__file__), TREE / 'records-058.py.txt')
+shutil.copyfile(ROOT / 'logs/dev/eye-058.json', TREE / 'eye-058.json')
+(ROOT / 'logs/records-written.txt').write_text('written\n', encoding='utf-8')
+print('written')

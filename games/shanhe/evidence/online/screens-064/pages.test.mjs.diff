@@ -1,0 +1,134 @@
+--- a/test/pages.test.mjs	2026-12-15 19:02:18.000000000 +0800
++++ b/test/pages.test.mjs	2026-12-15 20:11:34.860048644 +0800
+@@ -1249,6 +1249,7 @@
+   // read “云谷开疆：先修农田，整军剿” / “匪，拿下州城打开东路。”, the third's “苍山重关：石铁丰富；骑兵减” / “20%，…”, the
+   // fifth's “…粮木采集更快；弓” / “手提高20%…”, the capital's “…银税征收更快，城” / “防增10%；…”. From 060 the page writes the
+   // lines out (regionLines), broken after a mark; they are read here against the sentence of the rules, character for character.
++  // From 064: on a backing of paper, in a box as high as its lines (drawn at 20; one line or two in a box of 86 were drawn at 21).
+   const page = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
+   const table = /private regionLines\(region: number\): string\[\] \{\n    return \[([\s\S]*?)\n    \]\[region\];\n  \}/.exec(page);
+   assert.ok(table, 'the page writes the lines of the descriptions out');
+@@ -1256,18 +1257,18 @@
+   assert.deepEqual(notes.map(lines => lines.join('')), rules.REGIONS.map(region => region.description), 'the lines make the sentence of the rules, character for character');
+   assert.ok(notes.every(lines => lines.length === 2 || lines.length === 3), 'two lines or three');
+   const screens = [...textScreens()];
+-  const described = (view, name) => view.texts.find(box => box.layer === 'Page' && box.x === 44 && box.y === 550) ?? assert.fail(`${name}: the description of the region is drawn in the box of the map`);
++  const described = (view, name) => view.texts.find(box => box.layer === 'Page' && box.x === 44 && box.y === 552) ?? assert.fail(`${name}: the description of the region is drawn in the box of the map`);
+   // The six descriptions where their regions are not ours yet: the first on the map of the first day, the others on the maps of a
+   // campaign that has taken the first region only.
+   for (const [region, state] of rules.REGIONS.map((_, region) => [region, region ? snapshots.firstRegion : snapshots.start])) {
+     const name = `the map of ${rules.REGIONS[region].name}, not yet ours`;
+     const box = described(screen(state, { tab: 'world', region }), name);
+-    assert.deepEqual([box.value.split('\n'), box.color, box.w, box.h, box.size], [notes[region], '#deep', 266, 86, 20], `${name}: the lines of the region in the box of the map`);
++    assert.deepEqual([box.value.split('\n'), box.color, box.w, box.h, box.size], [notes[region], '#deep', 266, notes[region].length * 28, 20], `${name}: the lines of the region in the box of the map`);
+     for (const read of READINGS) {
+       const [, widths] = read, size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths), lines = box.value.split('\n');
+-      assert.deepEqual([size, lines.map(line => wrappedLines(line, size, box.w, widths))], [region === 1 ? 21 : 20, lines.map(line => [line])], `${name}: each line as the page wrote it, at ${region === 1 ? 21 : 20} (in ${reading(read)})`);
++      assert.deepEqual([size, lines.map(line => wrappedLines(line, size, box.w, widths))], [20, lines.map(line => [line])], `${name}: each line as the page wrote it, at 20 (in ${reading(read)})`);
+       // Every line is made of characters a full em wide in both fonts, so what it leaves of the box it leaves in every reading: at
+-      // least half an em (the widest is “赤水沃野：粮税收集更快，”, twelve em at the 21 it is drawn at).
++      // least half an em (the widest is “赤水沃野：粮税收集更快，”, twelve em at the 20 it is drawn at).
+       for (const line of lines) assert.ok(lineWidth(line, size, widths) <= box.w - size / 2, `${name}: “${line}” leaves the box half an em (in ${reading(read)})`);
+     }
+   }
+@@ -1279,11 +1280,11 @@
+   assert.equal(said(snapshots.beforeFinal, 5, 'the capital, one place short of the land'), notes[5].join('\n'), 'the capital keeps its description while a place of it is not ours');
+   assert.deepEqual(['world third region', 'world fifth region'].map(name => described(screens.find(([screen]) => screen === name)[1], name).value), ['朔原州已全境归附。', '云泽州已全境归附。'], 'among the screens of the scenarios');
+   const unified = described(screens.find(([screen]) => screen === 'world when unified')[1], 'the land unified');
+-  assert.deepEqual([unified.value, unified.color, unified.w, unified.h, unified.size], ['四十二城已归一统。', '#deep', 266, 86, 20]);
+-  // One line in a box of three: the engine draws it one above its size.
++  assert.deepEqual([unified.value, unified.color, unified.w, unified.h, unified.size], ['四十二城已归一统。', '#deep', 266, 28, 20]);
++  // From 064: one line in a box of one, drawn at its size (in a box of three the engine drew it one above).
+   for (const read of READINGS) {
+     const size = drawnSize(unified.value, unified.w, unified.h, unified.size, unified.lineHeight, read[1]);
+-    assert.deepEqual([size, wrappedLines(unified.value, size, unified.w, read[1])], [21, [unified.value]], `the land unified: one line, drawn at 21 (in ${reading(read)})`);
++    assert.deepEqual([size, wrappedLines(unified.value, size, unified.w, read[1])], [20, [unified.value]], `the land unified: one line, drawn at 20 (in ${reading(read)})`);
+   }
+   // As it was before 046, in the font the game is played in.
+   const wasFourth = '苍山重关：石铁采集更快；骑兵减弱20%，器械攻坚提高15%。';
+@@ -2371,11 +2372,12 @@
+   // breaks them itself, after a mark or before a phrase: the lines are the same in every reading, none is shrunk, and without the
+   // page's break the engine's filling ends each of them as it did.
+   const screens = [...textScreens()], the = (name, start) => screens.find(([screen]) => screen === name)[1].texts.find(box => String(box.value).startsWith(start));
+-  const supplies = the('archive editor supplies', '每点一次'), empty = the('archive empty', '本次进度'), lobby = the('network lobby', '双方准备后');
++  const supplies = the('archive editor supplies', '每点一次'), empty = the('archive empty', '拿下最后一个据点后'), lobby = the('network lobby', '双方准备后');
+   // [the lines, the page's break as it stands in the text, the line the engine's filling ended with].
+   const TEXTS = [
+     [supplies, ['每点一次 ±50。', '所有携带的物资都', '计入载重与军力价值。'], '物资都\n计入', '力价值。'],
+-    [empty, ['本次进度 7/42', '拿下最后一个据点后，', '自动保存本次资源、军队、建筑和政策。'], '后，\n自动', '政策。'],
++    // From 064: the hint alone, in a box of two lines — left to the engine's filling, it ends “策。”.
++    [empty, ['拿下最后一个据点后，', '自动保存本次资源、军队、建筑和政策。'], '后，\n自动', '策。'],
+     [lobby, ['双方准备后锁定档案与配置。', '战损仅作用于远征副本，完成后可再次约战。'], '。\n战损', '次约战。'],
+   ];
+   for (const [box, lines, cut, ended] of TEXTS) {
+@@ -2974,3 +2976,70 @@
+   // 414 of them an outline: the pages of a help and of an archive, “自动”, the merge and the split of a squad, the steppers of a loadout.
+   assert.deepEqual(counted, { off: 625, outlined: 414, grey: 211 }, 'the buttons that cannot be pressed on the checked screens: how many, how many of them an outline, how many a filled one');
+ });
++
++test('the note over the map of a region stands on a backing of paper that fits its lines and is over nothing', () => {
++  // From 064. The note — the description of a region in lines of the page’s own, or that the region is ours — stood over the mountains
++  // and the trees of the map’s corner and was hard to read: “云谷开疆：先修农田，” with its first line at the map’s top edge and the
++  // other two across a tree; one line (“苍岳州已全境归附。”) in the middle of a box of three (read on the 063 build’s pictures). It is
++  // drawn on a backing of paper, 264 wide and as high as its lines, at the corner of the map; its box is as high as its lines.
++  const NOTE = box => box.layer === 'Page' && box.x === 44 && box.y === 552 && box.color === '#deep';
++  const maps = [...textScreens()].filter(([, view]) => view.texts.some(NOTE));
++  assert.ok(maps.length >= 6, `${maps.length} maps carry the note`);
++  for (const [name, view] of maps) {
++    const note = view.texts.find(NOTE), lines = note.value.split('\n');
++    const backing = view.rectangles.find(box => box.layer === 'Page' && box.x === 36 && box.y === 548 && box.w === 264);
++    assert.ok(backing, `${name}: the backing of the note`);
++    assert.deepEqual([backing.fill, backing.h, note.w, note.h, note.size], ['#paper', lines.length * 28 + 8, 266, lines.length * 28, 20], `${name}: paper, as high as the note’s lines; the note in a box of as many`);
++    // Drawn just under it: nothing of the page is between the two (no mountain or tree over the backing).
++    const between = [...view.rectangles, ...view.polygons, ...view.circles, ...view.lines].filter(shape => shape.layer === 'Page' && shape.order > backing.order && shape.order < note.order);
++    assert.deepEqual(between, [], `${name}: nothing between the backing and the note`);
++    for (const read of READINGS) {
++      const size = drawnSize(note.value, note.w, note.h, note.size, note.lineHeight, read[1]);
++      assert.deepEqual([size, wrappedLines(note.value, size, note.w, read[1])], [20, lines], `${name}: drawn at 20, its lines as the page wrote them (in ${reading(read)})`);
++    }
++    // Inside the map (24, 542, 732 × 366), and over no control: the hit area of a place of the top row begins at 307, the backing ends at 300.
++    assert.ok(backing.y >= 542 && backing.y + backing.h <= 908, `${name}: inside the map`);
++    for (const control of view.controls.values()) {
++      assert.ok(control.x + control.w <= backing.x || control.x >= backing.x + backing.w || control.y + control.h <= backing.y || control.y >= backing.y + backing.h, `${name}: the backing is over no control (${control.id})`);
++    }
++  }
++});
++
++test('the switch between the troops and the supplies of a loadout is a pair in the middle of its row, not two headers as wide as the columns', () => {
++  // From 064. Each of the two was as wide as the column under it and began where it begins, and read as that column’s header —
++  // “兵种” over 粮食、石料、银两 while the supplies were shown (read on the 058 build’s pictures by a reader that looks at pictures
++  // only, its first finding of the local game; still on 063’s). They are 248 wide now with 16 between them, the pair as far from
++  // the left side of the page as from the right (110): over the edge of no column.
++  const views = [...textScreens()].filter(([, view]) => view.controls.has('loadout:army') && view.controls.has('loadout:resources'));
++  assert.ok(views.length >= 6, `${views.length} screens carry the switch`);
++  for (const [name, view] of views) {
++    const army = view.controls.get('loadout:army'), supplies = view.controls.get('loadout:resources');
++    assert.deepEqual([army.x, army.y, army.w, army.h, supplies.x, supplies.y, supplies.w, supplies.h], [134, 646, 248, 120, 398, 646, 248, 120], `${name}: a pair in the middle of the row`);
++    assert.deepEqual([army.x - 24, 756 - (supplies.x + supplies.w), supplies.x - (army.x + army.w)], [110, 110, 16], `${name}: as far from the left side of the page as from the right, 16 between the two`);
++    assert.ok(army.w < 356 && supplies.w < 356, `${name}: narrower than a column of the grid under it (356)`);
++    assert.ok((army.style === 'primary') !== (supplies.style === 'primary') && [army, supplies].every(button => button.enabled), `${name}: one of the two is the page shown, and both can be pressed`);
++  }
++});
++
++test('on the card of an empty archive the progress is a line of its own, in ink, and the hint under it a text of two lines', () => {
++  // From 064. The progress and the hint were one text of three lines — of one colour and one spacing — and read as one sentence:
++  // “本次进度 0/42 拿下最后一个据点后，自动保存…” (read on the 058 build’s pictures by a reader that looks at pictures only;
++  // still on 063’s). The progress is a line of its own now, in ink; the hint is a text of two lines under it, in the colour of a hint.
++  const HINT = '拿下最后一个据点后，\n自动保存本次资源、军队、建筑和政策。';
++  const views = [...textScreens()].filter(([, view]) => view.texts.some(box => String(box.value).startsWith('本次进度 ')));
++  assert.ok(views.length >= 1, `${views.length} screens carry the card of an empty archive`);
++  for (const [name, view] of views) {
++    const progress = view.texts.find(box => String(box.value).startsWith('本次进度 ')), hint = view.texts.find(box => box.value === HINT);
++    assert.match(progress.value, /^本次进度 \d{1,2}\/42$/, `${name}: the progress alone on its line`);
++    assert.ok(hint, `${name}: the hint under it, a text of its own`);
++    assert.deepEqual([progress.color, progress.x, progress.w, progress.align, progress.h, progress.size], ['#ink', 60, 660, 'center', 35, 25], `${name}: the progress, in ink, on a line of its own`);
++    assert.deepEqual([hint.color, hint.x, hint.w, hint.align, hint.h, hint.size, hint.y - (progress.y + progress.h)], ['#muted', 60, 660, 'center', 70, 25, 12], `${name}: the hint in two lines, a gap of 12 under the progress`);
++    for (const read of READINGS) {
++      const drawn = drawnSize(HINT, hint.w, hint.h, hint.size, hint.lineHeight, read[1]);
++      assert.deepEqual([drawn, wrappedLines(HINT, drawn, hint.w, read[1])], [25, HINT.split('\n')], `${name}: the hint at 25, its lines as the page wrote them (in ${reading(read)})`);
++      assert.equal(drawnSize(progress.value, progress.w, progress.h, progress.size, progress.lineHeight, read[1]), 25, `${name}: the progress at 25 (in ${reading(read)})`);
++    }
++    // No text and no control between the two: the progress is not read on with the hint.
++    assert.deepEqual(view.texts.filter(box => box.order > progress.order && box.order < hint.order), [], `${name}: nothing drawn between the progress and the hint`);
++  }
++});

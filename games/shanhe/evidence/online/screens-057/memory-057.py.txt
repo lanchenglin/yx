@@ -1,0 +1,81 @@
+"""057 — the memory of the project brought up to date: 057 accepted the light way on 2026-12-15. Each replacement must be found once. Once.
+
+    python3 -I memory-057.py --dry
+    python3 -I memory-057.py
+"""
+import shutil
+import sys
+from pathlib import Path
+
+MEMORY = Path('/home/lan/.claude/projects/-home-lan-projects/memory')
+status, index = MEMORY / 'shanhe-pvp-status.md', MEMORY / 'MEMORY.md'
+DRY = sys.argv[1:] == ['--dry']
+assert DRY or not sys.argv[1:], sys.argv
+text = status.read_text(encoding='utf-8')
+index_text = index.read_text(encoding='utf-8')
+
+
+def once(source, old, new):
+    assert source.count(old) == 1, (source.count(old), old[:60])
+    return source.replace(old, new)
+
+
+def line_starting(source, prefix):
+    found = [line for line in source.split('\n') if line.startswith(prefix)]
+    assert len(found) == 1, (prefix, len(found))
+    return found[0]
+
+
+import re
+
+OLD = line_starting(text, '- **057 做到一半——')
+NEW = (
+    "- **当前版057（已验收完，2026-12-15 按轻流程收尾；全部未提交未推送）**：联机驱动与探针读房间码输入框的量法改成“贯通竖笔”（`ink_rows_of`：上取最高一行墨迹，下取一条贯通竖笔到达的最低一行——某列不间断的墨迹，起点在最高墨迹以下四分之一行以内、长度不少于墨迹总高度的一半；没有竖笔时取最低一行墨迹；横向仍取最小外框）；"
+    "没人加入过的等待房间不再说“对局中止”（页面在房间没有对局也没有结果、也不是服务器重启丢掉的那一间时说“房间已结束：双方都断开了连接／没有开过对局，不判胜负。”；措辞是我定的、可逆）；联机驱动多一段 `--waiting-room-ended`（与 `--full` 一起用，离线 76 秒，5 项检查，回执键 `waitingRoomEnded`，画面 `waiting-room-ended`）。"
+    "相对 056 改 7 个文件 35 处；全套 247 项（多 1 项服务端测试），修复前对照正好 1 项失败，变异 636 条全部被发现。**检查只跑了一遍完整的**——2026-12-11 的排练（它自己的判定 30 of 31，差的一步是判定脚本自己的预期行，改过后读回 31 of 31）；同一天的“正式”那一遍被用户叫停在变异 505/636，没有重跑。"
+    "试构建（`Shanhe-Online-057-trial`）与试跑：本地五个 479–483 全过，联机驱动两个尺寸 484、485 各 366 项 68 屏全过，带定稿读法的探针 498–503 六次无毛病（492–497 是被否的“按字母”读法，`QAQAQA`、`QQQQAB` 读 2.1；486–491 没跑起来）。"
+    "2026-12-15：构建第一次 Creator 退出 34（`spawn UNKNOWN`，与源码无关）重试通过，导出只有游戏脚本包与 056 不同、与试构建的逐字节相同；落地（247/247）；切换（13:31:10 停、13:31:13 应答）；读回 32 行；切换后网页驱动 511（11 项）与联机 512（桌面 1280×900、只带 `--full --waiting-room-ended`：139 项、31 屏，13:32:11–13:38:10）通过。按玩家眼光只看了改到的七张图。"
+    "**057 的东西在哪**：证据 `games/shanhe/evidence/online/screens-057/`（317 个文件，入口 `STATUS.md`；重流程没用上的脚本在 `heavy-flow-not-run/`，**不要拿它们写记录**）；工作目录 `/tmp/shanhe-space-057/`（`src/records-057.py` 与 `src/memory-057.py` **都已经写过一次、不要再跑**；`src/archive-057-light.py`、`build-again.sh`、`online-light.sh` 是轻流程用的；来龙去脉在 `NOTES.md`）；"
+    "导出 `/mnt/d/YXBuilds/shanhe-online-web-057/build/web-mobile`，工程 `D:\\YXGames\\Shanhe-Online-057`。**它的暂存副本 `/tmp/shanhe-space-057/stage/game` 是 058 的基线，不要删**；056、055 的也留着。"
+)
+text = once(text, OLD, NEW)
+description = re.search(r'^description: .*$', text, re.M).group(0)
+text = once(text, description, 'description: 《山河起业》pvp工作树的进度快照、本机运行服务与数据目录、未提交状态与待用户决定事项（2026-12-15：057 已按轻流程验收完，43146 与 43152 运行 057 构建、正式记录已写、全部未提交；下一版 058 未动手，小改动走轻流程；续做先读 games/shanhe/PROGRESS.md 的“下一轮（058，未动手）”）')
+text = once(text, '- 每版流程（照做）：仓库外暂存副本',
+            '- 每版流程——**2026-12-15 起小改动走轻流程（见 [[shanhe-light-flow-for-small-changes]]：只留改到的部分的测试与对照、相关的变异、一次构建、要紧的尺寸上跑一次改到的路径、落地、切换并读回、看改到的画面、短记录）；下面这套重流程只用于大改动（折行、协议、规则、多个页面）**。重流程：仓库外暂存副本')
+text = once(text, '**056 之后下一版从 `/tmp/shanhe-space-056/stage/game` 拷**', '**058 从 `/tmp/shanhe-space-057/stage/game` 拷**')
+text = once(text, '主试玩 127.0.0.1:43146（容器 shanhe-online-dev-056，数据', '主试玩 127.0.0.1:43146（容器 shanhe-online-dev-057，数据')
+text = once(text, '容器 shanhe-online-fresh-056，数据 /tmp/shanhe-online-data-002', '容器 shanhe-online-fresh-057，数据 /tmp/shanhe-online-data-002')
+text = once(text, '**下一个运行号 504，下一个构建号 057（试构建已用 `-trial`）**', '**下一个运行号 513，下一个构建号 058**')
+text = once(text, '最新可用的恢复上下文：`/tmp/shanhe-space-056/runs/online-desktop-478/private-contexts`', '最新可用的恢复上下文：`/tmp/shanhe-space-057/runs/online-desktop-512/private-contexts`')
+text = once(text, '多一行只能挪按钮或盖住内容）。暂停总结里问过的几件事用户没有逐条回答',
+            '多一行只能挪按钮或盖住内容）；⑭057 里没有开过对局的等待房间改说“房间已结束：双方都断开了连接／没有开过对局，不判胜负。”（我的判断，可逆），以及房间里从头到尾只有一个人时也写“双方”，要不要另说一句。暂停总结里问过的几件事用户没有逐条回答')
+WAS_056 = line_starting(text, '- **056新增的坑与做法**')
+LESSONS = (
+    "- **057新增的坑与做法**：①**读像素的量法要换时，旧截图上读对不算数**：“按字母”在 055/056 的 14 张旧截图上读得对，就写进了开发副本；到真实构建上用探针一问，`QAQAQA`（Q 与 A 相触连成一段）、`QQQQAB`（四条尾巴成多数）都读 2.1。"
+    "做法：先想清楚一种读法在哪些输入上会错，再把这些输入一个个拿到真实构建上去问（探针 `room-input-probe.py --code …`，一次性权威 43167）。已知界限：全是圆头字母的码读成偏高 1 个 CSS 像素（允许 2）。"
+    "②**小改动别再走重流程**：整套要六个多小时，用户叫停后要求能省的步骤省掉——057 按轻流程收尾约四十分钟（构建 4 分钟、落地 1 分钟、切换与读回、冒烟、联机一次 6 分钟、归档与写记录）；排练过的检查就是这一版的检查，不跑第二遍。"
+    "③**Creator 构建偶发 `spawn UNKNOWN`（退出 34）**，与源码无关：把失败的运行目录挪成 `-failed-<n>` 后重跑同一条命令即可（`build-again.sh`），别去动 Windows 上可能在用的 `CocosCreator.exe`。"
+    "④**联机轻检查**（`online-light.sh <运行号> <恢复上下文目录>`）：桌面尺寸、只带相关的旗子、接续上一版留下的浏览器状态，约 6 分钟 139 项；它跑的时候不要跑 docker 里的 node 测试，不要故障容器。"
+    "⑤**写记录手写、数字回问**：`records-057.py` 把每个数字对着它的来源文件断言一遍再写（试跑四次，每次停在我自己写错的断言上——网页驱动的回执没有 `text`、读数表的列认错、一个名字用成两种东西）；回执键先看真实结构（联机回执的 `text` 条目有 `screen`、`labels`、`smallest`、`texts`、`retaken`；`waitingRoomEnded` 有 `code`、`reason`、`offlineMs`、`note`；`roomInputInk` 的条目有 `stage`、`box`、`centre`、`span`、`faults`）。"
+    "⑥**探针日志末尾的 “0 of 5 probes failed” 少算一次**（实际六次），以逐行读数与回执为准。⑦**按玩家眼光看改到的画面时留意措辞**：“双方都断开了连接”用在从头到尾只有一个人的房间上不对口——记进“需要你定的”，不自己改。"
+)
+text = once(text, WAS_056, WAS_056 + '\n' + LESSONS)
+text = once(text, '**How to apply:** 056 已于 2026-12-11 验收完，两个入口是 056 构建，正式记录已写，全部未提交；057 做到一半，2026-12-11 10:36 用户说“停止”后停在那里，用户说继续之前不动（见上面“057 做到一半”；上一版的工作目录 `/tmp/shanhe-space-056/`，它的 `docs-056.py --write` 跑过了、不要再跑），照上面的每版流程走：',
+            '**How to apply:** 057 已于 2026-12-15 按轻流程验收完，两个入口是 057 构建，正式记录已写，全部未提交；下一版 058 未动手，候选在 `PROGRESS.md` 的“下一轮（058，未动手）”（054 留下的 F8 千分位、F13 窗口提示正文行偏左、战场帮助其余拆行、页面第 965 行附近的报错句；057 留下的措辞；读法的界限）。小改动走轻流程（[[shanhe-light-flow-for-small-changes]]），大改动才照下面的重流程走：')
+assert '057 做到一半' not in text and '下一个构建号 057' not in text and '用户说继续之前不动' not in text
+first = index_text.split('\n')[0]
+assert first.startswith('- [山河起业进度快照](shanhe-pvp-status.md) — '), first[:80]
+new_index = once(index_text, first, '- [山河起业进度快照](shanhe-pvp-status.md) — **2026-12-15：057 已按轻流程验收完（检查只跑了一遍、切换后联机只跑了桌面尺寸），43146 与 43152 运行 057 构建，正式记录已写，全部未提交**；下一版 058 未动手，候选在 PROGRESS.md 的“下一轮”；小改动走轻流程。')
+print(f'the status memory: {len(status.read_text(encoding="utf-8"))} → {len(text)} characters; the index line: {len(first)} → {len(new_index.splitlines()[0])}')
+if DRY:
+    print('dry: nothing written')
+    sys.exit(0)
+assert not Path('/tmp/shanhe-space-057/memory-before').exists(), 'written already'
+Path('/tmp/shanhe-space-057/memory-before').mkdir()
+shutil.copyfile(status, '/tmp/shanhe-space-057/memory-before/shanhe-pvp-status.md')
+shutil.copyfile(index, '/tmp/shanhe-space-057/memory-before/MEMORY.md')
+status.write_text(text, encoding='utf-8')
+index.write_text(new_index, encoding='utf-8')
+shutil.copyfile(Path(__file__), '/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-057/memory-057.py.txt')
+print('written')

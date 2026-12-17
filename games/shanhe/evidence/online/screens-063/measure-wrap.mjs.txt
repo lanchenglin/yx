@@ -1,0 +1,42 @@
+// 063 — read only. What the page's own helpers would make of the tips of the battle help, of the second paragraph of the identity card and of
+// the first paragraph of the archive's explanation: the lines, their width at the size the engine draws, the size it would draw, and the
+// lines the engine would then keep (it must keep the page's lines).
+import { snapshots, screen } from '/game/test/screen-harness.mjs';
+import { lineWidth, wrappedLines, drawnSize } from '/game/test/text-fit.mjs';
+
+const page = screen(snapshots.won, { tab: 'network', modal: 'battle-help', battleHelpPage: 0 });
+const report = (name, made, w, h, size, lineHeight) => {
+  const lines = made.split('\n'), drawn = drawnSize(made, w, h, size, lineHeight);
+  const widest = Math.max(...lines.map(line => lineWidth(line, drawn)));
+  const kept = wrappedLines(made, drawn, w);
+  console.log(`${name}: ${lines.length} line(s), drawn ${drawn}, widest ${widest.toFixed(1)} of ${w}, engine keeps the page's lines: ${JSON.stringify(kept) === JSON.stringify(lines)}`);
+  for (const line of lines) console.log(`     ${lineWidth(line, drawn).toFixed(1).padStart(6)}  ${line}`);
+};
+const tips = [0, 1, 2].flatMap(at => screen(snapshots.won, { tab: 'network', modal: 'battle-help', battleHelpPage: at }).texts.filter(box => box.w === 620 && box.size === 38).map(box => box.value));
+console.log('tips:', tips.length);
+for (const tip of tips) {
+  console.log('== ' + tip);
+  report('as it is (the engine wraps it)', tip, 620, 280, 38, 54);
+  for (const [size, lines] of [[39, 5], [39, 4]]) {
+    const by = String(page.ctx.byClauses(tip, size, 620, lines));
+    report(`byClauses(${size}, 620, ${lines})`, by, 620, 280, 38, 54);
+    if (lines === 5) report(`atClauses(${size}, 620, 5, 3)`, String(page.ctx.atClauses(tip, size, 620, 5, 3)), 620, 280, 38, 54);
+  }
+}
+for (const [name, fifth] of [['with a comma before 即获胜', tips[4].replace('无法续战即获胜', '无法续战，即获胜')], ['semicolon before 比积分', tips[4].replace('最长30分钟，比积分', '最长30分钟；比积分')]]) {
+  console.log('== ' + name + ': ' + fifth);
+  report(`byClauses(39, 620, 5)`, String(page.ctx.byClauses(fifth, 39, 620, 5)), 620, 280, 38, 54);
+}
+// the identity card: its second paragraph, and both
+const card = screen(snapshots.won, { tab: 'network' }).texts.find(box => box.w === 664 && box.size === 26);
+console.log('== identity card', card.h, card.lineHeight);
+report('as it is', card.value, 664, card.h, 26, card.lineHeight);
+const [one, two] = card.value.split('\n\n');
+for (const size of [26, 27]) report(`second paragraph byClauses(${size}, 664, 2)`, one + '\n\n' + String(page.ctx.byClauses(two, size, 664, 2)), 664, card.h, 26, card.lineHeight);
+report('both paragraphs byClauses(27, 664, 3)', String(page.ctx.byClauses(one, 27, 664, 3)) + '\n\n' + String(page.ctx.byClauses(two, 27, 664, 2)), 664, card.h, 26, card.lineHeight);
+// the archive's explanation with two kinds of troops
+const whole = '每点一次 ±5 名。兵员合计决定载重与军力价值；至少携带 1 名兵，粮食不少于兵数的一半。\n带不走的兵员与物资仍留在原档，不会损失。';
+console.log('== archive explanation');
+report('as it is', whole, 704, 108, 22, 31);
+const [first, last] = whole.split('\n');
+for (const size of [22, 23]) report(`first paragraph byClauses(${size}, 704, 3)`, String(page.ctx.byClauses(first, size, 704, 3)) + '\n' + last, 704, 108, 22, 31);

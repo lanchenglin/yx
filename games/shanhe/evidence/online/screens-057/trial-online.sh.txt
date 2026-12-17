@@ -1,0 +1,53 @@
+#!/bin/bash
+# 057 — the online driver run once on the trial build before the formal checks, on disposable authorities of its own: two
+# containers (127.0.0.1 alone) with the tree's server, the export of the trial build and new private data directories — one for the
+# players (43165), one for the fixtures of the network and of the storage (43166) —, so that nothing of the main preview (43146), of
+# the second entrance (43152) or of their libraries is touched. (43161, the port of the trials of 056, is another session's now.)
+# The browsers are new, so the players' identities are made on the disposable authority. The run is the whole run of an acceptance
+# as a browser that never connected makes it: the driver plays the campaign of each player through real inputs first (their archives
+# are earned, not resumed), then the match with every scenario of the acceptance runs but the capacity of a full library — the
+# library here is new —, and from 057 with --waiting-room-ended: a room nobody joined is left past the grace and the page is read on
+# what it says of it. From 057 it is run at both sizes the acceptance runs it in (touch at 360x640, desktop at 1280x900 with the
+# mouse): in 056 the desktop size was first met after the landing, and its run stopped on the reading of a room code with a Q.
+# The acceptance runs themselves resume the browsers of the run before it; that road is theirs alone. The containers are stopped at
+# the end and their data directories kept.
+# Usage: trial-online.sh <run number> <touch|desktop>
+set -u
+number=$1; kind=$2
+case $kind in touch|desktop) ;; *) echo 'touch or desktop' >&2; exit 2 ;; esac
+root=/tmp/shanhe-space-057
+G=/home/lan/projects/yx-shanhe-pvp/games/shanhe
+X=/mnt/d/YXBuilds/shanhe-online-web-057-trial/build/web-mobile
+PY=/home/lan/projects/bhsp/.venv/bin/python
+DEVICE=/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf
+D=$root/dev/game
+run=online-trial-$kind-$number
+log=$root/logs/$run.txt
+main_data=/tmp/shanhe-trial-main-$number; fault_data=/tmp/shanhe-trial-fault-$number
+main_name=shanhe-trial-main-$number; fault_name=shanhe-trial-fault-$number
+case $kind in touch) size=(--viewport 360x640) ;; desktop) size=(--mouse --viewport 1280x900) ;; esac
+test -d "$X" && test -d "$D/test" && test ! -e "$root/runs/$run" && test ! -e "$main_data" && test ! -e "$fault_data" && test ! -e "$root/logs/$run.log" && test ! -e "$log"
+for name in $main_name $fault_name; do ! docker container inspect "$name" >/dev/null 2>&1; done
+for port in 43165 43166; do ! ss -ltn | grep -q ":$port "; done
+mkdir -m 700 "$main_data" "$fault_data"
+up() { # name, data directory, port
+  docker run -d --rm --name "$1" --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+    --mount "type=bind,src=$G,dst=/game,readonly" --mount "type=bind,src=$X,dst=/web,readonly" \
+    --mount "type=bind,src=$2,dst=/data" -p 127.0.0.1:$3:$3 -w /game node:22.19.0-bookworm-slim node server/main.mjs --host 0.0.0.0 --port $3 --data /data/state.json --web-root /web > /dev/null
+  for _ in $(seq 40); do curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$3/" && break; sleep 0.5; done
+  echo "$1 up on $3 (HTTP $(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://127.0.0.1:$3/")), the tree's server, the trial export, data $2" >> "$log"
+}
+up "$main_name" "$main_data" 43165
+up "$fault_name" "$fault_data" 43166
+echo "the driver asked for: the faults of the network, of the journal and of the identity's storage, and the whole match — a natural victory, the routes of supply, the upkeep of a retreat, the controls of recruitment, a quantity changed while an order waits, and a room left before a match began (${size[*]})" >> "$log"
+date "+$run started %H:%M:%S" >> "$log"
+FONTCONFIG_FILE="$DEVICE" "$PY" -I "$D/test/online-smoke.py" --port 43165 --fault-port 43166 --network-faults --identity-storage-fault --journal-storage-fault \
+  --full --archive-feedback --ready-lock --natural-victory --supply-cutoff --supply-detour --retreat-upkeep --recruit-controls --pending-recruit-selection --waiting-room-ended \
+  "${size[@]}" --out "$root/runs/$run" > "$root/logs/$run.log" 2>&1
+status=$?
+echo "$run exit $status $(python3 -I -c "import json,sys;r=json.load(open(sys.argv[1],encoding='utf-8'));print(r['status'],len(r['checks']),'checks',len(r.get('text',[])),'screens',r.get('failure',''))" "$root/runs/$run/receipt.json" 2>&1 | tail -1)" >> "$log"
+docker stop "$main_name" "$fault_name" > /dev/null 2>&1
+echo "$main_name and $fault_name stopped; their data directories are kept" >> "$log"
+date "+$run done %H:%M:%S" >> "$log"
+cut -c1-300 "$log"
+exit $status

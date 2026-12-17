@@ -1,0 +1,159 @@
+"""067 — the change, written into the development copy (never the workspace).
+
+The amounts of the loadout page (the 出征配置 view of the archives) carry their thousands separator, as the rest of the game writes
+an amount since 058, 061 and 062. One number was written two ways on one page: the cards of the header and the lines “拥有 …” of the
+steppers write “6,500” and “3,704”, and under them the banner of the budget wrote “军力价值 2429 / 4000” and the index line “基础战力
+1632”, and a reason that was not met read “运输重量1388超过上限800。” (read on the 066 build's pictures: the archive of the online
+run: 2429 under 3,704 and 6,500). The five amounts of the page are written by the page's f now, and the five of its three reasons by a
+grouped of the archives module. The days (第163日), the seeds of the scenes (场景 4242) and the number of a version stay as they are,
+as everywhere in the game. Nothing moves: a label is drawn as it was in its 345, the index line keeps its 19 in its 700, the line
+of reasons breaks where it did.
+
+The change is in two halves, each of which may be left out by name, to make a copy written wrong on purpose:
+  banner   left out, the three lines of the page (assets/ShanheGame.ts) write their amounts as they did;
+  reasons  left out, the three reasons of the archives module (assets/Archives.ts) write theirs as they did.
+(The page and the module of 066 with the tests of 067 are the control.)
+And what asks it: the pins of the line of reasons and of the index line, both written anew, and a test at the end of the file. The
+tests of the rules and the harness (test/screen-harness.mjs) are as 066 left them.
+
+    python3 -I dev-067.py <game> [banner|reasons ...]
+"""
+import sys
+from pathlib import Path
+
+assert len(sys.argv) >= 2, __doc__
+game, left_out = Path(sys.argv[1]), set(sys.argv[2:])
+assert left_out <= {'banner', 'reasons'}, left_out
+banner, reasons = 'banner' not in left_out, 'reasons' not in left_out
+
+
+def once(text_, old, new):
+    assert text_.count(old) == 1, (text_.count(old), old[:80])
+    return text_.replace(old, new)
+
+
+# ---------------------------------------------------------------- the page
+page = game / 'assets/ShanheGame.ts'
+text = page.read_text(encoding='utf-8')
+assert 'From 067' not in text, 'written already'
+WAS_LABELS = (
+    "    this.text(`载重 ${assessment.weight} / ${assessment.weightLimit}`, 44, 544, 26, C.paper, 345, 'left', 40, true);\n"
+    "    this.text(`军力价值 ${assessment.value} / ${assessment.valueLimit}`, 390, 544, 26, C.paper, 345, 'left', 40, true);\n")
+NOTE = (
+    "    // From 067: the amounts carry their thousands separator, as the cards of the header over this banner write theirs (“6,500”, from\n"
+    "    // 058) and as a battle report writes its strengths (from 061). Until 066 the banner wrote “军力价值 2429 / 4000” under cards that\n"
+    "    // read “3,704” and “6,500” (read on the 066 build's pictures: the archive of the online run). A day and the seed of a scene stay\n"
+    "    // as they are, as everywhere in the game. A label with six digits and their two commas is drawn as it was without them.\n")
+NEW_LABELS = (
+    "    this.text(`载重 ${f(assessment.weight)} / ${f(assessment.weightLimit)}`, 44, 544, 26, C.paper, 345, 'left', 40, true);\n"
+    "    this.text(`军力价值 ${f(assessment.value)} / ${f(assessment.valueLimit)}`, 390, 544, 26, C.paper, 345, 'left', 40, true);\n")
+WAS_INDEX = "    this.text(`${indexText} · 基础战力 ${assessment.power}\\n上限为调试参数，非正式匹配标准`, 42, 584, 19, '#c5d2bd', 700, 'left', 48);\n"
+NEW_INDEX = "    this.text(`${indexText} · 基础战力 ${f(assessment.power)}\\n上限为调试参数，非正式匹配标准`, 42, 584, 19, '#c5d2bd', 700, 'left', 48);\n"
+if banner:
+    text = once(text, WAS_LABELS, NOTE + NEW_LABELS)
+    text = once(text, WAS_INDEX, NEW_INDEX)
+assert ('From 067' in text) == banner
+page.write_text(text, encoding='utf-8')
+
+# ---------------------------------------------------------------- the module of the archives
+archives = game / 'assets/Archives.ts'
+source = archives.read_text(encoding='utf-8')
+assert 'From 067' not in source, 'written already'
+WAS_HEAD = "/** Owned over-budget drafts remain editable; readiness is assessed separately. */\n"
+NEW_HEAD = (
+    "// From 067: an amount with its thousands separator, by the rule of the digits the rules give the strengths of a report (061).\n"
+    "const grouped = (n: number) => String(n).replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',');\n"
+    "/** Owned over-budget drafts remain editable; readiness is assessed separately. */\n")
+WAS_REASONS = (
+    "  if (draft.resources.food < Math.ceil(troops / 2)) reasons.push(`行军粮草不足，至少需要${Math.ceil(troops / 2)}粮食。`);\n"
+    "  if (!Number.isSafeInteger(weight) || weight <= 0 || !Number.isSafeInteger(value) || value <= 0) reasons.push('运输重量和出征价值必须为有限正整数。');\n"
+    "  if (weight > weightLimit) reasons.push(`运输重量${weight}超过上限${weightLimit}。`);\n"
+    "  if (value > valueLimit) reasons.push(`出征价值${value}超过上限${valueLimit}。`);\n")
+NEW_REASONS = (
+    "  // From 067: the amounts of a reason carry their thousands separator, by the rule of the digits — as the rules write the strengths of\n"
+    "  // a report (061) and the page writes the amounts of the loadout page —, not by the locale: the server and the tests read the same\n"
+    "  // digits as the page does. Until 066 a reason read “运输重量1388超过上限800。” under a banner that read “军力价值 2429 / 4000”.\n"
+    "  if (draft.resources.food < Math.ceil(troops / 2)) reasons.push(`行军粮草不足，至少需要${grouped(Math.ceil(troops / 2))}粮食。`);\n"
+    "  if (!Number.isSafeInteger(weight) || weight <= 0 || !Number.isSafeInteger(value) || value <= 0) reasons.push('运输重量和出征价值必须为有限正整数。');\n"
+    "  if (weight > weightLimit) reasons.push(`运输重量${grouped(weight)}超过上限${grouped(weightLimit)}。`);\n"
+    "  if (value > valueLimit) reasons.push(`出征价值${grouped(value)}超过上限${grouped(valueLimit)}。`);\n")
+if reasons:
+    source = once(source, WAS_HEAD, NEW_HEAD)
+    source = once(source, WAS_REASONS, NEW_REASONS)
+assert ('From 067' in source) == reasons
+archives.write_text(source, encoding='utf-8')
+assert banner or reasons, 'nothing written (both halves left out)'
+
+# ---------------------------------------------------------------- what asks it
+tests = game / 'test/pages.test.mjs'
+source = tests.read_text(encoding='utf-8')
+assert 'From 067' not in source, 'written already'
+source = once(source, "import { foeAwayNotice } from '../assets/BattleStatus.ts';\n",
+              "import { foeAwayNotice } from '../assets/BattleStatus.ts';\n// From 067: the report of a draft, to ask whether the page writes its amounts as the module gives them.\nimport { assessLoadout } from '../assets/Archives.ts';\n")
+source = once(source, """  for (const [name, draft, lines] of [['the whole army taken along', soldiers, ['行军粮草不足，至少需要66粮食。；', '运输重量1388超过上限800。；出征价值7149超过上限4000。']],
+    ['every supply taken along', supplies, ['至少选择1名兵员。；运输重量24065超过上限800。；', '出征价值37929超过上限4000。']]]) {
+""", """  // From 067: the amounts of a reason carry their thousands separator, and the lines break where they did.
+  for (const [name, draft, lines] of [['the whole army taken along', soldiers, ['行军粮草不足，至少需要66粮食。；', '运输重量1,388超过上限800。；出征价值7,149超过上限4,000。']],
+    ['every supply taken along', supplies, ['至少选择1名兵员。；运输重量24,065超过上限800。；', '出征价值37,929超过上限4,000。']]]) {
+""")
+source = once(source, "      [`第 ${count} / ${count} 份 · 第${day}日统一 · 基础战力 5497\\n上限为调试参数，非正式匹配标准`, 42, 584, 700, 48, 19, 24], `${count} archives, the day ${day}`);\n",
+              "      [`第 ${count} / ${count} 份 · 第${day}日统一 · 基础战力 5,497\\n上限为调试参数，非正式匹配标准`, 42, 584, 700, 48, 19, 24], `${count} archives, the day ${day}`);\n")
+assert source.endswith("  assert.deepEqual([off.enabled, drawnOf(off, off.layer).rects], [false, [[off.x, off.y, off.w, off.h, '#paper', 12, undefined]]], 'the previous page, where it cannot be pressed: no frame');\n});\n"), 'the file does not end with the test of 066'
+source += r"""
+test('the amounts of the loadout page carry their thousands separator: the banner, the index line and the reasons', () => {
+  // From 067. One number was written two ways on one page: the cards of the header and the lines “拥有 …” of the steppers write
+  // “6,500” and “3,704” (from 058), and under them the banner of the budget wrote “军力价值 2429 / 4000”, the index line “基础战力
+  // 1632”, and a reason that was not met “运输重量1388超过上限800。” (read on the 066 build's pictures: the archive of the online
+  // run, 2,429 under 3,704 and 6,500). From 067 the page writes its five amounts with its f, and the module of the archives the six
+  // of its three reasons with a grouped of its own; a day (第163日) and the seed of a scene stay as they are, as everywhere in the game.
+  const page = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8'), module = readFileSync(new URL('../assets/Archives.ts', import.meta.url), 'utf8');
+  const fmt = n => Math.floor(n).toLocaleString('en-US');
+  // What the page and the module write.
+  assert.match(page, /this\.text\(`载重 \$\{f\(assessment\.weight\)\} \/ \$\{f\(assessment\.weightLimit\)\}`, 44, 544, 26, C\.paper, 345, 'left', 40, true\);/, 'the label of the weight');
+  assert.match(page, /this\.text\(`军力价值 \$\{f\(assessment\.value\)\} \/ \$\{f\(assessment\.valueLimit\)\}`, 390, 544, 26, C\.paper, 345, 'left', 40, true\);/, 'the label of the value');
+  assert.match(page, /this\.text\(`\$\{indexText\} · 基础战力 \$\{f\(assessment\.power\)\}\\n上限为调试参数，非正式匹配标准`, 42, 584, 19, '#c5d2bd', 700, 'left', 48\);/, 'the index line');
+  const rule = /^const grouped = .*$/m.exec(readFileSync(new URL('../assets/Rules.ts', import.meta.url), 'utf8'))[0];
+  assert.deepEqual(module.split('\n').filter(line => line === rule), [rule], `the module of the archives groups by the rule of the digits, as the rules do (061): ${rule}`);
+  for (const reason of ['行军粮草不足，至少需要${grouped(Math.ceil(troops / 2))}粮食。', '运输重量${grouped(weight)}超过上限${grouped(weightLimit)}。', '出征价值${grouped(value)}超过上限${grouped(valueLimit)}。'])
+    assert.ok(module.includes('reasons.push(`' + reason + '`);'), `a reason with its amounts grouped: ${reason}`);
+  assert.equal([...module.matchAll(/grouped\(/g)].length, 5, 'grouped is named at the five amounts of the three reasons, nowhere else');
+  // Three drafts of one archive — those of the test of the line of reasons —, on the page as the harness draws it: each amount is what
+  // the module gives, with its separator where it has one; no amount of four digits stands without it; the verdict is the module's.
+  const setup = archived(), archive = setup.profile.archives[0], ready = setup.profile.loadouts[archive.id];
+  const soldiers = { ...ready, army: { ...archive.army }, resources: Object.fromEntries(rules.RESOURCE_KEYS.map(key => [key, 0])) };
+  const supplies = { ...ready, army: Object.fromEntries(rules.UNITS.map(unit => [unit.id, 0])), resources: { ...archive.resources } };
+  const reports = [];
+  for (const [name, draft] of [['a loadout that can be saved', ready], ['the whole army taken along', soldiers], ['every supply taken along', supplies]]) {
+    const report = assessLoadout(archive, draft);
+    reports.push(report);
+    const drawn = screen(snapshots.won, { ...setup, archiveView: 'loadout', draft }).texts.filter(box => box.layer === 'Page');
+    const labels = drawn.filter(box => /^(载重|军力价值) /.test(box.value)).map(box => box.value);
+    assert.deepEqual(labels, [`载重 ${fmt(report.weight)} / ${fmt(report.weightLimit)}`, `军力价值 ${fmt(report.value)} / ${fmt(report.valueLimit)}`], `${name}: the banner`);
+    const index = drawn.find(box => String(box.value).endsWith('上限为调试参数，非正式匹配标准'));
+    assert.ok(index && String(index.value).startsWith(`第 1 / 1 份 · 第${archive.day}日统一 · 基础战力 ${fmt(report.power)}\n`), `${name}: the index line: ${index?.value}`);
+    const verdict = drawn.find(box => box.x === 36 && box.y === 1156);
+    assert.equal(String(verdict.value).replaceAll('\n', ''), report.ready ? '✓ 配置符合本地预算，可保存；不代表已进入对战。' : report.reasons.join('；'), `${name}: the verdict is what the module says`);
+    for (const value of [...labels, ...report.reasons, `基础战力 ${fmt(report.power)}`])
+      assert.equal(/\d{4,}/.test(value), false, `${name}: no amount of four digits stands without its separator: ${value}`);
+  }
+  // The three drafts make the test ask something: a weight, a value and a strength of four digits at least.
+  for (const [what, amount] of [['weight', report => report.weight], ['value', report => report.value], ['power', report => report.power]])
+    assert.ok(reports.some(report => amount(report) >= 1000), `a draft whose ${what} has four digits`);
+  assert.ok(reports.some(report => report.weight >= 10000) && reports.some(report => report.value >= 10000), 'a draft whose weight and one whose value have five digits');
+  // The widest lines keep their size, in every reading: a label of the banner with six digits and their two commas is drawn as the
+  // label was without them, in its 345 (a label of 26 in its box of 40 is drawn at 27: a box with a line to spare has its text one
+  // larger); the index line with the last of twenty-four archives, a day of five digits and a strength of five keeps its 19 in its
+  // 700; the second line of the reasons with its three amounts grouped is one line in the 708 of the verdict.
+  for (const read of READINGS) {
+    const [, widths] = read;
+    for (const [label, was] of [['军力价值 123,456 / 4,000', '军力价值 2429 / 4000'], ['载重 123,456 / 800', '载重 705 / 800']])
+      assert.ok(drawnSize(label, 345, 40, 26, lineHeightOf(26, 40), widths) >= 26, `“${label}”: not under 26 (${reading(read)})`);
+    assert.equal(drawnSize('军力价值 123,456 / 4,000', 345, 40, 26, lineHeightOf(26, 40), widths), drawnSize('军力价值 2429 / 4000', 345, 40, 26, lineHeightOf(26, 40), widths),
+      `“军力价值 123,456 / 4,000”: drawn as the label was without its commas (${reading(read)})`);
+    assert.equal(drawnSize('第 24 / 24 份 · 第12345日统一 · 基础战力 23,378\n上限为调试参数，非正式匹配标准', 700, 48, 19, lineHeightOf(19, 48), widths), 19, `the index line: 19 in 700x48 (${reading(read)})`);
+    assert.equal(wrappedLines('运输重量12,345超过上限800。；出征价值123,456超过上限4,000。', 23, 708, widths).length, 1, `the second line of the reasons: one line in 708 (${reading(read)})`);
+  }
+});
+"""
+tests.write_text(source, encoding='utf-8')
+print(f'{game}: the page {"written" if banner else "as it was"} (left out: {sorted(left_out) or "nothing"}); the module of the archives {"written" if reasons else "as it was"}; the tests of the pages: 61 tests')

@@ -1,0 +1,255 @@
+"""063 — the records of 063, the light way: written by hand, the numbers copied from the outputs at hand (the counts and times are asked
+of the files they come from before anything is written; what the runs drew on the export is asked of the receipts), put into the four
+records by replacements that must be found once. STATUS.md of the evidence folder is written by hand apart; what was seen on the
+pictures is in logs/eye-063.json.
+
+    python3 -I records-063.py --dry     says what it would change and looks for every link; writes nothing
+    python3 -I records-063.py            writes once (the records as they are are copied first to records-before/, outside the repository)
+"""
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+ROOT = Path('/tmp/shanhe-space-063')
+GAME = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+FLOW = Path('/home/lan/projects/yx-shanhe-pvp/docs/yx/new-game-workflow.zh-CN.md')
+EV = 'evidence/online/screens-063/'
+TREE = GAME / EV
+DRY = sys.argv[1:] == ['--dry']
+assert DRY or not sys.argv[1:], sys.argv
+
+
+def once(text, old, new):
+    assert text.count(old) == 1, (text.count(old), old[:70])
+    return text.replace(old, new)
+
+
+def L(words, name):
+    linked.add(name)
+    return f'[{words}]({EV}{name})'
+
+
+def said(name, part):
+    """What a text of the evidence says (the first place it is found; it must be there)."""
+    found = re.search(part, (TREE / name).read_text(encoding='utf-8'), re.M)
+    assert found, (name, part)
+    return found.group(0)
+
+
+def receipt(name):
+    return json.loads((TREE / name).read_text(encoding='utf-8'))
+
+
+linked = set()
+# ---------------------------------------------------------------- what the outputs say
+for name, tests, good, bad, failing in (('pages-tests.tap', 56, 56, 0, ''), ('rules-tests.tap', 37, 37, 0, ''), ('rule-tests-of-the-development-copy.tap', 259, 259, 0, ''),
+                                        ('rule-tests-on-the-workspace.tap', 259, 259, 0, ''), ('before-fix-rules.tap', 37, 37, 0, ''), ('before-fix.tap', 56, 53, 3, '25|55|56'),
+                                        ('wrong-texts-rules.tap', 37, 37, 0, ''), ('wrong-texts-pages.tap', 56, 54, 2, '25|55'), ('wrong-button-rules.tap', 37, 37, 0, ''), ('wrong-button-pages.tap', 56, 55, 1, '56')):
+    assert said(name, rf'^# tests {tests}$') and said(name, rf'^# pass {good}$') and said(name, rf'^# fail {bad}$'), name
+    numbers = re.findall(r'^not ok (\d+) - ', (TREE / name).read_text(encoding='utf-8'), re.M)
+    assert '|'.join(numbers) == failing, (name, numbers)
+assert said('first-making-rule-tests-on-the-workspace.tap', r'^# pass 258$') and said('first-making-rule-tests-on-the-workspace.tap', r'^# fail 1$')
+assert said('first-making-rule-tests-on-the-workspace.tap', r"error: 'this\.byClauses is not a function'")
+assert said('strict.out', r'^tsc exit 0$') and said('driver-check.txt', r'^driver-check exit 0$') and said('readback-syntax.txt', r'^node --check exit 0$')
+page = (TREE / 'ShanheGame.ts.txt').read_text(encoding='utf-8')
+assert 'const faded = !enabled && (style === \'secondary\' || style === \'plain\');' in page and 'this.rect(x, y, w, h, fill, 12, style === \'secondary\' && !faded ? C.line : undefined);' in page
+assert 'this.text(this.byClauses(text, 39, 620, 5), 80, y + 254 + i * 334, 38, C.ink, 620, \'left\', 280);' in page and '攻破敌本营或让敌无法续战，即获胜。' in page and '无法续战即获胜' not in page
+assert '已有本地档不会上传、扣除或覆盖。\\n当前为本机演示身份，不是公开账号服务。' in page
+shell, online, campaign, was, before_online = (receipt(name) for name in ('shell-receipt-531.json', 'online-receipt-532.json', 'campaign-receipt-533.json', 'campaign-receipt-529-of-062.json', 'online-receipt-484-of-057.json'))
+assert shell['status'] == 'passed' and len(shell['checks']) == 11
+assert campaign['status'] == 'passed' and len(campaign['checks']) == 153 and len(campaign['text']) == 83 and not campaign.get('failure') and not campaign.get('errors')
+assert not any(entry.get('retaken') for entry in campaign['text']) and not any(entry.get('shrunk') for entry in campaign['text']) and min(entry['smallest'] for entry in campaign['text']) == 19
+assert online['status'] == 'passed' and not online.get('failure') and not online.get('errors') and len(online['text']) >= 20
+assert [(entry['screen'], entry['retaken']) for entry in online['text'] if entry.get('retaken')] == [('battle-help-3', 2)]          # taken twice: the labels changed across the picture
+assert not any(entry.get('shrunk') for entry in online['text']) and min(entry['smallest'] for entry in online['text']) == 19 and online['viewport'] == {'width': 360, 'height': 640}
+assert said('help-row-gaps.txt', r'^battle-help-2 after 063: .* the tip in 5 lines, rows 193–289; .* between the tip and the heading under it 9$')
+assert said('help-row-gaps.txt', r'^battle-help-1 before 057: .* the tip in 3 lines.*between the tip and the heading under it 29$') and said('help-row-gaps.txt', r'^battle-help-2 before 057: .* between the tip and the heading under it 19$')
+ONLINE, SCREENS = len(online['checks']), len(online['text'])
+
+
+def labels(run, name):
+    entry = next((item for item in run['text'] if item['screen'] == name), None)
+    assert entry is not None, name
+    return {str(text[0]): text[1] for text in entry['texts']}
+
+
+TIPS = {
+    'battle-help-1': ['服务器成长完成42点后，\n到档案选择兵员和补给并保存。\n创建或加入六位码房间，\n双方准备开战。', '先点己方部队，\n再点相邻地点并行军。\n途中选择出发点可撤回；\n部队交会时会自动交战。'],
+    'battle-help-2': ['点「编队 / 补兵」：每方最多3队。\n可分兵5名、合并同地停驻队。\n补兵数量可切换1/5名；\n需己方连通营地、\n已解锁兵种和足额物资。', '据点连到本营，并留有粮食。\n断供降低战力，\n持续30秒开始损耗；\n粮铁储量有限。灰色地点未侦察。'],
+    'battle-help-3': ['持续控制中城可得分，达到100分、\n攻破敌本营或让敌无法续战，\n即获胜。最长30分钟，\n比积分，相同则平局。', '断线宽限累计，重连不清零。\n未知指令请保留页面重试；\n撤军判负。\n战损只影响远征副本，不扣原档。'],
+}
+CARD = '联机成长与本地练习分开：必须先在服务器记录下完成42点，再用自己的远征档案参战。\n\n已有本地档不会上传、扣除或覆盖。\n当前为本机演示身份，不是公开账号服务。'
+for name, tips in TIPS.items():
+    drawn = labels(online, name)
+    assert all(tip in drawn and drawn[tip] == 39 for tip in tips), (name, [text for text in drawn if '。' in text][:4])
+assert labels(online, 'identity-write-rejected')[CARD] == 27
+old_tips = labels(before_online, 'battle-help-1')
+assert '服务器成长完成42点后，到档案选择兵员和补给并保存。创建或加入六位码房间，双方准备开战。' in old_tips and '先点己方部队，再点相邻地点并行军。途中选择出发点可撤回；部队交会时会自动交战。' in old_tips
+assert said('campaign-texts-against-062.txt', r'^screens with the same texts: 83; different: 0$')
+assert said('creator-build.json', r'^  "status": "passed",$') and said('build-against-062.txt', r'^# The 063 export against the 062 export: 32 files then, 32 now; the same names; the lines that differ\.$')
+assert said('build-063.log', r'^Creator 36; static Web-mobile checks passed') and said('build-063.log', r'^build started 19:07:43$') and said('build-063.log', r'^build finished 19:08:48$')
+assert said('first-making-build.log', r'^build started 18:55:12$') and said('first-making-build.log', r'^build finished 18:56:17$')
+assert said('land.log', r'^landed 19:09:31$') and said('land.log', r'^the workspace is the development copy, file for file \(59 files\)$')
+assert said('switch-063.log', r'^the two containers of 062 stopped 19:09:40$') and said('switch-063.log', r'^the two containers of 063 answer 19:09:42$')
+readback = (TREE / 'switch-readback.txt').read_text(encoding='utf-8')
+assert len(re.findall(r'^same  ', readback, re.M)) == 20 and len(readback.rstrip('\n').split('\n')) == 32 and 'HTTP 503; no identity was created' in readback and 'run number 530' in readback
+after = (TREE / 'after-switch.log').read_text(encoding='utf-8')
+BEGAN, DONE = re.search(r'^after the switch began (\d\d:\d\d:\d\d)$', after, re.M).group(1), re.search(r'^after the switch done (\d\d:\d\d:\d\d)$', after, re.M).group(1)
+assert 'shell-531 exit 0' in after and 'online-touch-532 exit 0' in after and 'campaign-533 exit 0' in after and 'fault container shanhe-fault-dev-532 up (HTTP 200)' in after and 'shanhe-fault-dev-532 stopped; its data directory is kept' in after
+minutes = (int(DONE[:2]) * 60 + int(DONE[3:5])) - (18 * 60 + 26)
+assert minutes == 56, minutes          # from the making of the working folder (18:26) to the end of the runs: 56 minutes, as it is written
+eye = json.loads((ROOT / 'logs/eye-063.json').read_text(encoding='utf-8'))
+
+# ---------------------------------------------------------------- the acceptance record
+LATEST = (
+    "最新063不能点的按钮不再是灰块，联机画面两处拆开的词（2026-12-15；小改动，按轻流程从头做到尾）：①不能点的按钮原来一律填一块灰——实心的（绿、红）没有问题，描边的却看反了：能点的只有一圈半像素的边、像两行字，不能点的是实灰、像按钮（战场帮助的“上一页／下一页”，只有一份档案时的“‹ 上一份／下一份 ›”，出征配置页不能点的“−50”还连成一条灰柱）。"
+    "现在描边按钮不能点时保留底色、去掉描边、字变淡；实心的不变。②战场帮助六条提示交给引擎时每一条都会拆开词（“…并行”换行“军。”“…即获”换行“胜。”，末行只剩“平局。”），现在由页面按标点或子句断行，每行到标点为止，四行一条（第三条五行）；第五条多了一个逗号（“…或让敌无法续战，即获胜。”）才排得开。"
+    "③身份卡第二段写成两行，不再把“身份”拆开。审读说的档案兵员说明拆开“载重”不成立——放大057的截图是整三行，没有动。"
+    f"各带规则：**259 tests passed, 0 failed**（{L('完整TAP', 'rule-tests-on-the-workspace.tap')}）——比062多2项页面测试，修复前对照正好是动到的3项失败（两项新的，和一项旧测试里钉着提示末行的两句话），两种故意写错的副本各自只在对应的那几项失败；"
+    f"strict通过，驱动自检通过（补了三例带千分位的样例），Creator退出36/passed，导出与062相比只有游戏脚本包不同（{L('对照', 'build-against-062.txt')}）。规则数值、对局协议、服务端代码未改。"
+    f"**小改动，从头到尾按轻流程**：开发副本上问了规则测试、页面测试和全套（259项），strict、驱动自检；没有变异清单、没有试构建。"
+    f"**第一次落地退回了**：只问了两个测试文件，落地时工作区上的全套照出一个漏问的——战斗测试的夹具单独画联机页、不带页面的折行helper，身份卡那一句正好用了它（{L('那一次的输出', 'first-making-rule-tests-on-the-workspace.tap')}）；没有切换，工作区退回062，那一句改成写死的两行，重做一遍才构建、切换（第一次构建改名留着）。从这一版起开发副本上也问全套（半分钟）。"
+    f"切换后跑了网页驱动（11项）、联机驱动（`--full`加`--identity-storage-fault`，360×640，{L(f'{ONLINE}项、{SCREENS}屏', 'online-receipt-532.json')}）与全程战役（{L('153项、83屏', 'campaign-receipt-533.json')}）；其余旗子与另外三个本地驱动没有跑。未提交、未推送。逐版证据见 [screens-063](evidence/online/screens-063/)。"
+)
+RUNNING = (
+    "- 当前运行、已验收的Windows副本（小改动，从头到尾走的是轻流程：切换后跑了网页驱动、联机驱动带两个旗子和全程战役）：`D:\\YXGames\\Shanhe-Online-063`；导出：`D:\\YXBuilds\\shanhe-online-web-063\\build\\web-mobile`。"
+    f"259项测试（比062多2项页面测试；变异清单这一版没有加条目、没有跑）、strict（同一命令对故意写错的类型会报错）、Creator退出36/passed；导出与062相比只有游戏脚本包不同（{L('对照', 'build-against-062.txt')}）。"
+    f"开发副本上的全套{L('259项', 'rule-tests-of-the-development-copy.tap')}、落地后工作区上的全套{L('259项', 'rule-tests-on-the-workspace.tap')}都通过；切换后{L('读回', 'switch-readback.txt')}，两个入口服务的十个文件都与导出逐字节相同；"
+    f"切换后{L('网页驱动11项', 'shell-receipt-531.json')}、联机驱动{L(f'{ONLINE}项、{SCREENS}屏', 'online-receipt-532.json')}与全程战役{L('153项', 'campaign-receipt-533.json')}通过。证据见 [screens-063](evidence/online/screens-063/)。"
+)
+ENTRY = [
+    "- **已完成：063 不能点的按钮不再是灰块；战场帮助的提示与身份卡的一段按标点断行。** 来历：联机那份审读（只看图）的第5条（“上一页／下一页”：可用的几乎没有底色、灰掉的反而像个按钮，列为“要留意”）、第13条（帮助里的拆词）、第15条（身份卡拆开“身份”），和本地那份的第11条（出征配置页灰掉的“−50”连成一条灰柱），逐条在源码、放大的截图和测试夹具上核过——报告在 "
+    "[这里](evidence/online/screens-060/readers/REPORT-online.md)和[这里](evidence/online/screens-060/readers/REPORT-campaign.md)（归在060的证据里）。",
+    f"  - 改动（{L('页面差异', 'ShanheGame.ts.diff')}、{L('页面测试差异', 'pages.test.mjs.diff')}、{L('驱动自检差异', 'driver-check.py.diff')}；3个文件）。"
+    "按钮是页面一个helper（`button`）画的：不能点时一律填灰。现在实心的（primary、danger）不变；描边的（secondary、plain）不能点时底色与能点时相同、不描边、字用 `C.muted`——在受检的画面上625个不能点的按钮里414个是描边的（上一页／下一页、上一份／下一份、“自动”、合并与分兵、出征配置的步进按钮）。"
+    "战场帮助六条提示（620宽，写38号、引擎画39号）由页面断行：`byClauses(text, 39, 620, 5)`，四行一条，第三条五行；第五条加了一个逗号（“攻破敌本营或让敌无法续战，即获胜。”——不加的话有一个子句十七个字，比一行还长）。"
+    "身份卡第二段写成两行（“已有本地档不会上传、扣除或覆盖。”／“当前为本机演示身份，不是公开账号服务。”），第一段仍交给引擎（054：它的断行让数字带着量词起行）。"
+    "没有取的做法：档案兵员说明——审读第14条说拆开“载重”，放大057的截图是整三行（[放大图](evidence/online/screens-063/review/troops-explanation-on-057-enlarged.png)），夹具算出来也一样；可用的描边按钮在小屏上仍只有半像素的边（没加底色）。",
+    f"  - 测试（{L('规则测试', 'rules-tests.tap')}37项不变、{L('页面测试', 'pages-tests.tap')}56项，比062多2项；另改一项旧测试里钉着提示末行的两句话）。新增两项：六条提示与身份卡那一段每行（末行除外）到标点为止、两种字体三种读法里引擎都保留页面的行、画出来的字号不变（39、27）；"
+    f"以及每个受检画面上每个按钮的画法——夹具不执行页面的按钮helper，测试从页面源码里取出它来跑，按样式和能不能点对底色、描边、字色。修复前对照（062的页面配063的测试）：页面{L('53/56', 'before-fix.tap')}（两项新的和第25项）；故意写错的两种副本：只改按钮的{L('54/56', 'wrong-texts-pages.tap')}（第25、55项），只改文字的{L('55/56', 'wrong-button-pages.tap')}（第56项）。"
+    f"开发副本上的全套{L('259项', 'rule-tests-of-the-development-copy.tap')}，{L('strict', 'strict.out')}、{L('驱动自检', 'driver-check.txt')}通过——自检补了三例带千分位的家园页说明样例（062留下的）。"
+    "**没有做的**：变异清单没有加条目、没有整份跑；没有试构建与试跑；没有排练；重流程用的文字读回没有跑。",
+    f"  - 构建、落地、切换（2026-12-15）。**第一次**（18:55:12到18:56:17构建通过，{L('日志', 'first-making-build.log')}；随后落地）：开发副本只问了规则与页面两个测试文件，落地时工作区上的全套259项里{L('1项失败', 'first-making-rule-tests-on-the-workspace.tap')}——`test/battle.test.mjs`用一个不带页面helper的上下文单独画联机页，身份卡那一句用了 `byClauses`（“this.byClauses is not a function”）。没有切换；工作区退回062（三个文件，59个里59个是基线的），那一句改成写死的两行，四份副本重做、重问；第一次的工程与导出改名 `Shanhe-Online-063-first`、`shanhe-online-web-063-first` 留着。"
+    f"**第二次**：构建一次通过（退出36/passed，19:07:43到19:08:48；{L('构建', 'creator-build.json')}）；导出32个文件，只有游戏脚本包与062不同（{L('对照', 'build-against-062.txt')}）。"
+    f"落地（19:09:31，{L('输出', 'land.log')}）：动工作区之前，基线的59个文件在工作区里都是062的；开发副本改的正好是这3个文件；换上之后工作区与开发副本逐文件相同；全套259项通过，驱动的自检与图标检查通过。"
+    f"切换（19:09:40停、19:09:42两个入口应答，中间2秒；{L('日志', 'switch-063.log')}）：两个入口换成063构建（容器`shanhe-online-dev-063`与`shanhe-online-fresh-063`，数据目录不变；062及更早的工程与导出保留）；"
+    f"停之前两个入口上没有连接，脚本先读完、比对完两条起新容器的命令（{L('演练', 'switch-063-read-only-rehearsal.log')}）；读回32行（{L('读数', 'switch-readback.txt')}）：两个入口服务的十个文件都与导出逐字节相同，三个历史预览是200，不带凭据401/401，公开会话探测（运行号530，只探43146）是503——主库是满的，没有新建身份。",
+    f"  - 切换后（主试玩43146上，驱动是工作区里的，导出是063的；{BEGAN}到{DONE}，{L('日志', 'after-switch.log')}）：网页驱动531，11项，通过（{L('回执', 'shell-receipt-531.json')}）。"
+    f"联机驱动532（360×640，触摸；`--full`加`--identity-storage-fault`），{L(f'{ONLINE}项、{SCREENS}屏', 'online-receipt-532.json')}，通过：两个测试身份沿用057那次运行留下的浏览器状态；身份卡那一屏经过43147上的一次性容器看（同一份导出、新建的数据目录 `/tmp/shanhe-fault-authority-532`，不往满的主库里建身份；跑完停掉、数据目录留着）。"
+    f"全程战役533（390×844），{L('153项、83屏', 'campaign-receipt-533.json')}，通过，没有一屏重拍、没有被缩小的文字；83屏的文字与062那次（529）{L('逐条相同', 'campaign-texts-against-062.txt')}——这一版不改任何一句话，改的是画法和联机画面的几段文字。"
+    f"从动手（18:26）到切换后跑完（{DONE[:5]}）五十六分钟——其中约十二分钟（18:55到19:07）是第一次构建、落地失败、退回与重做。",
+    eye['acceptance'],
+    "  - 没解决的，如实写：①可用的描边按钮在小屏上仍只有半像素的边，像文字（联机审读第5条的另一半）——加底色会动所有对话框里的取消类按钮，留给你定。②战场帮助第三条排成五行，离下面的标题只有9个像素（改前四行时19个），其中“需己方连通营地、”一行只有七个字加一个顿号；第六条“撤军判负。”单独一行。"
+    "③描边按钮不能点时只是字变淡、没有底色，与“不可点”的常见画法（整块变淡）不同——是我定的，可逆。④这一版没有跑的：联机驱动的其余旗子与桌面尺寸、本地360×640与默认尺寸（390×844以外的）、窗口驱动。",
+]
+acc = (GAME / 'ONLINE-ACCEPTANCE.md').read_text(encoding='utf-8')
+new_acc = once(acc, '\n最新062家园页红字里的数带千分位', '\n' + LATEST + '\n---\n上一版062家园页红字里的数带千分位')
+new_acc = once(new_acc, '- 另一个联机入口（062构建；', '- 另一个联机入口（063构建；')
+new_acc = once(new_acc, '，062没有探测它）：`http://127.0.0.1:43152/?mode=online`，容器 `shanhe-online-fresh-062`', '，063没有探测它）：`http://127.0.0.1:43152/?mode=online`，容器 `shanhe-online-fresh-063`')
+old_running = '- 当前运行、已验收的Windows副本（小改动，从头到尾走的是轻流程：切换后只跑了网页驱动与全程战役，联机没有跑）：`D:\\YXGames\\Shanhe-Online-062`'
+new_acc = once(new_acc, old_running, RUNNING + '\n- 上一版（小改动，从头到尾走的是轻流程：切换后只跑了网页驱动与全程战役，联机没有跑）的Windows副本：`D:\\YXGames\\Shanhe-Online-062`')
+new_acc = once(new_acc, '\n- **已完成：062 家园页红字里的数带千分位。**', '\n' + '\n'.join(ENTRY) + '\n- **已完成：062 家园页红字里的数带千分位。**')
+
+# ---------------------------------------------------------------- the progress file
+progress = (GAME / 'PROGRESS.md').read_text(encoding='utf-8')
+new_progress = once(progress, '更新：2026-12-15，Online-062 已验收并写入记录（小改动，走轻流程）。', '更新：2026-12-15，Online-063 已验收并写入记录（小改动，走轻流程）。')
+new_progress = once(new_progress, '当前运行版本062已实测（小改动，按轻流程验收）', '当前运行版本063已实测（小改动，按轻流程验收）')
+new_progress = once(new_progress, '、家园页说明里的数带千分位 | 进行中 |', '、家园页说明里的数带千分位、不能点的按钮不再填灰、联机画面的提示按标点断行 | 进行中 |')
+start = new_progress.index('## 当前运行 Online-062（已验收；小改动，从头到尾走的是轻流程）\n')
+end = new_progress.index('- 没解决的：', start)
+new_progress = new_progress[:start] + '\n'.join([
+    '## 当前运行 Online-063（已验收；小改动，从头到尾走的是轻流程）', '',
+    "- 改动：不能点的描边按钮不再是灰块（原来能点的只有一圈半像素的边、不能点的是实灰，看反了；现在不能点时保留底色、不描边、字变淡，实心的不变）；战场帮助六条提示由页面按标点或子句断行（四行一条，第三条五行；第五条多一个逗号）；身份卡第二段写成两行"
+    f"（{L('页面差异', 'ShanheGame.ts.diff')}、{L('页面测试差异', 'pages.test.mjs.diff')}、{L('驱动自检差异', 'driver-check.py.diff')}；3个文件）。规则数值、对局协议、服务端代码未改。",
+    f"- 已通过：开发副本上{L('规则测试37项', 'rules-tests.tap')}、{L('页面测试56项', 'pages-tests.tap')}与{L('全套259项', 'rule-tests-of-the-development-copy.tap')}，修复前对照正好是动到的3项失败（页面{L('第25、55、56项', 'before-fix.tap')}），两种故意写错的副本各自只在对应的那几项失败"
+    f"（[只改按钮的副本]({EV}wrong-texts-pages.tap)、[只改文字的副本]({EV}wrong-button-pages.tap)）；strict、驱动自检通过。构建一次通过（第一次构建与落地没有切换，退回062重做），导出只有游戏脚本包与062不同；落地后工作区上的全套{L('259项', 'rule-tests-on-the-workspace.tap')}通过；"
+    f"切换后{L('读回', 'switch-readback.txt')}两个入口服务的文件都与导出逐字节相同；切换后{L('网页驱动11项', 'shell-receipt-531.json')}、联机驱动{L(f'{ONLINE}项', 'online-receipt-532.json')}（360×640，`--full`加`--identity-storage-fault`）与全程战役{L('153项', 'campaign-receipt-533.json')}通过（{L('日志', 'after-switch.log')}）。",
+    '- 按玩家眼光看过：' + eye['progress'],
+]) + '\n' + new_progress[end:]
+new_progress = once(new_progress, '062没改的——数字仍紧贴量词（“需405，现有96”）；四种以上资源短缺时页面自己排的那几行带逗号的样子只在页面测试里量过；驱动自检里家园页说明的样例还是不带千分位的写法；',
+                    '062没改的——数字仍紧贴量词（“需405，现有96”）；四种以上资源短缺时页面自己排的那几行带逗号的样子只在页面测试里量过；063留下的——可用的描边按钮在小屏上仍只有半像素的边（联机审读第5条的另一半，加底色要动所有对话框里的取消类按钮，留给你定）；战场帮助第三条排成五行、离下面的标题只有9个像素，“需己方连通营地、”一行只有七个字加一个顿号；审读说的档案兵员说明拆开“载重”不成立（放大是整三行），没有动；')
+new_progress = once(new_progress, '- 量不到的部分：062改的是家园页说明里的数（061改的战报、纪事、地图卡片与回退确认里的几句话也一样），在真机上的样子——没有手机，量不了；量到的只有无头Chrome里的截图与读数。这些行是整字宽的字符加数字，行宽在各种字体里差得很少（数字部分差5%以内也放得下）；联机小屏360×640上的样子没有看过。',
+                    '- 量不到的部分：063改的是按钮的画法和联机画面的几段文字（062的家园页说明、061的几句也一样），在真机上的样子——没有手机，量不了；量到的只有无头Chrome里的截图与读数。这些行是整字宽的字符加数字，行宽在各种字体里差得很少（数字部分差5%以内也放得下）；桌面尺寸（1280×900）上的样子这一版没有看。')
+new_progress = once(new_progress, '- 上一版061：战报句子里的千分位、统一后帝都卡片、回退确认一句一行，', '- 上一版062：家园页红字里的数带千分位，[screens-062](evidence/online/screens-062/)；061：战报句子里的千分位、统一后帝都卡片、回退确认一句一行，')
+start = new_progress.index('## 下一轮（063，未动手）\n')
+end = new_progress.index('053的候选里054到062都没有做的，原文照旧：', start)
+new_progress = new_progress[:start] + '\n'.join([
+    '## 下一轮（064，未动手）', '',
+    '063记录的候选各自的去向（细节见 [验收记录](ONLINE-ACCEPTANCE.md) 里063的一条）：', '',
+    '- 候选一（折行里拆开的词）：战场帮助六条提示与身份卡做了，就是063；审读说的档案兵员说明不成立（放大是整三行）。',
+    '- 候选二（数字与量词之间要不要空格）与候选三（版面上的）：没有做，还在下面。', '',
+    '下一版的候选（都没有动手，先量再定）：', '',
+    '- 候选一，版面上的，设计层面的取舍（联机与本地两份审读都读到的；先量再定，或留给你定）：出征配置页“兵种／补给”两个切换按钮在两列补给的上方、看着像两列的表头（审读列为“很显眼”；我倾向把它收窄居中、做成一整条切换）；可用的描边按钮在小屏上只有半像素的边（063只把“不能点”的那一半改了）；已归附据点的卡片里说明与按钮之间空着一段（约50像素）；空档案卡片里“本次进度 0/42”和下面两行连成一坨；纪事页最下排“回退检查点”两行小字；目标句直接压在山和树上、没有底色；',
+    '  联机战场里：兵力标记“我45”夹在名牌和圆点之间（小屏2与3像素）；深色提示条夹在两排按钮之间（上1像素、下2像素）；可点的“兵种：乡勇／点击切换”小块像标签；深色横条里两行是全游戏最小的字（手机上约7–8像素高），第二行“上限为调试参数，非正式匹配标准”是给开发看的；提示条“出征配置已保存至服务器。”离按钮2像素。',
+    '- 候选二，数字与量词之间要不要空格（按钮下的红字、灰掉的招募按钮、纪事里都紧贴，页眉写“开元 163 日”）：是全游戏几十句话的写法，改之前先定规矩、数一数有多少处，多半要留给你定。',
+    '- 仍然留着的：战场帮助里数字和量词的拆行以外的措辞问题（“六位码房间”对“6位房间码”、“返回大厅”等，联机审读第17–29条，口味问题）；出征配置页上别的数带千分位（059量过放得下，但要连理由句、测试钉子和三个驱动的读法一起改）；057留下的措辞（留给你定）。',
+    '',
+]) + new_progress[end:]
+new_progress = once(new_progress, '053的候选里054到062都没有做的，原文照旧：', '053的候选里054到063都没有做的，原文照旧：')
+new_progress = once(new_progress, '054留下的（F3、F14、F15、F16、F17；战场帮助其余的拆行）', '054留下的（F3、F14、F15、F16、F17；战场帮助其余的拆行063做了）')
+new_progress = once(new_progress, '| 当前试玩（062构建；联机与同版本地练习） | `shanhe-online-dev-062`，数据 `/tmp/shanhe-online-data-001` |', '| 当前试玩（063构建；联机与同版本地练习） | `shanhe-online-dev-063`，数据 `/tmp/shanhe-online-data-001` |')
+new_progress = once(new_progress, '| 同一062构建的第二个联机入口：身份库是2026-12-05另起的一个（这一版没有探测它），给新浏览器试用；和43146上的玩家不在同一个服务器里 | `shanhe-online-fresh-062`，数据 `/tmp/shanhe-online-data-002` |',
+                    '| 同一063构建的第二个联机入口：身份库是2026-12-05另起的一个（这一版没有探测它），给新浏览器试用；和43146上的玩家不在同一个服务器里 | `shanhe-online-fresh-063`，数据 `/tmp/shanhe-online-data-002` |')
+new_progress = once(new_progress, '不想要了就停掉容器 `shanhe-online-fresh-062`', '不想要了就停掉容器 `shanhe-online-fresh-063`')
+new_progress = once(new_progress, '- Windows工程 `D:\\YXGames\\Shanhe-Online-062`，导出 `D:\\YXBuilds\\shanhe-online-web-062\\build\\web-mobile`；061的工程与导出、',
+                    '- Windows工程 `D:\\YXGames\\Shanhe-Online-063`，导出 `D:\\YXBuilds\\shanhe-online-web-063\\build\\web-mobile`（063的第一次构建没有切换，工程与导出改名 `Shanhe-Online-063-first`、`shanhe-online-web-063-first` 留着）；062的工程与导出、061的工程与导出、')
+new_progress = once(new_progress, '下一版（063）从上面“下一轮”的候选一开始', '下一版（064）从上面“下一轮”的候选一开始')
+new_progress = once(new_progress, '落地（补丁打到工作区＋工作区上的全套测试）', '开发副本上的全套（八个文件，半分钟；063起）→ 落地（补丁打到工作区＋工作区上的全套测试）')
+new_progress = once(new_progress, '，回退确认的两句各占一行、写成25号（比原来小两号）。', '，回退确认的两句各占一行、写成25号（比原来小两号）；063的两处（都已做、可逆）——不能点的描边按钮从灰块改成淡字、不描边；战场帮助第五条多了一个逗号（“…或让敌无法续战，即获胜。”）。')
+start = new_progress.index('- 062按轻流程验收：')
+end = new_progress.index('\n- 真机与前后台生命周期', start)
+new_progress = new_progress[:start] + eye['limits'] + new_progress[end:]
+assert new_progress.count('Online-062（已验收') == 0 and '下一轮（063，未动手）' not in new_progress
+
+# ---------------------------------------------------------------- the README
+readme = (GAME / 'README.md').read_text(encoding='utf-8')
+new_readme = once(readme, '## 公共战场操作（Online-062）', '## 公共战场操作（Online-063）')
+i, j = new_readme.index('当前运行062是一处小改动：'), new_readme.index('上一版060是两个只看图的审读通读截图后读出的六处小改动')
+new_readme = new_readme[:i] + (
+    '当前运行063是一处画法上的小改动加两段文字：不能点的描边按钮不再是灰块（原来能点的只有一圈淡边、不能点的是实灰，看反了；现在不能点时保留底色、不描边、字变淡）；战场帮助六条提示由页面按标点或子句断行，不再拆开词；身份卡第二段写成两行。'
+    f"各带规则：**259 tests passed, 0 failed**（{L('完整TAP', 'rule-tests-on-the-workspace.tap')}）——比062多2项页面测试，修复前对照正好是动到的3项失败。"
+    f"规则数值、对局协议、服务端代码未改。小改动按轻流程：开发副本上问了规则测试、页面测试和全套，切换后跑了网页驱动11项、联机驱动{ONLINE}项（360×640）与全程战役153项（{L('回执', 'campaign-receipt-533.json')}）；联机驱动的其余旗子没有跑。真机上的样子这里量不了。"
+    '上一版062是一处小改动：家园页红字里的数带千分位（[screens-062](evidence/online/screens-062/)）。上一版061是三处小改动并成一版：战报那句话里的数带千分位、统一之后帝都的卡片改口、回退确认一句一行（[screens-061](evidence/online/screens-061/)）。'
+) + new_readme[j:]
+new_readme = once(new_readme, '此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-062`。导出：`D:\\YXBuilds\\shanhe-online-web-062\\build\\web-mobile`（057 的试构建',
+                  '此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-063`。导出：`D:\\YXBuilds\\shanhe-online-web-063\\build\\web-mobile`（063 的第一次构建没有切换，`Shanhe-Online-063-first`、`shanhe-online-web-063-first` 留着；057 的试构建')
+new_readme = once(new_readme, '036与034（作废的草稿）、061、060、059、058、057、056、', '036与034（作废的草稿）、062、061、060、059、058、057、056、')
+
+# ---------------------------------------------------------------- the workflow document
+flow = FLOW.read_text(encoding='utf-8')
+new_flow = once(flow, '062把“故意写错”的副本做成“页面不改”，四项测试当场说出每一段说明都退回成了一段。',
+                '062把“故意写错”的副本做成“页面不改”，四项测试当场说出每一段说明都退回成了一段。'
+                '063（不能点的描边按钮不再是灰块、战场帮助的提示与身份卡的一段按标点断行：页面一个helper加三处文字）从动手到切换后跑完五十六分钟，其中约十二分钟是一次退回：开发副本上只问了规则与页面两个测试文件，落地时工作区上的全套照出一个漏问的（战斗测试的夹具单独画联机页、不带页面的折行helper），只好退回上一版重做、再构建一次。'
+                '**全套只要半分钟：轻流程也在开发副本上问全套**（`dev-tests.sh`，063起）；“故意写错”的副本仍只问改动所在的测试文件。')
+
+# ---------------------------------------------------------------- every link leads somewhere; nothing written twice
+for text in (new_acc, new_progress, new_readme):
+    for target in re.findall(r'\]\((evidence/[^)#]+)\)', text):
+        assert (GAME / target).exists(), target          # every link into the evidence leads somewhere
+for text in (new_acc, new_progress, new_readme, new_flow):
+    assert not re.search(r'\]\[[^\]]*\]\(', text), 'a link inside the words of a link'
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')
+assert not SECRET.search('\n'.join((new_acc, new_progress, new_readme, new_flow)))
+print(f'links into the evidence: {len(linked)}; the online run: {ONLINE} checks, {SCREENS} screens; after the switch {BEGAN} to {DONE}')
+print(f'the acceptance record: {len(acc)} → {len(new_acc)} characters; PROGRESS.md {len(progress)} → {len(new_progress)}; README.md {len(readme)} → {len(new_readme)}; the workflow document {len(flow)} → {len(new_flow)}')
+if DRY:
+    out = ROOT / 'records-preview'          # outside the repository, to be read before anything is written
+    out.mkdir(exist_ok=True)
+    for path, text in ((GAME / 'ONLINE-ACCEPTANCE.md', new_acc), (GAME / 'PROGRESS.md', new_progress), (GAME / 'README.md', new_readme), (FLOW, new_flow)):
+        (out / path.name).write_text(text, encoding='utf-8')
+    print('dry: nothing written to the repository; the four texts as they would be are in records-preview/')
+    sys.exit(0)
+assert not (ROOT / 'records-before').exists() and not (ROOT / 'logs/records-written.txt').exists(), 'written already'
+(ROOT / 'records-before').mkdir()
+for path in (GAME / 'ONLINE-ACCEPTANCE.md', GAME / 'PROGRESS.md', GAME / 'README.md', FLOW):
+    shutil.copyfile(path, ROOT / 'records-before' / path.name)
+GAME.joinpath('ONLINE-ACCEPTANCE.md').write_text(new_acc, encoding='utf-8')
+GAME.joinpath('PROGRESS.md').write_text(new_progress, encoding='utf-8')
+GAME.joinpath('README.md').write_text(new_readme, encoding='utf-8')
+FLOW.write_text(new_flow, encoding='utf-8')
+shutil.copyfile(Path(__file__), TREE / 'records-063.py.txt')
+shutil.copyfile(ROOT / 'logs/eye-063.json', TREE / 'eye-063.json')
+(ROOT / 'logs/records-written.txt').write_text('written\n', encoding='utf-8')
+print('written')

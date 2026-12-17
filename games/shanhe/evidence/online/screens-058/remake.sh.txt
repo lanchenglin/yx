@@ -1,0 +1,25 @@
+#!/bin/bash
+# 058 — the development copy made from the base once more with dev-058.py as it stands, and the control (the page of 057 with the tests of 058)
+# and the two wrong variants with it; what was there is moved aside first (logs-<n>.tap under logs/third-try-wrong-mount/), nothing deleted.
+# Usage: remake.sh <name of the try that is kept>
+set -eu
+cd /tmp/shanhe-space-058
+kept=$1
+mkdir -p "logs/$kept"
+for f in logs/*.tap; do mv "$f" "logs/$kept/"; done
+for what in dev control-game variant; do test -e "$what" && mv "$what" "$what-before-$kept"; done
+mkdir dev && cp -r base/game dev/game
+python3 -I src/dev-058.py /tmp/shanhe-space-058/dev/game
+cp -r dev/game control-game
+cp base/game/assets/ShanheGame.ts control-game/assets/ShanheGame.ts
+mkdir variant
+cp -r base/game variant/always
+python3 -I src/dev-058.py /tmp/shanhe-space-058/variant/always always
+cp dev/game/test/archives.test.mjs variant/always/test/archives.test.mjs
+cp -r base/game variant/never
+python3 -I src/dev-058.py /tmp/shanhe-space-058/variant/never never
+cp dev/game/test/archives.test.mjs variant/never/test/archives.test.mjs
+echo '--- what differs from the development copy (the page alone in each)'
+diff -rq dev/game control-game || true
+diff -rq dev/game variant/always || true
+diff -rq dev/game variant/never || true

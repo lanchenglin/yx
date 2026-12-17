@@ -1,0 +1,60 @@
+"""059 — the change written into a copy of the base (the development copy, or a copy made to be wrong on purpose): the notice for a
+window too small for the sheet. The engine centres a line by its advance; each of the three texts under the title ends with a full-width
+mark whose ink sits in the left third of its em, so their ink stood 16 to 19 design units left of the title's and of the button's (read on
+the 058 build at the four sizes too small for the sheet). Their boxes are moved right by three tenths of their size — 18 and 17 —. The
+pages test reads the four boxes: centred on the sheet, or on their ink where every line ends with a mark.
+
+Each anchor must be found once. With the argument `far` the boxes are moved by six tenths (a page written wrong on purpose).
+
+    python3 -I dev-059.py <game folder> [far]
+"""
+import sys
+from pathlib import Path
+
+assert len(sys.argv) in (2, 3) and sys.argv[2:] in ([], ['far']), sys.argv
+game = Path(sys.argv[1])
+FAR = sys.argv[2:] == ['far']
+page, test = game / 'assets/ShanheGame.ts', game / 'test/pages.test.mjs'
+tenth = 6 if FAR else 3
+
+
+def once(path, old, new):
+    source = path.read_text(encoding='utf-8')
+    assert source.count(old) == 1, (path.name, source.count(old), old[:70])
+    path.write_text(source.replace(old, new), encoding='utf-8')
+
+
+def moved(size):
+    return 40 + round(size * tenth / 10)
+
+
+once(page, r"""    this.text('画面太小', 40, 430, 132, C.paper, 700, 'center', 190, true);
+    this.text('字会小到看不清。', 40, 650, 60, C.paper, 700, 'center', 90);
+    this.text('手机请转回竖屏，\n或退出分屏；\n电脑请把窗口拉大。', 40, 770, 60, C.paper, 700, 'center', 252);
+    this.text('游戏不会因此暂停。', 40, 1050, 56, C.mint, 700, 'center', 84);
+""", rf"""    this.text('画面太小', 40, 430, 132, C.paper, 700, 'center', 190, true);
+    // From 059: the engine centres a line by its advance, and the full-width mark each line of the three texts below ends with keeps its
+    // ink in the left third of its em — their ink stood 16 to 19 design units left of the title's and of the button's (read on the 058
+    // build at the four sizes too small for the sheet). Their boxes are moved right by three tenths of their size — 18 and 17 —, and
+    // still end inside the sheet.
+    this.text('字会小到看不清。', {moved(60)}, 650, 60, C.paper, 700, 'center', 90);
+    this.text('手机请转回竖屏，\n或退出分屏；\n电脑请把窗口拉大。', {moved(60)}, 770, 60, C.paper, 700, 'center', 252);
+    this.text('游戏不会因此暂停。', {moved(56)}, 1050, 56, C.mint, 700, 'center', 84);
+""")
+
+if not FAR:
+    once(test, r"""  assert.ok(words[0].size > words[1].size * 2, 'the title stands out');
+""", r"""  assert.ok(words[0].size > words[1].size * 2, 'the title stands out');
+  // From 059: the engine centres a line by its advance, and the full-width mark at the end of each line of the three other texts
+  // keeps its ink in the left third of its em — their ink stood 16 to 19 design units left of the title's and of the button's (read
+  // on the 058 build at the four sizes too small for the sheet). Their boxes are moved right by three tenths of their size, and
+  // stay inside the sheet; the title, which ends with an ideograph, is centred on the sheet.
+  const endsWithAMark = line => /[，。；]$/.test(line);
+  assert.deepEqual(words.filter(box => box.value.split('\n').every(endsWithAMark)), words.slice(1), 'the three texts under the title end their lines with marks, the title does not');
+  for (const [name, box] of words.entries()) {
+    const marks = box.value.split('\n').every(endsWithAMark);
+    assert.deepEqual([box.align, box.x + box.w / 2 - WIDTH / 2], ['center', marks ? Math.round(box.size * 0.3) : 0], `“${box.value.slice(0, 8)}” is centred${marks ? ' on its ink' : ''}`);
+    assert.ok(box.x >= 0 && box.x + box.w <= WIDTH, `“${box.value.slice(0, 8)}” is inside the sheet (${name})`);
+  }
+""")
+print(f'{game}: the notice of 059 written' + (' wrong on purpose: six tenths' if FAR else ''))

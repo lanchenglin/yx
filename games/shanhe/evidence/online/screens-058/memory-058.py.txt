@@ -1,0 +1,91 @@
+"""058 — the memory of the project brought up to date: 058 accepted the light way on 2026-12-15, from beginning to end. The long bullet of 057 is
+made short (what is kept of it is where its things are); the bullet of 058 says what the light way took in fact. Each replacement must be found
+once. Once.
+
+    python3 -I memory-058.py --dry
+    python3 -I memory-058.py
+"""
+import re
+import shutil
+import sys
+from pathlib import Path
+
+MEMORY = Path('/home/lan/.claude/projects/-home-lan-projects/memory')
+status, index, light = MEMORY / 'shanhe-pvp-status.md', MEMORY / 'MEMORY.md', MEMORY / 'shanhe-light-flow-for-small-changes.md'
+DRY = sys.argv[1:] == ['--dry']
+assert DRY or not sys.argv[1:], sys.argv
+text = status.read_text(encoding='utf-8')
+index_text = index.read_text(encoding='utf-8')
+light_text = light.read_text(encoding='utf-8')
+
+
+def once(source, old, new):
+    assert source.count(old) == 1, (source.count(old), old[:60])
+    return source.replace(old, new)
+
+
+def line_starting(source, prefix):
+    found = [line for line in source.split('\n') if line.startswith(prefix)]
+    assert len(found) == 1, (prefix, len(found))
+    return found[0]
+
+
+WAS_057 = line_starting(text, '- **当前版057（已验收完，2026-12-15 按轻流程收尾；')
+NEW_057 = (
+    "- **上一版057（已验收完，2026-12-15 按轻流程收尾）**：联机驱动与探针读房间码输入框的量法改成“贯通竖笔”（`ink_rows_of`：上取最高一行墨迹，下取贯通竖笔到达的最低一行——某列不间断的墨迹，起点在最高墨迹以下四分之一行以内、长度不少于墨迹总高度的一半；没有竖笔时取最低一行墨迹）；"
+    "没人加入过的等待房间改说“房间已结束：双方都断开了连接／没有开过对局，不判胜负。”（措辞是我定的、可逆）；联机驱动多一段 `--waiting-room-ended`（与 `--full` 一起用，离线 76 秒，5 项检查）。相对 056 改 7 个文件 35 处；全套 247 项，变异 636 条全部被发现。"
+    "检查只跑了一遍完整的（2026-12-11 的排练；“正式”那遍被用户叫停在变异 505/636，没有重跑）。切换后网页驱动 511（11 项）、联机 512（桌面，只带 `--full --waiting-room-ended`，139 项）通过；小屏只在试构建上跑过（484）。"
+    "证据 `games/shanhe/evidence/online/screens-057/`（318 个文件，入口 `STATUS.md`；重流程没用上的脚本在 `heavy-flow-not-run/`，**不要拿它们写记录**）；工作目录 `/tmp/shanhe-space-057/`（`src/records-057.py`、`src/memory-057.py` 都已写过一次、**不要再跑**）。"
+)
+NEW_058 = (
+    "- **当前版058（已验收完，2026-12-15，从头到尾按轻流程；全部未提交未推送）**：出征配置页每个步进器下面的“拥有 6500”写成与页眉一致的“拥有 6,500”。那一行 104 宽，带逗号的五位数放不下（“拥有 11,400”在 Noto 的 20 号里宽 105.5，会被引擎画成 19 号），所以一万以上仍写“拥有 11400”；"
+    "页面用 `measureText`（设备自己的字体）量，放得下才带逗号：`const ownedText = measureText(`拥有 ${f(owned)}`, 20) <= 104 ? f(owned) : `${owned}`;`。只改 2 个文件（页面一行；`test/archives.test.mjs`：助手把页面自己的 `f`（此前顶替它的是 `String`）和 `measureText` 交给编辑器，新增 2 项——真编辑器带战役档案读五行；那一行的式子从源码里取出来读九个数）。全套 249 项（＋2）。"
+    "**轻流程实际做法与耗时**：从看候选到切换后跑完约 40 分钟（14:05–14:41；其中全程战役 7 分钟、构建 2 分钟），之后归档与写记录约 10 分钟。开发副本上只问档案＋页面两个测试文件、修复前对照（正好新增 2 项失败）、两种写错的页面、strict、驱动自检；没加变异条目、没试构建、没排练；"
+    "一次构建（14:29:57–14:32:04）；落地（249/249，14:33:16）；切换（14:34:18 停、14:34:21 应答）；切换后网页驱动 514（11 项）＋全程战役 515（153 项、83 屏，390×844，约 7 分钟，它才画到那一行）。联机与另外三个本地驱动没跑。"
+    "**058 的东西在哪**：证据 `games/shanhe/evidence/online/screens-058/`（61 个文件，入口 `STATUS.md`）；工作目录 `/tmp/shanhe-space-058/`：`src/` 是**轻流程的最小脚本集，下一版照搬、改版本号即可**——`setup.sh`（基线＋开发副本）→ `dev-058.py`（改动）→ `ask-archives.sh`／`dev-tests.sh`（问答、修复前对照、两种写错的页面、strict、自检）→ `build.sh` → `land.sh` → `make-switch-scripts.py`（把上一版的两个切换脚本挪一个版本号）→ `switch.sh --read-only`、`switch.sh`、`switch-readback.sh <运行号>` → `after-switch.sh`（切换后画得到改动的那个驱动跑一次）→ `archive-058.py` → `records-058.py --dry` 再真写。"
+    "`records-058.py`、`memory-058.py` **都已写过一次、不要再跑**。导出 `/mnt/d/YXBuilds/shanhe-online-web-058/build/web-mobile`，工程 `D:\\YXGames\\Shanhe-Online-058`。**基线：`/tmp/shanhe-space-058/dev/game`（＝`base/game`＝落地后的工作区），是 059 的基线，不要删**；057、056 的也留着。"
+)
+text = once(text, WAS_057, NEW_057 + '\n' + NEW_058)
+description = re.search(r'^description: .*$', text, re.M).group(0)
+text = once(text, description, 'description: 《山河起业》pvp工作树的进度快照、本机运行服务与数据目录、未提交状态与待用户决定事项（2026-12-15：058 已按轻流程验收完，43146 与 43152 运行 058 构建、正式记录已写、全部未提交；下一版 059 未动手，小改动走轻流程，脚本集在 /tmp/shanhe-space-058/src/；续做先读 games/shanhe/PROGRESS.md 的“下一轮（059，未动手）”）')
+text = once(text, '**058 从 `/tmp/shanhe-space-057/stage/game` 拷**', '**059 从 `/tmp/shanhe-space-058/dev/game` 拷**（它＝`base/game`＝落地后的工作区；058 起小改动不再另留 `stage/`，开发副本就是暂存副本）')
+text = once(text, '主试玩 127.0.0.1:43146（容器 shanhe-online-dev-057，数据', '主试玩 127.0.0.1:43146（容器 shanhe-online-dev-058，数据')
+text = once(text, '容器 shanhe-online-fresh-057，数据 /tmp/shanhe-online-data-002', '容器 shanhe-online-fresh-058，数据 /tmp/shanhe-online-data-002')
+text = once(text, '**下一个运行号 513，下一个构建号 058**', '**下一个运行号 516，下一个构建号 059**')
+WAS_LESSONS = line_starting(text, '- **057新增的坑与做法**')
+LESSONS = (
+    "- **058新增的坑与做法**：①**给一行写法做测试，别硬造一份“到得了、测试里却没有”的存档**：存档有三道检查（数不超过仓储上限、资源账本守恒、档案摘要与最终战役状态一致），造了三次都被拒。"
+    "做法：真的编辑器带现成的档案走一遍，再把那一行的式子从页面源码里取出来、用页面的 `f` 和测试的量法直接问其余的数；并把页面写成错的两种样子各问一次，看测试拦不拦。②**量数之前先查游戏里这个数到得了多少**：054 的笔记说存档最多 11,600，实际是 11,400（1200＋6×200＋6×1500）。"
+    "③**轻流程下命令更要一步步来**：`&&` 长链中途失败会留下半截状态（目录挪了一半）、docker 挂载漏了子目录、脚本写进别的版本的目录、把 node 的报错当成读数——每一步写成脚本文件再跑；读数先看头几行是不是报错。"
+    "④**记录脚本空跑时，查链接看不出“链接套链接”**（README 里一个 `[回执](…)](…)`），现在先查 `]\\[[^\\]]*\\]\\(`。⑤**格式化字符串里别放页面自己的 `{…}` 代码**：f-string 会把它当表达式求值（`{f(owned)}`），代码片段放在普通字符串里。"
+)
+text = once(text, WAS_LESSONS, WAS_LESSONS + '\n' + LESSONS)
+text = once(text, '**How to apply:** 057 已于 2026-12-15 按轻流程验收完，两个入口是 057 构建，正式记录已写，全部未提交；下一版 058 未动手，候选在 `PROGRESS.md` 的“下一轮（058，未动手）”（054 留下的 F8 千分位、F13 窗口提示正文行偏左、战场帮助其余拆行、页面第 965 行附近的报错句；057 留下的措辞；读法的界限）。',
+            '**How to apply:** 058 已于 2026-12-15 按轻流程验收完，两个入口是 058 构建，正式记录已写，全部未提交；下一版 059 未动手，候选在 `PROGRESS.md` 的“下一轮（059，未动手）”（054 留下的 F13 窗口提示正文行偏左、页面第 965 行附近的报错句、战场帮助其余拆行；同一页上别的数要不要也带千分位；057 留下的措辞；读法的界限）。小改动照 058 的做法走轻流程（[[shanhe-light-flow-for-small-changes]]，脚本集在 `/tmp/shanhe-space-058/src/`），大改动才照下面的重流程走：')
+assert '当前版057' not in text and '下一个构建号 058' not in text and '下一版 058 未动手' not in text and '下一轮（058，未动手）' not in text
+first = index_text.split('\n')[0]
+assert first.startswith('- [山河起业进度快照](shanhe-pvp-status.md) — '), first[:80]
+new_index = once(index_text, first, '- [山河起业进度快照](shanhe-pvp-status.md) — **2026-12-15：058 已按轻流程验收完（从头到尾；全程战役 153 项、网页驱动 11 项），43146 与 43152 运行 058 构建，正式记录已写，全部未提交**；下一版 059 未动手，候选在 PROGRESS.md 的“下一轮”；小改动的脚本集在 /tmp/shanhe-space-058/src/。')
+# The memory of the light way: what it took in fact, and the set of scripts.
+light_anchor = '大改动（折行、协议、规则、多个页面）仍走重流程。做完一步直接做下一步'
+assert light_text.count(light_anchor) == 1 and light_text.count('一次构建（试构建就是这一版的构建，定稿后不再为“正式”重建）；') == 1
+light_text = light_text.replace('一次构建（试构建就是这一版的构建，定稿后不再为“正式”重建）；', '一次构建（058起直接从开发副本建，不另做试构建）；')
+light_text = once(light_text, light_anchor, (
+    '**058 实际照此做了一遍（2026-12-15，从头到尾）**：从看候选到切换后跑完约 40 分钟（构建 2 分钟、全程战役 7 分钟，其余是问答与落地切换），之后归档与写记录约 10 分钟。'
+    '实际保留的：量数 → 改开发副本 → 在它上面问改到的测试文件、修复前对照（正好是新增的那几项失败）、把页面故意写错一两种看测试拦不拦、strict、驱动自检 → 一次构建 → 落地＋工作区全套 → 切换并读回 → 切换后只跑画得到改动的那个驱动一次 → 放大看那一处 → 短记录。'
+    '实际省掉的：变异清单（没加条目也没跑）、试构建与试跑、排练、切换前后的本地驱动、联机运行、文字读回、比截图。'
+    '脚本集在 `/tmp/shanhe-space-058/src/`（setup.sh → dev-NNN.py → ask-archives.sh / dev-tests.sh → build.sh → land.sh → make-switch-scripts.py → switch.sh、switch-readback.sh → after-switch.sh → archive-NNN.py → records-NNN.py --dry 再真写），下一版照搬改版本号。'
+    '给一行写法做测试时别硬造存档（三道检查会拒），见 [[shanhe-pvp-status]] 的“058新增的坑”。\n\n' + light_anchor))
+print(f'the status memory: {len(status.read_text(encoding="utf-8"))} → {len(text)} characters; the light-way memory: {len(light.read_text(encoding="utf-8"))} → {len(light_text)}; the index line: {len(first)} → {len(new_index.splitlines()[0])}')
+if DRY:
+    print('dry: nothing written')
+    sys.exit(0)
+assert not Path('/tmp/shanhe-space-058/memory-before').exists(), 'written already'
+Path('/tmp/shanhe-space-058/memory-before').mkdir()
+for path in (status, index, light):
+    shutil.copyfile(path, '/tmp/shanhe-space-058/memory-before/' + path.name)
+status.write_text(text, encoding='utf-8')
+index.write_text(new_index, encoding='utf-8')
+light.write_text(light_text, encoding='utf-8')
+shutil.copyfile(Path(__file__), '/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-058/memory-058.py.txt')
+print('written')

@@ -1,0 +1,34 @@
+"""066 — of the readings measure-the-build.sh wrote, the least and the most over the edges of the buttons that can be pressed (the one that
+cannot is left out): the darkest pixel of an edge — its distance from the paper in red and its contrast against the paper — and the pixels
+of C.edge an edge holds. For one build or for two, to compare them.
+
+    python3 -I least-and-most.py <reading of a build> [<reading of another build> ...]
+"""
+import re
+import sys
+from pathlib import Path
+
+
+def readings(name):
+    size, button, out = None, None, []
+    for line in Path(name).read_text(encoding='utf-8').splitlines():
+        found = re.match(r'^\S+:\s+(\d+x\d+); scale', line)
+        if found:
+            size = found.group(1)
+        found = re.match(r'^  (\S[^:]*): the rectangle', line)
+        if found:
+            button = found.group(1)
+        found = re.match(r'^    (left|right|top|bottom)\S*\s*\(.*?: (\d+) from the paper in red, ([\d.]+) to 1 against it; the run holds ([\d.]+) pixels of C\.edge', line)
+        if found and '不能点' not in button:
+            out.append((size, button, found.group(1), int(found.group(2)), float(found.group(3)), float(found.group(4))))
+    return out
+
+
+for name in sys.argv[1:]:
+    rows = readings(name)
+    for size in ('360x640', '390x844'):
+        rows_of = [row for row in rows if row[0] == size]
+        assert rows_of, (name, size)
+        least, most = min(rows_of, key=lambda row: row[3]), max(rows_of, key=lambda row: row[3])
+        print(f'{Path(name).name} {size}: {len(rows_of)} edges of buttons that can be pressed; the darkest pixel of an edge is {least[3]} from the paper at the least '
+              f'({least[4]:.2f} to 1; {least[1]}, {least[2]}) and {most[3]} at the most ({most[4]:.2f} to 1); an edge holds {min(row[5] for row in rows_of):.2f} to {max(row[5] for row in rows_of):.2f} pixels of C.edge')
