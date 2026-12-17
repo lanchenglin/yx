@@ -1,0 +1,268 @@
+"""048 — the band that warns of a failed save draws the messages of the storage at their written size.
+
+The band had one line (712x44, 22): a line holds 32 characters, and the messages of the storage run to 74. On the
+047 build, read before the fix, the engine drew the profile that cannot be read at 15 and a save the browser
+refused at 15 — 24 of the 50 texts of the storage read in their boxes were below their written size. No test had
+met them: the message of a failed save in a test was a sentence of the test's own, fifteen characters long.
+
+  • the page: the band takes the lines its message needs — one to 32 characters, as before; two to 60; three
+    beyond — and at most two on an archive page, where the two actions begin at 1292. It grows downwards, into the
+    room the notice has above the footer. The notice takes a third line, where it begins at 1320, for a message of
+    more than 58 characters: the message of an imported campaign with the sentence of a legacy save behind it (74)
+    was drawn at 18;
+  • the storage: two messages. "统一档案已满（24份），不能开始无法封存的新战役；原档案与战役未更改。" began its second
+    line with the bracket in the notice and said its assurance twice; it is "统一档案已满，已有24份；不能开始无法封存的新战
+    役。" now. And a storage that could not be read was reported as an id that could not be made when both failed:
+    the first trouble is kept;
+  • the tests: test/storage-messages.mjs composes every message the storage can hand the page as its code composes
+    them — the messages of a load by loading the real storage, the rest from the storage's source —, and names the
+    ones a player can meet; the page tests read them all for their size in six readings, on a page and on an
+    archive page and in the notice, the ones a player can meet by the rule of wrapped text (they are drawn among
+    the screens), the fixture of a failed save is the message of a refused write, the report of a unified land is
+    drawn online and with a final state that was not saved, the readback tool lists the messages, and the local
+    driver reads the band on the real build where it already went (a profile that cannot be read), with the
+    sentence of a legacy save behind it, and a save the browser refuses, with its retry.
+Exact, single-match replacements on the staged copy; an anchor that is missing or ambiguous stops it.
+Usage: patch.py <game directory>
+"""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1])
+here = Path(__file__).parent
+PAGE, STORAGE = 'assets/ShanheGame.ts', 'assets/ArchiveStorage.ts'
+SCENARIOS, TESTS, READBACK, ARCHIVES_TEST, STORAGE_TEST, DRIVER = ('test/screen-scenarios.mjs', 'test/pages.test.mjs', 'test/wrap-readback.mjs',
+                                                                  'test/archives.test.mjs', 'test/archive-storage.test.mjs', 'test/browser-smoke.py')
+MADE_UP = "['saveError', '档案无法安全保存，请保留页面。']"
+
+
+def revise(name, pairs):
+    path = game / name
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (name, text.count(old), old[:90])
+        text = text.replace(old, new)
+    path.write_text(text, encoding='utf-8')
+    print(name, len(pairs), 'replacements')
+
+
+# The new file of the tests, and what is appended to the page tests.
+new = game / 'test/storage-messages.mjs'
+assert not new.exists(), new
+new.write_text((here / 'new/storage-messages.mjs').read_text(encoding='utf-8'), encoding='utf-8')
+print('test/storage-messages.mjs written')
+
+# ------------------------------------------------------------------ the storage
+revise(STORAGE, [
+    ("        candidate = emptyProfile('');\n        status = 'unavailable';\n        message = '无法取得不重复的战役标识，当前仅临时游玩；请重试读取，未保存任何数据。';\n",
+     "        candidate = emptyProfile('');\n"
+     "        // A storage that could not be read is the trouble to name, though no id was made either.\n"
+     "        if (status !== 'unavailable') {\n"
+     "          status = 'unavailable';\n"
+     "          message = '无法取得不重复的战役标识，当前仅临时游玩；请重试读取，未保存任何数据。';\n"
+     "        }\n"),
+    # The second line of this message, behind the fallback of a new campaign, began with the bracket in the notice (684
+    # wide at 23); and its last clause said what the fallback says already.
+    ("invalid(`统一档案已满（${MAX_ARCHIVES}份），不能开始无法封存的新战役；原档案与战役未更改。`);",
+     "invalid(`统一档案已满，已有${MAX_ARCHIVES}份；不能开始无法封存的新战役。`);"),
+])
+
+# ------------------------------------------------------------------ the page
+revise(PAGE, [
+    ("    if (this.saveError && !(reminder && this.networkReminder())) {\n"
+     "      const y = archiveFeedback ? 1218 : 1320;\n"
+     "      this.makeLayer('SaveWarning'); this.rect(20, y, 740, 58, '#f4dfc7', 10); this.text(this.saveError, 34, y + 6, 22, C.ink, 712, 'left', 44);\n"
+     "    }\n",
+     "    // A line of 712 holds 32 characters at 22, and the messages of the storage run to 74: drawn in the one line\n"
+     "    // this band had, the engine shrank them to 15 (read on the 047 build). The band takes the lines its message\n"
+     "    // needs — one to 32 characters, two to 60, three beyond — and at most two on an archive page, where the two\n"
+     "    // actions begin at 1292; it grows downwards, into the room the notice has above the footer. A message that\n"
+     "    // needs fewer lines than its band has is drawn one above its size, as a wrapped text is in a box with a line\n"
+     "    // to spare.\n"
+     "    if (this.saveError && !(reminder && this.networkReminder())) {\n"
+     "      const y = archiveFeedback ? 1218 : 1320, length = this.saveError.length;\n"
+     "      const lines = Math.min(length <= 32 ? 1 : length <= 60 ? 2 : 3, archiveFeedback ? 2 : 3);\n"
+     "      this.makeLayer('SaveWarning'); this.rect(20, y, 740, lines === 1 ? 58 : lines * 28 + 12, '#f4dfc7', 10);\n"
+     "      this.text(this.saveError, 34, y + 6, 22, C.ink, 712, 'left', lines === 1 ? 44 : lines * 28);\n"
+     "    }\n"),
+    ("      this.makeLayer('Notice'); this.rect(32, y, 716, 68, C.deep, 12); this.text(this.toast, 48, y + 6, 23, C.paper, 684, 'center', 56);\n",
+     "      // Two lines at 23 hold 58 characters, and the longest message of the storage has 74: an imported campaign with\n"
+     "      // the sentence of a legacy save behind it was drawn at 18. Where the notice begins at 1320 it takes a third\n"
+     "      // line for such a message.\n"
+     "      const lines = this.toast.length > 58 && y === 1320 ? 3 : 2;\n"
+     "      this.makeLayer('Notice'); this.rect(32, y, 716, lines === 2 ? 68 : 96, C.deep, 12); this.text(this.toast, 48, y + 6, 23, C.paper, 684, 'center', lines * 28);\n"),
+])
+
+# ------------------------------------------------------------------ the scenarios
+revise(SCENARIOS, [
+    ("import * as rules from '../assets/Rules.ts';\n", "import * as rules from '../assets/Rules.ts';\nimport { storageMessages } from './storage-messages.mjs';\n"),
+    ("export const feedbackMessages = { toast: '第5日 · 粮食 +24。', saveError: '存档无法安全保存，请保留页面。', netError: '上一条指令结果未知，请重试原指令确认。' };",
+     "const STORAGE = storageMessages();\n"
+     "export const feedbackMessages = {\n"
+     "  toast: '第5日 · 粮食 +24。',\n"
+     "  // What a refused write says, as the storage writes it: the fixture was a sentence of this file's own.\n"
+     "  saveError: STORAGE.failedWrite,\n"
+     "  netError: '上一条指令结果未知，请重试原指令确认。',\n"
+     "};"),
+    ("    ['victory report', snapshots.won, { modal: 'victory' }, ['close-result']],\n",
+     "    ['victory report', snapshots.won, { modal: 'victory' }, ['close-result']],\n"
+     "    // The same report in the server's mode, and with a final state that could not be saved: two sentences no scenario drew.\n"
+     "    ['victory report online', snapshots.won, { modal: 'victory', online: true, serverView: { room: null } }, ['close-result']],\n"
+     "    ['victory report, the final state not saved', snapshots.won, { modal: 'victory', saveError: feedbackMessages.saveError }, ['close-result']],\n"),
+    ("  // One the rules write, and every sentence the page writes in a notice of its own, read from its source: no\n",
+     "  // Every message of the storage a player can meet, in the boxes the page gives them: the band of a failed save on a\n"
+     "  // page and on an archive page, and the notice.\n"
+     "  for (const [list, label] of [[STORAGE.met.atOpening, 'at the opening'], [STORAGE.met.ofASave, 'of a save']])\n"
+     "    for (const [index, message] of list.entries()) {\n"
+     "      yield [`save warning ${label} ${index + 1}`, screen(snapshots.firstRegion, { tab: 'home', saveError: message }), false];\n"
+     "      // A load that ended unreadable leaves no archive to select: the band of an archive page is for what a save fails with.\n"
+     "      if (list === STORAGE.met.ofASave) yield [`archive save warning ${index + 1}`, screen(snapshots.won, { tab: 'archives', archiveView: 'loadout', ...archived(), saveError: message }), false];\n"
+     "    }\n"
+     "  for (const [index, message] of STORAGE.met.notice.entries()) yield [`storage notice ${index + 1}`, screen(snapshots.firstRegion, { tab: 'home', toast: message }), false];\n"
+     "  // One the rules write, and every sentence the page writes in a notice of its own, read from its source: no\n"),
+])
+
+# ------------------------------------------------------------------ the page tests
+tests = game / TESTS
+text = tests.read_text(encoding='utf-8')
+END = "  fits(note(view), 'the campaign is complete');\n});\n"
+assert text.endswith(END), 'the page tests do not end where they did'
+for old, new in [
+    ("import { campaignPages, campaignDialogViews, campaignStates, onlineScreens, textScreens, feedbackMessages as MESSAGES } from './screen-scenarios.mjs';",
+     "import { campaignPages, campaignDialogViews, campaignStates, onlineScreens, textScreens, archived, feedbackMessages as MESSAGES } from './screen-scenarios.mjs';\n"
+     "import { storageMessages } from './storage-messages.mjs';"),
+]:
+    assert text.count(old) == 1, (text.count(old), old[:80])
+    text = text.replace(old, new)
+tests.write_text(text + (here / 'new/pages-tests.append.mjs').read_text(encoding='utf-8'), encoding='utf-8')
+print(TESTS, '1 replacement, 3 tests appended')
+
+revise(ARCHIVES_TEST, [
+    ("import { completeCampaign } from './campaign-helper.mjs';\n", "import { completeCampaign } from './campaign-helper.mjs';\nimport { storageMessages } from './storage-messages.mjs';\n"),
+    ("const clone = value => structuredClone(value);\n", "const STORAGE = storageMessages();\nconst clone = value => structuredClone(value);\n"),
+    # The band on the editor page: with what a refused write says, not a sentence of the test's own.
+    ("[['toast', '出征配置已保存至服务器。'], ['netError', '上一条指令结果未知，请重试原指令确认。'], " + MADE_UP,
+     "[['toast', '出征配置已保存至服务器。'], ['netError', '上一条指令结果未知，请重试原指令确认。'], ['saveError', STORAGE.failedWrite]"),
+    # The band and the notice on the summary page: the notice is what the storage says of a library too full for the
+    # campaign its second action begins.
+    ("[['toast', '另开成长路线前请先确认。'], ['netError', '上一条指令结果未知，请重试原指令确认。'], " + MADE_UP,
+     "[['toast', STORAGE.met.notice.find(message => message.includes('不能开始无法封存'))], ['netError', '上一条指令结果未知，请重试原指令确认。'], ['saveError', STORAGE.failedWrite]"),
+])
+
+revise(READBACK, [
+    ("import { lineHeightOf, snapshots, online } from './screen-harness.mjs';", "import { lineHeightOf, snapshots, online, screen } from './screen-harness.mjs';"),
+    ("import { textScreens, feedbackMessages as MESSAGES } from './screen-scenarios.mjs';", "import { textScreens, archived, feedbackMessages as MESSAGES } from './screen-scenarios.mjs';"),
+    ("import { campaignMessages } from './campaign-helper.mjs';\n", "import { campaignMessages } from './campaign-helper.mjs';\nimport { storageMessages } from './storage-messages.mjs';\n"),
+    ("].filter(text => /[一-鿿]/.test(text)))) take(text, band.size, band.lineHeight, band.w, band.h, 'network reminder');\n",
+     "].filter(text => /[一-鿿]/.test(text)))) take(text, band.size, band.lineHeight, band.w, band.h, 'network reminder');\n"
+     "// Every message the storage can hand the page, in the box the page gives it: the band of a failed save on a page;\n"
+     "// the same on an archive page for what a save fails with (a load that ended unreadable leaves no archive to select);\n"
+     "// the notice.\n"
+     "const { atOpening, ofASave, notice: ofTheNotice } = storageMessages();\n"
+     "const boxOf = (state, setup, layer) => screen(state, setup).texts.find(box => box.layer === layer);\n"
+     "for (const message of [...atOpening, ...ofASave]) { const box = boxOf(snapshots.firstRegion, { tab: 'home', saveError: message }, 'SaveWarning'); take(box.value, box.size, box.lineHeight, box.w, box.h, 'the warning of a failed save'); }\n"
+     "for (const message of ofASave) { const box = boxOf(snapshots.won, { tab: 'archives', archiveView: 'loadout', ...archived(), saveError: message }, 'SaveWarning'); take(box.value, box.size, box.lineHeight, box.w, box.h, 'the warning of a failed save on an archive page'); }\n"
+     "for (const message of ofTheNotice) { const box = boxOf(snapshots.firstRegion, { tab: 'home', toast: message }, 'Notice'); take(box.value, box.size, box.lineHeight, box.w, box.h, 'a notice of the storage'); }\n"),
+])
+
+# ------------------------------------------------------------------ the test of the storage
+revise(STORAGE_TEST, [
+    ("test('capacity refuses graduation and fresh campaigns without deleting any archive or draft', () => {\n",
+     "test('a library too full for a new campaign says so once, in words the notice breaks well', () => {\n"
+     "  const f = fixture([[ARCHIVE_SAVE_KEY, encodeProfile(fullProfile())]]);\n"
+     "  assert.equal(f.adapter.load().status, 'loaded');\n"
+     "  const result = f.adapter.startNewCampaign();\n"
+     "  failure(result);\n"
+     "  // To 047 the reason was \"统一档案已满（24份），不能开始无法封存的新战役；原档案与战役未更改。\": behind the\n"
+     "  // fallback its second line began with the bracket, and its last clause said what the fallback says.\n"
+     "  assert.equal(result.message, '新建战役已取消，原档案与当前进度未更改：统一档案已满，已有24份；不能开始无法封存的新战役。');\n"
+     "  assert.deepEqual(writes(f), []);\n"
+     "});\n"
+     "\n"
+     "test('a storage that cannot be read is the trouble named, though no id could be made either', () => {\n"
+     "  const both = new ArchiveStorage({ getItem: denied, setItem: denied }, () => '').load();\n"
+     "  assert.equal(both.status, 'unavailable');\n"
+     "  assert.equal(both.message, '无法访问本机存储；当前仅临时游玩，未覆盖任何存档。请重试读取。');\n"
+     "  const idAlone = new ArchiveStorage({ getItem: () => null, setItem: denied }, () => '').load();\n"
+     "  assert.equal(idAlone.status, 'unavailable');\n"
+     "  assert.equal(idAlone.message, '无法取得不重复的战役标识，当前仅临时游玩；请重试读取，未保存任何数据。');\n"
+     "});\n"
+     "\n"
+     "test('capacity refuses graduation and fresh campaigns without deleting any archive or draft', () => {\n"),
+])
+
+# ------------------------------------------------------------------ the local driver
+revise(DRIVER, [
+    ("# A click rebuilds the screen and a new label has no size until the engine has drawn the next\n",
+     "# Makes the browser's own storage refuse every write while window.__refuseWrites is set, as a full disk or a\n"
+     "# private window does; the game's page is not touched, and a reload clears it.\n"
+     "FAILING_WRITES = \"\"\"() => { const setItem = Storage.prototype.setItem; Storage.prototype.setItem = function (key, value) {\n"
+     "  if (window.__refuseWrites) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); return setItem.call(this, key, value); }; }\"\"\"\n"
+     "# The band that warns of a failed save: [text, fontSize, actualFontSize, the lines the engine broke the text into]\n"
+     "# of its label; a page without the band reads as an empty list.\n"
+     "BAND = r\"\"\"() => {\n"
+     "  const under = node => { for (let n = node; n; n = n.parent) if (n.name === 'SaveWarning') return true; return false; };\n"
+     "  return cc.director.getScene().getComponentsInChildren(cc.Label).filter(l => l.node.activeInHierarchy && l.string && under(l.node))\n"
+     "    .map(l => [l.string, l.fontSize, l.actualFontSize, l.textLayoutData ? l.textLayoutData.parsedString.slice() : []]);\n"
+     "}\"\"\"\n"
+     "\n"
+     "\n"
+     "# A click rebuilds the screen and a new label has no size until the engine has drawn the next\n"),
+    ("    return sizes, reads\n\n\nCLOSING = ",
+     "    return sizes, reads\n\n\n"
+     "# The band of a failed save, read once it is laid out; a page without it reads as an empty list.\n"
+     "def read_band(page, attempts=15):\n"
+     "    band = []\n"
+     "    for _ in range(attempts):\n"
+     "        band = read_in_two_frames(page, BAND)\n"
+     "        if band and all(drawn > 0 and lines for _, _, drawn, lines in band):\n"
+     "            break\n"
+     "        page.wait_for_timeout(100)\n"
+     "    return band\n\n\n"
+     "CLOSING = "),
+    ("        def shot(name):\n            page.screenshot(path=str(args.out / f'{name}.png'))\n",
+     "        def shot_on(on, name):\n            on.screenshot(path=str(args.out / f'{name}.png'))\n"),
+    ("                sizes, reads = read_label_sizes(page)\n", "                sizes, reads = read_label_sizes(on)\n"),
+    ("        def place(page, x, y):\n",
+     "        def shot(name):\n            shot_on(page, name)\n"
+     "        def place(page, x, y):\n"),
+    ("            check('reload preserves finite ledger and state', snapshot()['owned'] == saved['owned'] and snapshot()['resources'] == saved['resources'] and snapshot()['day'] == saved['day'] and snapshot()['ledger'] == saved['ledger'])\n",
+     "            check('reload preserves finite ledger and state', snapshot()['owned'] == saved['owned'] and snapshot()['resources'] == saved['resources'] and snapshot()['day'] == saved['day'] and snapshot()['ledger'] == saved['ledger'])\n"
+     "            # The browser refuses to write the save: the band says so at its written size, and its retry saves the\n"
+     "            # day that was not saved. Only the browser's own storage is made to refuse; nothing of the game is touched.\n"
+     "            # Read on the 047 build, in the one line the band had: 15.\n"
+     "            page.evaluate(FAILING_WRITES)\n"
+     "            page.evaluate('window.__refuseWrites = true')\n"
+     "            day = snapshot()['day']\n"
+     "            tap('next-day')\n"
+     "            wait('s.saveError')\n"
+     "            refused = read_band(page)\n"
+     "            check('a save the browser refuses is said in the band', len(refused) == 1 and refused[0][0] == snapshot()['saveError'] and '本机存储写入失败' in refused[0][0])\n"
+     "            check('the warning of a refused save is two lines at its written size', refused[0][2] >= refused[0][1] and len(refused[0][3]) == 2)\n"
+     "            shot('save-refused')\n"
+     "            page.evaluate('window.__refuseWrites = false')\n"
+     "            tap('auto')\n"
+     "            wait('!s.saveError')\n"
+     "            check('the retry saves the day that was not saved', snapshot()['day'] == day + 1 and not snapshot()['saveError'])\n"
+     "            page.reload()\n"
+     "            wait(\"s.phase === 'playing'\")\n"
+     "            check('the retried save holds after a reload', snapshot()['day'] == day + 1 and not snapshot()['saveError'])\n"),
+    ("            check('invalid save warns instead of overwriting', bool(bad['saveError']) and bad_page.evaluate(\"localStorage.getItem('shanhe.profile.v1')\") == '{broken')\n",
+     "            check('invalid save warns instead of overwriting', bool(bad['saveError']) and bad_page.evaluate(\"localStorage.getItem('shanhe.profile.v1')\") == '{broken')\n"
+     "            # The band says it at its written size, on two lines (read on the 047 build: 15, on the one line of 44).\n"
+     "            unreadable = read_band(bad_page)\n"
+     "            check('an unreadable save is said in the band at its written size', len(unreadable) == 1 and unreadable[0][2] >= unreadable[0][1] and len(unreadable[0][3]) == 2)\n"),
+    ("            bad_page.screenshot(path=str(args.out / 'invalid-save.png'))\n",
+     "            shot_on(bad_page, 'invalid-save')\n"
+     "            # With the key of a v1 save beside it, the sentence of the legacy save follows the warning: three lines.\n"
+     "            bad_page.evaluate(\"localStorage.setItem('shanhe.campaign.v1', '{}')\")\n"
+     "            bad_page.reload()\n"
+     "            bad_page.wait_for_function(PROBE, timeout=60000)\n"
+     "            with_legacy = read_band(bad_page)\n"
+     "            legacy_state = bad_page.evaluate(PROBE)\n"
+     "            check('the sentence of a legacy save follows the warning, three lines at the written size',\n"
+     "                  bool(legacy_state['saveError']) and legacy_state['legacyPresent'] and len(with_legacy) == 1 and with_legacy[0][2] >= with_legacy[0][1]\n"
+     "                  and len(with_legacy[0][3]) == 3 and with_legacy[0][0].endswith('检测到旧版v1单机存档，已原样保留，不导入、不兑换档案。'))\n"
+     "            shot_on(bad_page, 'invalid-save-with-legacy')\n"),
+])
+print('048 patched into', game)

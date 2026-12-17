@@ -1,0 +1,31 @@
+--- /tmp/shanhe-space-047/stage/game/test/archives.test.mjs	2026-12-05 10:49:17.048952192 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/archives.test.mjs	2026-12-05 13:44:40.048235077 +0800
+@@ -8,8 +8,10 @@
+   validateLoadout, assessLoadout, setLoadoutAmount,
+ } from '../assets/Archives.ts';
+ import { completeCampaign } from './campaign-helper.mjs';
++import { storageMessages } from './storage-messages.mjs';
+ import * as networkStatus from '../assets/NetworkClient.ts';
+ 
++const STORAGE = storageMessages();
+ const clone = value => structuredClone(value);
+ // Each route is replayed at most once per process; returned fixtures are detached.
+ const campaigns = new Map();
+@@ -143,7 +145,7 @@
+   const render = new Function('Node', 'W', 'H', 'C', 'ORDER_PANEL_HEIGHT', 'ORDER_FEEDBACK_Y',
+     `${stripTypeScriptTypes(section)};return render;`)(TestNode, 780, 1688, { bg: '', deep: '', paper: '', ink: '' }, 1400, 948);
+   const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+-  for (const [kind, message] of [['toast', '出征配置已保存至服务器。'], ['netError', '上一条指令结果未知，请重试原指令确认。'], ['saveError', '档案无法安全保存，请保留页面。']]) {
++  for (const [kind, message] of [['toast', '出征配置已保存至服务器。'], ['netError', '上一条指令结果未知，请重试原指令确认。'], ['saveError', STORAGE.failedWrite]]) {
+     const room = { phase: 'waiting', side: 'a', players: [{ side: 'a', ready: true }] };
+     const panel = await archiveEditor(room);
+     Object.assign(panel.ctx, { ready: true, tab: 'archives', modal: '', paused: false, busy: null, netBusy: false,
+@@ -622,7 +624,7 @@
+   const render = new Function('Node', 'W', 'H', 'C', 'ORDER_PANEL_HEIGHT', 'ORDER_FEEDBACK_Y',
+     `${stripTypeScriptTypes(section)};return render;`)(TestNode, 780, 1688, { bg: '', deep: '', paper: '', ink: '' }, 1400, 948);
+   const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+-  for (const [kind, message] of [['toast', '另开成长路线前请先确认。'], ['netError', '上一条指令结果未知，请重试原指令确认。'], ['saveError', '档案无法安全保存，请保留页面。']]) {
++  for (const [kind, message] of [['toast', STORAGE.met.notice.find(message => message.includes('不能开始无法封存'))], ['netError', '上一条指令结果未知，请重试原指令确认。'], ['saveError', STORAGE.failedWrite]]) {
+     const panel = await archiveEditor(null, true);
+     Object.assign(panel.ctx, { ready: true, tab: 'archives', archiveView: 'summary', modal: '', paused: false, busy: null, netBusy: false,
+       node: { layer: 0, addChild: () => {} }, header: () => {}, footer: () => {},

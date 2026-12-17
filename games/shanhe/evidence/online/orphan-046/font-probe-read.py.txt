@@ -1,0 +1,14 @@
+"""Keep the widths the Windows browser measured, one table a file (character -> em). Usage: extract.py <folder>"""
+import json
+import re
+import sys
+from pathlib import Path
+
+folder = Path(sys.argv[1])
+reading = json.loads(re.search(r'<pre id="out">(.*?)</pre>', (folder / 'out-system.txt').read_text(encoding='utf-8'), re.S).group(1))
+for name in ('sans', 'arial', 'yahei'):
+    table = {char.replace('&amp;', '&').replace('&lt;', '<').replace('&gt;', '>'): round(width / 100, 3) for char, width in reading['regular'][name].items()}
+    (folder / f'windows-{name}.json').write_text(json.dumps(table, ensure_ascii=False, indent=0), encoding='utf-8')
+    print(name, len(table), 'characters')
+print('bold under sans:', len(reading['boldSans']))
+(folder / 'windows-bold-sans.json').write_text(json.dumps({char: round(width / 100, 3) for char, width in reading['boldSans'].items()}, ensure_ascii=False, indent=0), encoding='utf-8')

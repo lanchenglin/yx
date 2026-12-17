@@ -1,0 +1,35 @@
+"""Read-only: each 047 run against the 046 run of its kind — the checks (the new one taken out), the screens, the labels read."""
+import json
+import sys
+from pathlib import Path
+
+PREV = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/orphan-046')
+NEW = 'no wrapped text leaves one word alone on its last line, breaks an amount or starts a line with a closing mark on any captured screen'
+
+
+def load(path):
+    return json.loads(Path(path).read_text(encoding='utf-8'))
+
+
+def without_new(checks):
+    return [c for c in checks if c != NEW]
+
+
+def screens(run):
+    return [(e['screen'], e['labels'], e['smallest']) for e in run.get('text', [])]
+
+
+runs = Path(sys.argv[1])
+for old, run in (('./shell-receipt-262.json', 'shell-281'), ('./local-360-receipt-263.json', 'local360-282'), ('./local-receipt-264.json', 'local390-283'), ('./window-receipt-265.json', 'window-284'),
+                 ('./shell-receipt-268.json', 'shell-288'), ('./main-local-360-receipt-269.json', 'local360-289'), ('./main-local-receipt-270.json', 'local390-290'), ('./window-receipt-271.json', 'window-291'),
+                 ('./touch-receipt-272.json', 'online-touch-286'), ('./desktop-receipt-273.json', 'online-touch-286')):
+    a, b = load(PREV / old), load(runs / run / 'receipt.json')
+    new = [c for c in b['checks'] if c == NEW]
+    print(f"{old} {run}: checks {len(a['checks'])} -> {len(b['checks'])}; without the new one equal to 046: {without_new(b['checks']) == a['checks']}; new check x{len(new)}"
+          f" at {[i for i, c in enumerate(b['checks']) if c == NEW]} of {len(b['checks'])}; screens {len(a.get('text', []))} -> {len(b.get('text', []))}; screens equal: {screens(a) == screens(b)}")
+    if screens(a) != screens(b):
+        print('    differs:', [(x, y) for x, y in zip(screens(a), screens(b)) if x != y])
+    if b.get('text'):
+        print(f"    keys 046 {sorted({k for e in a['text'] for k in e})} / 047 {sorted({k for e in b['text'] for k in e})}; labels {sum(e['labels'] for e in a['text'])} -> {sum(e['labels'] for e in b['text'])};"
+              f" smallest {min(e['smallest'] for e in b['text'])}; read more than once: {[e['screen'] for e in b['text'] if e.get('reads')]} (046: {[e['screen'] for e in a['text'] if e.get('reads')]})")
+    print('    other keys equal:', sorted(k for k in b if k not in ('checks', 'text') and b[k] != a.get(k)), '| skipped', b.get('skipped') == a.get('skipped'), '| viewport', a.get('viewport') == b.get('viewport'))

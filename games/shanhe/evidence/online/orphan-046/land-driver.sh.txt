@@ -1,0 +1,30 @@
+#!/bin/bash
+# 046 — the landing of the one change made after the first landing: the online driver's one-pixel tolerance for
+# the strength line (its ±4 took a line hanging where it did for one hanging where it hangs). The staged copy
+# was staged a third time with it and differs from the copy the first landing compared with in that driver only
+# (stage-first-against-second.txt). Here the workspace is compared with the staged copy once more: the one file
+# that differs is the driver, it is copied, the driver self-check runs, and the whole suite runs on the
+# workspace again.
+set -eu
+root=/tmp/shanhe-space-046
+game=/home/lan/projects/yx-shanhe-pvp/games/shanhe
+image=node:22.19.0-bookworm-slim
+tests='test/rules.test.mjs test/storage.test.mjs test/archives.test.mjs test/archive-storage.test.mjs test/battle.test.mjs test/network-client.test.mjs test/server.test.mjs test/pages.test.mjs'
+run='docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges'
+
+test "$(grep '^[<>]' "$root/stage-first-against-second.txt" | awk '{print $3}' | sort -u)" = "./test/online-smoke.py"
+diff -rq "$root/stage/game" "$game" | grep -v "^Only in $game" > "$root/workspace-against-stage-before-the-driver.txt" || true
+echo "workspace against the staged copy before the driver is copied:"
+cat "$root/workspace-against-stage-before-the-driver.txt"
+test "$(cat "$root/workspace-against-stage-before-the-driver.txt")" = "Files $root/stage/game/test/online-smoke.py and $game/test/online-smoke.py differ"
+cp "$root/stage/game/test/online-smoke.py" "$game/test/online-smoke.py"
+diff -rq "$root/stage/game" "$game" | grep -v "^Only in $game" > "$root/workspace-against-stage.txt" || true
+test ! -s "$root/workspace-against-stage.txt"
+echo "workspace against the staged copy after: no file differs"
+python3 -I "$game/test/driver-check.py"
+
+$run --mount "type=bind,src=$game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap $tests > "$root/workspace-full.tap" 2>&1
+echo "workspace-full exit $?" >> "$root/workspace-full.tap"
+for file in pages battle rules; do $run --mount "type=bind,src=$game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap test/$file.test.mjs > "$root/workspace-$file.tap" 2>&1; echo "$file exit $?" >> "$root/workspace-$file.tap"; done
+grep -n '^# tests\|^# pass\|^# fail\|exit' "$root/workspace-full.tap" "$root/workspace-pages.tap" "$root/workspace-battle.tap" "$root/workspace-rules.tap" | cut -c1-120
+date '+driver landed %H:%M:%S'

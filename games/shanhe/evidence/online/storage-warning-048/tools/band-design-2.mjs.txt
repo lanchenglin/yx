@@ -1,0 +1,35 @@
+import { storageMessages } from '/game/test/storage-messages.mjs';
+import { FONTS, scaled, wrappedLines, drawnSize } from '/game/test/text-fit.mjs';
+import { lineHeightOf } from '/game/test/screen-harness.mjs';
+const { band, notice, reasons, loads } = storageMessages();
+console.log('reasons', reasons.length, 'band', band.length, 'notice', notice.length);
+for (const [name, loaded] of Object.entries(loads)) console.log('load', name, '→', loaded.status, '|', loaded.message);
+const noto = FONTS[0][1], arial = FONTS[1][1];
+const READINGS = [['Noto', noto], ['Noto −5%', scaled(noto, 0.95)], ['Noto +5%', scaled(noto, 1.05)], ['Arial', arial], ['Arial −5%', scaled(arial, 0.95)], ['Arial +5%', scaled(arial, 1.05)]];
+const count = text => [...text].length;
+const bands = (text, where) => {
+  if (where.startsWith('save')) { const lines = count(text) > 32 ? (where === 'save: page' ? 3 : 2) : 1; return lines === 1 ? [1, lineHeightOf(22, 44), 44, 58] : [lines, lineHeightOf(22, lines * 28), lines * 28, lines * 28 + 12]; }
+  const lines = count(text) > 58 ? 3 : 2;
+  return [lines, lineHeightOf(23, lines * 28), lines * 28, lines * 28 + 12];
+};
+let read = 0, bad = 0;
+for (const [where, texts, size, width] of [['save: page', band, 22, 712], ['save: archive page', band, 22, 712], ['notice', notice, 23, 684]]) {
+  let smallest = 99, most = 0; const marks = [];
+  for (const text of texts) {
+    const [lines, lineHeight, box, painted] = bands(text, where);
+    for (const [name, font] of READINGS) {
+      read++;
+      const drawn = drawnSize(text, width, box, size, lineHeight, font), broken = wrappedLines(text, drawn, width, font);
+      smallest = Math.min(smallest, drawn); most = Math.max(most, broken.length);
+      const last = broken.at(-1), found = [];
+      if (drawn < size) found.push(`drawn ${drawn}`);
+      if (broken.length > lines) found.push(`${broken.length} lines in a box of ${lines}`);
+      if (broken.length > 1 && [...last.replace(/[!,.:;'}\]%\?>、‘“》？。，！]+$/, '')].length < 2) found.push(`last line “${last}”`);
+      broken.slice(1).forEach(line => { if (/^[；：）】”’〕〉」』]/.test(line)) found.push(`a line begins with “${line.slice(0, 4)}”`); });
+      if (found.length) { bad++; marks.push(`${name}: ${found.join('; ')} [${lines} line(s)] ${text}`); }
+    }
+  }
+  console.log(`${where}: ${texts.length} messages, smallest drawn ${smallest}, most lines ${most}, readings with a mark ${marks.length}`);
+  for (const row of [...new Set(marks)]) console.log('   ', row);
+}
+console.log('readings', read, 'with a mark', bad);

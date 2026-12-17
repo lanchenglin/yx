@@ -1,0 +1,81 @@
+--- /tmp/shanhe-heartbeat-045/stage/game/assets/ShanheGame.ts	2026-12-05 05:24:12.949128879 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/assets/ShanheGame.ts	2026-12-05 08:09:59.791567116 +0800
+@@ -271,7 +271,7 @@
+       this.online = true; this.auto = false; this.paused = false; this.modal = ''; this.saveError = ''; this.unreadable = false;
+       this.applyServer(view); this.tab = view.room ? 'network' : 'home';
+       this.netError = this.network.hasPending ? '已恢复待确认指令，请重试原指令确认；不会自动执行。' : '';
+-      this.notice(this.network.hasPending ? '已恢复本标签的待确认指令；请用重试按钮确认结果。' : '已连接本机权威服务器；这是独立成长战役，本地档案不上传兑换。');
++      this.notice(this.network.hasPending ? '已恢复本标签的待确认指令；请用重试按钮确认结果。' : '已连接本机权威服务器；这是独立成长战役，本地档案不兑换。');
+     } catch (error) { this.netError = error instanceof Error ? error.message : '连接失败。'; this.tab = 'network'; }
+     finally { this.netBusy = false; this.render(); }
+   }
+@@ -403,8 +403,10 @@
+         // reminder is text only here; the page's second action becomes the retry.
+         this.rect(20, 1218, 740, 68, C.paper, 10); this.text(reminderText, 36, 1222, 21, C.ink, 708, 'left', 60);
+       } else {
+-        this.rect(20, 1320, 740, 120, C.paper, 10); this.text(reminderText, 36, 1324, 25, C.ink, 452, 'left', 112);
+-        this.button('network-retry', '重试/同步', 500, 1320, 240, 120, () => void this.retryServer(), 'primary', true, 30);
++        // The text takes the one line its longest reminder needs at 26 — the engine draws a wrapped text one above the
++        // written size when the box has lines to spare; the retry beside it is as wide as its words.
++        this.rect(20, 1320, 740, 120, C.paper, 10); this.text(reminderText, 36, 1324, 25, C.ink, 508, 'left', 112);
++        this.button('network-retry', '重试/同步', 556, 1320, 184, 120, () => void this.retryServer(), 'primary', true, 30);
+       }
+     }
+     if (this.windowSmall && !this.windowDismissed) this.windowNotice();
+@@ -460,7 +462,9 @@
+     // The shortage message repeats its checkpoint hint after every resource; the card says it once.
+     const hint = '未占领储备不计入，可回退检查点', parts = budget.replace(/。$/, '').split('；');
+     // Array.from, not a spread: the engine's script build compiles a spread of a Set as if it were an array.
+-    const shortage = budget ? Array.from(new Set(parts.filter(part => part !== hint))).concat(parts.includes(hint) ? hint : []).join('；') + '。' : '';
++    const named = Array.from(new Set(parts.filter(part => part !== hint))), hinted = parts.includes(hint);
++    // The hint is a paragraph at the end: the rules write it only behind a resource that is short, never alone.
++    const shortage = budget ? named.join('；') + (hinted ? '；\n' + hint : '') + '。' : '';
+     const work = this.state.construction, done = this.state.won || level >= b.maxLevel, verb = level ? '升级' : '修建';
+     // Why the button is grey is said once, below it, where four lines fit at full size: the
+     // shortage and any other blocking reason before it. Work in progress is named beside the title.
+@@ -761,10 +765,10 @@
+       const tips = [
+         ['壹 · 配置与开战', '服务器成长完成42点后，到档案选择兵员和补给并保存。创建或加入6位码房间，双方准备开战。'],
+         ['贰 · 行军与撤回', '先点己方部队，再点相邻地点并行军。途中选择出发点可撤回；部队交会时会自动交战。'],
+-        ['叁 · 分兵与补兵', `点「编队 / 补兵」打开面板，每方最多${BATTLE_RULES.squadSlots}队。可分兵5名、合并同地停驻队。补兵数量可切换1/5名；需己方连通营地、已解锁兵种和足额物资。`],
+-        ['肆 · 补给与视野', '保持己方据点连到本营，并留有粮食。断供降低战力，持续30秒开始损耗；粮铁储量有限。灰色地点未侦察。'],
++        ['叁 · 分兵与补兵', `点「编队 / 补兵」：每方最多${BATTLE_RULES.squadSlots}队。可分兵5名、合并同地停驻队。补兵数量可切换1/5名；需己方连通营地、已解锁兵种和足额物资。`],
++        ['肆 · 补给与视野', '据点连到本营，并留有粮食。断供降低战力，持续30秒开始损耗；粮铁储量有限。灰色地点未侦察。'],
+         ['伍 · 怎样获胜', `持续控制中城可得分，达到${BATTLE_RULES.scoreTarget}分、攻破敌本营或让敌无法续战即获胜。最长${BATTLE_RULES.timeLimit / 60}分钟，比积分，相同则平局。`],
+-        ['陆 · 断线与原档', '断线宽限累计计算，重连不清零。未知指令请保留页面重试；撤军判负。战损只影响远征副本，不扣原档。'],
++        ['陆 · 断线与原档', '断线宽限累计，重连不清零。未知指令请保留页面重试；撤军判负。战损只影响远征副本，不扣原档。'],
+       ];
+       tips.slice(this.battleHelpPage * 2, this.battleHelpPage * 2 + 2).forEach(([title, text], i) => {
+         this.text(title, 80, y + 200 + i * 334, 36, C.green, 620, 'left', 54, true);
+@@ -776,7 +780,7 @@
+       this.button('close-battle-help', '返回逐鹿', 80, y + 1048, 620, 120, () => { this.modal = ''; this.render(); }, 'primary', true, 32); return;
+     }
+     if (this.modal === 'help') {
+-      const y = this.overlay('从一村，到天下', '不必急着出征。让田里有粮，营中有兵，再去争那万里山河。', 906);
++      const y = this.overlay('从一村，到天下', '不必急着出征。让田里有粮，营中有兵，再争万里山河。', 906);
+       const tips = [
+         ['壹 · 有限家底', '五种资源都有剩余储量。升级建筑提高开采速度，不会凭空增加矿藏；仓满暂停采集。'],
+         ['贰 · 从容经营', '推进一日结算施工和采集。驻军不每日扣粮，招募和出征才消耗军粮；无离线推进。'],
+@@ -984,7 +988,7 @@
+       const strength = (side: string) => battle.squads.filter(s => s.nodeId === n.id && s.side === side).reduce((sum, s) => sum + Object.values(s.units).reduce((a, b) => a + b, 0), 0);
+       const mine = strength(room.side), foe = strength(room.side === 'a' ? 'b' : 'a');
+       const line = [mine ? `我${mine}` : '', foe ? `敌${foe}` : ''].filter(Boolean).join('/');
+-      if (line) this.text(line, x - 66, y + 64, 22, C.ink, 132, 'center', 30, true);
++      if (line) this.text(line, x - 66, y + 66, 22, C.ink, 132, 'center', 30, true);
+       // 120 design pixels = ~45 CSS pixels on 360×640 SHOW_ALL. Rows are
+       // 124 apart, so the enlarged hit regions never overlap neighbouring nodes.
+       this.hit(`battle-node:${n.id}`, x - 60, y - 28, 120, 120, () => { this.battleNode = n.id; this.render(); });
+@@ -1129,9 +1133,11 @@
+       this.line([[80, row + 54], [700, row + 54]], C.line);
+     });
+     const rows = reserveRows(this.state).filter(row => row.region === this.ledgerRegion);
+-    const sourceTotal = RESOURCE_KEYS.map(key => `${RESOURCE_NAMES[key]} ${f(rows.reduce((sum, row) => sum + row.remaining[key], 0))}`).join(' / ');
++    // Three amounts on the first line and two on the second, each a line of its own: left to the engine, the
++    // line broke where the amounts put it, inside one of them ("…银两 7," / "048").
++    const totals = RESOURCE_KEYS.map(key => `${RESOURCE_NAMES[key]} ${f(rows.reduce((sum, row) => sum + row.remaining[key], 0))}`);
+     this.text(`${this.ledgerRegion < 0 ? '家园' : REGIONS[this.ledgerRegion].name} · 尚存储量（含未占领地点）`, 80, y + 856, 25, C.ink, 620, 'left', 45, true);
+-    this.text(sourceTotal, 80, y + 910, 23, C.ink, 620, 'left', 75);
++    this.text(`${totals.slice(0, 3).join(' / ')}\n${totals.slice(3).join(' / ')}`, 80, y + 910, 23, C.ink, 620, 'left', 75);
+     this.text(rows.map(row => `${row.unlocked ? '✓' : '未占'} ${row.name}`).join(' · '), 80, y + 994, 22, C.muted, 620, 'left', 104);
+     this.text('仓满停采，不浪费储量；储量耗尽后停产。新领地的物资需要先占领，不能预支。', 80, y + 1110, 23, C.muted, 620, 'left', 85);
+     this.button('close-ledger', '返回经营', 80, y + 1206, 620, 120, () => { this.modal = ''; this.render(); }, 'primary', true, 30);

@@ -1,0 +1,88 @@
+--- /tmp/shanhe-space-049/stage/game/test/wrap-readback.py	2026-12-05 16:21:00.849989880 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/wrap-readback.py	2026-12-05 18:52:08.406090593 +0800
+@@ -10,9 +10,16 @@
+ A text that comes with `marks` ([the size, the width]) is one the page breaks at a mark (atMarks of the page, from
+ 049): it is handed to the page's own atMarks on the build first, as the page breaks it where it draws it, and what
+ became of it is read — the lines it was drawn on, and the first of them ending with a mark. One whose first line does
+-not end with a mark is in `unmarked`; one the page broke and the engine wrapped again in `recut`. A text a player can
++not end with a mark is in `unmarked`; one the page broke and the engine wrapped again in `recut`. From 050 a line that
++begins with the digits of an amount whose measure ("缺", "库存", …) ends the line before is in `amounts`, as the 049 build
++drew the note of the home card ("… 可采0，缺" / "2000。…"). A text a player can
+ meet carries `met` in the reading, and of the findings the last line says how many are such.
+ 
++From 050 the tool asks itself first: a text known to be broken by the page's atMarks (the canary, a case of the rule
++of pages.test.mjs) is read through the road of every text of the list and must come back in the two lines the page makes of
++it, or the reading stops before any text is read; `canary` in the reading says what came back. A build without atMarks
++(before 049) does not pass it.
++
+ Opens the local practice of an origin (no identity, no server request); the labels are temporary nodes under
+ the page's canvas and are destroyed. It changes nothing of the game and is a reading, not a test.
+ 
+@@ -70,8 +77,18 @@
+ CLOSING = re.compile(r"[!,.:;'}\]%\?>、‘“》？。，！]+$")
+ WORD = re.compile(r"[\dA-Za-z,.]+|\S")
+ LINE_START = re.compile(r"^[；：）】”’〕〉」』]")
++# A line ending with the word that measures an amount and no amount (from 050). Not MEASURE: that is the tool's
++# own script that measures the font on the page.
++MEASURE_END = re.compile(r"(?:缺|库存|可采|战力|损失|上限|现有)$")
+ MARK_AT_END = re.compile(r"[。，；：、！？]$")
+ 
++# The canary of the tool (from 050): a text the page breaks at a mark — a case of the rule as pages.test.mjs reads it, 10
++# written and 150 wide — and the two lines the page must make of it. It is read through the road of every text of the list
++# before any of them is; not coming back in these lines, the reading stops. Until 049 the tool handed the size where the
++# marks should be, the page was asked with nothing, and the first reading on the 049 build said the fix had changed nothing.
++CANARY = '一二三四五六，一二三四五六七八九十。'
++CANARY_LINES = ['一二三四五六，', '一二三四五六七八九十。']
++
+ 
+ def main():
+     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+@@ -89,7 +106,7 @@
+     origin = f'http://127.0.0.1:{args.port}'
+     script = urllib.request.urlopen(f'{origin}/assets/main/index.js', timeout=20).read()
+     result = {'origin': origin, 'scriptSha256': hashlib.sha256(script).hexdigest(), 'font': font, 'texts': len(items), 'paragraphs': 0, 'lines': 0,
+-              'drawnDiffer': [], 'linesDiffer': [], 'orphans': [], 'marks': [], 'shrunk': [], 'unmarked': [], 'recut': [], 'detail': []}
++              'drawnDiffer': [], 'linesDiffer': [], 'orphans': [], 'marks': [], 'shrunk': [], 'unmarked': [], 'recut': [], 'amounts': [], 'detail': []}
+     with sync_playwright() as pw:
+         browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+         context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+@@ -119,6 +136,14 @@
+             page.evaluate(DESTROY)
+             return reading
+ 
++        # The tool is asked first: see the canary at the head of the file.
++        canary = whole([{'text': CANARY, 'size': 10, 'width': 150, 'height': 30, 'where': 'the canary of the tool', 'marks': [10, 150]}])[0]
++        assert canary[2] == '\n'.join(CANARY_LINES) and canary[1] == CANARY_LINES, (
++            f'the tool does not hand its marks to the page, or the page does not break at a mark as the rule says: asked {CANARY} with the marks '
++            f'[10, 150], the page was given {canary[2]!r} and drew {canary[1]}')
++        result['canary'] = {'asked': CANARY, 'marks': [10, 150], 'given': canary[2], 'drawn': canary[0], 'lines': canary[1]}
++        print(f"the tool's canary: {CANARY} with the marks [10, 150] came back as {' / '.join(canary[1])}, drawn at {canary[0]}", flush=True)
++
+         def laid_alone(part):
+             # The lines of each paragraph laid out alone at the given size in a box of the given width.
+             page.evaluate(PARAGRAPH, part)
+@@ -166,9 +191,13 @@
+                     last = CLOSING.sub('', lines[-1]).strip()
+                     if len(lines) > 1 and (len(WORD.findall(last)) < 2 or sum(em(c) for c in last) * drawn < drawn * 2 - 0.01):
+                         result['orphans'].append({**record, 'lastLine': lines[-1]})
+-                    for line in lines[1:]:
++                    for at, line in enumerate(lines[1:], 1):
+                         if LINE_START.match(line):
+                             result['marks'].append({**record, 'line': line})
++                        # From 050: an amount pushed off the word that measures it ("… 可采0，缺" / "2000。…"), as the 049 build
++                        # drew the note of the home card; it passed every rule the tool had.
++                        elif MEASURE_END.search(lines[at - 1]) and re.match(r'\d', line):
++                            result['amounts'].append({**record, 'line': line})
+             print(f'{start + len(part)}/{len(items)} read', flush=True)
+         browser.close()
+     met = lambda found: sum(record.get('met', False) for record in found)
+@@ -180,7 +209,8 @@
+           f"of the {sum('given' in record for record in result['detail'])} texts the page breaks at a mark, "
+           f"{sum(chr(10) in record['given'] for record in result['detail'] if 'given' in record)} broken by the page, "
+           f"{len(result['unmarked'])} drawn with a first line that does not end with a mark ({met(result['unmarked'])} a player can meet), "
+-          f"{len(result['recut'])} broken by the page and wrapped again by the engine")
++          f"{len(result['recut'])} broken by the page and wrapped again by the engine, "
++          f"an amount pushed off its measure in {len(result['amounts'])} ({met(result['amounts'])} a player can meet)")
+ 
+ 
+ if __name__ == '__main__':

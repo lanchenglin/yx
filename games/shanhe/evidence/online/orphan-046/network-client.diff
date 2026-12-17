@@ -1,0 +1,38 @@
+--- /tmp/shanhe-heartbeat-045/stage/game/assets/NetworkClient.ts	2026-12-05 05:24:12.911928677 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/assets/NetworkClient.ts	2026-12-05 08:09:59.792360983 +0800
+@@ -107,7 +107,7 @@
+   private accept(value: unknown, order: number): PlayerView {
+     const data = value as PlayerView;
+     if (!data || typeof data.playerId !== 'string' || !Number.isSafeInteger(data.revision) || data.revision < 0
+-      || !data.campaign || !Array.isArray(data.archives) || !data.loadouts || !('room' in data)) throw new Error('服务器状态格式不兼容，请勿继续发出指令。');
++      || !data.campaign || !Array.isArray(data.archives) || !data.loadouts || !('room' in data)) throw new Error('服务器状态格式不兼容，请勿继续发指令。');
+     if (this.view && data.playerId !== this.view.playerId) throw new Error('服务器身份不一致，请重新连接。');
+     if (!this.view || data.revision > this.view.revision || (data.revision === this.view.revision && order > this.acceptedOrder)) {
+       this.view = JSON.parse(JSON.stringify(data)) as PlayerView;
+@@ -145,7 +145,7 @@
+     try {
+       this.token = this.tokens.getItem(NETWORK_TOKEN_KEY) || '';
+       if (!this.token) {
+-        if (!this.tokens.withSessionLock) throw new Error('浏览器无法安全创建联机身份，请使用支持 Web Locks 的现代浏览器；本地练习不受影响。');
++        if (!this.tokens.withSessionLock) throw new Error('无法安全创建联机身份：请使用支持 Web Locks 的现代浏览器；本地练习不受影响。');
+         await this.tokens.withSessionLock(async () => {
+           this.token = this.tokens.getItem(NETWORK_TOKEN_KEY) || '';
+           if (this.token) return;
+@@ -160,7 +160,7 @@
+               if (response.status === 503 && data?.message === 'Local session capacity reached') {
+                 failure = new Error('本机联机身份容量已满，暂不能创建新身份。已有身份请保留原浏览器数据后连接；也可返回家园进行本地练习。');
+               } else if (response.status === 429) failure = new Error('创建身份请求过于频繁，请稍后重试；本地练习不受影响。');
+-              else if (response.status === 503) failure = new Error('服务器暂时无法创建联机身份，请稍后重连；不要清除原浏览器数据，本地练习不受影响。');
++              else if (response.status === 503) failure = new Error('服务器暂时无法创建联机身份，请稍后重连；不要清除原浏览器数据，本地练习不会受影响。');
+             }
+           } catch (error) { failure = error; }
+           // Read again before judging the answer. Another tab of this browser may have stored an
+@@ -196,7 +196,7 @@
+   async poll(): Promise<PlayerView> {
+     if (!this.token || this.busy) { if (this.view) return this.snapshot!; throw new Error('尚未连接。'); }
+     const result = await this.call('/api/state');
+-    if (!result.ok) throw new Error('同步失败，请检查连接；共享战场不会暂停。');
++    if (!result.ok) throw new Error('同步失败，请检查连接；共享战场不暂停。');
+     return this.accept(result.data, result.order);
+   }
+   async action(command: ServerCommand): Promise<ActionReply> {

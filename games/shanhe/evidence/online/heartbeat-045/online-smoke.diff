@@ -1,0 +1,51 @@
+--- /tmp/shanhe-presence-044/stage/game/test/online-smoke.py	2026-12-05 04:23:33.873305415 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/online-smoke.py	2026-12-05 05:24:13.274569749 +0800
+@@ -1016,6 +1016,31 @@
+             wait(b,"!s.netError && s.server.room.players.find(p=>p.side==='b').connected")
+             wait(a,heard)
+             check('the waiting room row returns when the other side is back',row()=='对手 · 等待准备')
++        def no_frames_in_room(a,b):
++            # The page of the other side gets no frame for a while, as a tab in the background or a window
++            # another one covers gets none: its engine is paused, so its update() is not called. A plain browser
++            # timer still runs there. The server goes on hearing that page and it goes on receiving: it sees our
++            # side prepare and unprepare meanwhile, and it draws the room again once its frames are back.
++            other=lambda:next(p for p in snap(a)['server']['room']['players'] if p['side']=='b')
++            rows=lambda page:sorted(s for s in page_labels(page) if s.startswith(('你 · ','对手 · ')))
++            both=['你 · 等待准备','对手 · 等待准备']
++            b.evaluate('() => cc.director.pause()')
++            try:
++                a.wait_for_timeout(12000)
++                paused=b.evaluate('() => cc.director.isPaused()')
++                report['noFrames']={'paused':paused,'seconds':12,'heard':bool(other().get('connected')),'row':next((s for s in page_labels(a) if s.startswith('对手 · ')),None)}
++                check('a page without frames is still heard by the server',other()['connected'] and rows(a)==both)
++                tap(a,'room-ready');wait(b,"s.server.room.players.find(p=>p.side==='a').ready",6000)
++                report['noFrames']['preparedSeen']=next(p for p in snap(b)['server']['room']['players'] if p['side']=='a')['ready']
++                check('a page without frames still receives the view',next(p for p in snap(b)['server']['room']['players'] if p['side']=='a')['ready'] is True)
++                tap(a,'room-ready');wait(b,"!s.server.room.players.find(p=>p.side==='a').ready",6000)
++            finally:b.evaluate('() => cc.director.resume()')
++            wait(a,"!s.netBusy")
++            for _ in range(20):
++                if rows(b)==both:break
++                b.wait_for_timeout(500)
++            check('a page draws the room again once its frames are back',paused is True and b.evaluate('() => cc.director.isPaused()') is False and rows(b)==both)
++            shot(b,'frames-back-room')
+         def given_back():
+             # The race of two tabs opening together, held still: the second tab reads nothing where
+             # the first tab's identity is stored until its own request has been answered (a tab sees
+@@ -1368,6 +1393,7 @@
+                 tap(b,'room-join');wait(b,"s.server.room?.phase==='waiting'")
+                 check('room joins correct code',snap(b)['server']['room']['code']==code)
+                 opponent_away_in_room(a,b)
++                no_frames_in_room(a,b)
+                 if args.ready_lock:ready_lock_before_start(a,b)
+                 else:tap(a,'room-ready')
+                 tap(b,'room-ready')
+@@ -1612,7 +1638,7 @@
+                 ending=['player-0-connected','player-1-connected','map-targets-verified','room-waiting','room-input-empty','room-input-filled','battle-a-start','battle-b-start','battle-help',
+                     'large-command-panel','invalid-orders-explained','detached-squad-details','three-squads-one-place','marching-squad-details','connected-capture-supplied','recruitment-cost-preview',
+                     'battle-contact-a','battle-contact-b','battle-result-a','battle-result-b','archive-supplies-large-targets','archive-troops-large-targets','archive-summary-large-targets',
+-                    'opponent-away-room','opponent-away-map','opponent-away-orders']
++                    'opponent-away-room','opponent-away-map','opponent-away-orders','frames-back-room']
+                 for flag,names in (('natural_victory',('window-notice-during-match','home-threat-map','home-threat-panel','natural-home-victory-a','natural-home-victory-b')),
+                     ('score_victory',('score-first-point-panel','score-halfway-a','score-halfway-b','score-near-victory-panel','score-victory-a','score-victory-b')),
+                     ('capacity_rejection',('session-capacity-rejected',)),('identity_storage_fault',('identity-write-rejected',)),

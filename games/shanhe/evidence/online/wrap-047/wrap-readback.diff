@@ -1,0 +1,44 @@
+--- /tmp/shanhe-space-046/stage/game/test/wrap-readback.py	2026-12-05 08:19:24.507389945 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/wrap-readback.py	2026-12-05 11:00:08.283471061 +0800
+@@ -58,6 +58,8 @@
+ DESTROY = "() => { cc.director.getScene().getChildByName('Canvas').getChildByName('Probe')?.destroy(); window.__readback = []; window.__paragraphs = []; return true; }"
+ BATCH = 60
+ CLOSING = re.compile(r"[!,.:;'}\]%\?>、‘“》？。，！]+$")
++WORD = re.compile(r"[\dA-Za-z,.]+|\S")
++LINE_START = re.compile(r"^[；：）】”’〕〉」』]")
+ 
+ 
+ def main():
+@@ -76,7 +78,7 @@
+     origin = f'http://127.0.0.1:{args.port}'
+     script = urllib.request.urlopen(f'{origin}/assets/main/index.js', timeout=20).read()
+     result = {'origin': origin, 'scriptSha256': hashlib.sha256(script).hexdigest(), 'font': font, 'texts': len(items), 'paragraphs': 0, 'lines': 0,
+-              'drawnDiffer': [], 'linesDiffer': [], 'orphans': [], 'shrunk': [], 'detail': []}
++              'drawnDiffer': [], 'linesDiffer': [], 'orphans': [], 'marks': [], 'shrunk': [], 'detail': []}
+     with sync_playwright() as pw:
+         browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+         context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+@@ -135,14 +137,21 @@
+                 if flat != record['estimated']: result['linesDiffer'].append(record)
+                 if drawn < size: result['shrunk'].append(record)
+                 for lines in (per_paragraph if per_paragraph is not None else [flat]):
+-                    if len(lines) > 1 and sum(em(c) for c in CLOSING.sub('', lines[-1])) * drawn < drawn * 2 - 0.01:
++                    # The rule of pages.test.mjs: two words at least on a wrapped paragraph's last line — an amount is
++                    # one word — and two em at least; and no line begun with a closing mark the engine does not carry
++                    # down.
++                    last = CLOSING.sub('', lines[-1]).strip()
++                    if len(lines) > 1 and (len(WORD.findall(last)) < 2 or sum(em(c) for c in last) * drawn < drawn * 2 - 0.01):
+                         result['orphans'].append({**record, 'lastLine': lines[-1]})
++                    for line in lines[1:]:
++                        if LINE_START.match(line):
++                            result['marks'].append({**record, 'line': line})
+             print(f'{start + len(part)}/{len(items)} read', flush=True)
+         browser.close()
+     args.out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding='utf-8')
+     print(f"{result['texts']} texts, {result['paragraphs']} paragraphs, {result['lines']} lines read on {origin} in {font}: drawn at another size than the estimate in "
+           f"{len(result['drawnDiffer'])}, broken elsewhere in {len(result['linesDiffer'])}, shrunk below the written size in {len(result['shrunk'])}, "
+-          f"one character alone on the last line of a paragraph in {len(result['orphans'])}")
++          f"one word alone on the last line of a paragraph in {len(result['orphans'])}, a line begun with a closing mark in {len(result['marks'])}")
+ 
+ 
+ if __name__ == '__main__':

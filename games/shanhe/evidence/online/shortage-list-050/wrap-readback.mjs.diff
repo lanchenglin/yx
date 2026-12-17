@@ -1,0 +1,45 @@
+--- /tmp/shanhe-space-049/stage/game/test/wrap-readback.mjs	2026-12-05 16:21:00.849564063 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/wrap-readback.mjs	2026-12-05 18:52:08.406344326 +0800
+@@ -15,14 +15,15 @@
+ // From 049: the sentences the rules write for a battle and for a policy, with every count of digits a campaign
+ // reaches, and the line of reasons and the index line of the archive editor. A text the page breaks at a mark is
+ // given with `marks` (the size and the width the page breaks it at): the readback hands it to the page's own atMarks
+-// on the build and reads what became of it there. A text a player can meet carries `met`.
++// on the build and reads what became of it there. A text a player can meet carries `met`. From 050 the note of the
++// home card as the page lists it is taken whatever the width of its lines.
+ import { readFileSync } from 'node:fs';
+ import { drawnSize, wrappedLines, lineWidth, FONTS, advance } from './text-fit.mjs';
+-import { lineHeightOf, snapshots, online, screen } from './screen-harness.mjs';
++import { lineHeightOf, snapshots, online, screen, clone } from './screen-harness.mjs';
+ import { textScreens, archived, feedbackMessages as MESSAGES } from './screen-scenarios.mjs';
+ import { campaignMessages } from './campaign-helper.mjs';
+ import { storageMessages } from './storage-messages.mjs';
+-import { SITES, REGIONS, UNITS, RESOURCE_KEYS, policyDescription } from '../assets/Rules.ts';
++import { SITES, REGIONS, UNITS, RESOURCE_KEYS, BUILDINGS, policyDescription } from '../assets/Rules.ts';
+ import { BATTLE_NODES } from '../assets/Battle.ts';
+ 
+ const boxes = new Map();
+@@ -69,6 +70,23 @@
+   take(text, 28, lineHeightOf(28, 120), 620, 120, 'the line of the orders panel');
+   take(text, 24, lineHeightOf(24, 48), 716, 48, 'the line under the map');
+ }
++// From 050. The note of the home card as the page lists it when it has more reasons than its four lines (listedNote):
++// the change of the version, taken whatever the width of its lines — the tested screens leave it out, as none of its
++// lines now wraps or comes near the edge of the box. Both forms of the rules, short of the reserves too and short in
++// stock alone; in every snapshot with the stock as it is, spent, and spent with every reserve collected, for every
++// building the route can still raise: a player meets the note whenever a cost cannot be paid.
++for (const [label, base] of Object.entries(snapshots)) for (const [stock, spent] of [['as it is', ''], ['stock spent', 'stock'], ['reserves spent', 'all']]) {
++  const state = clone(base);
++  for (const key of RESOURCE_KEYS) {
++    if (spent) state.resources[key] = 0;
++    if (spent === 'all') for (const source of Object.values(state.ledger.sources)) source.remaining[key] = 0;
++  }
++  for (const building of BUILDINGS) {
++    if (state.construction || state.buildings[building.id] >= building.maxLevel) continue;
++    const box = screen(state, { selected: building.id }).texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 1190);
++    if (/^来源不足：|库存不足，可采补足：/m.test(box.value)) take(box.value, box.size, box.lineHeight, box.w, box.h, 'the note of the home card as the page lists it', { met: true });
++  }
++}
+ // From 049. The sentences the rules write for a battle — their own words, as assets/Rules.ts writes them —, with
+ // every count of digits a campaign reaches: a strength to five digits (23,378 is what a campaign built up by rule
+ // actions forecasts against the capital), a defense to four, losses to three, a place of three characters and the

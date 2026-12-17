@@ -1,0 +1,24 @@
+#!/bin/bash
+# 046 — read back from both entrances after the switch: what is served is the 046 export, the old previews are
+# up, and the one public session probe (run number 267, the main preview only) made no identity. 21 lines.
+# Nothing here carries a credential; the second entrance's identity library is not probed.
+set -u
+X=/mnt/d/YXBuilds/shanhe-online-web-046/build/web-mobile
+OUT=/tmp/shanhe-space-046/switch-readback.txt
+test ! -e "$OUT"
+served() { for f in index.html favicon.svg cocos-js/_virtual_cc-Bp5iGE8z.js assets/main/index.js application.js; do s=$(curl -s --max-time 10 "http://127.0.0.1:$1/$f" | sha256sum | cut -d' ' -f1); d=$(sha256sum "$X/$f" | cut -d' ' -f1); if [ "$s" = "$d" ]; then echo "same  $d  $f"; else echo "DIFFERENT  served $s  disk $d  $f"; fi; done; }
+{
+  echo "# Read back from the main preview (127.0.0.1:43146, container shanhe-online-dev-046) after the switch, compared with the 046 export on disk: sha256 of what is served and of the file."
+  served 43146
+  for p in 43143 43144 43145; do echo "historical preview $p → HTTP $(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:$p/)"; done
+  echo "GET /api/state without a bearer → HTTP $(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:43146/api/state)"
+  echo "DELETE /api/session without a bearer → HTTP $(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X DELETE -H 'Content-Type: application/json' -H 'Content-Length: 0' http://127.0.0.1:43146/api/session)"
+  echo "GET / without query (the same-version local practice) → HTTP $(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:43146/)"
+  echo "POST /api/session (the one public session probe of this switch, run number 267) → HTTP $(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:43146/api/session); no identity was created and the answer's body was not read"
+  echo "# The second entrance (127.0.0.1:43152, container shanhe-online-fresh-046), the same 046 export; its identity library is not probed."
+  served 43152
+  echo "GET /api/state without a bearer → HTTP $(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:43152/api/state)"
+  echo "GET / without query (the same-version local practice) → HTTP $(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:43152/)"
+} > "$OUT"
+cat "$OUT" | cut -c1-200
+wc -l "$OUT"

@@ -1,0 +1,292 @@
+--- /tmp/shanhe-space-046/stage/game/test/pages.test.mjs	2026-12-05 08:19:24.497454948 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/pages.test.mjs	2026-12-05 11:00:08.278598622 +0800
+@@ -11,7 +11,7 @@
+   snapshots, screen, online, cssSize, matchFixture, lineHeightOf, lineHeightAssignments, RESOURCE_NAMES,
+ } from './screen-harness.mjs';
+ import { campaignPages, campaignDialogViews, campaignStates, onlineScreens, textScreens, feedbackMessages as MESSAGES } from './screen-scenarios.mjs';
+-import { campaignMessages } from './campaign-helper.mjs';
++import { campaignMessages, completeCampaign } from './campaign-helper.mjs';
+ import { renderedSize, drawnSize, textReport, lineWidth, wrappedLines, FONTS, scaled } from './text-fit.mjs';
+ 
+ // Every screen — campaign pages, footer, dialogs, the archive editor and the online
+@@ -719,10 +719,29 @@
+ const READINGS = FONTS.flatMap(([font, widths]) => [[font, widths, 1], [font, scaled(widths, 0.95), 0.95], [font, scaled(widths, 1.05), 1.05]]);
+ const reading = ([font, , by]) => `${font}${by === 1 ? '' : ` with its Latin part ${by < 1 ? 'narrower' : 'wider'} by five percent`}`;
+ const withoutClosing = line => line.replace(/[!,.:;'}\]%\?>、‘“》？。，！]+$/, '');
++// The words of such an end: an amount is one word, its digits with the comma or the dot among them, as a run of
++// letters and digits is; any other character is one. The closing marks are gone before it is counted. “7048。”
++// is two em and a fifth wide in Noto Sans SC, and one word: by width alone it passed, and the note of the home
++// card ended with it on the 046 build.
++const wordCount = line => (line.match(/[\dA-Za-z,.]+|\S/g) ?? []).length;
++// Closing marks the engine does not carry down to the line before — its list has “。” and “，”, not “；” or “：” —
++// so that a line may begin with one of these; the rule wants none to.
++const LINE_START = /^[；：）】”’〕〉」』]/;
++// What the rule finds on the lines a paragraph was broken into: nothing where it holds.
++const faultsOf = (lines, size, widths) => [
++  ...(lines.length > 1 && (wordCount(withoutClosing(lines.at(-1))) < 2 || lineWidth(withoutClosing(lines.at(-1)), size, widths) < size * 2 - 0.01)
++    ? [`ends with “${lines.at(-1)}”`] : []),
++  // Where two lines meet inside an amount: the engine takes a run of digits for one word and the separator, or the
++  // dot, for another, so a line may break after either.
++  ...lines.flatMap((line, i) => i < lines.length - 1 && /[\d,.]$/.test(line) && /^[\d,]/.test(lines[i + 1]) ? [`broken between “${line}” and “${lines[i + 1]}”`] : []),
++  ...lines.slice(1).filter(line => LINE_START.test(line)).map(line => `a line starts with “${line}”`),
++];
+ 
+ test('no wrapped text leaves one character alone on its last line', () => {
+-  // A paragraph that wraps keeps two characters at least on its last line, in every box it is drawn in, in
+-  // every reading. The engine never starts a line with a closing mark: it carries the character before it,
++  // A paragraph that wraps keeps two words at least on its last line — an amount is one — and two em at least,
++  // in every box it is drawn in, in every reading; no amount is broken between its lines, and no line begins
++  // with a closing mark the engine does not carry down. The engine never starts a line with a closing mark of
++  // its own list: it carries the character before it,
+   // which is how a single character comes to stand with its full stop at the end of a line ("…出征配" /
+   // "置。"). Read at the size the engine draws the text at: one above its written size whenever the box has a
+   // line to spare, and at that size a line breaks a character or two sooner — the sentence of the unified
+@@ -733,6 +752,23 @@
+   assert.deepEqual(wrappedLines('一二三四五。', 10, 52), ['一二三四', '五。'], 'a closing mark never starts a line');
+   assert.deepEqual(wrappedLines('一二三四五。', 10, 60), ['一二三四五。'], 'what fits is not broken');
+   assert.deepEqual(wrappedLines('一二三四五。\n六七八。', 10, 52), ['一二三四', '五。', '六七八。'], 'paragraph by paragraph');
++  // The words of an end, a line break inside an amount, and a closing mark the engine leaves at the start of a line.
++  assert.deepEqual(['置', '65', '两 160', '45人', '1,652', '第5', '7048'].map(wordCount), [1, 1, 2, 2, 1, 2, 1], 'an amount is one word; a digit run and the character beside it are two');
++  assert.deepEqual([faultsOf(['一二三四五六七八九', '7048。'], 23), faultsOf(['一二三四五六七八九', '第5'], 20),
++    faultsOf(['一二三四五六七八九银两来源不足', '：库存0、可采0，缺2500；'], 20),
++    faultsOf(['缴获：粮食 1,000 · 木材 2,000 · 石料 3,000 · 铁锭 4,000 · 银两 5,', '000 · 铁锭 6,000'], 24)],
++  [['ends with “7048。”'], ['ends with “第5”'], ['a line starts with “：库存0、可采0，缺2500；”'], ['broken between “缴获：粮食 1,000 · 木材 2,000 · 石料 3,000 · 铁锭 4,000 · 银两 5,” and “000 · 铁锭 6,000”']],
++  'each rule by itself: an amount of four digits alone on the last line, two words under two em, a colon at the start of a line, an amount broken at its separator');
++  assert.deepEqual([lineWidth(withoutClosing('7048。'), 23) >= 2 * 23 - 0.01, Math.round(lineWidth('第5', 20) * 100) / 100, wordCount('第5'), wordCount(withoutClosing('7048。'))],
++  [true, 31.1, 2, 1], 'the first passes by width and fails by words, the second the other way about');
++  assert.deepEqual(wrappedLines('一二三四五6', 10, 52), ['一二三四五', '6'], 'a run of digits is one word: it goes to the next line whole, and alone');
++  assert.deepEqual(wrappedLines('粮食 1,652 · 木材 2,000', 10, 50), ['粮食 1,652 ', '· 木材 2,', '000'], 'the engine takes a run of digits for one word and the separator for another');
++  assert.deepEqual(wrappedLines('一二三四五；六七八。', 10, 52), ['一二三四五', '；六七八。'], 'and carries “。” down to a line, but no “；”: a line may begin with it');
++  assert.deepEqual([faultsOf(['一二三四', '五。'], 10), faultsOf(['一二三四五', '；六七八。'], 10), faultsOf(['粮食 1,652 ', '· 木材 2,', '000'], 10)],
++    [['ends with “五。”'], ['a line starts with “；六七八。”'], ['ends with “000”', 'broken between “· 木材 2,” and “000”']], 'what the rule finds, and finds nothing of a paragraph that holds');
++  assert.deepEqual([faultsOf(['一二三四五'], 10), faultsOf(['一二三四', '五。六七八。'], 10), faultsOf(['一二三四五，', '六七八。'], 10)], [[], [], []], 'a line of one, a full stop carried down, a comma that ends a line');
++  assert.deepEqual(wrappedLines('服务器暂时无法创建联机身份，请稍后重连；不要清除原浏览器数据，本地练习不会受影响。', 26, 508).slice(1), ['；不要清除原浏览器数据，本地练习不会受', '影响。'],
++    'and the reminder of a server that cannot create an identity began its second line with the semicolon, as the 046 build showed');
+   // The size the engine draws at, as measured on the 045 build (in Arial; the sentences are the same in both fonts).
+   const unified = '四十二地已统一，经济状态已冻结；请到档案页查看成果与出征配置。';
+   const described = '每级提高每日收粮24；只提速，不增加有限收获额度。';
+@@ -754,9 +790,8 @@
+     for (const read of READINGS) {
+       const [, widths] = read, size = drawnSize(value, box.w, box.h, box.size, box.lineHeight, widths);
+       for (const paragraph of value.split('\n')) {
+-        const lines = wrappedLines(paragraph, size, box.w, widths), last = withoutClosing(lines.at(-1));
+-        if (lines.length > 1 && lineWidth(last, size, widths) < size * 2 - 0.01)
+-          stranded.push(`${name}: “${paragraph}” at ${box.size}→${size} in ${box.w}x${box.h} (in ${reading(read)}) ends with “${lines.at(-1)}”`);
++        for (const fault of faultsOf(wrappedLines(paragraph, size, box.w, widths), size, widths))
++          stranded.push(`${name}: “${paragraph}” at ${box.size}→${size} in ${box.w}x${box.h} (in ${reading(read)}) ${fault}`);
+       }
+     }
+   }
+@@ -833,6 +868,152 @@
+     assert.ok(lineWidth(wrappedLines(was, 26, width).at(-1).replace(/[!,.:;'}\]%\?>、‘“》？。，！]+$/, ''), 26) < 52 - 0.01, `${was}: as it was, it ended with one character`);
+ });
+ 
++test('every region’s description keeps two lines in the box of the map', () => {
++  // The six descriptions (assets/Rules.ts) are drawn in the header of the map, 266 wide and 86 high, written at
++  // 20: two lines at 21 where they fit so, at 20 otherwise. To 046 no scenario drew the map of the third, the
++  // fourth or the fifth region, and the fourth's description did not hold: three lines at 20, the last “15%。”,
++  // as the 046 build showed once a campaign of the game's own reached that region (run 278): the rule of 046
++  // would have read “15%。” — one word, and under two em once its closing marks are gone — had a scenario
++  // drawn that map.
++  const screens = [...textScreens()];
++  const maps = ['world first target', 'world after first region', 'world third region', 'world fourth region', 'world fifth region', 'world before the capital'];
++  for (const [region, name] of maps.entries()) {
++    const box = screens.find(([screen]) => screen === name)[1].texts.find(box => box.layer === 'Page' && box.x === 44 && box.y === 550);
++    assert.ok(box, `${name}: the description of the region is drawn in the box of the map`);
++    assert.equal(box.value, rules.REGIONS[region].description, `${name}: the description of ${rules.REGIONS[region].name}`);
++    assert.deepEqual([box.w, box.h, box.size], [266, 86, 20], `${name}: the box of the map`);
++    for (const read of READINGS) {
++      const [, widths] = read, size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths);
++      const lines = wrappedLines(box.value, size, box.w, widths);
++      assert.deepEqual([size, lines.length], [region < 2 ? 21 : 20, 2], `${name}: two lines (in ${reading(read)})`);
++      assert.deepEqual(faultsOf(lines, size, widths), [], `${name} (in ${reading(read)})`);
++      if (region === 3) assert.ok(lineWidth(lines[1], size, widths) <= box.w - size, `${name}: the second line has an em to spare (in ${reading(read)})`);
++    }
++  }
++  // As it was, in the font the game is played in.
++  const wasFourth = '苍山重关：石铁采集更快；骑兵减弱20%，器械攻坚提高15%。';
++  assert.deepEqual(wrappedLines(wasFourth, 20, 266), ['苍山重关：石铁采集更快；骑', '兵减弱20%，器械攻坚提高', '15%。'], 'the fourth region’s description took three lines, the last “15%。”');
++  assert.deepEqual(faultsOf(wrappedLines(wasFourth, 20, 266), 20), ['ends with “15%。”'], 'and the rule reads it');
++  assert.deepEqual([drawnSize(wasFourth, 266, 86, 20, 28), Math.round(lineWidth(withoutClosing('15%。'), 20) * 100) / 100, wordCount(withoutClosing('15%。'))], [20, 22.2, 1],
++    'drawn at 20; “15%。” is one word, and under two em once its closing marks are gone');
++});
++
++test('the loot of a won battle keeps every amount with its resource on two lines, whatever the amounts', () => {
++  // The report of a won battle (and of a unified land) lists the loot on two lines cut after a separator, as the
++  // army cards list what five soldiers cost. To 046 it was one paragraph. It held with the amounts of the states
++  // the scenarios drew — five of two digits, or four of four — and not with those of a campaign of the game's own:
++  // with three digits an amount the list was wider than its box, and the engine left the last amount alone on the
++  // second line (“… 铁锭 10 · 银两” / “65”) or cut the name of its resource (“… 铁锭 100 · 银” / “两 160”), as runs
++  // 275 and 278 read on the 046 build. Here the reports of two states the route reaches, drawn by the page and
++  // as the scenarios draw them, and reports the page draws of every magnitude: one to five resources, one to
++  // eight digits an amount. The state of the fourth region is the one after its first capture.
++  const screens = [...textScreens()];
++  assert.deepEqual([snapshots.fourthRegion.lastBattle.siteId, Object.keys(snapshots.fourthRegion.owned).filter(id => id.startsWith('r4-'))],
++    ['r4-bandit', ['r4-bandit']], 'taken after the first capture of the fourth region, before any other of its sites');
++  const items = reward => rules.RESOURCE_KEYS.filter(key => reward[key]).map(key => `${RESOURCE_NAMES[key]} ${reward[key].toLocaleString('en-US')}`);
++  const lootBox = (state, reward = state.lastBattle.reward) => {
++    const draft = clone(state); draft.lastBattle = { ...draft.lastBattle, won: true, reward };
++    const box = screen(draft, { modal: 'result' }).texts.find(box => box.layer === 'Overlay' && box.value.startsWith('缴获：'));
++    assert.ok(box, 'the loot is drawn in the report');
++    return box;
++  };
++  for (const [name, state] of [['won report', snapshots.firstRegion], ['report of the fourth region', snapshots.fourthRegion]]) {
++    const box = lootBox(state), list = items(state.lastBattle.reward), half = Math.ceil(list.length / 2);
++    assert.equal(list.length, 5, `${name}: the loot lists five resources`);
++    assert.ok(list.filter(item => / \d{3}$/.test(item)).length >= 3, `${name}: and three amounts of three digits at least (${list.join(', ')})`);
++    assert.deepEqual(box.value.split('\n'), [`缴获：${list.slice(0, half).join(' · ')}`, list.slice(half).join(' · ')], `${name}: two lines cut after a separator`);
++    assert.equal(screens.find(([screen]) => screen === name)[1].texts.find(box => box.layer === 'Overlay' && box.value.startsWith('缴获：'))?.value, box.value,
++      `${name}: the scenario draws the same two lines`);
++    // The same list as one paragraph, in the box, in the font the game is played in: the second line held no whole item.
++    const was = wrappedLines(`缴获：${list.join(' · ')}`, 24, 620);
++    assert.equal(was.length, 2, `${name}: as one paragraph the list took two lines`);
++    assert.ok(!list.some(item => was[1].endsWith(item)), `${name}: and the second line held no whole item (“${was[1]}”)`);
++  }
++  // The hook that hands the harness the state of the fourth region (test/campaign-helper.mjs) is called after each
++  // of the route's attacks is won, with the state and the site.
++  let taken = 0;
++  completeCampaign({ route: 'siege', after: (state, site) => { taken++; assert.equal(state.lastBattle.siteId, site.id, 'the report is of the site just taken'); } });
++  assert.equal(taken, 42, 'called after each of the 42 attacks of the route');
++  for (let count = 1; count <= 5; count++) for (let digits = 1; digits <= 8; digits++) {
++    const reward = Object.fromEntries(rules.RESOURCE_KEYS.slice(0, count).map((key, i) => [key, 10 ** digits - 1 - i]));
++    const box = lootBox(snapshots.firstRegion, reward), list = items(reward), half = Math.ceil(count / 2), lines = box.value.split('\n');
++    const amounts = `${count} ${count === 1 ? 'resource' : 'resources'} of ${digits} digit${digits === 1 ? '' : 's'}`;
++    assert.deepEqual(lines, count > 1 ? [`缴获：${list.slice(0, half).join(' · ')}`, list.slice(half).join(' · ')] : [`缴获：${list[0]}`], `${amounts}: cut after a separator`);
++    for (const read of READINGS) {
++      const [, widths] = read, size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths);
++      assert.deepEqual(lines.map(line => wrappedLines(line, size, box.w, widths)), lines.map(line => [line]), `${amounts}: each line whole (in ${reading(read)})`);
++      if (digits <= 6) assert.equal(size, 24, `${amounts}: drawn one above the written size (in ${reading(read)})`);
++      else assert.ok(size >= (digits === 7 ? 23 : 21), `${amounts}: no campaign reaches such amounts, and the box draws them at ${size} (in ${reading(read)})`);
++    }
++  }
++  // As it was, in the font the game is played in: the report of run 275, and the list of a scenario, which held.
++  assert.deepEqual(wrappedLines('缴获：粮食 120 · 木材 100 · 石料 130 · 铁锭 100 · 银两 160', 24, 620), ['缴获：粮食 120 · 木材 100 · 石料 130 · 铁锭 100 · 银', '两 160'],
++    'as one paragraph the engine cut the name of the resource');
++  assert.deepEqual(wrappedLines('缴获：粮食 90 · 木材 60 · 石料 15 · 铁锭 7 · 银两 75', 24, 620), ['缴获：粮食 90 · 木材 60 · 石料 15 · 铁锭 7 · 银两 75'],
++    'and the list of the first state the route reaches was one line, which is why no scenario saw it');
++});
++
++test('the note of the home card keeps every reason whole at the magnitudes a campaign reaches', () => {
++  // Why the build button is grey is said below it, in four lines at full size. Read for every building the route
++  // can still raise, in each state it reaches, with the stock as it is, spent, and spent with every reserve
++  // collected: nothing shrunk, no word alone on a line's end, no amount broken, no line begun with a closing mark.
++  // To 046 three resources short were one paragraph, and with the stock spent it ended with the last reserve
++  // alone (“… 现有0，可采” / “7048。”, and “16000。” on the first day), as the rule that counts words found.
++  const shapes = new Set();
++  for (const [label, base] of Object.entries(snapshots)) for (const [stock, spent] of [['as it is', ''], ['stock spent', 'stock'], ['reserves spent', 'all']]) {
++    const state = clone(base);
++    for (const key of rules.RESOURCE_KEYS) {
++      if (spent) state.resources[key] = 0;
++      if (spent === 'all') for (const source of Object.values(state.ledger.sources)) source.remaining[key] = 0;
++    }
++    for (const building of rules.BUILDINGS) {
++      if (state.construction || state.buildings[building.id] >= building.maxLevel) continue;
++      const box = screen(state, { selected: building.id }).texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 1190);
++      if (!box.value.includes('不足')) continue;
++      shapes.add(box.value.replace(/\d+/g, '#'));
++      const how = `${label}, ${stock}, ${building.id}`;
++      for (const read of READINGS) {
++        const [, widths] = read, size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths);
++        assert.ok(size >= box.size, `${how}: drawn at ${size}, under its ${box.size} (in ${reading(read)})`);
++        assert.deepEqual(box.value.split('\n').flatMap(paragraph => faultsOf(wrappedLines(paragraph, size, box.w, widths), size, widths)), [], `${how} (in ${reading(read)})`);
++      }
++    }
++  }
++  assert.ok(shapes.size >= 12, `${shapes.size} shapes of note were read`);
++  assert.ok(shapes.has('木材库存不足：需#，现有#，可采#；\n石料库存不足：需#，现有#，可采#；\n银两库存不足：需#，现有#，可采#。'), 'three resources short: a paragraph a resource');
++  assert.ok([...shapes].some(shape => (shape.match(/来源不足/g) ?? []).length === 4 && !/[；：]/.test(shape)), 'four resources short even with the reserves: one paragraph closed with full stops');
++  assert.ok([...shapes].some(shape => /^需要议事厅#级。\n/.test(shape)), 'a reason before the shortages has a line of its own');
++  assert.ok(shapes.has('需要议事厅#级。\n木材库存不足：需#，现有#，可采#；\n石料库存不足：需#，现有#，可采#；\n铁锭库存不足：需#，现有#，可采#。'), 'a reason and three resources: four lines');
++  // Under work in progress the crew is named beside the title, and the note keeps its lines for the shortage alone.
++  const under = screen(campaignStates.buildingShort, { selected: 'archery' }).texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 1190);
++  assert.equal(under.value.split('\n').length, 4, 'four resources short under work in progress: four lines, a paragraph a resource');
++  assert.equal(under.value.startsWith('需要'), false, 'and the reason of the crew is not one of them');
++});
++
++test('each policy is described in two lines, a sentence each, none begun with a semicolon', () => {
++  // The description under the two buttons of the policy dialog, 620 wide and 120 high, written at 27: a paragraph
++  // a sentence, cut at the description's semicolon. As one paragraph the civil policy's first line ran a third of
++  // an em past the box in Noto Sans SC, and its second began with the semicolon, on the 046 build. Its first
++  // sentence is shorter as well: with the cut and the old words the semicolon stood alone on a line.
++  const screens = [...textScreens()];
++  for (const [name, policy] of [['policy open', 'civil'], ['policy military', 'military']]) {
++    const box = screens.find(([screen]) => screen === name)[1].texts.find(box => box.layer === 'Overlay' && box.value.startsWith(policy === 'civil' ? '民生：' : '军备：'));
++    assert.ok(box, `${name}: the description of the policy is drawn`);
++    assert.deepEqual(box.value.split('\n'), rules.policyDescription(policy).replace('；', '；\n').split('\n'), `${name}: the rule's description, a paragraph a sentence`);
++    assert.deepEqual([box.w, box.h, box.size], [620, 120, 27], `${name}: the box of the dialog`);
++    for (const read of READINGS) {
++      const [, widths] = read, size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths);
++      const lines = box.value.split('\n').flatMap(paragraph => wrappedLines(paragraph, size, box.w, widths));
++      assert.deepEqual([size, lines.length], [28, 2], `${name}: two lines at 28 (in ${reading(read)})`);
++      assert.deepEqual(faultsOf(lines, size, widths), [], `${name} (in ${reading(read)})`);
++    }
++  }
++  // As it was, in the font the game is played in.
++  const was = '民生：本州粮税收集速度+50%，其他采集+25%；青岚政策亦影响家园。不增加储量或仓容。';
++  assert.deepEqual(wrappedLines(was, 28, 620), ['民生：本州粮税收集速度+50%，其他采集+25%', '；青岚政策亦影响家园。不增加储量或仓容。'], 'the second line began with the semicolon');
++  assert.deepEqual(wrappedLines(was.replace('；', '；\n'), 28, 620).length, 3, 'and with the cut alone the semicolon stood alone on the second line');
++});
++
+ test('the latest event fits the lines that show it, whatever the clock says', () => {
+   // Every sentence the rules write into a match's events, each at its longest and behind a seconds count of
+   // three digits ("999秒 · "): the line of the orders panel and the one line under the map, at the size the
+@@ -892,7 +1073,34 @@
+     const [, widths] = read, size = drawnSize(message, 684, 56, 23, 28, widths), lines = wrappedLines(message, size, 684, widths);
+     assert.ok(size >= 23, `${message}: shrunk to ${size} (in ${reading(read)})`);
+     assert.ok(lines.length <= 2 && lineWidth(withoutClosing(lines.at(-1)), size, widths) >= size * 2 - 0.01, `${message}: ${lines.length} lines, the last “${lines.at(-1)}” (in ${reading(read)})`);
++    assert.deepEqual(faultsOf(lines, size, widths), [], `${message} (in ${reading(read)})`);
+   }
++  // The message of a policy carries the description after the region's name. The engine does not carry a
++  // semicolon down, so the first line is made to end with it, and the second to begin with a word. The route's
++  // campaign takes the civil policy alone. The military message is had from the rules at the moment the route has
++  // taken its first city and has not chosen yet, on a copy of the state, which the campaign never sees.
++  const civil = notices.filter(message => message.includes('民生政策。'));
++  assert.ok(civil.length >= 1 && notices.every(message => !message.includes('军备政策。')), 'the route takes the civil policy alone');
++  let chosen = null;
++  completeCampaign({ route: 'siege', after: (state, site) => { if (site.id === 'r1-city') chosen = rules.choosePolicy(clone(state), 0, 'military'); } });
++  assert.equal(chosen?.ok, true, chosen?.message);
++  assert.match(chosen.message, /^青岚州施行军备政策。军备：/, 'the message of the rules, as the page shows it');
++  for (const message of [...civil, chosen.message]) for (const read of READINGS) {
++    const [, widths] = read;
++    assert.ok(wrappedLines(message, 23, 684, widths)[0].endsWith('；'), `${message}: the first line ends with the semicolon (in ${reading(read)})`);
++  }
++  // As it was. The civil policy as this version first worded it, read on the engine of the first 047 build: the
++  // first line ended right before the semicolon. The military policy as it was to 046: the semicolon stayed on the
++  // first line in the font of the machine, by 2.8 pixels, and did not with the Latin part five percent wider.
++  const was = '青岚州施行民生政策。民生：本州粮税收集+50%，其他采集+25%；青岚政策亦影响家园。不增加储量或仓容。';
++  assert.deepEqual(wrappedLines(was, 23, 684), ['青岚州施行民生政策。民生：本州粮税收集+50%，其他采集+25%', '；青岚政策亦影响家园。不增加储量或仓容。'],
++    'as 047 first worded it, the second line began with the semicolon');
++  assert.deepEqual(faultsOf(wrappedLines(was, 23, 684), 23), ['a line starts with “；青岚政策亦影响家园。不增加储量或仓容。”'], 'and the rule reads it');
++  const noto = FONTS.find(([font]) => font === 'Noto Sans SC')[1];
++  const wasMilitary = '青岚州施行军备政策。军备：全军基础战力+4%，六州最多+24%；不发放物资，不增加军额或仓容。';
++  assert.deepEqual([1, 0.95, 1.05].map(by => faultsOf(wrappedLines(wasMilitary, 23, 684, scaled(noto, by)), 23, scaled(noto, by))),
++    [[], [], ['a line starts with “；不发放物资，不增加军额或仓容。”']],
++    'the military policy as it was to 046: held in the font of the machine, lost with its Latin part five percent wider');
+ });
+ 
+ test('the ledger’s summary keeps every amount whole on two lines', () => {
+@@ -1010,6 +1218,13 @@
+   assert.equal(text.color, '#red', 'a shortage is a warning');
+   assert.equal(text.size, 22);
+   fits(text, 'three resources short');
++  // A paragraph a resource (047): as one paragraph the note took three lines and ended with the last reserve
++  // alone (“… 现有0，可采” / “7048。”), in every reading, by the rule that counts words.
++  assert.deepEqual(text.value.split('\n'), ['木材库存不足：需2250，现有0，可采6056；', '石料库存不足：需1625，现有0，可采5452；', '银两库存不足：需1250，现有0，可采7048。'], 'a paragraph a resource');
++  for (const [font, widths] of FONTS) {
++    const size = drawnSize(text.value, text.w, text.h, text.size, text.lineHeight, widths);
++    assert.deepEqual([size, ...text.value.split('\n').map(line => wrappedLines(line, size, text.w, widths).length)], [23, 1, 1, 1], `three lines, one a resource, at 23 (in ${font})`);
++  }
+   for (const [id, control] of view.controls) assert.equal(overlaps(text, control), false, `${id} covers the note`);
+   assert.equal(besideTitle(view), undefined, 'nothing is named beside the title without work in progress');
+ 
+@@ -1026,6 +1241,10 @@
+   assert.match(text.value, /^需要议事厅3级。木材来源不足/);
+   fits(text, 'a hall reason before four shortages');
+   assert.equal(mentions(view, /来源不足/).length, 1);
++  // More reasons than the note has lines stay one paragraph, closed with the marks the engine carries down: as it
++  // was, a line of it began with “；”.
++  assert.deepEqual(text.value.split('\n').map(part => part.split('。').length - 1), [5, 1], 'the hall’s reason and four shortages closed with full stops in one paragraph, the hint in another');
++  assert.equal(/[；：]/.test(text.value), false, 'no semicolon or colon in it: the engine leaves those at the start of a line');
+ 
+   // While the crew is busy the work is named beside the title and the note keeps its lines.
+   view = page(building, 'lumber');

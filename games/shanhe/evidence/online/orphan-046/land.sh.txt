@@ -1,0 +1,41 @@
+#!/bin/bash
+# 046 — bring the staged copy into the workspace, and prove it is the one the checks ran on.
+#  1. the staged copy is left where the checks ran on it, and is staged a second time, apart (045's copy,
+#     the patch, the two tools): the two must be the same, file for file;
+#  2. patch the workspace and compare it with the staged copy file for file;
+#  3. run the whole suite on the workspace.
+# (A first form of this script deleted the checked copy before restaging, and so had nothing left to compare
+# with once it stopped: the checks were run again on the copy that is landed here.)
+set -eu
+root=/tmp/shanhe-space-046
+game=/home/lan/projects/yx-shanhe-pvp/games/shanhe
+image=node:22.19.0-bookworm-slim
+tests='test/rules.test.mjs test/storage.test.mjs test/archives.test.mjs test/archive-storage.test.mjs test/battle.test.mjs test/network-client.test.mjs test/server.test.mjs test/pages.test.mjs'
+fingerprint() { (cd "$1" && find . -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum); }
+run='docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges'
+
+test -d "$root/stage/game"
+fingerprint "$root/stage/game" > "$root/checked-stage.sha256"
+rm -rf "$root/stage-again"
+cp -r /tmp/shanhe-heartbeat-045/stage/game "$root/stage-again"
+python3 -I "$root/src/patch.py" "$root/stage-again"
+cp "$root/src/wrap-readback.mjs" "$root/src/wrap-readback.py" "$root/stage-again/test/"
+fingerprint "$root/stage-again" > "$root/restaged.sha256"
+echo "files that differ between the checked and the restaged copy (none is expected):"
+diff "$root/checked-stage.sha256" "$root/restaged.sha256" | awk '$1 ~ /^[<>]$/ {print $3}' | sort -u | tee "$root/restage-difference.txt"
+test ! -s "$root/restage-difference.txt"
+python3 -I "$root/stage/game/test/driver-check.py" "$root/stage/game/test/online-smoke.py"
+
+python3 -I "$root/src/patch.py" "$game"
+# The two new files, as the checks ran on them.
+for name in wrap-readback.mjs wrap-readback.py; do test ! -e "$game/test/$name" && cp "$root/stage/game/test/$name" "$game/test/$name"; done
+echo "workspace against the staged copy (files only the workspace has are not listed; any difference would be a 'differ' line):"
+diff -rq "$root/stage/game" "$game" | grep -v "^Only in $game" > "$root/workspace-against-stage.txt" || true
+cat "$root/workspace-against-stage.txt"
+test ! -s "$root/workspace-against-stage.txt"
+
+$run --mount "type=bind,src=$game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap $tests > "$root/workspace-full.tap" 2>&1
+echo "workspace-full exit $?" >> "$root/workspace-full.tap"
+for file in pages battle rules; do $run --mount "type=bind,src=$game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap test/$file.test.mjs > "$root/workspace-$file.tap" 2>&1; echo "$file exit $?" >> "$root/workspace-$file.tap"; done
+grep -n '^# tests\|^# pass\|^# fail\|exit' "$root/workspace-full.tap" "$root/workspace-pages.tap" "$root/workspace-battle.tap" "$root/workspace-rules.tap"
+date '+landed %H:%M:%S'

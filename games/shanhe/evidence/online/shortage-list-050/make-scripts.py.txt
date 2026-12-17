@@ -1,0 +1,52 @@
+"""050 — the scripts of the run, from 049's: every 049 that names the current version becomes 050, and every 048 that
+names the version before it becomes 049. probe-before.sh and static-runs.sh are changed apart after that (what the
+driver is expected to do on the 049 build; the run numbers, from 326)."""
+from pathlib import Path
+
+was = Path('/tmp/shanhe-space-049/src')
+now = Path('/tmp/shanhe-space-050/src')
+
+
+def carry(name):
+    text = (was / name).read_text(encoding='utf-8')
+    return text.replace('049', '@@').replace('048', '049').replace('@@', '050')
+
+
+def swap(text, old, new):
+    assert text.count(old) == 1, (text.count(old), old[:70])
+    return text.replace(old, new)
+
+
+for name in ('local.sh', 'campaign.sh', 'switch-readback.sh', 'online.sh', 'build.sh', 'land.sh', 'reapply.sh'):
+    (now / name).write_text(carry(name), encoding='utf-8')
+    print(name, 'written')
+
+land = swap((now / 'land.sh').read_text(encoding='utf-8'), 'rm -rf "$root/stage-again"\n', 'test ! -e "$root/stage-again"\n')
+(now / 'land.sh').write_text(land, encoding='utf-8')
+
+probe = swap(carry('probe-before.sh'),
+             "# 050 — the driver of the staged copy, in its last version, against the 049 build on the temporary static port: the\n"
+             "# reading before the fix that the records cite, by the rule the version ships with (the local driver at 360x640;\n"
+             "# the campaign run too if the number is given). The driver is expected to fail its last check of the text: that is\n"
+             "# the reading. Local practice only.\n",
+             "# 050 — the drivers of the staged copy, in their last version, against the 049 build on the temporary static port:\n"
+             "# the readings before the fix that the records cite, by the rule the version ships with (the local driver at 360x640;\n"
+             "# the campaign run too if the number is given). The driver fails a screen that shows an amount pushed off the word\n"
+             "# that measures it (the note of the home card with four resources short, where its play meets it): that is the\n"
+             "# reading; where its play does not meet it, the run passes and says so. Local practice only.\n")
+(now / 'probe-before.sh').write_text(probe, encoding='utf-8')
+print('probe-before.sh written')
+
+static = swap(carry('static-runs.sh'),
+              "# 050 — on the two temporary static services, one after another: the five local runs on the 050 export (43151) with the\n"
+              "# driver of the staged copy, then the two probes on the 049 export (43150) with the same driver, which fail the check of\n"
+              "# the text by design (that is the reading before the fix). Local practice only: no identity, no server.\n",
+              "# 050 — on the two temporary static services, one after another: the five local runs on the 050 export (43151) with the\n"
+              "# driver of the staged copy, then the two probes on the 049 export (43150) with the same driver, by the rule of 050\n"
+              "# (the reading before the fix: they fail where the play meets the note the rule reads, and pass where it does not).\n"
+              "# Local practice only: no identity, no server.\n")
+for old, new in (('"$root/runs/shell-312"', '"$root/runs/shell-326"'), ('local.sh" 43151 static 312 ', 'local.sh" 43151 static 326 '),
+                 ('campaign.sh" 43151 static 316 ', 'campaign.sh" 43151 static 330 '), ('probe-before.sh" 43150 310 311 ', 'probe-before.sh" 43150 331 332 ')):
+    static = swap(static, old, new)
+(now / 'static-runs.sh').write_text(static, encoding='utf-8')
+print('static-runs.sh written')

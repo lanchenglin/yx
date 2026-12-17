@@ -1,0 +1,99 @@
+--- /tmp/shanhe-presence-044/stage/game/test/pages.test.mjs	2026-12-05 04:23:33.871242878 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/pages.test.mjs	2026-12-05 05:24:13.272332830 +0800
+@@ -1,6 +1,7 @@
+ import test from 'node:test';
+ import assert from 'node:assert/strict';
+ import { readdirSync, readFileSync } from 'node:fs';
++import { stripTypeScriptTypes } from 'node:module';
+ import * as rules from '../assets/Rules.ts';
+ import { BATTLE_NODES } from '../assets/Battle.ts';
+ import { foeAwayNotice } from '../assets/BattleStatus.ts';
+@@ -621,6 +622,88 @@
+   game.small = true; refit.call(game); assert.deepEqual([game.windowSmall, game.renders], [true, 3], 'the next small window brings the notice back');
+ });
+ 
++test('the page asks the server for the view once a second at most, from the frames and from a browser timer alike', async () => {
++  const source = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
++  // The three rules as written, run with a stand-in clock, a stand-in browser and stand-in timers.
++  const method = name => { const rule = source.match(new RegExp(`  (private ${name}\\(.*\\) \\{[\\s\\S]*?\\n  \\})`)); assert.ok(rule, `${name} is a method of its own`); return rule[1]; };
++  let clock = 0;
++  const timers = [];
++  const standIns = {
++    Date: { now: () => clock }, sys: { isBrowser: true },
++    setInterval: (run, ms) => { const timer = { run, ms, cleared: false }; timers.push(timer); return timer; },
++    clearInterval: timer => { assert.equal(timers.filter(one => one === timer).length, 1, 'a timer this page made'); assert.equal(timer.cleared, false, 'cleared once'); timer.cleared = true; },
++  };
++  const classText = `${stripTypeScriptTypes(`class Page {\n${['pollWhenDue', 'startHeartbeat', 'stopHeartbeat'].map(method).join('\n')}\n}`)}\nreturn Page.prototype;`;
++  const make = (instead = {}) => new Function(...Object.keys(standIns), classText)(...Object.keys(standIns).map(name => Object.hasOwn(instead, name) ? instead[name] : standIns[name]));
++  const rules = make();
++  const ask = rules.pollWhenDue, start = rules.startHeartbeat, stop = rules.stopHeartbeat;
++  const settle = async () => { for (let turn = 0; turn < 10; turn++) await Promise.resolve(); };
++  // A page with the three rules of the class above, and a stand-in link to the server: the page is
++  // its own link, asked through poll().
++  const page = () => {
++    const state = Object.assign(Object.create(rules), { online: true, ready: true, network: null, nextPollAt: 0, pollBusy: false, netBusy: false, heartbeat: null, busy: null, editingCode: false, netError: '', hasPending: false, asks: 0, views: [], drawn: 0,
++      answer: n => Promise.resolve(n), poll() { this.asks++; return this.answer(this.asks); }, applyServer(view) { this.views.push(view); }, render() { this.drawn++; } });
++    state.network = state; return state;
++  };
++  // From the frames: once a second at most, counted from the ask, not from the answer.
++  const frames = page();
++  ask.call(frames, 0); assert.deepEqual([frames.asks, frames.pollBusy], [1, true]);
++  ask.call(frames, 100); ask.call(frames, 999); assert.equal(frames.asks, 1, 'not twice within a second');
++  await settle(); assert.deepEqual([frames.views, frames.drawn, frames.pollBusy, frames.netError], [[1], 1, false, ''], 'the view is applied and drawn when the answer comes');
++  ask.call(frames, 1000); assert.equal(frames.asks, 2, 'due again one second after the last ask');
++  // An answer that does not come holds the next ask; so does an order in flight.
++  const silent = page(); silent.answer = () => new Promise(() => {});
++  ask.call(silent, 0); ask.call(silent, 5000); ask.call(silent, 5000); assert.equal(silent.asks, 1, 'no second ask while one is unanswered');
++  const ordering = page(); ordering.netBusy = true; ask.call(ordering, 0); assert.equal(ordering.asks, 0, 'never over an order in flight');
++  // Not online, or nothing to ask with: nothing is asked.
++  const local = page(); local.online = false; ask.call(local, 0); assert.equal(local.asks, 0, 'not online');
++  const bare = page(); bare.network = null; ask.call(bare, 0); assert.equal(bare.asks, 0, 'nothing to ask with');
++  // The drawing goes with the frames as before: a view that comes while the page draws a battle or holds the room code is applied, not drawn.
++  const moving = page(); moving.busy = {}; ask.call(moving, 0); await settle(); assert.deepEqual([moving.views, moving.drawn], [[1], 0]);
++  const typing = page(); typing.editingCode = true; ask.call(typing, 0); await settle(); assert.deepEqual([typing.views, typing.drawn], [[1], 0]);
++  // An answer that fails says so on the page, does not hold the next ask, and the words go once an answer comes.
++  const lost = page(); lost.answer = () => Promise.reject(new Error('offline')); ask.call(lost, 0); await settle();
++  assert.deepEqual([lost.drawn, lost.netError, lost.pollBusy], [1, '连接中断，正在重连；共享战场继续。', false]);
++  ask.call(lost, 1000); assert.equal(lost.asks, 2, 'asked again a second after a failed ask'); await settle();
++  lost.answer = n => Promise.resolve(n); ask.call(lost, 2000); await settle(); assert.deepEqual([lost.asks, lost.views, lost.netError], [3, [3], '']);
++
++  // The timer: made once with the page in a browser, asking only once the page is ready.
++  clock = 0; timers.length = 0;
++  const away = page();
++  start.call(away, standIns.sys, standIns.setInterval); start.call(away, standIns.sys, standIns.setInterval);
++  assert.deepEqual(timers.map(timer => [timer.ms, timer.cleared]), [[1000, false]], 'one timer of one second, however often it is started');
++  const tick = () => { clock += 1000; for (const timer of timers) if (!timer.cleared) timer.run(); };
++  away.ready = false; tick(); assert.deepEqual([away.asks, clock], [0, 1000], 'nothing before the page is ready');
++  away.ready = true; tick(); await settle();
++  assert.deepEqual([away.asks, clock, away.views, away.drawn, away.pollBusy], [1, 2000, [1], 1, false], 'then once a second, applied and drawn like an answer to the frames');
++  // A page that gets no frames at all is asked for every second for as long as it is away.
++  for (let second = 3; second <= 12; second++) { tick(); await settle(); assert.deepEqual([away.asks, clock], [second - 1, second * 1000], `second ${second} without frames`); }
++  // Frames and timer share the one ask a second: whichever comes first takes it, the other waits.
++  clock = 12400; ask.call(away); assert.equal(away.asks, 11, 'the frames do not add to what the timer asked in the same second');
++  clock = 13000; ask.call(away); assert.equal(away.asks, 12, 'the frames take the next second themselves'); await settle();
++  timers[0].run(); assert.equal(away.asks, 12, 'and the timer, coming right after them, waits');
++  // An answer that does not come holds the timer's next ask too.
++  away.answer = () => new Promise(() => {}); tick(); assert.equal(away.asks, 13); tick(); tick(); assert.equal(away.asks, 13, 'no second ask from the timer while one is unanswered');
++  stop.call(away, standIns.clearInterval); assert.deepEqual([timers[0].cleared, away.heartbeat], [true, null], 'released with the page');
++  stop.call(away, standIns.clearInterval); assert.equal(timers.filter(timer => timer.cleared).length, 1, 'releasing twice clears nothing twice');
++  // Not online: the timer asks nothing. Outside a browser, or without timers: none is made.
++  const idle = page(); idle.online = false; start.call(idle, standIns.sys, standIns.setInterval); idle.ready = true;
++  tick(); assert.equal(idle.asks, 0, 'not online');
++  stop.call(idle, standIns.clearInterval);
++  const native = page();
++  make({ sys: { isBrowser: false } }).startHeartbeat.call(native); make({ setInterval: undefined }).startHeartbeat.call(native);
++  assert.equal(native.heartbeat, null, 'no timer outside a browser, or where there are none');
++  assert.equal(timers.length, 2, 'no timer outside a browser, or without timers');
++  assert.doesNotThrow(() => stop.call(page(), standIns.clearInterval), 'a page that never made one releases nothing');
++
++  // Where the three are wired: the timer starts with the page once it is ready, is released with it, and the frames ask too.
++  const onLoad = source.slice(source.indexOf('  onLoad() {'), source.indexOf('  onDestroy() {')), onDestroy = source.slice(source.indexOf('  onDestroy() {'), source.indexOf('  private hide()'));
++  assert.match(onLoad, /this\.ready = true;\n[^\n]*\n\s+this\.startHeartbeat\(\);\n/, 'the timer starts with the page, once the page is ready');
++  assert.match(onDestroy, /this\.stopHeartbeat\(\);/, 'and is released with it');
++  assert.match(source, /\n  update\(dt: number\) \{[\s\S]*?\n    if \(this\.online\) this\.pollWhenDue\(\);\n/, 'the frames ask from their update');
++  assert.doesNotMatch(source, /pollClock/, 'nothing is counted in frames any more');
++});
++
+ test('the web page names the game, carries its icon, and changes nothing else of the engine page', () => {
+   // The builder copies build-templates/web-mobile over the build output as it is, so the page
+   // the players open is this file. It is the engine's own page for this project (the fixture is

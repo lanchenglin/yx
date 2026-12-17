@@ -1,0 +1,43 @@
+"""How the tab icon loads in a page of its own (as the shell driver draws it): the time until the image element has it, or why it
+does not. A reading on a local origin, no identity, no game state is touched.
+
+    /home/lan/projects/bhsp/.venv/bin/python -I icon-load.py <port> <out folder>
+"""
+import json, sys, time
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+port, out = sys.argv[1], Path(sys.argv[2])
+assert not out.exists(), out
+out.mkdir(parents=True)
+origin = f'http://127.0.0.1:{port}'
+HTML = f'<body style="margin:0;background:#333"><img src="{origin}/favicon.svg" width="96" height="96"></body>'
+READY = '() => { const image = document.querySelector("img"); return image ? [image.complete, image.naturalWidth, image.naturalHeight] : null; }'
+found = {'origin': origin, 'tries': []}
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    for block in ('block', 'allow'):
+        context = browser.new_context(viewport={'width': 96, 'height': 96}, device_scale_factor=1, is_mobile=True, has_touch=True, locale='zh-CN', service_workers=block)
+        page = context.new_page()
+        failed, answered = [], []
+        page.on('requestfailed', lambda request: failed.append([request.url, request.failure]))
+        page.on('response', lambda response: answered.append([response.url, response.status]) if 'favicon' in response.url else None)
+        page.goto(origin + '/')   # as in the shell driver: the game page is open while the icon page is opened
+        page.wait_for_function("() => !!globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot?.()", timeout=60000)
+        icon_page = context.new_page()
+        icon_page.set_viewport_size({'width': 96, 'height': 96})
+        began = time.time()
+        icon_page.set_content(HTML)
+        at = []
+        for _ in range(60):
+            state = icon_page.evaluate(READY)
+            at.append([round((time.time() - began) * 1000), state])
+            if state and state[0]:
+                break
+            icon_page.wait_for_timeout(100)
+        icon_page.screenshot(path=str(out / f'icon-{block}.png'))
+        found['tries'].append({'serviceWorkers': block, 'state': state, 'polls': at[:8], 'failed': failed, 'answered': answered, 'picture': f'icon-{block}.png'})
+        print(block, 'state', state, 'failed', failed, 'answered', answered, 'polls', at[:5], '…', at[-1])
+        context.close()
+    browser.close()
+(out / 'reading.json').write_text(json.dumps(found, ensure_ascii=False, indent=1), encoding='utf-8')

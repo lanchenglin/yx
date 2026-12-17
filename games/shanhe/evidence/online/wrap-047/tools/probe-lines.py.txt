@@ -1,0 +1,49 @@
+"""047 — a reading only: what the engine keeps for each label on the first screens of the local practice game
+(the keys of textLayoutData, the lines and their widths as the engine measured them), and what a canvas of the
+page's own font measures for the same lines, to see whether a driver can read the width of a last line exactly.
+
+Usage: probe-lines.py <port> <out json>
+Local practice only: no identity, no server state.
+"""
+import json
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+from playwright.sync_api import sync_playwright
+
+READ = """() => {
+  const canvas = document.createElement('canvas'), context = canvas.getContext('2d');
+  const closing = /[!,.:;'}\\]%\\?>、‘“》？。，！]+$/;
+  return cc.director.getScene().getComponentsInChildren(cc.Label).filter(l => l.node.activeInHierarchy && l.string && l.actualFontSize > 0).map(l => {
+    context.font = `${l.isBold ? 'bold ' : ''}${l.actualFontSize}px ${l.fontFamily}`;
+    const data = l.textLayoutData;
+    const lines = data ? data.parsedString : [];
+    return {text: l.string, size: l.fontSize, drawn: l.actualFontSize, bold: l.isBold, family: l.fontFamily,
+            keys: data ? Object.keys(data) : [], lines: lines.slice(),
+            engine: data && data.linesWidth ? data.linesWidth.slice() : null,
+            measured: lines.map(line => context.measureText(line).width),
+            stripped: lines.map(line => context.measureText(line.replace(closing, '')).width)};
+  });
+}"""
+origin = f'http://127.0.0.1:{sys.argv[1]}'
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True,
+                                 args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, is_mobile=True, has_touch=True,
+                                  locale='zh-CN', service_workers='block')
+    context.route('**/*', lambda request: request.continue_() if urlsplit(request.request.url).netloc == urlsplit(origin).netloc
+                  or urlsplit(request.request.url).scheme in ('data', 'blob') else request.abort())
+    page = context.new_page()
+    page.goto(origin + '/', wait_until='load')
+    page.wait_for_function("() => globalThis.cc?.director?.getScene()?.getComponentsInChildren(cc.Label)?.some(l => l.actualFontSize > 0)", timeout=60000)
+    page.wait_for_timeout(1500)
+    out = page.evaluate(READ)
+    Path(sys.argv[2]).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding='utf-8')
+    print(len(out), 'labels;', 'keys:', out[0]['keys'] if out else None)
+    for item in out:
+        if len(item['lines']) >= 2:
+            print(item['text'][:50], '|', item['size'], '->', item['drawn'], 'bold' if item['bold'] else '', item['family'])
+            print('    engine  ', [round(w, 1) for w in item['engine']] if item['engine'] else None)
+            print('    measured', [round(w, 1) for w in item['measured']])
+            print('    stripped', [round(w, 1) for w in item['stripped']], 'two em =', 2 * item['drawn'])
+    browser.close()

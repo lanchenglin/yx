@@ -1,0 +1,61 @@
+// 048 — the design of the two bands under the estimate: the band of a failed save takes one line for a message
+// of at most 32 characters and otherwise every line the page has room for (three between the page and the footer,
+// two on an archive page with a selected archive); the notice takes three lines for a message of more than 58
+// characters where it starts at 1320. Every message of the storage is read in the six readings.
+import { readFileSync } from 'node:fs';
+import { FONTS, scaled, wrappedLines, drawnSize } from '/game/test/text-fit.mjs';
+
+const source = name => readFileSync(`/game/assets/${name}`, 'utf8');
+const literals = text => [...text.matchAll(/'([^'\n]*[一-鿿][^'\n]*)'/g)].map(([, text]) => text);
+const archive = source('ArchiveStorage.ts'), rules = source('Archives.ts');
+const LEGACY = '检测到旧版v1单机存档，已原样保留，不导入、不兑换档案。';
+const FALLBACKS = [['战役与统一档案未写入：', [11, 10]], ['档案编码失败，未写入：', [11, 10]], ['新建战役已取消，原档案与当前进度未更改：', [21, 20]], ['出征草案未保存：', [8, 7]]];
+const REASONS = [...new Set([...literals(archive), ...literals(rules)])].filter(text => text.length >= 6 && !text.includes('${'));
+const save = new Set(), notice = new Set();
+for (const text of literals(archive)) {
+  if (text === LEGACY) { notice.add(text); continue; }
+  save.add(text); save.add(text + LEGACY);
+}
+// What the opening shows: the message of a load, with the sentence of the legacy save behind it.
+for (const text of ['已读取有限资源v2战役副本；原v2存档不变。档案与战役尚未写入新存储，须保存成功后才算封存。']) { notice.add(text); notice.add(text + LEGACY); }
+for (const [fallback] of FALLBACKS) for (const reason of REASONS) {
+  const composed = ['新建战役已取消', '出征草案未保存'].some(begin => fallback.startsWith(begin)) ? `${fallback}${reason.startsWith('本地') || fallback.endsWith('：') ? reason : `本地档案或编队无效：${reason}`}` : fallback + reason;
+  save.add(composed);
+  if (fallback.startsWith('新建战役已取消') || fallback.startsWith('出征草案未保存')) notice.add(composed);
+}
+for (const [a, b, c] of [['至少选择1名兵员。', '运输重量801超过上限800。', '出征价值4001超过上限4000。'], ['行军粮草不足，至少需要61728粮食。', '运输重量123456超过上限800。', '出征价值999999超过上限4000。']]) notice.add([a, b, c].join('；'));
+const noto = FONTS[0][1], arial = FONTS[1][1];
+const READINGS = [['Noto', noto], ['Noto −5%', scaled(noto, 0.95)], ['Noto +5%', scaled(noto, 1.05)], ['Arial', arial], ['Arial −5%', scaled(arial, 0.95)], ['Arial +5%', scaled(arial, 1.05)]];
+const count = text => [...text].length;
+function bands(text, where) {
+  // [lines, line height, box height, painted height] as the page would choose them.
+  if (where === 'save: page') { const lines = count(text) > 32 ? 3 : 1; return lines === 1 ? [1, 31, 44, 58] : [lines, 28, lines * 28, lines * 28 + 12]; }
+  if (where === 'save: archive page') { const lines = count(text) > 32 ? 2 : 1; return lines === 1 ? [1, 31, 44, 58] : [lines, 28, lines * 28, lines * 28 + 12]; }
+  const lines = count(text) > 58 ? 3 : 2;
+  return [lines, 28, lines * 28, lines * 28 + 12];
+}
+let bad = 0, read = 0;
+const rows = [];
+for (const [where, texts, size, width] of [['save: page', save, 22, 712], ['save: archive page', save, 22, 712], ['notice', notice, 23, 684]]) {
+  let smallest = 99, most = 0;
+  for (const text of texts) {
+    const [lines, lineHeight, box, painted] = bands(text, where);
+    if (where === 'notice' && painted !== 68 && !(count(text) > 58)) continue;
+    for (const [name, font] of READINGS) {
+      read++;
+      const drawn = drawnSize(text, width, box, size, lineHeight, font);
+      const broken = wrappedLines(text, drawn, width, font);
+      smallest = Math.min(smallest, drawn); most = Math.max(most, broken.length);
+      const last = broken.at(-1);
+      const marks = [];
+      if (drawn < size) marks.push(`drawn ${drawn}`);
+      if (broken.length > lines) marks.push(`${broken.length} lines in a box of ${lines}`);
+      if (broken.length > 1 && [...last.replace(/[!,.:;'}\]%\?>、‘“》？。，！]+$/, '')].length < 2) marks.push(`last line “${last}”`);
+      broken.slice(1).forEach(line => { if (/^[；：）】”’〕〉」』]/.test(line)) marks.push(`a line begins with “${line.slice(0, 4)}”`); });
+      if (marks.length) { bad++; rows.push(`${where} (${name}) ${marks.join('; ')} [${lines} line(s), painted ${painted}] ${text}`); }
+    }
+  }
+  console.log(`${where}: ${texts.size} messages, the smallest size drawn ${smallest}, the most lines ${most}`);
+}
+console.log(`readings: ${read}, with a mark: ${bad}`);
+for (const row of [...new Set(rows)].slice(0, 60)) console.log(row);

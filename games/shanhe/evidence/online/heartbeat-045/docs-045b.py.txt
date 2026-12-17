@@ -1,0 +1,44 @@
+"""045 — one correction to the three records, written by docs-045.py a moment before.
+
+The entry stated as fact what is the browsers' common practice but was not measured here: that a tab
+which is not in front gets no frames. The 044 record is careful about this ("浏览器通行做法，本机的
+无头浏览器量不到这一步"); the first 045 entry and the README and progress page were not. This puts the
+care back in the same three places, and says what 045 guarantees precisely: the page goes on asking
+the server as long as the browser runs its timer.
+
+Exact, single-match replacements; any anchor that is missing or ambiguous stops here, and nothing is
+written unless all three records can be written.
+"""
+from pathlib import Path
+
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+
+EDITS = {
+    'ONLINE-ACCEPTANCE.md': [
+        ("标签页不在前台、或窗口被别的窗口整个盖住时浏览器不给帧（044留档的读数：同一浏览器里另一个标签页在前时，三秒只有4帧，定时器仍是每秒一次）。这样的页面在它的玩家还在时就不再出声，服务端5秒后把它当成不在，再过一分钟的宽限就按断线结算——对局中切到后台约一分钟会判负。",
+         "标签页不在前台、或窗口被别的窗口整个盖住时，浏览器通常不给帧（这是浏览器的通行做法，本机的无头浏览器量不到这一步；能量到的是044留档的读数：同一浏览器里另一个标签页在前时，三秒只有4帧，定时器仍是每秒一次）。照这条规则推下去，这样的页面在它的玩家还在时就不再出声，服务端5秒后把它当成不在，再过一分钟的宽限就按断线结算——对局中切到后台约一分钟会被判负。"),
+    ],
+    'README.md': [
+        ("页面向服务器要视图原来只写在引擎的帧循环里；标签页放到后台、或窗口被别的窗口整个盖住时浏览器不给帧，页面就不再出声，服务端5秒后把它当成不在，对局中约一分钟后按断线结算。",
+         "页面向服务器要视图原来只写在引擎的帧循环里；标签页放到后台、或窗口被别的窗口整个盖住时浏览器通常不给帧（本机的无头浏览器量不到这一步），页面就不再出声，服务端5秒后把它当成不在，对局中约一分钟后就会按断线结算。"),
+        ("标签页放到后台或窗口被盖住时页面仍每秒向服务器报到，不算断线（045起）；关掉标签页、断网或浏览器把后台页面整个冻结才算。",
+         "045起页面的报到不再依赖帧循环：标签页放到后台或窗口被盖住时，只要浏览器还在运行页面的定时器，页面就仍每秒向服务器报到，不算断线；关掉标签页、断网或浏览器把后台页面整个冻结才算。"),
+    ],
+    'PROGRESS.md': [
+        ("标签页放到后台、或窗口被别的窗口整个盖住时，页面仍每秒向服务器报到，不再因为拿不到帧而被当成断线（",
+         "标签页放到后台、或窗口被别的窗口整个盖住而拿不到帧时，只要浏览器还在运行页面的定时器，页面就仍每秒向服务器报到，不再被当成断线（"),
+        ("标签页不在前台、或窗口被整个盖住时浏览器不给帧，页面就不再出声，服务端5秒后把它当成不在，对局中约一分钟后按断线结算。",
+         "标签页不在前台、或窗口被整个盖住时浏览器通常不给帧（本机的无头浏览器量不到这一步），页面就不再出声，服务端5秒后把它当成不在，对局中约一分钟后就会按断线结算。"),
+    ],
+}
+
+written = {}
+for name, pairs in EDITS.items():
+    text = (game / name).read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (name, text.count(old), old[:40])
+        text = text.replace(old, new)
+    written[name] = text
+for name, text in written.items():
+    (game / name).write_text(text, encoding='utf-8')
+print('corrected in:', ', '.join(written))

@@ -1,0 +1,21 @@
+// 047 — the description of each policy in the dialog of the policies, as the page draws it (the rule's description,
+// a paragraph a sentence), in the box the page draws it in: for wrap-readback.py. wrap-readback.mjs takes a text
+// that wraps or comes within two characters of its box's edge; since 047 each sentence of the description fits
+// its line with room to spare, so the tool takes neither, and the engine has not been read on them.
+// The size, the width and the height are read from the line of the page that draws the text.
+import * as rules from '/game/assets/Rules.ts';
+import { drawnSize, wrappedLines, FONTS } from '/game/test/text-fit.mjs';
+import { lineHeightOf } from '/game/test/screen-harness.mjs';
+import { readFileSync, writeFileSync } from 'node:fs';
+const page = readFileSync('/game/assets/ShanheGame.ts', 'utf8');
+const line = page.split('\n').find(text => text.includes('this.text(policyDescription(this.policyChoice)'));
+const [, size, width, height] = line.match(/policyChoice\)[^;]*?,\s*80,\s*y \+ \d+,\s*(\d+),\s*C\.ink,\s*(\d+),\s*'left',\s*(\d+)\)/);
+const drawn = policy => rules.policyDescription(policy).replace('；', '；\n');
+const source = JSON.parse(readFileSync('/out/boxes-047.json', 'utf8'));
+const items = [['civil', drawn('civil')], ['military', drawn('military')]].map(([policy, text]) => [text, Number(size), lineHeightOf(Number(size), Number(height)), Number(width), Number(height), `the description of the ${policy} policy in the dialog, as the page draws it`]);
+const estimate = (entry, font) => { const drawnAt = drawnSize(entry.text, entry.width, entry.height, entry.size, entry.lineHeight, font); return { drawn: drawnAt, estimated: entry.text.split('\n').map(paragraph => wrappedLines(paragraph, drawnAt, entry.width, font)) }; };
+writeFileSync('/out/policy-dialog-box.json', JSON.stringify({ fonts: source.fonts, boxes: items.map(([text, size, lineHeight, width, height, where]) => {
+  const entry = { text, size, lineHeight, width, height, where: [where] };
+  return { ...entry, ...Object.fromEntries(FONTS.map(font => [font[0], estimate(entry, font[1])])) };
+}) }));
+console.log(items.length, 'boxes', size, width, height, lineHeightOf(Number(size), Number(height)), '|', items.map(([text]) => text).join(' / '));

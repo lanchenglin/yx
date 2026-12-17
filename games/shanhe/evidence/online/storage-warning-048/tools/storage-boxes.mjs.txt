@@ -1,0 +1,66 @@
+// 048 — the boxes of wrap-readback.mjs's format for the messages the storage hands the page, each in the box the
+// page draws it in: the warning of a save (one line high as the page has it) and the notice (two lines).
+//   node --experimental-strip-types /view/storage-boxes.mjs > storage-boxes.json
+import { readFileSync } from 'node:fs';
+import { drawnSize, wrappedLines, FONTS } from '/game/test/text-fit.mjs';
+import { lineHeightOf } from '/game/test/screen-harness.mjs';
+
+const source = name => readFileSync(`/game/assets/${name}`, 'utf8');
+const literals = text => [...text.matchAll(/'([^'\n]*[一-鿿][^'\n]*)'/g)].map(([, text]) => text);
+const archive = literals(source('ArchiveStorage.ts'));
+const LEGACY = '检测到旧版v1单机存档，已原样保留，不导入、不兑换档案。';
+const WARNING = ['档案无法读取或版本不受支持，已保留原文；当前仅临时游玩。明确新建须先安全备份，不能自动覆盖。',
+  'v2战役无法导入，原存档原样保留；当前仅临时游玩。请明确新建战役，不会覆盖来源存档。',
+  '无法访问本机存储；当前仅临时游玩，未覆盖任何存档。请重试读取。',
+  '无法取得不重复的战役标识，当前仅临时游玩；请重试读取，未保存任何数据。',
+  '本机存储写入失败；战役、统一档案与草案均未提交。请勿关闭页面，可重试保存；旧存档未更改，已有备份会保留。',
+  '本机档案已被其他会话更改，已停止写入；请重新读取，不会覆盖其他会话的档案。',
+  '待导入的v2战役已被其他会话更改，已停止写入；请重新读取。',
+  '无法核对本机存档，已停止写入；请重新读取后再保存。',
+  '请先读取档案，再尝试保存或新建战役。'];
+// The messages a failed save or a failed new campaign carries: a fallback and what threw it.
+const PAIRS = [['战役与统一档案未写入：', '统一档案已满（24份）；本次最终状态与档案均未保存，旧档案未删除。请勿关闭页面。'],
+  ['战役与统一档案未写入：', '档案文本超过本机保存上限，不会删除旧档案。'],
+  ['战役与统一档案未写入：', '本地档案或编队无效：战役标识须为1至64位ASCII字母、数字、下划线或连字符，且以字母或数字开头'],
+  ['战役与统一档案未写入：', '本地档案或编队无效：据点摘要须为排序后的全部42个合法标识'],
+  ['档案编码失败，未写入：', '档案文本超过本机保存上限，不会删除旧档案。'],
+  ['新建战役已取消，原档案与当前进度未更改：', '统一档案已满（24份），不能开始无法封存的新战役；原档案与战役未更改。'],
+  ['新建战役已取消，原档案与当前进度未更改：', '安全备份位置已满，未覆盖任何备份；请先保留原始数据。'],
+  ['新建战役已取消，原档案与当前进度未更改：', '无法生成不重复的战役标识，请重试；未覆盖任何已有档案。'],
+  ['出征草案未保存：', '不能保存其他档案库的出征配置。'],
+  ['出征草案未保存：', '本地档案或编队无效：行军粮草不足，至少需要400粮食。'],
+  ['出征草案未保存：', '本地档案或编队无效：运输重量1200超过上限800。'],
+  ['出征草案未保存：', '本地档案或编队无效：出征价值5678超过上限4000。'],
+  ['出征草案未保存：', '本地档案或编队无效：archer超过本档案拥有量'],
+  ['无法核对当前档案，已取消新建；请重新读取。', ''],
+  ['本机档案已被其他会话更改，已取消新建；请重新读取以保留全部档案。', ''],
+  ['所选档案不属于本档案库，未保存。', '']].map(([head, tail]) => head + tail);
+// The line under the loadout editor: every combination of the reasons with the numbers a real draft has.
+const LINE = [['至少选择1名兵员。', '行军粮草不足，至少需要200粮食。', '运输重量和出征价值必须为有限正整数。', '运输重量1234超过上限800。', '出征价值5678超过上限4000。'],
+  ['至少选择1名兵员。', '行军粮草不足，至少需要1粮食。', '运输重量和出征价值必须为有限正整数。', '运输重量801超过上限800。', '出征价值4001超过上限4000。'],
+  ['行军粮草不足，至少需要400粮食。', '运输重量1234超过上限800。', '出征价值5678超过上限4000。'],
+  ['行军粮草不足，至少需要400粮食。', '运输重量1234超过上限800。', '出征价值5678超过上限4000。']].map(reasons => reasons.join('；'));
+
+const boxes = new Map();
+function take(text, size, lineHeight, width, height, where) {
+  const key = `${text}|${size}|${lineHeight}|${width}|${height}`;
+  const entry = boxes.get(key) ?? { text, size, lineHeight, width, height, where: [] };
+  if (!entry.where.includes(where)) entry.where.push(where);
+  boxes.set(key, entry);
+}
+for (const text of new Set(WARNING)) { take(text, 22, lineHeightOf(22, 44), 712, 44, 'the warning of a save'); take(text + LEGACY, 22, lineHeightOf(22, 44), 712, 44, 'the warning of a save, with the sentence of the legacy save'); }
+for (const text of new Set(PAIRS)) { take(text, 22, lineHeightOf(22, 44), 712, 44, 'the warning of a save'); if (!/^战役与|^档案编码|^无法核对当前档案/.test(text)) take(text, 23, lineHeightOf(23, 56), 684, 56, 'the notice'); }
+take(LEGACY, 23, lineHeightOf(23, 56), 684, 56, 'the notice');
+for (const text of ['已读取有限资源v2战役副本；原v2存档不变。档案与战役尚未写入新存储，须保存成功后才算封存。']) { take(text, 23, lineHeightOf(23, 56), 684, 56, 'the notice'); take(text + LEGACY, 23, lineHeightOf(23, 56), 684, 56, 'the notice'); }
+for (const text of LINE) take(text, 23, lineHeightOf(23, 56), 708, 56, 'the line under the loadout editor');
+process.stdout.write(JSON.stringify({
+  fonts: Object.fromEntries(FONTS.map(([font, widths]) => [font, Object.fromEntries(widths)])),
+  boxes: [...boxes.values()].map(entry => {
+    const paragraphs = String(entry.text).split('\n');
+    const estimate = ([, font]) => {
+      const drawn = drawnSize(entry.text, entry.width, entry.height, entry.size, entry.lineHeight, font);
+      return { drawn, estimated: paragraphs.map(paragraph => wrappedLines(paragraph, drawn, entry.width, font)) };
+    };
+    return { ...entry, ...Object.fromEntries(FONTS.map(font => [font[0], estimate(font)])) };
+  }),
+}));

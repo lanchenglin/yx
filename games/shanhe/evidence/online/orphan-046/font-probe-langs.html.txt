@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>page font and lang</title>
+<pre id="out"></pre>
+<script>
+const c = document.createElement('canvas').getContext('2d');
+const hash = (font, text) => { c.font = font; c.clearRect(0, 0, 400, 300); c.fillStyle = '#000'; c.textBaseline = 'top'; c.fillText(text, 10, 10); const d = c.getImageData(0, 0, 400, 300).data; let h = 2166136261, ink = 0; for (let i = 3; i < d.length; i += 4) { ink += d[i]; h = Math.imul(h ^ d[i], 16777619) >>> 0; } return [h, ink]; };
+const widths = font => { c.font = font; const t = {}; for (const ch of ' 0159 /%+A1WmIa·，。中—“') t[ch] = Math.round(c.measureText(ch).width) / 10; return t; };
+const names = ['Noto Sans SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Arial', 'Microsoft YaHei', 'DengXian', 'SimSun', 'SimHei', 'Segoe UI'];
+const out = { language: navigator.language, languages: navigator.languages, ua: navigator.userAgent, known: {}, page: {} };
+for (const n of names) out.known[n] = { han: hash('200px "' + n + '"', '永国'), latin: hash('200px "' + n + '"', 'Av Wi 108') };
+const html = document.documentElement;
+const read = label => ({ han: hash('200px sans-serif', '永国'), latin: hash('200px sans-serif', 'Av Wi 108'), widths: widths('1000px sans-serif') });
+out.page['none'] = read();
+for (const lang of ['zh-CN', 'zh', 'en', 'en-US', 'ja', 'zh-TW']) { html.lang = lang; out.page[lang] = read(); }
+delete html.lang;
+for (const [label, p] of Object.entries(out.page)) {
+  p.sameHanAs = Object.keys(out.known).filter(n => out.known[n].han[0] === p.han[0]);
+  p.sameLatinAs = Object.keys(out.known).filter(n => out.known[n].latin[0] === p.latin[0]);
+}
+document.getElementById('out').textContent = JSON.stringify(out);
+</script>

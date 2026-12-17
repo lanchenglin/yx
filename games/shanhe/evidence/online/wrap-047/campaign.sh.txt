@@ -1,0 +1,16 @@
+#!/bin/bash
+# 047 — the game driver through all 42 sites with normal inputs (a campaign of the driver's own, so amounts grow
+# as a real one's do), against one origin. Local practice only: no identity, no server.
+# Usage: campaign.sh <port> <tag> <run number> <game directory> [viewport]
+set -u
+port=$1; tag=$2; number=$3; G=$4; size=${5:-390x844}
+root=/tmp/shanhe-space-047
+export FONTCONFIG_FILE="/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf"
+mkdir -p "$root/logs"
+test ! -e "$root/runs/campaign-$number"
+/home/lan/projects/bhsp/.venv/bin/python -I "$G/test/browser-smoke.py" --port "$port" --full-campaign --viewport "$size" --out "$root/runs/campaign-$number" > "$root/logs/campaign-$number.log" 2>&1
+status=$?
+echo "campaign-$number exit $status $(python3 -I -c "import json,sys;r=json.load(open(sys.argv[1],encoding='utf-8'));print(r['status'],len(r['checks']),'checks',len(r.get('text',[])),'screens')" "$root/runs/campaign-$number/receipt.json" 2>&1 | tail -1)" >> "$root/logs/campaign-$tag.txt"
+date "+campaign $tag done %H:%M:%S" >> "$root/logs/campaign-$tag.txt"
+cat "$root/logs/campaign-$tag.txt"
+exit $status

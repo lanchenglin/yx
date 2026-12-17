@@ -1,0 +1,79 @@
+--- /tmp/shanhe-space-049/stage/game/assets/ShanheGame.ts	2026-12-05 16:21:00.811942877 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/assets/ShanheGame.ts	2026-12-05 18:52:08.360514416 +0800
+@@ -495,6 +495,48 @@
+     if (!this.state.owned['r1-city']) return '立足青岚：沿商道推进，拿下第一座州城';
+     return `逐鹿六州：已占领 ${owned} 处据点，向帝都推进`;
+   }
++  // The reasons of the note as one paragraph, for what the list cannot hold — the note as 046 to 049 drew it when it had
++  // more reasons than lines —, its reasons closed with the marks the engine carries down to the next line ("，" and
++  // "。"), not with "；" and "：", which it leaves at the start of one; the hint, if there is one, in a paragraph of its own.
++  private mergedNote(named: string[], hint: string, hinted: boolean): string {
++    return named.map(part => part.replace('：', '，')).join('。') + '。' + (hinted ? '\n' + hint + '。' : '');
++  }
++  // The note of the home card when it has more reasons than its four lines (050): the short resources two to a
++  // line behind one heading — "来源不足：木材缺3750、石料缺3000；", or in the other form of the rules
++  // "库存不足，可采补足：木材缺40、石料缺30；" —, each with the amount it is short of what the heading counts; the
++  // other reasons a line each; the hint last with what the heading left out — that stock and what can be collected
++  // were both counted. Until 050 such a note stayed one paragraph, and on the 049 build the engine cut "… 石料来源不" /
++  // "足，库存0 …", "缺" / "2000。" and "银" / "两来源不足", and in the other form "… 石料库存不" / "足，需…".
++  // A reason before the shortage is counted a line and measured, and the caller writes it first. Every line ends
++  // with a mark and is whole where the engine draws it: a note that leaves a line of its box unused is drawn one
++  // size larger, so a line is measured at that size then. What does not hold in the lines of the box is given
++  // back as '', and the caller leaves the reasons to the engine as one paragraph. The numbers are those of the
++  // note's box: 22 written, a line of 28, 114 high and 684 wide.
++  private listedNote(named: string[], lead: string, hint: string, hinted: boolean, size: number, line: number, height: number, width: number): string {
++    // What the rules write of a resource that cannot be paid (Rules.ts): short of what can be collected too, or
++    // short in stock alone — then what can be collected makes it up, and the note does not need its amounts.
++    const SHORT = /^(\S+?)(来源不足：库存\d+、可采\d+，缺(\d+)|库存不足：需(\d+)，现有(\d+)，可采\d+)$/,
++      HEADING: Record<string, string> = { 来源不足: '来源不足：', 库存不足: '库存不足，可采补足：' }, kindOf = (found: RegExpExecArray) => found[2].slice(0, 4);
++    const short = named.map(part => SHORT.exec(part)), shortBy = (found: RegExpExecArray) => found[3] ?? Number(found[4]) - Number(found[5]);
++    if (!short.some(Boolean)) return '';
++    const rows: { text: string, kind: string, count: number }[] = [];
++    // The short resources kind by kind, two to a row behind the heading of their kind; the other reasons a line each.
++    // The kinds in the order they are met; a Set is not walked with for…of (the engine's build would read it as an array).
++    const kinds = Array.from(new Set(short.flatMap(found => found ? [kindOf(found)] : [])));
++    for (const kind of kinds) {
++      for (const found of short) {
++        if (!found || kindOf(found) !== kind) continue;
++        const row = rows[rows.length - 1], said = found[1] + '缺' + shortBy(found);
++        if (row?.kind === kind && row.count === 1) { row.text += '、' + said; row.count = 2; }
++        else rows.push({ text: (row?.kind === kind ? '' : HEADING[kind]) + said, kind, count: 1 });
++      }
++    }
++    named.forEach((part, at) => { if (!short[at]) rows.push({ text: part, kind: '', count: 1 }); });
++    const lines = rows.map((row, at) => row.text + (at < rows.length - 1 || hinted ? '；' : '。')).concat(hinted ? ['库存加可采仍不够；' + hint + '。'] : []),
++      count = lines.length + (lead ? 1 : 0);
++    const drawn = count * line * (size + 1) / size <= height ? size + 1 : size;
++    return count <= Math.floor(height / line) && lines.concat(lead ? [lead] : []).every(item => measureText(item, drawn) <= width) ? lines.join('\n') : '';
++  }
+   private home() {
+     this.section('青禾村', `议事厅 ${this.state.buildings.hall} 级  /  ${['初聚烟火', '村落渐兴', '商旅云集', '城郭初成', '一方重镇', '王业之基', '山河都府'][Math.min(6, this.state.buildings.hall - 1)]}`, 590);
+     this.button('help', '玩法', 632, 290, 124, 120, () => { this.modal = 'help'; this.render(); }, 'plain');
+@@ -513,17 +555,20 @@
+     const listed = [...named, ...(hinted ? [hint] : [])], lead = this.state.construction || reason === budget ? '' : reason;
+     // A paragraph a reason where the four lines of the note hold them all: three resources short were one
+     // paragraph, and the engine left its last reserve alone on a third line ("… 现有0，可采" / "7048。"). More
+-    // reasons than lines — four resources and the hint — stay one paragraph, its reasons closed with the marks
+-    // the engine carries down to the next line ("，" and "。"), not with "；" and "：", which it leaves at the
+-    // start of one.
+-    const apart = !!budget && (lead ? 1 : 0) + listed.length <= 4;
+-    const shortage = budget ? apart ? listed.join('；\n') + '。'
+-      : named.map(part => part.replace('：', '，')).join('。') + '。' + (hinted ? '\n' + hint + '。' : '') : '';
++    // reasons than lines — four resources short and the hint, with a reason before them — are listed two to a
++    // line behind one heading (listedNote, from 050: until then they stayed one paragraph, and on the 049 build
++    // the engine cut "… 石料来源不" / "足，库存0 …", "缺" / "2000。" and "银" / "两来源不足"). What that cannot
++    // hold in four lines stays one paragraph as before, its reasons closed with the marks the engine carries
++    // down to the next line ("，" and "。"), not with "；" and "：", which it leaves at the start of one.
++    const apart = !!budget && (lead ? 1 : 0) + listed.length <= 4, listedWell = apart ? '' : this.listedNote(named, lead, hint, hinted, 22, 28, 114, 684);
++    const shortage = budget ? apart ? listed.join('；\n') + '。' : listedWell
++      || this.mergedNote(named, hint, hinted) : '';
+     const work = this.state.construction, done = this.state.won || level >= b.maxLevel, verb = level ? '升级' : '修建';
+     // Why the button is grey is said once, below it, where four lines fit at full size: the
+     // shortage and any other blocking reason before it. Work in progress is named beside the title.
+     const note = work ? shortage || `施工期间不开新工程 · 竣工后可${verb}${b.name}`
+-      : done ? reason : (apart && lead ? lead + '\n' : lead) + shortage || '工匠待命 · 资源充足，可开工';
++      // A reason before the shortage has the first line whenever the shortage keeps its lines.
++      : done ? reason : ((apart || listedWell) && lead ? lead + '\n' : lead) + shortage || '工匠待命 · 资源充足，可开工';
+     this.rect(24, 932, 732, 380, C.paper, 16);
+     this.text(`${b.name}  Lv.${level}`, 48, 944, 31, C.ink, 300, 'left', 40, true);
+     if (work) this.text(`施工中：${BUILDINGS.find(item => item.id === work.id)?.name} · 剩余 ${work.remaining} 日`, 352, 944, 22, C.muted, 376, 'right', 40);

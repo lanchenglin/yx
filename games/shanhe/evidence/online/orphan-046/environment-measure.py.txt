@@ -1,0 +1,24 @@
+"""How wide the characters are in the browser of the test environment under a font configuration: the
+canvas measures the characters of chars.json in the page's font (sans-serif, no lang). Usage: env-measure.py <chars.json> <out.json>"""
+import json
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+chars = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
+MEASURE = """chars => { const c = document.createElement('canvas').getContext('2d'); const o = {};
+  const measure = font => { c.font = font; const t = {}; for (const ch of new Set(chars + '0159 /%+A1WmI·，。中')) t[ch] = Math.round(c.measureText(ch).width) / 1000; return t; };
+  o.language = navigator.language; o.sans = measure('1000px sans-serif'); o.arial = measure('1000px Arial'); o.boldSans = measure('bold 1000px sans-serif'); return o; }"""
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+    page = context.new_page()
+    page.goto('http://127.0.0.1:43146/')
+    reading = page.evaluate(MEASURE, chars)
+    browser.close()
+Path(sys.argv[2]).write_text(json.dumps(reading, ensure_ascii=False), encoding='utf-8')
+sample = '0159 /%+A1WmI·，。中'
+print('language', reading['language'])
+print('sans :', ' '.join(f'{reading["sans"][ch]:.2f}' for ch in sample))
+print('arial:', ' '.join(f'{reading["arial"][ch]:.2f}' for ch in sample))

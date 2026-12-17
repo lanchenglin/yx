@@ -1,0 +1,27 @@
+"""Read the three outputs of the Windows browser and set their widths (the page's font) against the widths
+measured in the test environment (widths.json, probe2). Usage: compare.py <folder of the outputs>"""
+import json
+import re
+import sys
+from pathlib import Path
+
+folder = Path(sys.argv[1])
+here = json.loads(Path('/tmp/shanhe-space-046/probe2/widths.json').read_text(encoding='utf-8'))['regular']
+SAMPLE = '0159 /%+A1WmI·，。中'
+for lang in ('system', 'zh-CN', 'en-US'):
+    dom = (folder / f'out-{lang}.txt').read_text(encoding='utf-8')
+    reading = json.loads(re.search(r'<pre id="out">(.*?)</pre>', dom, re.S).group(1))
+    sans = reading['regular']['sans']
+    same = [ch for ch in here if ch in sans and abs(here[ch] - sans[ch]) < 0.05]
+    differ = {ch: (here[ch], sans[ch]) for ch in here if ch in sans and abs(here[ch] - sans[ch]) >= 0.05}
+    print(f"lang={lang}: browser language {reading['language']} {reading['languages']}, html lang {reading['htmlLang']!r}")
+    print('  sample  test environment:', ' '.join(f'{here.get(ch, float("nan")):.2f}' for ch in SAMPLE))
+    for name, table in reading['regular'].items():
+        print(f'  sample  Windows {name:6}:', ' '.join(f'{table[ch]:.2f}' for ch in SAMPLE))
+    print(f'  of the {len(here)} characters: the same width in {len(same)} (within 0.05 em), different in {len(differ)}; not measured there {len([ch for ch in here if ch not in sans])}')
+    if differ:
+        groups = {}
+        for ch, (a, b) in differ.items():
+            groups.setdefault((a, b), []).append(ch)
+        for (a, b), chars in sorted(groups.items(), key=lambda item: -len(item[1]))[:40]:
+            print(f'    {a:6.1f} -> {b:6.1f}  {len(chars):3}  {"".join(chars)[:48]!r}')

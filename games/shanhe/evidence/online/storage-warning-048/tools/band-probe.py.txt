@@ -1,0 +1,133 @@
+"""048 — what a player sees when the storage fails, on a build: the band that warns of a failed save and the
+notice, in the states the storage really produces. A reading, not a test: local practice of a fresh browser
+(no identity, no server request); nothing of the game is changed but the browser's own storage of this context.
+
+  unreadable        the key of the profile holds what cannot be decoded (read at the opening of the page)
+  unreadable+legacy the same, with the key of a v1 save beside it
+  legacy            the key of a v1 save alone: the notice at the opening of the page
+  write fails       every write throws from the first order on: the band after the first day
+  changed elsewhere another session changed the stored profile behind the page: the band after the first day
+  loadout reasons   the line under the loadout editor when every reason is there at once (the page's own
+                    assessment is read through a draft the page is given by a click on its buttons: none — the
+                    reasons are drawn by the page from the draft, so this state is read from the engine with the
+                    page's own text() in the line's box instead, as wrap-readback.py does)
+
+Usage: band-probe.py --port 43150 --out <directory> [--viewport 360x640] [--only name,name]
+"""
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+from playwright.sync_api import sync_playwright  # noqa: E402
+
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+# [the name of its layer, line height, text, written size, drawn size, lines, x, y, w, h] of every label drawn on
+# screen: the band of a failed save and the notice have their layer's name, every other label an empty one.
+LABELS = r"""() => {
+  const name = node => { for (let n = node; n; n = n.parent) if (/^(SaveWarning|Notice|NetworkError|WindowNotice)$/.test(n.name)) return n.name; return ''; };
+  const at = (l) => { const p = l.node.worldPosition, s = l.node.getComponent('cc.UITransform').contentSize; return [Math.round(p.x), Math.round(p.y), s.width, s.height]; };
+  return cc.director.getScene().getComponentsInChildren(cc.Label).filter(l => l.node.activeInHierarchy && l.string && l.actualFontSize > 0)
+    .map(l => [name(l.node), l.lineHeight, l.string, l.fontSize, l.actualFontSize, l.textLayoutData ? l.textLayoutData.parsedString.slice() : [], ...at(l)]);
+}"""
+SEEDS = {
+    'unreadable': ("localStorage.setItem('shanhe.profile.v1', '{\"version\":1,\"broken\":true}');",),
+    'unreadable+legacy': ("localStorage.setItem('shanhe.profile.v1', '{\"version\":1,\"broken\":true}');", "localStorage.setItem('shanhe.campaign.v1', '{}');"),
+    'legacy': ("localStorage.setItem('shanhe.campaign.v1', '{}');",),
+}
+FAILING_WRITES = """(() => {
+  const setItem = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (key, value) { if (window.__failingWrites) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); return setItem.call(this, key, value); };
+})();"""
+SCENARIOS = ['unreadable', 'unreadable+legacy', 'legacy', 'write fails', 'changed elsewhere']
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--port', type=int, required=True)
+    parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--viewport', default='360x640')
+    parser.add_argument('--only', default='')
+    args = parser.parse_args()
+    width, height = (int(n) for n in re.fullmatch(r'(\d+)x(\d+)', args.viewport).groups())
+    wanted = args.only.split(',') if args.only else SCENARIOS
+    assert set(wanted) <= set(SCENARIOS), wanted
+    args.out.mkdir(exist_ok=False, parents=True)
+    origin = f'http://127.0.0.1:{args.port}'
+    result = {'origin': origin, 'viewport': args.viewport, 'scenarios': {}}
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True,
+                                     args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+        for name in wanted:
+            context = browser.new_context(viewport={'width': width, 'height': height}, device_scale_factor=1,
+                                          is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+            errors = []
+            if name in SEEDS:
+                context.add_init_script("if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); " + ' '.join(SEEDS[name]) + " }")
+            if name == 'write fails':
+                context.add_init_script(FAILING_WRITES)
+            page = context.new_page()
+            page.on('pageerror', lambda e: errors.append(str(e)[:200]))
+            page.goto(origin + '/')
+            page.wait_for_function(f'() => !!(({PROBE})())', timeout=60000)
+            reading = {'errors': errors}
+
+            def labels():
+                # A new label has no size until the engine has drawn it: read in the second frame, and again while one is missing.
+                for _ in range(30):
+                    sizes = page.evaluate(LABELS)
+                    page.wait_for_timeout(150)
+                    if any(row[0] == 'SaveWarning' or row[0] == 'Notice' for row in sizes):
+                        return [row for row in sizes if row[0] or row[4] < 22]
+                return [row for row in sizes if row[0] or row[4] < 22]
+
+            def shot(label):
+                page.wait_for_timeout(400)
+                page.screenshot(path=str(args.out / f'{name.replace(" ", "-")}-{label}.png'))
+                return labels()
+
+            def tap(button_id):
+                state = page.evaluate(PROBE)
+                button = next((b for b in state['buttons'] if b['id'] == button_id and b['enabled']), None)
+                assert button is not None, (button_id, state.get('toast'))
+                box = page.locator('#GameCanvas').bounding_box()
+                scale = min(box['width'] / 780, box['height'] / 1688)
+                page.touchscreen.tap(box['x'] + (box['width'] - 780 * scale) / 2 + button['x'] * scale,
+                                     box['y'] + (box['height'] - 1688 * scale) / 2 + button['y'] * scale)
+                page.wait_for_timeout(120)
+
+            if name in SEEDS:
+                reading['at the opening'] = shot('opening')
+                if name == 'legacy':
+                    # The notice leaves after five seconds: the screen without it.
+                    page.wait_for_function("() => !cc.director.getScene().getChildByName('Canvas').getChildByName('Notice')", timeout=15000)
+                    reading['after the notice'] = shot('after')
+            else:
+                if name == 'write fails':
+                    page.evaluate('window.__failingWrites = true')
+                else:
+                    page.evaluate("localStorage.setItem('shanhe.profile.v1', localStorage.getItem('shanhe.profile.v1') + ' ')")
+                tap('next-day')
+                reading['after the first day'] = shot('first-day')
+                reading['toast'] = page.evaluate(PROBE).get('toast')
+                reading['saveError'] = page.evaluate(PROBE).get('saveError')
+                # The band stays while the days go on; a second day changes nothing of it.
+                tap('next-day')
+                reading['after the second day'] = shot('second-day')
+            result['scenarios'][name] = reading
+            context.close()
+        browser.close()
+    (args.out / 'reading.json').write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding='utf-8')
+    for name, reading in result['scenarios'].items():
+        for step, rows in reading.items():
+            if step in ('errors', 'toast', 'saveError'):
+                continue
+            for row in rows:
+                if row[0]:
+                    print(f"[{name} · {step}] {row[0]}, line height {row[1]}, box {row[8]}x{row[9]} at ({row[6]}, {row[7]}): written {row[3]}, drawn {row[4]}, {len(row[5])} line(s): {row[2][:46]}")
+
+
+if __name__ == '__main__':
+    main()

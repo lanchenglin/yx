@@ -1,0 +1,39 @@
+#!/bin/bash
+# 045 — bring the staged copy into the workspace, and prove it is the one the checks ran on.
+#  1. fingerprint the staged copy the checks ran on, restage it from 044's copy with the final patch,
+#     and show that only the browser driver differs (it gained its reading after the checks began);
+#  2. patch the workspace and compare it with the staged copy file for file;
+#  3. run the whole suite on the workspace.
+set -eu
+root=/tmp/shanhe-heartbeat-045
+game=/home/lan/projects/yx-shanhe-pvp/games/shanhe
+image=node:22.19.0-bookworm-slim
+tests='test/rules.test.mjs test/storage.test.mjs test/archives.test.mjs test/archive-storage.test.mjs test/battle.test.mjs test/network-client.test.mjs test/server.test.mjs test/pages.test.mjs'
+fingerprint() { (cd "$1" && find . -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum); }
+run='docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges'
+
+test -d "$root/stage/game"
+fingerprint "$root/stage/game" > "$root/checked-stage.sha256"
+rm -rf "$root/stage/game"
+cp -r /tmp/shanhe-presence-044/stage/game "$root/stage/game"
+python3 -I "$root/src/patch.py" "$root/stage/game"
+fingerprint "$root/stage/game" > "$root/restaged.sha256"
+echo "files that differ between the checked and the restaged copy:"
+diff "$root/checked-stage.sha256" "$root/restaged.sha256" | awk '$1 ~ /^[<>]$/ {print $3}' | sort -u | tee "$root/restage-difference.txt"
+test "$(wc -l < "$root/restage-difference.txt")" = 1
+test "$(cat "$root/restage-difference.txt")" = './test/online-smoke.py'
+python3 -I "$root/stage/game/test/driver-check.py" "$root/stage/game/test/online-smoke.py"
+
+python3 -I "$root/src/patch.py" "$game"
+echo "workspace against the staged copy (files only the workspace has are listed, differences would be 'differ' lines):"
+diff -rq "$root/stage/game" "$game" | grep -v "^Only in $game" || true
+test "$(diff -rq "$root/stage/game" "$game" | grep -vc "^Only in $game")" = 0
+
+$run --mount "type=bind,src=$game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap $tests > "$root/workspace-full.tap" 2>&1
+echo "workspace-full exit $?" >> "$root/workspace-full.tap"
+$run --mount "type=bind,src=$game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap test/pages.test.mjs > "$root/workspace-pages.tap" 2>&1
+echo "pages exit $?" >> "$root/workspace-pages.tap"
+$run --mount "type=bind,src=$game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap test/server.test.mjs > "$root/workspace-server.tap" 2>&1
+echo "server exit $?" >> "$root/workspace-server.tap"
+grep -n '^# tests\|^# pass\|^# fail\|exit' "$root/workspace-full.tap" "$root/workspace-pages.tap" "$root/workspace-server.tap"
+date '+landed %H:%M:%S'

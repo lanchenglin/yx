@@ -1,0 +1,49 @@
+--- /tmp/shanhe-space-047/stage/game/test/screen-scenarios.mjs	2026-12-05 10:49:17.089166220 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/screen-scenarios.mjs	2026-12-05 13:44:40.044836445 +0800
+@@ -2,12 +2,19 @@
+ import { readFileSync } from 'node:fs';
+ import { BATTLE_NODES } from '../assets/Battle.ts';
+ import * as rules from '../assets/Rules.ts';
++import { storageMessages } from './storage-messages.mjs';
+ 
+ // The ordinary game states in which screens are inspected, shared by the layout tests and
+ // the text report. Every call draws fresh views: a view only changes when it is redrawn.
+ // Page entries are [name, view, controls that must exist, …]; dialog entries are
+ // [name, view, controls that must exist].
+-export const feedbackMessages = { toast: '第5日 · 粮食 +24。', saveError: '存档无法安全保存，请保留页面。', netError: '上一条指令结果未知，请重试原指令确认。' };
++const STORAGE = storageMessages();
++export const feedbackMessages = {
++  toast: '第5日 · 粮食 +24。',
++  // What a refused write says, as the storage writes it: the fixture was a sentence of this file's own.
++  saveError: STORAGE.failedWrite,
++  netError: '上一条指令结果未知，请重试原指令确认。',
++};
+ 
+ export const campaignStates = (() => {
+   const poor = clone(snapshots.firstRegion); for (const key of rules.RESOURCE_KEYS) poor.resources[key] = 0;
+@@ -76,6 +83,9 @@
+     ['won report', snapshots.firstRegion, { modal: 'result' }, ['close-result']],
+     ['report of the fourth region', snapshots.fourthRegion, { modal: 'result' }, ['close-result']],
+     ['victory report', snapshots.won, { modal: 'victory' }, ['close-result']],
++    // The same report in the server's mode, and with a final state that could not be saved: two sentences no scenario drew.
++    ['victory report online', snapshots.won, { modal: 'victory', online: true, serverView: { room: null } }, ['close-result']],
++    ['victory report, the final state not saved', snapshots.won, { modal: 'victory', saveError: feedbackMessages.saveError }, ['close-result']],
+     ['ledger home', snapshots.firstRegion, { modal: 'ledger', ledgerRegion: -1 }, ['ledger:home', 'ledger:region:0', 'ledger:region:5', 'close-ledger']],
+     ['ledger last region', snapshots.beforeFinal, { modal: 'ledger', ledgerRegion: 5 }, ['ledger:region:5', 'close-ledger']],
+     ['policy open', snapshots.start, { modal: 'policy', region: 0 }, ['policy:civil', 'policy:military', 'confirm-policy', 'cancel-policy']],
+@@ -155,6 +165,15 @@
+       yield [`${label} ${kind}`, view, false];
+     }
+   }
++  // Every message of the storage a player can meet, in the boxes the page gives them: the band of a failed save on a
++  // page and on an archive page, and the notice.
++  for (const [list, label] of [[STORAGE.met.atOpening, 'at the opening'], [STORAGE.met.ofASave, 'of a save']])
++    for (const [index, message] of list.entries()) {
++      yield [`save warning ${label} ${index + 1}`, screen(snapshots.firstRegion, { tab: 'home', saveError: message }), false];
++      // A load that ended unreadable leaves no archive to select: the band of an archive page is for what a save fails with.
++      if (list === STORAGE.met.ofASave) yield [`archive save warning ${index + 1}`, screen(snapshots.won, { tab: 'archives', archiveView: 'loadout', ...archived(), saveError: message }), false];
++    }
++  for (const [index, message] of STORAGE.met.notice.entries()) yield [`storage notice ${index + 1}`, screen(snapshots.firstRegion, { tab: 'home', toast: message }), false];
+   // One the rules write, and every sentence the page writes in a notice of its own, read from its source: no
+   // copy of such a sentence is kept here that could differ from the page's.
+   const pageSource = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');

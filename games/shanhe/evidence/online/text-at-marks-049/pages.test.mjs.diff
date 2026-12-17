@@ -1,0 +1,183 @@
+--- /tmp/shanhe-space-048/stage/game/test/pages.test.mjs	2026-12-05 13:35:05.637943547 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/pages.test.mjs	2026-12-05 16:32:43.806957465 +0800
+@@ -1380,3 +1380,180 @@
+   // Under the report, hidden by it, the band says what the storage said.
+   assert.equal(dialogs[names[2]].texts.find(box => box.layer === 'SaveWarning').value, MESSAGES.saveError);
+ });
++
++// ---- 049: where the page breaks a text at a mark ----
++// A text the page breaks itself (atMarks), as the estimate lays it out in a reading: drawn at its written size, a
++// paragraph a line where the page broke it, and nothing the rule of wrapped text finds. The lines are given back.
++function assertAtMarks(name, box, read) {
++  const [, widths] = read, paragraphs = String(box.value).split('\n');
++  const size = drawnSize(String(box.value), box.w, box.h, box.size, box.lineHeight, widths);
++  assert.equal(size, box.size, `${name}: drawn at ${size}, not ${box.size} (in ${reading(read)})`);
++  const lines = paragraphs.flatMap(paragraph => wrappedLines(paragraph, size, box.w, widths));
++  if (paragraphs.length > 1) assert.deepEqual(lines, paragraphs, `${name}: a paragraph a line (in ${reading(read)})`);
++  assert.deepEqual(faultsOf(lines, size, widths), [], `${name}: by the rule of wrapped text (in ${reading(read)})`);
++  return lines;
++}
++
++test('a sentence the rules write is broken after its mark, whatever its numbers weigh', () => {
++  // The engine fills a line to its edge and breaks a Chinese sentence between any two characters. Where the report of
++  // a battle breaks then depends on how many digits its strengths and its losses carry — as the 048 build drew the two
++  // reports of its campaign run, in the dialog of a report (636 wide, 25):
++  const won = '攻克玄京城，战力7128对5766，损失10。战利品已入库，溢出不保留；请安抚属地。', lost = '未能攻克岚口关，战力110对119，损失5。未获得战利品，可休养征兵后再战。';
++  assert.deepEqual([wrappedLines(won, 25, 636), wrappedLines(lost, 25, 636)],
++    [['攻克玄京城，战力7128对5766，损失10。战利品已入', '库，溢出不保留；请安抚属地。'], ['未能攻克岚口关，战力110对119，损失5。未获得战利', '品，可休养征兵后再战。']],
++    'as the 048 build drew them: “入库” and “战利品” cut in two');
++  // Read on that build with every count of digits a campaign reaches: of 186 such reports 107 cut a word, and of 288
++  // entries of the chronicle the larger part. The page breaks such a text itself (atMarks): after the end of a sentence
++  // where one has room, else after the end of a clause; at the mark that leaves both lines the most room; two pixels
++  // of room at least on either side, six characters at least on each, and no mark left to begin the second line. It
++  // measures as the engine measures a label — here with the widths of the font the game is played in; the page
++  // measures with the canvas of a browser. The rule by itself, on characters of one em:
++  const page = screen(snapshots.start), at = (text, size, width) => String(page.ctx.atMarks(text, size, width));
++  assert.equal(at('工匠待命 · 资源充足，可开工。', 23, 708), '工匠待命 · 资源充足，可开工。', 'what fits a line is not broken');
++  assert.equal(at('一二三，四。', 10, 40), '一二三，四。', 'nor a text too short to be two lines of six characters');
++  // A text broken already: one of two lines that each fit, and a mark with room if the whole were read as one line.
++  assert.equal(at('一二三四五六，\n一二三四五六七八九十。', 10, 150), '一二三四五六，\n一二三四五六七八九十。', 'nor a text broken already');
++  assert.equal(at('一二三四五六七八，' + '一'.repeat(20), 10, 150), '一二三四五六七八，' + '一'.repeat(20), 'nor one whose only mark leaves the second line too long');
++  assert.equal(at('一二三四五六七八，一二三四五六七八。一二三四五六七八九。', 10, 240), '一二三四五六七八，一二三四五六七八。\n一二三四五六七八九。', 'among the marks that have room, the one with the most');
++  assert.equal(at('一'.repeat(11) + '，二，' + '三'.repeat(4) + '，' + '四'.repeat(11) + '。', 10, 200), '一'.repeat(11) + '，二，\n' + '三'.repeat(4) + '，' + '四'.repeat(11) + '。', 'among the ends of clauses that have room, the one with the most: not the first, nor the last');
++  assert.equal(at('一'.repeat(12) + '；' + '二'.repeat(5) + '。' + '三'.repeat(6), 10, 200), '一'.repeat(12) + '；' + '二'.repeat(5) + '。\n' + '三'.repeat(6), 'a semicolon ends a clause: the full stop after it is taken over it');
++  assert.equal(at('一'.repeat(13) + '，' + '一'.repeat(5) + '。' + '一'.repeat(11), 10, 210), '一'.repeat(13) + '，' + '一'.repeat(5) + '。\n' + '一'.repeat(11), 'the end of a sentence over the end of a clause that has more room');
++  assert.equal(at('一'.repeat(13) + '，' + '一'.repeat(5) + '。' + '一'.repeat(10), 10, 200), '一'.repeat(13) + '，\n' + '一'.repeat(5) + '。' + '一'.repeat(10), 'where no end of a sentence has room, the end of a clause');
++  assert.equal(at('一二三四五六七八九十。；' + '一'.repeat(8) + '。', 10, 150), '一二三四五六七八九十。；\n' + '一'.repeat(8) + '。', 'no mark is left to begin the second line: the cut comes after the two');
++  assert.equal(at('一'.repeat(10) + '，' + '一'.repeat(6), 10, 112), '一'.repeat(10) + '，' + '一'.repeat(6), 'two pixels of room are not more than two');
++  assert.equal(at('一'.repeat(10) + '，' + '一'.repeat(6), 10, 113), '一'.repeat(10) + '，\n' + '一'.repeat(6), 'three are');
++  // At the end of a sentence the rule does not ask which mark has the most room: the two pixels are all that keeps such an
++  // end with exactly two from being taken.
++  assert.equal(at('一'.repeat(10) + '。' + '一'.repeat(6), 10, 112), '一'.repeat(10) + '。' + '一'.repeat(6), 'two pixels of room are not more than two at the end of a sentence either');
++  assert.equal(at('一'.repeat(10) + '。' + '一'.repeat(6), 10, 113), '一'.repeat(10) + '。\n' + '一'.repeat(6), 'three are, at the end of a sentence');
++  assert.equal(at('一'.repeat(12) + '。' + '一二三四。', 10, 140), '一'.repeat(12) + '。' + '一二三四。', 'five characters are too few for a line');
++  assert.equal(at('一'.repeat(12) + '。' + '一二三四五。', 10, 140), '一'.repeat(12) + '。\n' + '一二三四五。', 'six are enough');
++
++  // Every sentence the rules write for a battle — their own words, as assets/Rules.ts writes them —, with every count
++  // of digits a campaign reaches: a strength to five digits (23,378 is what a campaign built up by rule actions to
++  // the end of its ledger forecasts against the capital), a defense to four, losses to three behind a strength of four
++  // digits, and a place of four characters.
++  const source = readFileSync(new URL('../assets/Rules.ts', import.meta.url), 'utf8');
++  assert.ok(source.includes("const text = `${won ? '攻克' : '未能攻克'}${site.name}，战力${estimate.attack}对${estimate.defense}，损失${losses}。${won ? '战利品已入库，溢出不保留；请安抚属地。' : '未获得战利品，可休养征兵后再战。'}`"), 'the rules still write the sentence of a battle as it is read here');
++  const far = rules.SITES.map(site => site.name).sort((a, b) => b.length - a.length)[0], near = rules.SITES[0].name;
++  assert.deepEqual([far.length, near.length, rules.SITES.every(site => site.name.length === 3 || site.name === far)], [4, 3, true], 'places are named with three characters, the capital with four');
++  const sentences = [];
++  for (const name of [near, far]) for (const victory of [true, false]) for (const attack of [99, 999, 9999, 23378]) for (const defense of [55, 999, 8044]) for (const losses of [9, 99, 526])
++    sentences.push(`${victory ? '攻克' : '未能攻克'}${name}，战力${attack}对${defense}，损失${losses}。${victory ? '战利品已入库，溢出不保留；请安抚属地。' : '未获得战利品，可休养征兵后再战。'}`);
++  assert.equal(sentences.length, 144, 'two names, won and lost, four, three and three counts of digits');
++  const told = sentence => { const at = sentence.indexOf('。') + 1; return [sentence.slice(0, at), sentence.slice(at)]; };
++  // The dialog of a report: the telling on one line, what follows on the other.
++  const state = clone(snapshots.firstRegion);
++  const report = sentence => { state.lastBattle = { ...state.lastBattle, text: sentence }; return screen(state, { modal: 'result' }).texts.find(box => box.layer === 'Overlay' && box.w === 636 && box.size === 25); };
++  let box = report(sentences[0]);
++  assert.deepEqual([box.x, box.y, box.w, box.h, box.size], [72, (HEIGHT - 668) / 2 + 101, 636, 70, 25], 'the subtitle of the dialog, where it was');
++  for (const sentence of sentences) {
++    box = report(sentence);
++    assert.equal(box.value, told(sentence).join('\n'), `the report of “${sentence.slice(0, 14)}…”`);
++    for (const read of READINGS) assertAtMarks(`the report of “${sentence.slice(0, 14)}…”`, box, read);
++  }
++  // The chronicle shows the last eight entries (665 wide, 24). As it was, in the font the game is played in:
++  for (const [text, first, second] of [
++    ['第157日 · 攻克竹影寨，战力99对55，损失9。战利品已入库，溢出不保留；请安抚属地。', '第157日 · 攻克竹影寨，战力99对55，损失9。战利品已入', '库，溢出不保留；请安抚属地。'],
++    [`第37日 · 青岚州施行民生政策。${rules.policyDescription('civil')}`, '第37日 · 青岚州施行民生政策。民生：本州粮税+50%，其他', '采集也+25%；青岚政策亦影响家园。不增加储量或仓容。'],
++    [`第12345日 · 青岚州施行军备政策。${rules.policyDescription('military')}`, '第12345日 · 青岚州施行军备政策。军备：全军基础战力+4', '%，六州最多24%；不发放物资，不增加军额或仓容。']])
++    assert.deepEqual(wrappedLines(text, 24, 665), [first, second], `as the engine alone broke “${text.slice(0, 20)}…”`);
++  const logsOf = logs => screen({ ...state, logs }, { tab: 'chronicle', chroniclePage: 'logs' }).texts.filter(text => text.layer === 'Page' && text.x === 66 && text.w === 665);
++  const asWritten = ([day, sentence]) => `第${day}日 · ${sentence}`, afterTheTelling = ([day, sentence]) => `第${day}日 · ${told(sentence).join('\n')}`;
++  const entries = [];
++  for (const day of [5, 157, 1000, 12345]) for (const sentence of sentences.filter((_, index) => index % 2 === 0)) entries.push([day, sentence]);
++  assert.equal(entries.length, 288, 'every other sentence behind a day of one, three, four and five digits');
++  // Every entry is broken by the page and drawn at full size, and its first line ends with a mark: after the telling
++  // where that has room — 282 of the 288 —, else after the comma that closes the strengths: a capital not taken
++  // behind a day of four or five digits by the largest numbers, where the telling with the day in front is more than
++  // a line holds. AT_A_CLAUSE names them by the counts of digits of the attack, the defense and the losses.
++  let atAClause = 0;
++  for (let at = 0; at < entries.length; at += 8) {
++    const shown = entries.slice(at, at + 8), drawn = logsOf(shown.map(asWritten));
++    assert.equal(drawn.length, 8, `eight entries from the ${at}th`);
++    // The chronicle reads from the newest.
++    for (const [index, text] of drawn.entries()) {
++      const entry = shown[7 - index], [first] = text.value.split('\n');
++      assert.equal(text.value.replaceAll('\n', ''), asWritten(entry), `the entry of “${asWritten(entry).slice(0, 16)}…”: the same characters`);
++      assert.match(first, /[。，；：、！？]$/, `the first line of “${asWritten(entry).slice(0, 16)}…” ends with a mark: “${first.slice(-10)}”`);
++      if (text.value !== afterTheTelling(entry)) { atAClause++; assert.equal(first, `第${entry[0]}日 · ${/^(未能攻克山河帝都，战力\d+对\d+，)/.exec(entry[1])[1]}`, `“${asWritten(entry).slice(0, 20)}…”: broken after the strengths`); }
++      // In the fonts as measured, and in each with its Latin part narrower. In one with its Latin part wider by five
++      // percent the telling of some of these is a few pixels more than a line holds: the page, which measures with the
++      // font it draws in, would break them elsewhere there.
++      for (const read of READINGS.filter(([, , by]) => by <= 1)) assertAtMarks(`the entry of “${asWritten(entry).slice(0, 16)}…”`, text, read);
++    }
++  }
++  assert.deepEqual(atAClause, 6, 'six entries broken after the strengths: the capital not taken on a day of four or five digits, by strengths of five digits, by losses of three');
++  // The entries of a policy, composed as choosePolicy composes them. As the 048 build drew them: “其他” / “采集” behind a
++  // day of three digits, “+4” / “%” behind one of five. The civil one is broken by the page after the comma of its first
++  // clause — its second line is three pixels short of the box in the font the game is played in —, the military one
++  // likewise behind a day of at most three digits; behind a day of four or five its first clause is more than a line
++  // holds, and it is left to the engine, which breaks it after that comma.
++  assert.ok(source.includes("const message = `${REGIONS[region].name}施行${policy === 'civil' ? '民生' : '军备'}政策。${policyDescription(policy)}`;"), 'the rules still write the entry of a policy as it is read here');
++  const policies = [];
++  for (const region of rules.REGIONS) for (const policy of ['civil', 'military']) for (const day of [5, 157, 1000, 12345])
++    policies.push([`第${day}日 · ${region.name}施行${policy === 'civil' ? '民生' : '军备'}政策。${rules.policyDescription(policy)}`, policy === 'civil' || day <= 157]);
++  for (const [value, broken] of policies) {
++    const [text] = logsOf([value]);
++    assert.equal(text.value.includes('\n'), broken, `the entry of “${value.slice(0, 22)}…”: broken by the page, or left to the engine`);
++    // In the fonts as measured, and in each with its Latin part narrower (the second line of the civil one is three
++    // pixels short of the box as measured: a font with its Latin part wider would not hold it, and the page would
++    // leave it to the engine there).
++    for (const read of READINGS.filter(([, , by]) => by <= 1)) {
++      const first = assertAtMarks(`the entry of “${value.slice(0, 22)}…”`, text, read)[0];
++      // Every first line ends with a mark but that of the military policy behind a day of five digits, which the engine
++      // breaks after “+4”.
++      if (read === READINGS[0] && (broken || /^第\d{1,4}日/.test(value))) assert.match(first, /[。，；：、！？]$/, `the first line of “${value.slice(0, 22)}…” ends with a mark: “${first.slice(-10)}”`);
++    }
++  }
++  // The line of reasons of the archive editor: a reason ends with a full stop, the next follows behind a semicolon.
++  // As the 048 build drew it: "…。；出" / "征价值4001超过上限4000。".
++  assert.deepEqual(wrappedLines('至少选择1名兵员。；运输重量801超过上限800。；出征价值4001超过上限4000。', 23, 708), ['至少选择1名兵员。；运输重量801超过上限800。；出征价值4001超', '过上限4000。'], 'as the 048 build drew it');
++  const setup = archived(), archive = setup.profile.archives[0], ready = setup.profile.loadouts[archive.id];
++  const soldiers = { ...ready, army: { ...archive.army }, resources: Object.fromEntries(rules.RESOURCE_KEYS.map(key => [key, 0])) };
++  const supplies = { ...ready, army: Object.fromEntries(rules.UNITS.map(unit => [unit.id, 0])), resources: { ...archive.resources } };
++  const reasons = view => view.texts.find(box => box.layer === 'Page' && box.x === 36 && box.y === 1156);
++  for (const [name, draft, lines] of [['the whole army taken along', soldiers, ['行军粮草不足，至少需要66粮食。；', '运输重量1388超过上限800。；出征价值7149超过上限4000。']],
++    ['every supply taken along', supplies, ['至少选择1名兵员。；运输重量24065超过上限800。；', '出征价值37929超过上限4000。']]]) {
++    box = reasons(screen(snapshots.won, { ...setup, archiveView: 'loadout', draft }));
++    assert.deepEqual(box.value.split('\n'), lines, `${name}: a reason or two on a line, none begun with the semicolon`);
++    for (const read of READINGS) assertAtMarks(name, box, read);
++  }
++  // What fits a line is left as it was.
++  assert.equal(reasons(screen(snapshots.won, { ...setup, archiveView: 'loadout', draft: ready })).value, '✓ 配置符合本地预算，可保存；不代表已进入对战。');
++});
++
++test('the index line of the archive editor takes two lines, whatever the archive, the day and the strength weigh', () => {
++  // One line of 700 at 19 held the archive, the day, the strength and the sentence that the limits are not a standard
++  // of matchmaking within two digits of its edge: 681 with the first of one archive. From the tenth archive on, and
++  // with a fourth digit in the day before a strength of five digits, the engine drew it at 18 — 46 of 80 lines read
++  // on the 048 build. [the size it was drawn at, the lines it took], as it was, in the font the game is played in:
++  const asItWas = (count, day) => { const text = `第 ${count} / ${count} 份 · 第${day}日统一 · 基础战力 5497 · 上限为调试参数，非正式匹配标准`; const size = drawnSize(text, 700, 30, 19, lineHeightOf(19, 30)); return [size, wrappedLines(text, size, 700).length]; };
++  assert.deepEqual([[1, 162], [10, 162], [24, 12345]].map(([count, day]) => asItWas(count, day)), [[19, 1], [18, 1], [18, 1]], 'the first of one archive at 19; the tenth, and the last of twenty-four behind a day of five digits, at 18');
++  // Two lines now, each its own sentence, in a box of 48 under the two labels of the budget.
++  const setup = archived(), archive = setup.profile.archives[0], ready = setup.profile.loadouts[archive.id];
++  // The archive of the fixture under another identity and another day, as the archive module accepts one.
++  const archiveAt = (at, day) => ({ ...archive, campaignId: `test-${at}`, id: `local:test-${at}`, day, finalState: { ...archive.finalState, day } });
++  const soldiers = { ...ready, army: { ...archive.army }, resources: Object.fromEntries(rules.RESOURCE_KEYS.map(key => [key, 0])) };
++  for (const [count, day] of [[1, 162], [9, 999], [10, 162], [12, 1000], [24, 12345]]) {
++    const archives = Array.from({ length: count }, (_, at) => archiveAt(at, day)), chosen = archives.at(-1);
++    const view = screen(snapshots.won, { ...setup, archiveView: 'loadout', draft: { ...soldiers, archiveId: chosen.id }, profile: { archives, loadouts: { [chosen.id]: ready }, selectedArchiveId: chosen.id } });
++    const line = view.texts.find(box => box.layer === 'Page' && String(box.value).includes('上限为调试参数'));
++    assert.deepEqual([line.value, line.x, line.y, line.w, line.h, line.size, line.lineHeight],
++      [`第 ${count} / ${count} 份 · 第${day}日统一 · 基础战力 5497\n上限为调试参数，非正式匹配标准`, 42, 588, 700, 48, 19, 24], `${count} archives, the day ${day}`);
++    for (const read of READINGS) assertAtMarks(`the index line with ${count} archives on day ${day}`, line, read);
++    // Inside the dark panel as it was, clear of the two tabs below, under the two labels as they were drawn.
++    const panel = view.rectangles.find(rect => rect.layer === 'Page' && rect.x === 24 && rect.y === 542);
++    assert.deepEqual([panel.w, panel.h, inside(line, panel)], [732, 96, true], 'the panel as it was, the line inside it');
++    for (const [id, control] of view.controls) assert.equal(overlaps(line, control), false, `${id} covers the index line`);
++    const above = view.texts.filter(box => box.layer === 'Page' && (box.value.startsWith('载重') || box.value.startsWith('军力价值')));
++    assert.deepEqual(above.map(box => [box.y, box.h]), [[548, 40], [548, 40]], 'the two labels above it, in a box of 40');
++    for (const box of above) {
++      assert.equal(overlaps(box, line), false, `“${box.value}” reaches the index line`);
++      for (const read of READINGS) {
++        const [, widths] = read;
++        assert.equal(drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths), drawnSize(box.value, box.w, 44, box.size, lineHeightOf(26, 44), widths), `“${box.value}”: drawn as it was in a box of 44 (in ${reading(read)})`);
++      }
++    }
++  }
++});

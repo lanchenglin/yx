@@ -1,0 +1,345 @@
+"""049 — the tools of the tests after the page: the readback, its list, the local driver and the drivers' self-check.
+
+Run after patch.py on the staged copy.
+
+  • test/wrap-readback.mjs: the sentences the rules write for a battle, with every count of digits a campaign reaches,
+    in the box of their dialog and, with the day in front, in that of an entry of the chronicle; the entries of a
+    policy; the line of reasons and the index line of the archive editor, as the page composes them. A text the page
+    breaks at a mark is given with `marks` (the size and the width the page breaks it at). A text a player can meet
+    carries `met`;
+  • test/wrap-readback.py: a text with `marks` is handed to the page's own atMarks on the build first, and what became of
+    it is read: `unmarked` lists one whose first line does not end with a mark — broken by the page and wrapped again
+    by the engine, or left to the engine and broken anywhere —; `recut` one the page broke and the engine wrapped
+    again. Of the orphans, the marks and these it tells how many are ones a player can meet;
+  • test/browser-smoke.py: on every screen it captures, the report of a battle, an entry of the chronicle that tells of a
+    battle or of a policy and the index line of the archive editor are read where they are drawn (mark_faults): every
+    line but the last ends with a mark, a line the page measured is one line, the index line is two. The finding is
+    kept with the screen and fails the run with the last checks;
+  • test/browser-smoke.py, once more: the guidance after unification in the chronicle is compared without the page's line
+    breaks (the first run of the campaign on the 049 export, 316, stopped on that check: the page had broken the sentence
+    after its first clause);
+  • test/driver-check.py: mark_faults is run on the lines it is known by.
+Exact, single-match replacements on the staged copy; an anchor that is missing or ambiguous stops it.
+Usage: patch-tools.py <game directory>
+"""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1])
+READBACK, TOOL, DRIVER, CHECK = 'test/wrap-readback.mjs', 'test/wrap-readback.py', 'test/browser-smoke.py', 'test/driver-check.py'
+
+
+def revise(name, pairs):
+    path = game / name
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (name, text.count(old), old[:90])
+        text = text.replace(old, new)
+    path.write_text(text, encoding='utf-8')
+    print(name, len(pairs), 'replacements')
+
+
+# ------------------------------------------------------------------ the list of the readback
+revise(READBACK, [
+    ("// elsewhere, than the estimate says is listed there, not here.\n",
+     "// elsewhere, than the estimate says is listed there, not here.\n"
+     "//\n"
+     "// From 049: the sentences the rules write for a battle and for a policy, with every count of digits a campaign\n"
+     "// reaches, and the line of reasons and the index line of the archive editor. A text the page breaks at a mark is\n"
+     "// given with `marks` (the size and the width the page breaks it at): the readback hands it to the page's own atMarks\n"
+     "// on the build and reads what became of it there. A text a player can meet carries `met`.\n"),
+    ("import { BATTLE_NODES } from '../assets/Battle.ts';\n",
+     "import { SITES, REGIONS, UNITS, RESOURCE_KEYS, policyDescription } from '../assets/Rules.ts';\nimport { BATTLE_NODES } from '../assets/Battle.ts';\n"),
+    ("function take(value, size, lineHeight, width, height, where) {\n",
+     "function take(value, size, lineHeight, width, height, where, flags = {}) {\n"),
+    ("  const entry = boxes.get(key) ?? { text: String(value), size, lineHeight, width, height, where: [] };\n",
+     "  const entry = boxes.get(key) ?? { text: String(value), size, lineHeight, width, height, where: [], ...flags };\n"),
+    ("const { atOpening, ofASave, notice: ofTheNotice } = storageMessages();\n",
+     "const { atOpening, ofASave, notice: ofTheNotice, met } = storageMessages();\n"
+     "const canMeet = message => [...met.atOpening, ...met.ofASave, ...met.notice].includes(message);\n"),
+    ("take(box.value, box.size, box.lineHeight, box.w, box.h, 'the warning of a failed save');",
+     "take(box.value, box.size, box.lineHeight, box.w, box.h, 'the warning of a failed save', { met: canMeet(message) });"),
+    ("take(box.value, box.size, box.lineHeight, box.w, box.h, 'the warning of a failed save on an archive page');",
+     "take(box.value, box.size, box.lineHeight, box.w, box.h, 'the warning of a failed save on an archive page', { met: canMeet(message) });"),
+    ("take(box.value, box.size, box.lineHeight, box.w, box.h, 'a notice of the storage');",
+     "take(box.value, box.size, box.lineHeight, box.w, box.h, 'a notice of the storage', { met: canMeet(message) });"),
+    ("process.stdout.write(JSON.stringify({\n",
+     r'''// From 049. The sentences the rules write for a battle — their own words, as assets/Rules.ts writes them —, with
+// every count of digits a campaign reaches: a strength to five digits (23,378 is what a campaign built up by rule
+// actions forecasts against the capital), a defense to four, losses to three, a place of three characters and the
+// capital of four; each in the box that shows it, as the page breaks it there: the report in its dialog (636 wide,
+// 25), and behind a day of one, three, four and five digits as an entry of the chronicle (665, 24). The entries of a
+// policy, composed as choosePolicy composes them. The line of reasons of the archive editor (708, 23) as the page
+// composes it from what assessLoadout finds wrong with a draft — the whole army taken along, or every supply —. The
+// index line of the editor, two lines of the page's own, with one, nine, ten, twelve and twenty-four archives and
+// days of three, four and five digits. A day of five digits is one no campaign is likely to reach.
+const names = SITES.map(site => site.name), longest = [...names].sort((a, b) => b.length - a.length)[0];
+const sentenceOf = (name, won, attack, defense, losses) => `${won ? '攻克' : '未能攻克'}${name}，战力${attack}对${defense}，损失${losses}。${won ? '战利品已入库，溢出不保留；请安抚属地。' : '未获得战利品，可休养征兵后再战。'}`;
+const reports = [];
+for (const name of [names[0], longest]) for (const won of [true, false]) for (const attack of [99, 999, 9999, 23378]) for (const defense of [55, 999, 8044]) for (const losses of [9, 99, 526]) {
+  const sentence = sentenceOf(name, won, attack, defense, losses);
+  reports.push(sentence);
+  for (const day of [5, 157, 1000, 12345]) take(`第${day}日 · ${sentence}`, 24, lineHeightOf(24, 68), 665, 68, 'an entry of the chronicle that tells of a battle', { marks: [24, 665], met: day <= 1000 });
+}
+for (const sentence of reports) take(sentence, 25, lineHeightOf(25, 70), 636, 70, 'the report of a battle in its dialog', { marks: [25, 636], met: true });
+for (const region of REGIONS) for (const policy of ['civil', 'military']) for (const day of [5, 157, 1000, 12345])
+  take(`第${day}日 · ${region.name}施行${policy === 'civil' ? '民生' : '军备'}政策。${policyDescription(policy)}`, 24, lineHeightOf(24, 68), 665, 68, 'an entry of the chronicle that tells of a policy', { marks: [24, 665], met: day <= 1000 });
+const setup = archived(), archive = setup.profile.archives[0], ready = setup.profile.loadouts[archive.id];
+const editor = (extra, draft) => screen(snapshots.won, { ...setup, ...extra, archiveView: 'loadout', draft });
+const soldiers = { ...ready, army: { ...archive.army }, resources: Object.fromEntries(RESOURCE_KEYS.map(key => [key, 0])) };
+const supplies = { ...ready, army: Object.fromEntries(UNITS.map(unit => [unit.id, 0])), resources: { ...archive.resources } };
+for (const draft of [soldiers, supplies]) {
+  const box = editor({}, draft).texts.find(box => box.layer === 'Page' && box.x === 36 && box.y === 1156);
+  // What the page draws there is the line as atMarks broke it; the reading is of the line before, as the page gives it
+  // atMarks — the breaks the page made are taken out (it puts none elsewhere than between two characters).
+  take(box.value.replaceAll('\n', ''), box.size, box.lineHeight, box.w, box.h, 'the line of reasons of the archive editor', { marks: [23, 708], met: true });
+}
+// The archive of the fixture under another identity and another day, as the archive module accepts one.
+const archiveAt = (at, day) => ({ ...archive, campaignId: `test-${at}`, id: `local:test-${at}`, day, finalState: { ...archive.finalState, day } });
+for (const [count, day] of [[1, 162], [9, 999], [10, 162], [12, 1000], [24, 12345]]) {
+  const archives = Array.from({ length: count }, (_, at) => archiveAt(at, day)), chosen = archives.at(-1);
+  const box = editor({ profile: { archives, loadouts: { [chosen.id]: ready }, selectedArchiveId: chosen.id } }, { ...soldiers, archiveId: chosen.id })
+    .texts.find(box => box.layer === 'Page' && String(box.value).includes('上限为调试参数'));
+  take(box.value, box.size, box.lineHeight, box.w, box.h, 'the index line of the archive editor', { met: day <= 1000 });
+}
+process.stdout.write(JSON.stringify({
+'''),
+])
+
+# ------------------------------------------------------------------ the readback
+revise(TOOL, [
+    ("them). A text of several paragraphs is read a second time, a label a paragraph, to know which line ends a\n"
+     "paragraph.\n",
+     "them). A text of several paragraphs is read a second time, a label a paragraph, to know which line ends a\n"
+     "paragraph.\n"
+     "\n"
+     "A text that comes with `marks` ([the size, the width]) is one the page breaks at a mark (atMarks of the page, from\n"
+     "049): it is handed to the page's own atMarks on the build first, as the page breaks it where it draws it, and what\n"
+     "became of it is read — the lines it was drawn on, and the first of them ending with a mark. One whose first line does\n"
+     "not end with a mark is in `unmarked`; one the page broke and the engine wrapped again in `recut`. A text a player can\n"
+     "meet carries `met` in the reading, and of the findings the last line says how many are such.\n"),
+    ('OWN = """items => { const page = cc.director.getScene().getChildByName(\'Canvas\').getComponent(\'ShanheGame\');\n'
+     '  cc.director.getScene().getChildByName(\'Canvas\').getChildByName(\'Probe\')?.destroy();\n'
+     '  const root = new cc.Node(\'Probe\'); page.node.addChild(root);\n'
+     '  window.__readback = items.map(([text, size, width, height]) => { const l = page.text(text, 48, 200, size, \'#6b6b60\', width, \'left\', height);\n',
+     '# A text that comes with `marks` ([the size, the width]) is broken by the page\'s own atMarks first, as the page\n'
+     '# breaks it where it draws it (a build without atMarks, the one before the fix, is given the text as it is); what\n'
+     '# the page gave the engine is kept in window.__given and read with the lines.\n'
+     'OWN = """items => { const page = cc.director.getScene().getChildByName(\'Canvas\').getComponent(\'ShanheGame\');\n'
+     '  cc.director.getScene().getChildByName(\'Canvas\').getChildByName(\'Probe\')?.destroy();\n'
+     '  const root = new cc.Node(\'Probe\'); page.node.addChild(root);\n'
+     '  window.__given = items.map(([text, , , , marks]) => marks && page.atMarks ? page.atMarks(text, marks[0], marks[1]) : text);\n'
+     '  window.__readback = window.__given.map((given, index) => { const [, size, width, height] = items[index]; const l = page.text(given, 48, 200, size, \'#6b6b60\', width, \'left\', height);\n'),
+    ('READ = "() => (window.__readback || []).map(l => [l.actualFontSize, l.textLayoutData ? l.textLayoutData.parsedString.slice() : []])"\n',
+     'READ = "() => (window.__readback || []).map(l => [l.actualFontSize, l.textLayoutData ? l.textLayoutData.parsedString.slice() : [], l.string])"\n'),
+    ('window.__readback = []; window.__paragraphs = []; return true; }"\n',
+     'window.__readback = []; window.__paragraphs = []; window.__given = []; return true; }"\n'),
+    ('LINE_START = re.compile(r"^[；：）】”’〕〉」』]")\n',
+     'LINE_START = re.compile(r"^[；：）】”’〕〉」』]")\n'
+     'MARK_AT_END = re.compile(r"[。，；：、！？]$")\n'),
+    ("              'drawnDiffer': [], 'linesDiffer': [], 'orphans': [], 'marks': [], 'shrunk': [], 'detail': []}\n",
+     "              'drawnDiffer': [], 'linesDiffer': [], 'orphans': [], 'marks': [], 'shrunk': [], 'unmarked': [], 'recut': [], 'detail': []}\n"),
+    ("            # [the size it is drawn at, the lines the engine made] of each [text, size, width, height].\n"
+     "            page.evaluate(OWN, part)\n"
+     "            reading = settle(READ, lambda r: len(r) == len(part) and all(drawn > 0 and lines for drawn, lines in r))\n",
+     "            # [the size it is drawn at, the lines the engine made, what the page gave it] of each [text, size, width,\n"
+     "            # height, marks].\n"
+     "            page.evaluate(OWN, [[item['text'], item['size'], item['width'], item['height'], item.get('marks')] for item in part])\n"
+     "            reading = settle(READ, lambda r: len(r) == len(part) and all(drawn > 0 and lines for drawn, lines, _ in r))\n"),
+    ("            readings = whole([[item['text'], item['size'], item['width'], item['height']] for item in part])\n"
+     "            alone = [None] * len(part)\n"
+     "            many = [index for index, item in enumerate(part) if '\\n' in item['text']]\n"
+     "            if many:\n"
+     "                found = laid_alone([{'text': paragraph, 'size': readings[index][0], 'line': part[index]['lineHeight'], 'width': part[index]['width']}\n"
+     "                                    for index in many for paragraph in part[index]['text'].split('\\n')])\n"
+     "                at = 0\n"
+     "                for index in many:\n"
+     "                    count = len(part[index]['text'].split('\\n'))\n"
+     "                    alone[index] = found[at:at + count]; at += count\n"
+     "            for item, (drawn, flat), per_paragraph in zip(part, readings, alone):\n"
+     "                size = item['size']\n"
+     "                result['paragraphs'] += len(item['text'].split('\\n')); result['lines'] += len(flat)\n",
+     "            readings = whole(part)\n"
+     "            given = [found[2] for found in readings]\n"
+     "            alone = [None] * len(part)\n"
+     "            many = [index for index in range(len(part)) if '\\n' in given[index]]\n"
+     "            if many:\n"
+     "                found = laid_alone([{'text': paragraph, 'size': readings[index][0], 'line': part[index]['lineHeight'], 'width': part[index]['width']}\n"
+     "                                    for index in many for paragraph in given[index].split('\\n')])\n"
+     "                at = 0\n"
+     "                for index in many:\n"
+     "                    count = len(given[index].split('\\n'))\n"
+     "                    alone[index] = found[at:at + count]; at += count\n"
+     "            for item, (drawn, flat, given), per_paragraph in zip(part, readings, alone):\n"
+     "                size = item['size']\n"
+     "                result['paragraphs'] += len(given.split('\\n')); result['lines'] += len(flat)\n"),
+    ("                          'drawn': drawn, 'estimatedDrawn': estimate['drawn'], 'estimated': [line for lines in estimate['estimated'] for line in lines], 'real': flat}\n"
+     "                result['detail'].append(record)\n"
+     "                if drawn != estimate['drawn']: result['drawnDiffer'].append(record)\n"
+     "                if flat != record['estimated']: result['linesDiffer'].append(record)\n",
+     "                          'drawn': drawn, 'estimatedDrawn': None if item.get('marks') else estimate['drawn'],\n"
+     "                          'estimated': None if item.get('marks') else [line for lines in estimate['estimated'] for line in lines], 'real': flat, 'met': bool(item.get('met'))}\n"
+     "                result['detail'].append(record)\n"
+     "                if item.get('marks'):\n"
+     "                    # What became of a text the page breaks at a mark. Its first line ends with one: broken by the page,\n"
+     "                    # each line the page measured stays one line; left to the engine — it fits a line, or no mark has\n"
+     "                    # room —, it breaks after a mark as the engine is given to do there. The estimate is not asked: it\n"
+     "                    # was made of the text before the page broke it.\n"
+     "                    record['given'] = given\n"
+     "                    if len(flat) > 1 and not MARK_AT_END.search(flat[0]): result['unmarked'].append(record)\n"
+     "                    if '\\n' in given and flat != given.split('\\n'): result['recut'].append(record)\n"
+     "                else:\n"
+     "                    if drawn != estimate['drawn']: result['drawnDiffer'].append(record)\n"
+     "                    if flat != record['estimated']: result['linesDiffer'].append(record)\n"),
+    ("          f\"one word alone on the last line of a paragraph in {len(result['orphans'])}, a line begun with a closing mark in {len(result['marks'])}\")\n",
+     "          f\"one word alone on the last line of a paragraph in {len(result['orphans'])} ({met(result['orphans'])} a player can meet), \"\n"
+     "          f\"a line begun with a closing mark in {len(result['marks'])} ({met(result['marks'])} a player can meet); \"\n"
+     "          f\"of the {sum('given' in record for record in result['detail'])} texts the page breaks at a mark, \"\n"
+     "          f\"{sum(chr(10) in record['given'] for record in result['detail'] if 'given' in record)} broken by the page, \"\n"
+     "          f\"{len(result['unmarked'])} drawn with a first line that does not end with a mark ({met(result['unmarked'])} a player can meet), \"\n"
+     "          f\"{len(result['recut'])} broken by the page and wrapped again by the engine\")\n"),
+    ("    args.out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding='utf-8')\n",
+     "    met = lambda found: sum(record.get('met', False) for record in found)\n"
+     "    args.out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding='utf-8')\n"),
+])
+
+# ------------------------------------------------------------------ the local driver
+revise(DRIVER, [
+    ("    return alone, split, marks\n\n\ndef main():\n",
+     "    return alone, split, marks\n\n\n"
+     "# The texts the page breaks itself at a mark (atMarks of the page; pages.test.mjs, \"a sentence the rules write is broken\n"
+     "# after its mark\"), read on a captured screen from the lines the engine keeps: the report of a battle in its dialog,\n"
+     "# an entry of the chronicle that tells of a battle or of a policy, and the index line of the archive editor. Every\n"
+     "# line but the last ends with a mark; a line the page measured is one line (a label the page broke has as many\n"
+     "# lines as it has paragraphs); the index line is two, the sentence of the limits alone on the second. As the 048\n"
+     "# build drew them: \"…战利品已入\" / \"库，溢出不保留…\" and \"…未获得战利\" / \"品，可休养征兵后再战。\".\n"
+     "# Each finding is [the text's first forty characters, the line that does not end with a mark, or what was counted].\n"
+     "AT_MARKS = re.compile(r'^(?:(?:攻克|未能攻克)|第\\d+日 · (?:(?:攻克|未能攻克)|.+施行(?:民生|军备)政策))|上限为调试参数')\n"
+     "MARK_AT_END = re.compile(r'[。，；：、！？]$')\n"
+     "LIMITS = '上限为调试参数，非正式匹配标准'\n"
+     "\n\n"
+     "def mark_faults(sizes):\n"
+     "    faults = []\n"
+     "    for text, _, _, lines, _ in sizes:\n"
+     "        if not AT_MARKS.search(text):\n"
+     "            continue\n"
+     "        if LIMITS in text:\n"
+     "            if len(lines) != 2 or lines[1] != LIMITS:\n"
+     "                faults.append([text[:40], f'{len(lines)} lines: ' + ' / '.join(lines)[-40:]])\n"
+     "        elif chr(10) in text and len(lines) != text.count(chr(10)) + 1:\n"
+     "            faults.append([text[:40], f'{len(lines)} lines for the {text.count(chr(10)) + 1} the page measured'])\n"
+     "        else:\n"
+     "            unmarked = [line for line in lines[:-1] if not MARK_AT_END.search(line)]\n"
+     "            if unmarked:\n"
+     "                faults.append([text[:40], unmarked[0][-12:]])\n"
+     "    return faults\n\n\n"
+     "def main():\n"),
+    ("                alone, split, marks = wrapped_faults(sizes)\n",
+     "                alone, split, marks = wrapped_faults(sizes)\n"
+     "                elsewhere = mark_faults(sizes)\n"),
+    ("                if marks:\n"
+     "                    entry['marks'] = marks\n"
+     "                receipt['text'].append(entry)\n",
+     "                if marks:\n"
+     "                    entry['marks'] = marks\n"
+     "                if elsewhere:\n"
+     "                    entry['elsewhere'] = elsewhere\n"
+     "                receipt['text'].append(entry)\n"),
+    ("                labels = page.evaluate(\"() => cc.director.getScene().getComponentsInChildren(cc.Label).filter(l=>l.node.activeInHierarchy).map(l=>l.string)\")\n",
+     "                # The page breaks a long entry of the chronicle at a mark (atMarks, from 049): the guidance after unification\n"
+     "                # is two lines there, broken after its first clause. The sentence is compared without the page's line breaks.\n"
+     "                labels = page.evaluate(r\"() => cc.director.getScene().getComponentsInChildren(cc.Label).filter(l=>l.node.activeInHierarchy).map(l=>l.string.replaceAll('\\n', ''))\")\n"),
+    ("            check('no runtime errors', not receipt['runtimeErrors'])\n",
+     "            check('every sentence the page breaks at a mark is drawn on the lines the page measured, each line but the last ending with a mark, on every captured screen',\n"
+     "                  all(not entry.get('elsewhere') for entry in receipt['text']))\n"
+     "            check('no runtime errors', not receipt['runtimeErrors'])\n"),
+])
+
+# ------------------------------------------------------------------ the drivers' self-check
+revise(CHECK, [
+    ("From 047 the drivers read the lines the engine breaks a label into on every screen they capture and judge them\n"
+     "(wrapped_faults); that rule is run here on the lines it is known by, and a driver that keeps it must read\n"
+     "each of them as written.\n",
+     "From 047 the drivers read the lines the engine breaks a label into on every screen they capture and judge them\n"
+     "(wrapped_faults); that rule is run here on the lines it is known by, and a driver that keeps it must read\n"
+     "each of them as written. From 049 the local driver also reads the texts the page breaks at a mark (mark_faults),\n"
+     "the same way.\n"),
+    ("def rule_faults(source: str) -> list[str]:\n",
+     r'''# The rule of the texts the page breaks at a mark (mark_faults of the local driver; pages.test.mjs, "a sentence the
+# rules write is broken after its mark") on the lines it is known by: the two reports of the 048 campaign run and the
+# index line as the 048 build drew them; the same as the page draws them; an entry of the military policy left to the
+# engine behind a day of four digits and behind one of five; a line the page measured that the engine wrapped all the
+# same; a text of another kind. Each case is [what it shows, a reading as TEXT_SIZES gives it (the label's string, its
+# written size, its drawn size, the lines the engine keeps, the width of each line without its closing marks, as the
+# page tests measure it in Noto Sans SC on 2026-12-05), what is found: [the text's first forty characters, the line
+# that does not end with a mark (its last twelve characters), or what was counted]].
+WON = '攻克玄京城，战力7128对5766，损失10。战利品已入库，溢出不保留；请安抚属地。'
+LOST = '未能攻克岚口关，战力110对119，损失5。未获得战利品，可休养征兵后再战。'
+MILITARY = '第{}日 · 青岚州施行军备政策。军备：全军基础战力+4%，六州最多24%；不发放物资，不增加军额或仓容。'
+INDEX = '第 {} / {} 份 · 第162日统一 · 基础战力 5497'
+NOW = WON.replace('。战利品', '。\n战利品')
+ONE_LINE = INDEX.format(1, 1) + ' · 上限为调试参数，非正式匹配标准'
+TWO_LINES = INDEX.format(10, 10) + '\n上限为调试参数，非正式匹配标准'
+unmarked = lambda text, line: [text[:40], line[-12:]]
+MARK_CASES = [
+    ['the won report of run 301 as the 048 build drew it: “已入” / “库”',
+     [WON, 25, 25, ['攻克玄京城，战力7128对5766，损失10。战利品已入', '库，溢出不保留；请安抚属地。'], [588.75, 325]], [unmarked(WON, '攻克玄京城，战力7128对5766，损失10。战利品已入')]],
+    ['the lost report of run 301 as the 048 build drew it: “战利” / “品”',
+     [LOST, 25, 25, ['未能攻克岚口关，战力110对119，损失5。未获得战利', '品，可休养征兵后再战。'], [597.13, 250]], [unmarked(LOST, '未能攻克岚口关，战力110对119，损失5。未获得战利')]],
+    ['the won report as the page breaks it', [NOW, 25, 25, ['攻克玄京城，战力7128对5766，损失10。', '战利品已入库，溢出不保留；请安抚属地。'], [438.75, 450]], []],
+    ['a line the page measured that the engine wrapped all the same',
+     [NOW, 25, 25, ['攻克玄京城，战力7128对5766，', '损失10。', '战利品已入库，溢出不保留；请安抚属地。'], [336, 77.75, 450]], [[NOW[:40], '3 lines for the 2 the page measured']]],
+    ['an entry of the military policy left to the engine behind a day of four digits',
+     [MILITARY.format(1000), 24, 24, ['第1000日 · 青岚州施行军备政策。军备：全军基础战力+4%，', '六州最多24%；不发放物资，不增加军额或仓容。'], [618.67, 504.74]], []],
+    ['the same behind a day of five digits, as the 048 build drew it: “+4” / “%”',
+     [MILITARY.format(12345), 24, 24, ['第12345日 · 青岚州施行军备政策。军备：全军基础战力+4', '%，六州最多24%；不发放物资，不增加军额或仓容。'], [631.99, 550.85]],
+     [unmarked(MILITARY.format(12345), '第12345日 · 青岚州施行军备政策。军备：全军基础战力+4')]],
+    ['the index line as the 048 build drew it: one line', [ONE_LINE, 19, 19, [ONE_LINE], [681.17]], [[ONE_LINE[:40], '1 lines: ' + ONE_LINE[-40:]]]],
+    ['the index line with the sentence of the limits wrapping on its own',
+     [TWO_LINES, 19, 19, [INDEX.format(10, 10), '上限为调试参数，非正式', '匹配标准'], [389.75, 200]],
+     [[TWO_LINES[:40], '3 lines: ' + ' / '.join([INDEX.format(10, 10), '上限为调试参数，非正式', '匹配标准'])[-40:]]]],
+    ['the index line as the page draws it', [TWO_LINES, 19, 19, TWO_LINES.split('\n'), [389.75, 285]], []],
+    ['a text of another kind is not read', [LOOT, 23, 24, ['缴获：粮食 100 · 木材 70 · 石料 40 · 铁锭 10 · 银两', '65'], [592.39, 26.64]], []],
+]
+
+
+def mark_faults_of(source: str) -> list[str]:
+    """mark_faults of a driver on MARK_CASES; nothing where it reads each as written, or keeps no such rule."""
+    tree = ast.parse(source)
+    kept = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name == 'mark_faults')
+            or (isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id in ('AT_MARKS', 'MARK_AT_END', 'LIMITS') for target in node.targets))]
+    if not kept:
+        return []
+    space = {'re': re}
+    exec(compile(ast.Module(body=kept, type_ignores=[]), '<marks>', 'exec'), space)
+    faults = []
+    for what, reading, expected in MARK_CASES:
+        read = list(space['mark_faults']([reading]))
+        if read != expected:
+            faults.append(f'mark_faults reads "{what}" as {read}, not as {expected}')
+    return faults
+
+
+def rule_faults(source: str) -> list[str]:
+'''),
+    ("        rule = rule_faults(driver.read_text(encoding='utf-8'))\n"
+     "        for message in rule:\n"
+     "            print(f'{driver.name}: {message}')\n"
+     "            failed = True\n"
+     "        if not missing and not misused and not rule:\n"
+     "            print(f'{driver.name}: every loaded name is defined and every call to a function of this file fits its definition'\n"
+     "                  + (f'; wrapped_faults reads the {len(RULE_CASES)} lines it is known by as written' if 'wrapped_faults' in driver.read_text(encoding='utf-8') else ''))\n",
+     "        rule = rule_faults(driver.read_text(encoding='utf-8'))\n"
+     "        for message in rule:\n"
+     "            print(f'{driver.name}: {message}')\n"
+     "            failed = True\n"
+     "        marks = mark_faults_of(driver.read_text(encoding='utf-8'))\n"
+     "        for message in marks:\n"
+     "            print(f'{driver.name}: {message}')\n"
+     "            failed = True\n"
+     "        if not missing and not misused and not rule and not marks:\n"
+     "            print(f'{driver.name}: every loaded name is defined and every call to a function of this file fits its definition'\n"
+     "                  + (f'; wrapped_faults reads the {len(RULE_CASES)} lines it is known by as written' if 'wrapped_faults' in driver.read_text(encoding='utf-8') else '')\n"
+     "                  + (f'; mark_faults reads the {len(MARK_CASES)} lines it is known by as written' if 'mark_faults' in driver.read_text(encoding='utf-8') else ''))\n"),
+])
+print('049 patched the tools of the tests in', game)

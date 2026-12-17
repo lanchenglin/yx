@@ -1,0 +1,26 @@
+"""047 — what the drivers read of the line breaking on each captured screen: every finding of a lone last line, a
+broken amount or a line begun with a closing mark in the receipts of the runs given, and the screens read.
+
+Usage: faults.py <run directory> [<run directory> ...]
+Standard library only.
+"""
+import json
+import sys
+from pathlib import Path
+
+for name in sys.argv[1:]:
+    run = Path(name)
+    receipt = json.loads((run / 'receipt.json').read_text(encoding='utf-8'))
+    entries = receipt.get('text', [])
+    # A check that fails stops the run: what it read until then is in the receipt, and the check's name is the
+    # last line of the run's log.
+    log = run.parent.parent / 'logs' / f'{run.name}.log'
+    last = log.read_text(encoding='utf-8', errors='replace').strip().splitlines()[-1:] if log.exists() else []
+    print(f"== {run.name}: {receipt['status']}, {len(receipt['checks'])} checks passed, {len(entries)} screens with their text read, "
+          f"{sum(1 for e in entries if e.get('alone'))} with a lone last line, {sum(1 for e in entries if e.get('split'))} with a broken amount, "
+          f"{sum(1 for e in entries if e.get('marks'))} with a line begun by a closing mark"
+          + (f"; stopped on: {last[0][:200]}" if receipt['status'] != 'passed' else ''))
+    for entry in entries:
+        for kind in ('alone', 'split', 'marks'):
+            for finding in entry.get(kind, []):
+                print(f"   {kind:5} {entry['screen']}: {finding}")

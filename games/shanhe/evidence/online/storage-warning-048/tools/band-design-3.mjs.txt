@@ -1,0 +1,42 @@
+import { storageMessages } from '/game/test/storage-messages.mjs';
+import { FONTS, scaled, wrappedLines, drawnSize, lineWidth } from '/game/test/text-fit.mjs';
+import { lineHeightOf } from '/game/test/screen-harness.mjs';
+const { atOpening, ofASave, notice, met, reasons, loads } = storageMessages();
+console.log('reasons', reasons.length, '| atOpening', atOpening.length, '| ofASave', ofASave.length, '| notice', notice.length, '| met', Object.values(met).map(l => l.length).join('/'));
+for (const [name, l] of Object.entries(loads)) console.log('  load', name, '→', l.status, '|', l.message);
+for (const [k, l] of Object.entries(met)) for (const t of l) console.log('  met.' + k, '|', t);
+const noto = FONTS[0][1], arial = FONTS[1][1];
+const READINGS = [['Noto', noto], ['Noto−5', scaled(noto, 0.95)], ['Noto+5', scaled(noto, 1.05)], ['Arial', arial], ['Arial−5', scaled(arial, 0.95)], ['Arial+5', scaled(arial, 1.05)]];
+const count = text => [...text].length;
+const CLOSING = /^[；：）】”’〕〉」』]/;
+function* faults(lines, size, widths) {
+  const last = lines.at(-1).replace(/[!,.:;'}\]%\?>、‘“》？。，！]+$/, '').trim();
+  if (lines.length > 1 && ((last.match(/[\dA-Za-z,.]+|\S/g) ?? []).length < 2 || lineWidth(last, size, widths) < 2 * size - 0.01)) yield `ends with “${lines.at(-1)}”`;
+  for (const line of lines.slice(1)) if (CLOSING.test(line)) yield `a line starts with “${line}”`;
+}
+const boxOf = (text, where) => { const n = count(text); const lines = where === 'notice' ? (n > 58 ? 3 : 2) : Math.min(n <= 32 ? 1 : n <= 60 ? 2 : 3, where === 'save: archive page' ? 2 : 3);
+  const size = where === 'notice' ? 23 : 22; return { lines, h: lines === 1 ? 44 : lines * 28, size, w: where === 'notice' ? 684 : 712, lh: lineHeightOf(size, lines === 1 ? 44 : lines * 28) }; };
+let read = 0;
+for (const [where, texts, rule] of [['save: page', [...atOpening, ...ofASave], 'all'], ['save: archive page', ofASave, 'all'], ['notice', notice, 'all'], ['save: page', met.atOpening.concat(met.ofASave), 'met'], ['save: archive page', met.ofASave, 'met'], ['notice', met.notice, 'met']]) {
+  let smallest = 99, most = 0; const marks = [];
+  for (const text of texts) {
+    const { lines, h, size, w, lh } = boxOf(text, where);
+    for (const [name, font] of READINGS) {
+      read++;
+      const d = drawnSize(text, w, h, size, lh, font), broken = wrappedLines(text, d, w, font);
+      smallest = Math.min(smallest, d); most = Math.max(most, broken.length);
+      const found = [];
+      if (d < size) found.push(`drawn ${d}`);
+      if (broken.length > lines) found.push(`${broken.length} lines in a box of ${lines}`);
+      if (rule === 'met') found.push(...faults(broken, d, font));
+      if (found.length) marks.push(`${name}: ${found.join('; ')} [${lines} line(s)] ${text}`);
+    }
+  }
+  console.log(`[${where}${rule === 'met' ? ', met' : ''}] ${texts.length} messages, smallest drawn ${smallest}, most lines ${most}, marked readings ${marks.length}`);
+  for (const row of [...new Set(marks)]) console.log('      ' + row);
+}
+console.log('readings', read);
+// The message of a full library at a new campaign, line by line.
+const full = met.notice.find(t => t.includes("不能开始无法封存"));
+console.log('full library:', full);
+for (const [name, font] of READINGS) console.log('   ', name, wrappedLines(full, 23, 684, font).join(' ⏎ '));

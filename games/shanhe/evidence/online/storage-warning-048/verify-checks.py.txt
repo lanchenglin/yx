@@ -1,0 +1,127 @@
+"""048 — reads the raw output of every step of checks.sh and says whether it is as expected. Its verdict is the exit
+status of checks.sh: to 048's first three runs the last command there was the date, and a run whose mutations had
+stopped at the 41st — one not seen, 47 never asked — ended with 0. To the fourth run this script said a step was
+not as expected that was: it took the runner's line "90 mutations; every anchor found once" for an entry of the list.
+
+What is expected is written here, not read from the outputs: the numbers of tests, the six tests that fail on 047's
+page and storage, the two deliberate errors of the control of strict, the count of the texts for the readback. The
+number of the mutations is read from mutate.py itself, and the list that ran is tied to the file by its sha256.
+
+Usage: verify-checks.py          exit 0 when every step is as expected, 1 when one is not; the lines say which
+"""
+import ast
+import hashlib
+import json
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path('/tmp/shanhe-space-048')
+FULL = 230                                             # the whole suite on the staged copy, patched
+APART = {'pages': 33, 'archives': 21, 'archive-storage': 29}
+# What 047's page and storage fail on with 048's tests, and nothing else.
+BEFORE_THE_FIX = sorted([
+    'a library too full for a new campaign says so once, in words the notice breaks well',
+    'a storage that cannot be read is the trouble named, though no id could be made either',
+    'archive feedback also spares the summary view actions',
+    'no text is shrunk by its box, and no label is below 19 design pixels',
+    'the band of a failed save draws every message of the storage at its written size',
+    'every message of the storage fits the notice that shows it',
+])
+CONTROL = {'pages': 3, 'archives': 1, 'archive-storage': 2}
+PATCH = ['test/storage-messages.mjs written', 'assets/ArchiveStorage.ts 2 replacements', 'assets/ShanheGame.ts 2 replacements',
+         'test/screen-scenarios.mjs 4 replacements', 'test/pages.test.mjs 1 replacement, 3 tests appended', 'test/archives.test.mjs 4 replacements',
+         'test/wrap-readback.mjs 4 replacements', 'test/archive-storage.test.mjs 1 replacements', 'test/browser-smoke.py 8 replacements',
+         '048 patched into /tmp/shanhe-space-048/stage/game', 'patch exit 0']
+DRIVERS = ['browser-smoke.py', 'online-smoke.py', 'window-smoke.py']
+STRICT_CONTROL = [('../../src/ShanheGame.ts(392,30)', 'TS2345', "Argument of type 'string | number' is not assignable to parameter of type 'number'."),
+                  ('../../src/ShanheGame.ts(394,68)', 'TS2345', 'Argument of type \'number | "44"\' is not assignable to parameter of type \'number | undefined\'.')]
+TEXT_BOXES = 597                                       # the text report of the staged scenarios
+BOXES = 451                                            # the texts for the readback on the build
+
+
+def read(name):
+    return (ROOT / name).read_text(encoding='utf-8', errors='replace')
+
+
+def tap(name):
+    """The counts of a TAP file, the tests that failed, its last line."""
+    text = read(name)
+    counts = {key: int(found.group(1)) for key in ('tests', 'pass', 'fail') for found in [re.search(rf'^# {key} (\d+)$', text, re.M)] if found}
+    return counts, re.findall(r'^not ok \d+ - (.+)$', text, re.M), text.rstrip().splitlines()[-1]
+
+
+good_of = []
+
+
+def say(good, what):
+    good_of.append(good)
+    print(('ok       ' if good else 'NOT AS   ') + what)
+
+
+# The copy was the pristine one, and the patch made of it what the checks ran on.
+same = (ROOT / 'stage-before-the-patch.sha256').read_bytes() == (ROOT / 'stage.sha256').read_bytes()
+say(same, 'the staged copy before the patch: 047\'s staged copy, file for file')
+patch = read('logs/patch.txt')
+say(patch.rstrip().splitlines() == PATCH, 'the patch: ' + ', '.join(PATCH[1:-1]) + '; exit 0')
+drivers = read('logs/driver-check.txt')
+lines = drivers.rstrip().splitlines()
+say(lines[-1] == 'driver-check exit 0' and len(lines) == 5 and all(line.startswith(f'{name}: every loaded name is defined') for line, name in zip(lines, DRIVERS + ['shell-smoke.py']))
+    and all('wrapped_faults reads the 21 lines it is known by as written' in line for line in lines[:3]), 'the self-check of the four drivers: every name defined, the rule read as written; exit 0')
+
+# The whole suite, and the three files that changed, apart.
+for name, expected, last in [('full-stage.tap', FULL, 'full-stage exit 0')] + [(f'stage-{file}-tests.tap', count, f'{file} exit 0') for file, count in APART.items()]:
+    counts, failed, last_line = tap(name)
+    say(counts == {'tests': expected, 'pass': expected, 'fail': 0} and not failed and last_line == last, f'{name}: {counts.get("pass")} of {counts.get("tests")} pass, {counts.get("fail")} fail; {last_line}')
+
+# The control before the fix: 047's page and storage, 048's tests.
+counts, failed, last_line = tap('before-fix.tap')
+say(counts == {'tests': FULL, 'pass': FULL - len(BEFORE_THE_FIX), 'fail': len(BEFORE_THE_FIX)} and sorted(failed) == BEFORE_THE_FIX and last_line == 'before-fix exit 1',
+    f'before-fix.tap: {counts.get("fail")} fail of {counts.get("tests")}, and they are the six expected; {last_line}')
+for file, count in CONTROL.items():
+    counts, failed, last_line = tap(f'control/{file}-tests.tap')
+    say(counts == {'tests': APART[file], 'pass': APART[file] - count, 'fail': count} and last_line == f'{file} exit 1',
+        f'control/{file}-tests.tap: {counts.get("fail")} fail of {counts.get("tests")} ({failed[0][:60] if failed else "none said"}); {last_line}')
+
+# The mutations: the list that ran is this mutate.py, every one was asked, and every one was seen.
+tree = ast.parse(read('src/mutate.py'))
+lists = {node.targets[0].id: node.value.elts for node in tree.body if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and isinstance(node.value, ast.List)}
+kinds = Counter(ast.literal_eval(item.elts[4]) for item in lists['MUTATIONS'])
+kinds['driver'] = 3 * len(lists['RULE_MUTATIONS'])
+expected = sum(kinds.values())
+text = read('mutations.txt')
+lines = text.rstrip().splitlines()
+numbered = [line for line in lines if re.match(r'^\d+ .+: (?:NOT SEEN|seen) by ', line)]  # an entry of the list by its shape, not by a number at its start
+asked = Counter(found.group(1) for line in numbered for found in [re.search(r': (?:NOT SEEN|seen) by ([a-z+]+)', line)] if found)
+sha = hashlib.sha256((ROOT / 'src/mutate.py').read_bytes()).hexdigest()
+say(lines[-1] == 'mutations exit 0', f'mutations.txt: {lines[-1]}')
+say(len(lines) >= 2 and lines[-2] == f'{expected} of {expected} mutations seen; not seen: []', f'mutations.txt: {lines[-2][:100] if len(lines) >= 2 else lines[-1][:100]}')
+say([int(line.split(' ', 1)[0]) for line in numbered] == list(range(1, expected + 1)) and not any('NOT SEEN' in line for line in numbered),
+    f'mutations.txt: asked one by one, 1 to {expected}; {sum("NOT SEEN" in line for line in numbered)} not seen')
+say(len(lines) >= 2 and lines[0] == f'mutate.py {sha}' and lines[1] == f'{expected} mutations; every anchor found once',
+    'mutations.txt: the list that ran is this mutate.py (sha256), and every anchor was found once before a container was started')
+say(asked == kinds, f'mutations.txt: by which check — ' + ', '.join(f'{name} {count}' for name, count in sorted(kinds.items())))
+
+# Strict, and its control: the same command fails on two deliberate errors in the lines this version touched.
+strict = read('strict.out')
+say(strict.rstrip().splitlines() == ['tsc exit 0'], 'strict.out: tsc exit 0, nothing said')
+control = read('strict-control.out')
+errors = re.findall(r'^(\S+\(\d+,\d+\)): error (TS\d+): (.+)$', control, re.M)
+say(errors == STRICT_CONTROL and control.rstrip().splitlines()[-1] == 'tsc exit 2',
+    f'strict-control.out: tsc exit 2 on ' + ', '.join(f'{where} {code}' for where, code, said in STRICT_CONTROL))
+
+# The text report of the staged scenarios, and the texts for the readback on the build.
+fit = read('text-fit-report.txt')
+fit_lines = [line for line in fit.rstrip().splitlines() if not line.startswith('(') and not line.startswith('(Use')]
+say(fit_lines[0] == f'distinct text boxes: {TEXT_BOXES}' and fit.count('shrunk by the engine (0):') == 2 and fit.rstrip().splitlines()[-1] == 'text-fit exit 0',
+    f'text-fit-report.txt: {TEXT_BOXES} distinct text boxes; shrunk by the engine (0) in both fonts; exit 0')
+err = read('readback/boxes-048.err')
+boxes = json.loads(read('readback/boxes-048.json'))
+say(isinstance(boxes, dict) and sorted(boxes) == ['boxes', 'fonts'] and len(boxes['boxes']) == BOXES and len(boxes['fonts']) == 2 and err.rstrip().splitlines()[-1] == 'boxes exit 0',
+    f'readback/boxes-048.json: {len(boxes["boxes"]) if isinstance(boxes, dict) and "boxes" in boxes else "?"} texts in {len(boxes["fonts"]) if isinstance(boxes, dict) and "fonts" in boxes else "?"} fonts; exit 0')
+left = [str(path) for path in (ROOT / 'stage/game').rglob('__pycache__')]
+say(not left, f'the staged copy: no __pycache__ left in it ({len(left)})')
+
+print(f'{sum(good_of)} of {len(good_of)} steps as expected' + ('' if all(good_of) else ' — NOT AS EXPECTED: ' + str([index for index, good in enumerate(good_of, 1) if not good])))
+sys.exit(0 if all(good_of) else 1)

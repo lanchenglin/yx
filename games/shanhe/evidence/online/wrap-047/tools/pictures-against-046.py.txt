@@ -1,0 +1,14 @@
+"""Read-only: the pictures of each 047 local run against those of the 046 run of its kind, byte for byte."""
+import sys
+from pathlib import Path
+
+PREV = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/orphan-046')
+runs = Path(sys.argv[1])
+PAIRS = (('shell-281', '262-'), ('local360-282', '263-360-'), ('local390-283', '264-390-'), ('window-284', '265-'), ('shell-288', '268-'), ('local360-289', '269-360-main-'),
+         ('local390-290', '270-390-main-'), ('window-291', '271-'))
+for run, prefix in PAIRS:
+    mine = {p.name: p.read_bytes() for p in (runs / run).glob('*.png')}
+    theirs = {p.name[len(prefix):]: p.read_bytes() for p in PREV.glob(prefix + '*.png')}
+    assert set(mine) == set(theirs), (run, sorted(set(mine) ^ set(theirs)))
+    same = sorted(name for name in mine if mine[name] == theirs[name])
+    print(f"{run}: {len(mine)} pictures, {len(same)} the same as 046's; different: {sorted(set(mine) - set(same))}")

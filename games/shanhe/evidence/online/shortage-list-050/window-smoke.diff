@@ -1,0 +1,25 @@
+--- /tmp/shanhe-space-049/stage/game/test/window-smoke.py	2026-12-05 13:35:01.873910318 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/window-smoke.py	2026-12-05 18:52:08.404401483 +0800
+@@ -108,6 +108,11 @@
+             for index in group[:-1]:
+                 if re.search(r'[\d,.]$', lines[index]) and re.match(r'[\d,]', lines[index + 1]):
+                     split.append([text[:40], lines[index][-12:], lines[index + 1][:12]])
++                # From 050: an amount pushed off the word that measures it — a line ending with "缺", "库存", "可采",
++                # "战力", "损失", "上限" or "现有" and no amount, the digits of it at the start of the next —, as the
++                # 049 build drew the note of the home card ("… 可采0，缺" / "2000。…"). Asked of the drivers' self-check.
++                elif re.search(r'(?:缺|库存|可采|战力|损失|上限|现有)$', lines[index]) and re.match(r'\d', lines[index + 1]):
++                    split.append([text[:40], lines[index][-12:], lines[index + 1][:12]])
+     return alone, split, marks
+ 
+ 
+@@ -205,7 +210,9 @@
+                 scale = page.evaluate(SHEET_SCALE)
+                 entry = {'screen': name, 'labels': len(sizes), 'smallest': min(s[2] for s in sizes),
+                          'smallestCss': round(min(s[2] for s in sizes) * scale, 2),
+-                         'shrunk': [[s[0][:40], *s[1:3]] for s in sizes if s[2] < s[1]]}
++                         'shrunk': [[s[0][:40], *s[1:3]] for s in sizes if s[2] < s[1]],
++                         # From 050: what the page gave each label and the size the engine drew it at.
++                         'texts': [[s[0], s[2]] for s in sizes]}
+                 if reads > 1:
+                     entry['reads'] = reads
+                 alone, split, marks = wrapped_faults(sizes)

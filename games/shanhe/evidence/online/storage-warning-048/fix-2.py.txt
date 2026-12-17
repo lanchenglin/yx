@@ -1,0 +1,166 @@
+"""048 — the second revision of the scripts of the checks, after the third run of checks.sh. Its exit status was 0
+and its mutation step had not passed:
+  • the runner of the mutations asked the 34th (a storage that cannot be read, reported as an id that could not be
+    made) of the page tests alone: they read the messages of the storage for their size and their lines, and which
+    message a situation calls for is the tests of the storage's to say — it was NOT SEEN. A mutation may now name
+    two checks ("pages+storage"); the two changes to the wording of a full library are asked of both, the one above
+    of the tests of the storage alone;
+  • the 41st had an anchor that is not in the module (its first alternative ends with "不能|", not "不能开始|"),
+    and the runner looked for each anchor as it came to it: it stopped there, 47 never asked. Every anchor is looked
+    for first, and all that are wrong are named, before a container is started;
+  • two mutations are asked at a time (40 cores; one took half a minute);
+  • checks.sh ended with the date, so its exit status said nothing: verify-checks.py reads the raw output of every
+    step and its verdict is the exit status. Its comment on the control of strict was stale too (both deliberate
+    errors are a string where a number is).
+Exact, single-match replacements.   Usage: fix-2.py   (then make-mutate.py writes mutate.py)
+"""
+import ast
+from pathlib import Path
+
+SRC = Path('/tmp/shanhe-space-048/src')
+
+
+def fix(path, pairs):
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (path.name, text.count(old), old[:80])
+        text = text.replace(old, new)
+    path.write_text(text, encoding='utf-8')
+    print(path.name, len(pairs), 'replacements')
+
+
+TAIL = r'''def of_the_tests(file):
+    def ask(directory):
+        result = subprocess.run(RUN + [f'type=bind,src={directory},dst=/game,readonly', '-w', '/game', IMAGE, 'node', '--test', '--test-reporter=tap', file],
+                                capture_output=True, text=True)
+        failed = re.findall(r'^not ok \d+ - (.+)$', result.stdout, re.M)
+        # Seen is a run of the tests that failed on a test, not a run that did not start.
+        return result.returncode == 1 and bool(failed), failed
+    return ask
+
+
+def driver_check(directory):
+    result = subprocess.run([sys.executable, '-I', str(directory / 'test/driver-check.py')], capture_output=True, text=True)
+    found = [line for line in result.stdout.splitlines() if 'wrapped_faults reads' in line or 'does not parse' in line or 'never defined' in line]
+    return result.returncode == 1 and bool(found), found
+
+
+# A mutation names the check, or the checks, that must fail on it: the page tests, the tests of the storage, the
+# self-check of the drivers. Each named check is asked; seen is every one of them failing on a test.
+CHECKS = {'pages': of_the_tests('test/pages.test.mjs'), 'storage': of_the_tests('test/archive-storage.test.mjs'), 'driver': driver_check}
+
+
+def ask(numbered):
+    index, [name, file, old, new, check] = numbered
+    target = out / f'{index:02d}'
+    shutil.copytree(stage, target / 'game')
+    path = target / 'game' / file
+    text = path.read_text(encoding='utf-8')
+    assert text.count(old) == 1, (name, text.count(old))
+    path.write_text(text.replace(old, new), encoding='utf-8')
+    answers = [(part, *CHECKS[part](target / 'game')) for part in check.split('+')]
+    shutil.rmtree(target)
+
+    def said(part, code, found):
+        what = (found[0][:150] if part == 'driver' else f'{len(found)} test(s): ' + '; '.join(sorted(set(found))[:3])) if code else 'no test failed'
+        return what if len(answers) == 1 else f'{part}: {what}'
+    seen = all(code for part, code, found in answers)
+    report = ' | '.join(said(*answer) for answer in answers)
+    return f'{index:02d} {name}: {"seen" if seen else "NOT SEEN"} by {check}' + (f' — {report}' if any(code for part, code, found in answers) else ''), seen, name
+
+
+# Every anchor is looked for first. A mutation whose anchor is not in its file, once, is a fault of this list: it is
+# to stop the run before a container is started, and every such mutation is named, not the first one met.
+wrong = []
+for index, [name, file, old, new, check] in enumerate(MUTATIONS, 1):
+    count = (stage / file).read_text(encoding='utf-8').count(old)
+    if count != 1 or old == new:
+        wrong.append(f'{index:02d} {name}: its anchor is in {file} {count} times')
+    if any(part not in CHECKS for part in check.split('+')):
+        wrong.append(f'{index:02d} {name}: no check named {check}')
+print('mutate.py', hashlib.sha256(Path(__file__).read_bytes()).hexdigest(), flush=True)
+print(f'{len(MUTATIONS)} mutations; ' + ('every anchor found once' if not wrong else f'{len(wrong)} not as they should be'), flush=True)
+for line in wrong:
+    print(line)
+if wrong or sys.argv[3:] == ['anchors']:
+    sys.exit(2 if wrong else 0)
+
+out.mkdir(parents=True, exist_ok=False)
+seen, unseen, lines = 0, [], []
+with ThreadPoolExecutor(2) as both:
+    # Asked two at a time; told in the order of the list.
+    for what, code, name in both.map(ask, enumerate(MUTATIONS, 1)):
+        lines.append(what)
+        print(what, flush=True)
+        if code:
+            seen += 1
+        else:
+            unseen.append(name)
+(out / 'mutations.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+print(f'{seen} of {len(MUTATIONS)} mutations seen; not seen: {unseen}')
+sys.exit(1 if unseen else 0)
+'''
+
+fix(SRC / 'make-mutate.py', [
+    # its docstring
+    ("A mutation is asked of\nthe page tests alone, as to 047 (the three files of the tests together took half a minute a mutation).\"\"\"",
+     "A mutation is asked of\nthe page tests alone, as to 047 (the three files of the tests together took half a minute a mutation), and a\n"
+     "mutation of the storage of the tests of the storage as well, where they can see it. Every anchor is looked for\n"
+     "before a container is started — a run that stopped at its 41st mutation is what taught it — and two mutations are\n"
+     "asked at a time.\"\"\""),
+    # which check each change to the storage's words is asked of
+    ('原档案与战役未更改。`);", \'pages\'],', '原档案与战役未更改。`);", \'pages+storage\'],'),
+    ('统一档案已满（${MAX_ARCHIVES}份）；不能开始", \'pages\'],', '统一档案已满（${MAX_ARCHIVES}份）；不能开始", \'pages+storage\'],'),
+    ("未保存任何数据。';\\n\", 'pages'],", "未保存任何数据。';\\n\", 'storage'],"),
+    # the anchor of the 41st: the first alternative of the pattern ends with 不能, then the bar
+    ('已有\\\\d+份；不能开始|"', '已有\\\\d+份；不能|"'),
+    # the paragraph the generator puts into the runner's docstring
+    ("A mutation is asked of the page tests alone, as to 047: they read the real storage through test/storage-messages.mjs,\\n"
+     "so the two messages of the storage are theirs to see too (the control before the fix lists what the tests of\\n"
+     "the storage and of the archives see on their own).",
+     "The page tests are asked of the page, of their own file, of the scenarios and of the module of the messages: they read\\n"
+     "the real storage through test/storage-messages.mjs, for the size and the lines of its messages alone. Which message a\\n"
+     "situation calls for is the tests of the storage's to say: a change to the storage's words is asked of both where both\\n"
+     "can see it, and of the tests of the storage alone where only they can. Every anchor is looked for before a container\\n"
+     "is started (a run that stopped at its 41st mutation, 47 never asked, is what taught it), and two mutations are asked\\n"
+     "at a time."),
+    ("import ast\nfrom pathlib import Path\n", "import ast\nimport re\nfrom pathlib import Path\n"),
+    # the tail of the runner
+    ("ast.parse(text)\n"
+     "Path('/tmp/shanhe-space-048/src/mutate.py').write_text(text, encoding='utf-8')\n"
+     "print('mutate.py written:', text.count(\"', 'pages'],\") , \"page mutations before the drivers' rules\")",
+     "swap('import sys\\nfrom pathlib import Path\\n', 'import hashlib\\nimport sys\\nfrom concurrent.futures import ThreadPoolExecutor\\nfrom pathlib import Path\\n')\n"
+     "swap('Usage: mutate.py <staged game directory> <output directory>\\n',\n"
+     "     'Usage: mutate.py <staged game directory> <output directory>\\n'\n"
+     "     '       mutate.py <staged game directory> <output directory> anchors   (the anchors alone: nothing is run, no directory is made)\\n')\n"
+     "# The tail of the runner is written anew: the checks a mutation may name, the anchors looked for first, two at a time.\n"
+     "head, found, tail = text.partition('\\ndef pages(directory):\\n')\n"
+     "assert found and tail.rstrip().endswith('sys.exit(1 if unseen else 0)'), tail[-80:]\n"
+     "TAIL = r'''" + TAIL + "'''\n"
+     "text = head + '\\n' + TAIL\n"
+     "ast.parse(text)\n"
+     "Path('/tmp/shanhe-space-048/src/mutate.py').write_text(text, encoding='utf-8')\n"
+     "print('mutate.py written:', len(re.findall(r\"^    \\['\", text, re.M)) - 10, \"mutations of the files before the drivers' rules\")"),
+], )
+
+fix(SRC / 'checks.sh', [
+    ('# report and the list of texts for the readback on the build. Every exit status is kept.\n',
+     '# report and the list of texts for the readback on the build. Every exit status is kept, and verify-checks.py reads\n'
+     '# the raw output of every step at the end: its verdict is the exit status of this script (a run of 048 whose\n'
+     '# mutations had stopped at the 41st of 88 ended with 0, the date being its last command).\n'),
+    ('# version touched (a text sent where a number is; a number where a string is) must not pass.\n',
+     '# version touched (a string where a number is, in each) must not pass: the two errors TS2345 are looked for by\n'
+     '# verify-checks.py.\n'),
+    ("find \"$root/stage/game\" -name __pycache__\ndate '+checks done %H:%M:%S'\n",
+     "find \"$root/stage/game\" -name __pycache__\n"
+     "date '+checks done %H:%M:%S'\n"
+     "# The verdict on the raw output of every step is the exit status.\n"
+     "python3 -I \"$root/src/verify-checks.py\"\n"
+     "code=$?\n"
+     "echo \"verify exit $code\"\n"
+     "exit $code\n"),
+])
+
+ast.parse((SRC / 'make-mutate.py').read_text(encoding='utf-8'))
+ast.parse(TAIL)
+print('fix-2 done')

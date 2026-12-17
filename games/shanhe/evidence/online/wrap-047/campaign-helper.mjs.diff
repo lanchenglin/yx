@@ -1,0 +1,30 @@
+--- /tmp/shanhe-space-046/stage/game/test/campaign-helper.mjs	2026-12-05 08:19:24.493249455 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/campaign-helper.mjs	2026-12-05 11:00:08.275188194 +0800
+@@ -33,9 +33,9 @@
+ }
+ 
+ // Replays the existing M1-tested strategies using ONLY ordinary rule actions.
+-// observe is called immediately before each attack, so callers can clone 41/42.
++// observe is called immediately before each attack, so callers can clone 41/42; after, once it is won.
+ // mineLast demonstrates a legitimate capital-owning but unfinished campaign.
+-export function completeCampaign({ route = 'siege', observe = () => {}, mineLast = false, seed = 4242 } = {}) {
++export function completeCampaign({ route = 'siege', observe = () => {}, mineLast = false, seed = 4242, after = () => {} } = {}) {
+   assert.ok(['balanced', 'cavalry', 'siege'].includes(route));
+   const state = newGame(seed);
+   upgrade(state, 'farm', 2);
+@@ -46,6 +46,7 @@
+     observe(state, site);
+     ok(attack(state, site.id, 'steady'));
+     assert.equal(state.lastBattle.won, true);
++    after(state, site);
+   }
+   ok(choosePolicy(state, 0, route === 'siege' ? 'civil' : 'military'));
+   upgrade(state, 'warehouse', 1);
+@@ -82,6 +83,7 @@
+     observe(state, site);
+     ok(attack(state, site.id, 'steady'));
+     assert.equal(state.lastBattle.won, true, `${route}: ${site.id}`);
++    after(state, site);
+     if (site.kind === 'city') {
+       ok(choosePolicy(state, site.region,
+         route === 'siege' || (route === 'cavalry' && site.region % 2 === 0) ? 'civil' : 'military'));

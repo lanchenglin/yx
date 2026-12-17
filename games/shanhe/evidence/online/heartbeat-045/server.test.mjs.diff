@@ -1,0 +1,30 @@
+--- /tmp/shanhe-presence-044/stage/game/test/server.test.mjs	2026-12-05 04:23:33.821816749 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/server.test.mjs	2026-12-05 05:24:13.272910296 +0800
+@@ -299,6 +299,27 @@
+     assert.equal((await a.action({ type: 'battle', order: { type: 'surrender' } }, { ok: false })).status, 409);
+   });
+ 
++  await t.test('two sides that only ask for the view once a second are heard the whole time, and a side that stops keeps the whole of its grace', async () => {
++    await readyPair(a, b);
++    // No order from either side for two and a half minutes: only what a page does once a second,
++    // frames or no frames. Each side is heard from the other's all along, and nobody's grace runs.
++    for (let elapsed = 1; elapsed <= 150; elapsed++) {
++      await f.advance(1); await a.poll(); await b.poll();
++      if (elapsed % 30 === 0) assert.deepEqual([a.state.room.phase, ...[a, b].map(player => player.state.room.players.map(member => member.connected))], ['playing', [true, true], [true, true]], `${elapsed}s on`);
++    }
++    // Then one side falls silent while the other keeps asking: taken for gone after five seconds, and lost
++    // a minute after that — not sooner, for its grace is whole — to the side that stayed.
++    let ended = 0;
++    for (let elapsed = 3; elapsed <= 90 && !ended; elapsed += 3) {
++      await f.advance(3); await b.poll();
++      if (b.state.room.phase === 'ended') ended = elapsed;
++      else {
++        assert.equal(b.state.room.players.find(member => member.side === 'a').connected, elapsed < 6, `${elapsed}s of silence`);
++        assert.equal(b.state.room.players.find(member => member.side === 'b').connected, true, `${elapsed}s: the side that asks is heard`);
++      }
++    }
++    assert.deepEqual([ended, b.state.room.phase, b.state.room.battle.winner, b.state.room.battle.reason], [66, 'ended', 'b', 'disconnect'], 'lost a minute after its five seconds, not before');
++  });
+   await t.test('restart restores campaigns, sessions, drafts and receipts; active matches are interrupted, never awarded', async () => {
+     await readyPair(a, b);
+     const revision = a.state.revision;

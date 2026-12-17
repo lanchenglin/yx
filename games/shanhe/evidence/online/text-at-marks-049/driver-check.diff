@@ -1,0 +1,91 @@
+--- /tmp/shanhe-space-048/stage/game/test/driver-check.py	2026-12-05 13:35:01.873619516 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/driver-check.py	2026-12-05 16:32:43.846344581 +0800
+@@ -9,7 +9,8 @@
+ 
+ From 047 the drivers read the lines the engine breaks a label into on every screen they capture and judge them
+ (wrapped_faults); that rule is run here on the lines it is known by, and a driver that keeps it must read
+-each of them as written.
++each of them as written. From 049 the local driver also reads the texts the page breaks at a mark (mark_faults),
++the same way.
+ 
+ Usage: python3 -I games/shanhe/test/driver-check.py [driver ...]
+ Exit status 1 when a driver has an undefined name or does not parse.
+@@ -137,6 +138,61 @@
+ ]
+ 
+ 
++# The rule of the texts the page breaks at a mark (mark_faults of the local driver; pages.test.mjs, "a sentence the
++# rules write is broken after its mark") on the lines it is known by: the two reports of the 048 campaign run and the
++# index line as the 048 build drew them; the same as the page draws them; an entry of the military policy left to the
++# engine behind a day of four digits and behind one of five; a line the page measured that the engine wrapped all the
++# same; a text of another kind. Each case is [what it shows, a reading as TEXT_SIZES gives it (the label's string, its
++# written size, its drawn size, the lines the engine keeps, the width of each line without its closing marks, as the
++# page tests measure it in Noto Sans SC on 2026-12-05), what is found: [the text's first forty characters, the line
++# that does not end with a mark (its last twelve characters), or what was counted]].
++WON = '攻克玄京城，战力7128对5766，损失10。战利品已入库，溢出不保留；请安抚属地。'
++LOST = '未能攻克岚口关，战力110对119，损失5。未获得战利品，可休养征兵后再战。'
++MILITARY = '第{}日 · 青岚州施行军备政策。军备：全军基础战力+4%，六州最多24%；不发放物资，不增加军额或仓容。'
++INDEX = '第 {} / {} 份 · 第162日统一 · 基础战力 5497'
++NOW = WON.replace('。战利品', '。\n战利品')
++ONE_LINE = INDEX.format(1, 1) + ' · 上限为调试参数，非正式匹配标准'
++TWO_LINES = INDEX.format(10, 10) + '\n上限为调试参数，非正式匹配标准'
++unmarked = lambda text, line: [text[:40], line[-12:]]
++MARK_CASES = [
++    ['the won report of run 301 as the 048 build drew it: “已入” / “库”',
++     [WON, 25, 25, ['攻克玄京城，战力7128对5766，损失10。战利品已入', '库，溢出不保留；请安抚属地。'], [588.75, 325]], [unmarked(WON, '攻克玄京城，战力7128对5766，损失10。战利品已入')]],
++    ['the lost report of run 301 as the 048 build drew it: “战利” / “品”',
++     [LOST, 25, 25, ['未能攻克岚口关，战力110对119，损失5。未获得战利', '品，可休养征兵后再战。'], [597.13, 250]], [unmarked(LOST, '未能攻克岚口关，战力110对119，损失5。未获得战利')]],
++    ['the won report as the page breaks it', [NOW, 25, 25, ['攻克玄京城，战力7128对5766，损失10。', '战利品已入库，溢出不保留；请安抚属地。'], [438.75, 450]], []],
++    ['a line the page measured that the engine wrapped all the same',
++     [NOW, 25, 25, ['攻克玄京城，战力7128对5766，', '损失10。', '战利品已入库，溢出不保留；请安抚属地。'], [336, 77.75, 450]], [[NOW[:40], '3 lines for the 2 the page measured']]],
++    ['an entry of the military policy left to the engine behind a day of four digits',
++     [MILITARY.format(1000), 24, 24, ['第1000日 · 青岚州施行军备政策。军备：全军基础战力+4%，', '六州最多24%；不发放物资，不增加军额或仓容。'], [618.67, 504.74]], []],
++    ['the same behind a day of five digits, as the 048 build drew it: “+4” / “%”',
++     [MILITARY.format(12345), 24, 24, ['第12345日 · 青岚州施行军备政策。军备：全军基础战力+4', '%，六州最多24%；不发放物资，不增加军额或仓容。'], [631.99, 550.85]],
++     [unmarked(MILITARY.format(12345), '第12345日 · 青岚州施行军备政策。军备：全军基础战力+4')]],
++    ['the index line as the 048 build drew it: one line', [ONE_LINE, 19, 19, [ONE_LINE], [681.17]], [[ONE_LINE[:40], '1 lines: ' + ONE_LINE[-40:]]]],
++    ['the index line with the sentence of the limits wrapping on its own',
++     [TWO_LINES, 19, 19, [INDEX.format(10, 10), '上限为调试参数，非正式', '匹配标准'], [389.75, 200]],
++     [[TWO_LINES[:40], '3 lines: ' + ' / '.join([INDEX.format(10, 10), '上限为调试参数，非正式', '匹配标准'])[-40:]]]],
++    ['the index line as the page draws it', [TWO_LINES, 19, 19, TWO_LINES.split('\n'), [389.75, 285]], []],
++    ['a text of another kind is not read', [LOOT, 23, 24, ['缴获：粮食 100 · 木材 70 · 石料 40 · 铁锭 10 · 银两', '65'], [592.39, 26.64]], []],
++]
++
++
++def mark_faults_of(source: str) -> list[str]:
++    """mark_faults of a driver on MARK_CASES; nothing where it reads each as written, or keeps no such rule."""
++    tree = ast.parse(source)
++    kept = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name == 'mark_faults')
++            or (isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id in ('AT_MARKS', 'MARK_AT_END', 'LIMITS') for target in node.targets))]
++    if not kept:
++        return []
++    space = {'re': re}
++    exec(compile(ast.Module(body=kept, type_ignores=[]), '<marks>', 'exec'), space)
++    faults = []
++    for what, reading, expected in MARK_CASES:
++        read = list(space['mark_faults']([reading]))
++        if read != expected:
++            faults.append(f'mark_faults reads "{what}" as {read}, not as {expected}')
++    return faults
++
++
+ def rule_faults(source: str) -> list[str]:
+     """wrapped_faults of a driver on RULE_CASES; nothing where it reads each as written, or keeps no such rule."""
+     tree = ast.parse(source)
+@@ -178,9 +234,14 @@
+         for message in rule:
+             print(f'{driver.name}: {message}')
+             failed = True
+-        if not missing and not misused and not rule:
++        marks = mark_faults_of(driver.read_text(encoding='utf-8'))
++        for message in marks:
++            print(f'{driver.name}: {message}')
++            failed = True
++        if not missing and not misused and not rule and not marks:
+             print(f'{driver.name}: every loaded name is defined and every call to a function of this file fits its definition'
+-                  + (f'; wrapped_faults reads the {len(RULE_CASES)} lines it is known by as written' if 'wrapped_faults' in driver.read_text(encoding='utf-8') else ''))
++                  + (f'; wrapped_faults reads the {len(RULE_CASES)} lines it is known by as written' if 'wrapped_faults' in driver.read_text(encoding='utf-8') else '')
++                  + (f'; mark_faults reads the {len(MARK_CASES)} lines it is known by as written' if 'mark_faults' in driver.read_text(encoding='utf-8') else ''))
+     return 1 if failed else 0
+ 
+ 

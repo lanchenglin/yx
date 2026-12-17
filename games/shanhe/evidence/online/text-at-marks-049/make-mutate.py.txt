@@ -1,0 +1,91 @@
+"""049 — writes mutate.py from 048's: its list carried over whole (every anchor of it is still found once in the
+patched copy) and the mutations of 049 added: of the page's atMarks and of the three places that give it a text, of
+the index line of the archive editor, of the harness that brings the helper in and gives the page its measure, of
+what the build drew as the tests record it, and of the local driver's new rule (asked of the drivers' self-check).
+Every anchor is looked for before a container is started, and two mutations are asked at a time."""
+import ast
+import re
+from pathlib import Path
+
+text = Path('/tmp/shanhe-space-048/src/mutate.py').read_text(encoding='utf-8')
+
+
+def swap(old, new):
+    global text
+    assert text.count(old) == 1, (text.count(old), old[:70])
+    text = text.replace(old, new)
+
+
+swap('"""048 — mutations of the page, of the storage, of the scenarios and the new module of the tests, of the page tests\n'
+     'and of the drivers\' rule. The list of 047 is carried over whole.',
+     '"""049 — mutations of the page, of the harness, of the page tests and of the drivers\' rules. The list of 048 is carried\n'
+     'over whole.')
+swap("Left out on purpose, as the checks cannot tell them from the patch:",
+     "Of 049: atMarks (a text that fits a line broken; a text broken already broken again; a full stop not a mark; a\n"
+     "semicolon taken for the end of a sentence; a mark followed by a mark taken for a cut; five characters enough for a\n"
+     "line; one pixel of room enough; the end of a clause over that of a sentence; among equals the first with room and\n"
+     "the one with the least room), the report, the chronicle and the line of reasons not given to it or given at a\n"
+     "narrower width, the index line of the archive editor on one line again, in a box of 30, drawn at 18, and the two\n"
+     "labels above it in a box of 44 again, the helper of the marks not brought in by the harness and the page measured\n"
+     "in the other font and nine tenths wide, and the records of what the 048 build drew, changed in the tests. The\n"
+     "local driver's mark_faults is asked of the drivers' self-check: the index line not read, a "
+     "line the page measured wrapped not counted, every line taken to end with a mark, the policies not read, a full\n"
+     "stop not a mark.\n\n"
+     "Left out on purpose, as the checks cannot tell them from the patch: the page's measure with the canvas of a\n"
+     "browser (the node tests give the page their own; the builds are read), `text.length < 13` (a shorter text cannot\n"
+     "have six characters on each side of a mark), and the last line of mark_faults (every text it reads ends with a\n"
+     "full stop), and `len(lines) != 2` of mark_faults (the sentence of the limits ends the text, so where it is the second line no third "
+     "can follow, and where it is not, the other half of the rule finds it);")
+swap("STORAGE, MODULE = 'assets/ArchiveStorage.ts', 'test/storage-messages.mjs'",
+     "STORAGE, MODULE = 'assets/ArchiveStorage.ts', 'test/storage-messages.mjs'\nDRIVER = 'test/browser-smoke.py'")
+OF_049 = r'''    # 049: where the page breaks a text at a mark
+    ['a text that fits a line broken all the same', GAME, "if (text.length < 13 || text.includes('\\n') || measureText(text, size) <= width) return text;", "if (text.length < 13 || text.includes('\\n') || measureText(text, size) <= 0) return text;", 'pages'],
+    ['a text broken already broken again', GAME, "if (text.length < 13 || text.includes('\\n') || measureText(text, size) <= width) return text;", "if (text.length < 13 || measureText(text, size) <= width) return text;", 'pages'],
+    ['a full stop not taken for a mark', GAME, "const MARKS = '。，；：、！？';", "const MARKS = '，；：、！？';", 'pages'],
+    ['a semicolon taken for the end of a sentence', GAME, "const ends = '。！？'.includes(mark);", "const ends = '。！？；'.includes(mark);", 'pages'],
+    ['a mark followed by a mark taken for a cut', GAME, "if (!MARKS.includes(mark) || MARKS.includes(text[at + 1] || '')) continue;", "if (!MARKS.includes(mark)) continue;", 'pages'],
+    ['five characters enough for a line', GAME, "if (end < 6 || text.length - end < 6) continue;", "if (end < 5 || text.length - end < 5) continue;", 'pages'],
+    ['one pixel of room enough', GAME, "if (spare > 2 && (ends && !sentence", "if (spare > 1 && (ends && !sentence", 'pages'],
+    ['the end of a clause taken over the end of a sentence', GAME, "if (spare > 2 && (ends && !sentence || ends === sentence && spare > room))", "if (spare > 2 && spare > room)", 'pages'],
+    ['among equals the last mark with room taken', GAME, "ends === sentence && spare > room))", "ends === sentence && true))", 'pages'],
+    ['among equals the one with the least room taken', GAME, "ends === sentence && spare > room))", "ends === sentence && spare < room))", 'pages'],
+    # 049: where the page gives atMarks its texts
+    ['the report not broken at a mark', GAME, ": this.atMarks(battle?.text || '', 25, 636), 668);", ": battle?.text || '', 668);", 'pages'],
+    ['the report broken at a narrower width', GAME, ": this.atMarks(battle?.text || '', 25, 636), 668);", ": this.atMarks(battle?.text || '', 25, 550), 668);", 'pages'],
+    ['the chronicle not broken at a mark', GAME, "this.text(this.atMarks(log, 24, 665), 66, y, 24, C.ink, 665, 'left', 68);", "this.text(log, 66, y, 24, C.ink, 665, 'left', 68);", 'pages'],
+    ['the chronicle broken at a narrower width', GAME, "this.text(this.atMarks(log, 24, 665), 66, y, 24, C.ink, 665, 'left', 68);", "this.text(this.atMarks(log, 24, 640), 66, y, 24, C.ink, 665, 'left', 68);", 'pages'],
+    ['the line of reasons not broken at a mark', GAME, "const verdict = this.atMarks(lockReason || (assessment.ready ? '✓ 配置符合本地预算，可保存；不代表已进入对战。' : assessment.reasons.join('；')), 23, 708);",
+     "const verdict = (lockReason || (assessment.ready ? '✓ 配置符合本地预算，可保存；不代表已进入对战。' : assessment.reasons.join('；')));", 'pages'],
+    ['the line of reasons broken at a narrower width', GAME, ": assessment.reasons.join('；')), 23, 708);", ": assessment.reasons.join('；')), 23, 540);", 'pages'],
+    # 049: the index line of the archive editor
+    ['the index line on one line again', GAME, "`${indexText} · 基础战力 ${assessment.power}\\n上限为调试参数，非正式匹配标准`", "`${indexText} · 基础战力 ${assessment.power} · 上限为调试参数，非正式匹配标准`", 'pages'],
+    ['the index line in a box of 30 again', GAME, "42, 588, 19, '#c5d2bd', 700, 'left', 48);", "42, 588, 19, '#c5d2bd', 700, 'left', 30);", 'pages'],
+    ['the index line drawn at 18', GAME, "42, 588, 19, '#c5d2bd', 700, 'left', 48);", "42, 588, 18, '#c5d2bd', 700, 'left', 48);", 'pages'],
+    ['the label of the load in a box of 44 again', GAME, "`载重 ${assessment.weight} / ${assessment.weightLimit}`, 44, 548, 26, C.paper, 345, 'left', 40, true);", "`载重 ${assessment.weight} / ${assessment.weightLimit}`, 44, 548, 26, C.paper, 345, 'left', 44, true);", 'pages'],
+    ['the label of the value in a box of 44 again', GAME, "`军力价值 ${assessment.value} / ${assessment.valueLimit}`, 390, 548, 26, C.paper, 345, 'left', 40, true);", "`军力价值 ${assessment.value} / ${assessment.valueLimit}`, 390, 548, 26, C.paper, 345, 'left', 44, true);", 'pages'],
+    # 049: the harness
+    ['the helper of the marks not brought in', HARNESS, r"""  + (source.match(/  private atMarks\([\s\S]*?\n  \}\n/) ?? [''])[0];""" + "\n", "", 'pages'],
+    ['the page measured in the other font', HARNESS, "measureText: (text, size) => lineWidth(text, size, FONTS[0][1]),", "measureText: (text, size) => lineWidth(text, size, FONTS[1][1]),", 'pages'],
+    ['the page measured nine tenths wide', HARNESS, "measureText: (text, size) => lineWidth(text, size, FONTS[0][1]),", "measureText: (text, size) => lineWidth(text, size * 0.9, FONTS[0][1]),", 'pages'],
+    # 049: what the build drew, as the tests record it
+    ['the reports as the 048 build drew them, said to have been whole', TESTS, "[['攻克玄京城，战力7128对5766，损失10。战利品已入', '库，溢出不保留；请安抚属地。'], ['未能攻克岚口关，战力110对119，损失5。未获得战利', '品，可休养征兵后再战。']],", "[[won], [lost]],", 'pages'],
+    ['the entries of the chronicle as the 048 build drew them, said to have been whole', TESTS, "    assert.deepEqual(wrappedLines(text, 24, 665), [first, second], `as the engine alone broke", "    assert.deepEqual(wrappedLines(text, 24, 665), [text], `as the engine alone broke", 'pages'],
+    ['the index line as it was, said to have been drawn at 19', TESTS, "[[19, 1], [18, 1], [18, 1]], 'the first of one archive at 19;", "[[19, 1], [19, 1], [19, 1]], 'the first of one archive at 19;", 'pages'],
+    ['the line of reasons as the 048 build drew it, said to have been whole', TESTS, "['至少选择1名兵员。；运输重量801超过上限800。；出征价值4001超', '过上限4000。'], 'as the 048 build drew it');", "['至少选择1名兵员。；运输重量801超过上限800。；出征价值4001超过上限4000。'], 'as the 048 build drew it');", 'pages'],
+    ['the entries broken after the strengths said to be none', TESTS, "assert.deepEqual(atAClause, 6,", "assert.deepEqual(atAClause, 0,", 'pages'],
+    # 049: the local driver's rule
+    ['mark_faults with the index line not read', DRIVER, "        if LIMITS in text:\n", "        if False:\n", 'driver'],
+    ['mark_faults with a line the page measured wrapped not counted', DRIVER, "        elif chr(10) in text and len(lines) != text.count(chr(10)) + 1:", "        elif False and chr(10) in text and len(lines) != text.count(chr(10)) + 1:", 'driver'],
+    ['mark_faults with every line taken to end with a mark', DRIVER, "            unmarked = [line for line in lines[:-1] if not MARK_AT_END.search(line)]", "            unmarked = []", 'driver'],
+    ['mark_faults with the policies not read', DRIVER,
+     r"""AT_MARKS = re.compile(r'^(?:(?:攻克|未能攻克)|第\d+日 · (?:(?:攻克|未能攻克)|.+施行(?:民生|军备)政策))|上限为调试参数')""" + "\n",
+     r"""AT_MARKS = re.compile(r'^(?:(?:攻克|未能攻克)|第\d+日 · (?:(?:攻克|未能攻克)))|上限为调试参数')""" + "\n", 'driver'],
+    ['mark_faults with a full stop not a mark', DRIVER, "MARK_AT_END = re.compile(r'[。，；：、！？]$')", "MARK_AT_END = re.compile(r'[，；：、！？]$')", 'driver'],
+'''
+swap("    # the tests\n", OF_049 + "    # the tests\n")
+# The self-check of the drivers is asked of both rules.
+swap("if 'wrapped_faults reads' in line or 'does not parse' in line or 'never defined' in line]",
+     "if 'wrapped_faults reads' in line or 'mark_faults reads' in line or 'does not parse' in line or 'never defined' in line]")
+ast.parse(text)
+Path('/tmp/shanhe-space-049/src/mutate.py').write_text(text, encoding='utf-8')
+print('mutate.py written:', len(re.findall(r"^    \['", text, re.M)), 'mutations in all;', len(re.findall(r"^    \['", OF_049, re.M)), 'of 049')

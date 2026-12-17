@@ -1,0 +1,21 @@
+"""048 — the third revision of the scripts of the checks, after the fourth run of checks.sh. Every step of it was as
+expected and its exit status was 1: verify-checks.py took the runner's second line, "90 mutations; every anchor found
+once", for the 91st entry of the list, a line that begins with a number as the entries do. An entry of the list is
+known by its shape now — a number, a name, "seen" or "NOT SEEN", "by" a check —, and the fifth run is the one kept.
+Exact, single-match replacements.   Usage: fix-3.py
+"""
+from pathlib import Path
+
+path = Path('/tmp/shanhe-space-048/src/verify-checks.py')
+text = path.read_text(encoding='utf-8')
+for old, new in (
+    ("numbered = [line for line in lines if re.match(r'^\\d+ ', line)]",
+     "numbered = [line for line in lines if re.match(r'^\\d+ .+: (?:NOT SEEN|seen) by ', line)]  # an entry of the list by its shape, not by a number at its start"),
+    ("stopped at the 41st — one not seen, 47 never asked — ended with 0.\n",
+     "stopped at the 41st — one not seen, 47 never asked — ended with 0. To the fourth run this script said a step was\n"
+     "not as expected that was: it took the runner's line \"90 mutations; every anchor found once\" for an entry of the list.\n"),
+):
+    assert text.count(old) == 1, (text.count(old), old[:70])
+    text = text.replace(old, new)
+path.write_text(text, encoding='utf-8')
+print('verify-checks.py: 2 replacements')

@@ -1,0 +1,186 @@
+"""049 — a sentence the rules write breaks after its mark, whatever its numbers weigh; the index line of the archive
+editor takes two lines.
+
+The engine fills a line to its edge and breaks a Chinese sentence between any two characters. Where the report of a
+battle breaks then depends on how many digits its strengths and its losses carry. Read on the 048 build, before the
+fix, with every count of digits a campaign reaches: of 186 reports in their dialog (636 wide, 25), 107 cut a word —
+"…战利品已入" / "库，溢出不保留…" (the won report of the 048 campaign run shows it), "…未获得战利" / "品，可休养征兵后再战。",
+"…未获得战" / "利品，可…" —; the entries of the chronicle (665, 24) the same; a policy of the civil kind "…+50%，其" /
+"他采集也+25%…", one of the military kind "…+4%，六" / "州最多24%…"; the line of reasons of the archive editor
+(708, 23) "…。；出" / "征价值4001…". The index line of that editor (700 wide, 19, one line) was within two digits of its
+edge (681 with the first of one archive): from the tenth archive on, and with a fourth digit in the day before a
+strength of five digits, the engine drew it at 18 — 46 of 80 lines read.
+
+  • the page: atMarks() breaks a text that does not fit a line after a mark (。，；：、！？) — after the end of a sentence
+    where one has room, else after the end of a clause —, at the mark that leaves both lines the most room, measured as
+    the engine measures a label — with a canvas of the browser in the label's font, measureText() —: two pixels of room
+    at least on either side, six characters at least on each, and no mark left to begin the second line. A text that
+    fits a line, or has no such mark, is left to the engine. It is given the report of a battle in its dialog, the entries of the
+    chronicle and the line of reasons of the archive editor. The index line of the editor becomes two lines in a box of
+    48: the archive, the day and the strength, then the sentence that the limits are not a standard of matchmaking;
+    the two labels above it keep the size they were drawn at in a box of 40;
+  • the tests: the widths of the fonts and the width of a line move from test/text-fit.mjs into test/font-widths.mjs
+    (a module that needs nothing of the harness), which text-fit.mjs passes on; the harness brings atMarks() in by
+    its lines and gives the page measureText() with the widths of the font the game is played in. The page tests draw
+    every sentence the rules write for a battle, and for a policy, with every count of digits a campaign reaches, and
+    the index line with ten and twenty-four archives and days of three, four and five digits; the tests of the archives, which
+    run the editor from its lines, are given atMarks() the same way (a page without it is given one that returns the
+    text); the readback tool gives
+    the texts it reads with a `marks` flag to the page's own atMarks on the build and reads what became of them, and
+    tells the texts a player can meet from the rest; the local driver reads, on every screen it captures, that such a
+    sentence breaks after its mark.
+Exact, single-match replacements on the staged copy; an anchor that is missing or ambiguous stops it.
+Usage: patch.py <game directory>
+"""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1])
+here = Path(__file__).parent
+PAGE = 'assets/ShanheGame.ts'
+FIT, WIDTHS, HARNESS = 'test/text-fit.mjs', 'test/font-widths.mjs', 'test/screen-harness.mjs'
+SCENARIOS, TESTS, READBACK, TOOL, DRIVER, ARCHIVE_TESTS = ('test/screen-scenarios.mjs', 'test/pages.test.mjs', 'test/wrap-readback.mjs',
+                                                           'test/wrap-readback.py', 'test/browser-smoke.py', 'test/archives.test.mjs')
+
+
+def revise(name, pairs):
+    path = game / name
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (name, text.count(old), old[:90])
+        text = text.replace(old, new)
+    path.write_text(text, encoding='utf-8')
+    print(name, len(pairs), 'replacements')
+
+
+# ------------------------------------------------------------------ the widths of the fonts: a module of their own
+fit = (game / FIT).read_text(encoding='utf-8')
+start, end = '// The width of a character in em, under two fonts.', '// Line breaking as the engine does it'
+assert fit.count(start) == 1 and fit.count(end) == 1 and fit.index(start) < fit.index(end)
+moved = fit[fit.index(start):fit.index(end)]
+assert moved.endswith('}\n\n') and 'export function lineWidth(' in moved and 'export const FONTS' in moved, 'the block of the widths'
+assert not (game / WIDTHS).exists(), WIDTHS
+(game / WIDTHS).write_text(
+    '// The widths of the two fonts the texts of the tests are read in, and the width of a line in them. A module of\n'
+    '// its own, with nothing of the harness in it: the harness gives the page\'s atMarks() its measure from here — the\n'
+    '// page measures with the canvas of a browser — and text-fit.mjs, which needs the harness for its report, takes\n'
+    '// them from here and passes them on.\n' + moved, encoding='utf-8')
+print(WIDTHS, 'written')
+fit = fit.replace(moved, (
+    '// The widths of the fonts and the width of a line in them are kept in a module of their own, font-widths.mjs,\n'
+    '// which needs nothing of the harness: this module takes the harness for its report, and the harness takes the\n'
+    '// measure it gives the page\'s atMarks() from there. They are passed on here for what imports them from this file.\n'
+    "export { FONTS, advance, closer, scaled, lineWidth } from './font-widths.mjs';\n\n"))
+old = "import { SCALE, snapshots, screen, online, lineHeightOf } from './screen-harness.mjs';\n"
+assert fit.count(old) == 1
+fit = fit.replace(old, old + "import { FONTS, advance, closer, scaled, lineWidth } from './font-widths.mjs';\n"
+                   "\nconst NOTO = FONTS[0][1]; // the font the game is played in, what the readings below take by default\n")
+(game / FIT).write_text(fit, encoding='utf-8')
+print(FIT, '2 replacements')
+
+# ------------------------------------------------------------------ the harness: the helper by its lines, the measure
+revise(HARNESS, [
+    ("import { completeCampaign } from './campaign-helper.mjs';\n",
+     "import { completeCampaign } from './campaign-helper.mjs';\nimport { lineWidth, FONTS } from './font-widths.mjs';\n"),
+    ("// Three screen helpers sit outside the screen code: the network reminder above render(), the\n"
+     "// cost list next to it and the reason a battle ended. They are brought in by their lines so a\n"
+     "// script without them still loads here and fails inside the tests that need them; cost lists\n"
+     "// are printed with real names and amounts, as a player reads them, and the reason is the real\n"
+     "// one the page shows, not a stand-in. The first two are one line each; the reason is several,\n"
+     "// taken whole from its signature to the line that closes it.\n",
+     "// Four screen helpers sit outside the screen code: the network reminder above render(), the\n"
+     "// cost list next to it, the reason a battle ended and where a text of two lines breaks (atMarks).\n"
+     "// They are brought in by their lines so a script without them still loads here and fails inside\n"
+     "// the tests that need them; cost lists are printed with real names and amounts, as a player reads\n"
+     "// them, and the reason is the real one the page shows, not a stand-in. The first two are one line\n"
+     "// each; the others are several, taken whole from their signature to the line that closes them.\n"),
+    ("  + (source.match(/  private battleReason\\([\\s\\S]*?\\n  \\}\\n/) ?? [''])[0];\n",
+     "  + (source.match(/  private battleReason\\([\\s\\S]*?\\n  \\}\\n/) ?? [''])[0]\n"
+     "  + (source.match(/  private atMarks\\([\\s\\S]*?\\n  \\}\\n/) ?? [''])[0];\n"),
+    ("  emptyLoadout, assessLoadout, setLoadoutAmount, EXPEDITION_RULES,\n  Node: TestNode,",
+     "  emptyLoadout, assessLoadout, setLoadoutAmount, EXPEDITION_RULES,\n"
+     "  // The page measures a text with the canvas of a browser in the font it draws in: here with the widths\n"
+     "  // measured for that font, Noto Sans SC, the first of FONTS.\n"
+     "  measureText: (text, size) => lineWidth(text, size, FONTS[0][1]),\n"
+     "  Node: TestNode,"),
+])
+
+# ------------------------------------------------------------------ the page
+revise(PAGE, [
+    ("const short = (n: number) => n >= 10000 ? `${(n / 1000).toFixed(1)}k` : f(n);\n",
+     "const short = (n: number) => n >= 10000 ? `${(n / 1000).toFixed(1)}k` : f(n);\n"
+     "// The width of a text as the engine measures a label of the page: a canvas of the browser in the label's font.\n"
+     "// The node tests give the page their own measure in its place (test/screen-harness.mjs).\n"
+     "let measureCanvas: CanvasRenderingContext2D | null = null;\n"
+     "function measureText(text: string, size: number): number {\n"
+     "  const context = measureCanvas ?? (measureCanvas = document.createElement('canvas').getContext('2d'));\n"
+     "  if (!context) return text.length * size;\n"
+     "  context.font = `${size}px sans-serif`;\n"
+     "  return context.measureText(text).width;\n"
+     "}\n"),
+    ("  private costs(cost: Partial<Resources>) { return RESOURCE_KEYS.filter(k => cost[k]).map(k => `${RESOURCE_NAMES[k]} ${f(cost[k]!)}`).join(' · '); }\n",
+     "  private costs(cost: Partial<Resources>) { return RESOURCE_KEYS.filter(k => cost[k]).map(k => `${RESOURCE_NAMES[k]} ${f(cost[k]!)}`).join(' · '); }\n"
+     "  // Where a text that wraps to two lines breaks. The engine fills a line to its edge and breaks a Chinese sentence\n"
+     "  // between any two characters, so where it breaks depends on how many digits its numbers carry: on the 048 build the\n"
+     "  // report of a won battle read \"…战利品已入\" / \"库，溢出不保留…\" and of a lost one \"…未获得战利\" / \"品，可休养征兵后再战。\"\n"
+     "  // Such a text is broken here after a mark — after the end of a sentence where one has room, else after the end of\n"
+     "  // a clause —, at the mark that leaves both lines the most room: two pixels at least on either side, six characters\n"
+     "  // at least on each, and no mark left to begin the second line. A text that fits a line, or has no such mark, is\n"
+     "  // left to the engine.\n"
+     "  private atMarks(text: string, size: number, width: number): string {\n"
+     "    if (text.length < 13 || text.includes('\\n') || measureText(text, size) <= width) return text;\n"
+     "    const MARKS = '。，；：、！？';\n"
+     "    let cut = 0, room = 2, sentence = false;\n"
+     "    for (let at = 1; at < text.length; at++) {\n"
+     "      const mark = text[at];\n"
+     "      if (!MARKS.includes(mark) || MARKS.includes(text[at + 1] || '')) continue;\n"
+     "      const end = at + 1;\n"
+     "      if (end < 6 || text.length - end < 6) continue;\n"
+     "      const spare = Math.min(width - measureText(text.slice(0, end), size), width - measureText(text.slice(end), size));\n"
+     "      // The end of a sentence is taken over the end of a clause, and among equals the one with the most room.\n"
+     "      const ends = '。！？'.includes(mark);\n"
+     "      if (spare > 2 && (ends && !sentence || ends === sentence && spare > room)) { room = spare; cut = end; sentence = ends; }\n"
+     "    }\n"
+     "    return cut ? text.slice(0, cut) + '\\n' + text.slice(cut) : text;\n"
+     "  }\n"),
+    (": battle?.text || '', 668);", ": this.atMarks(battle?.text || '', 25, 636), 668);"),
+    ("        this.text(log, 66, y, 24, C.ink, 665, 'left', 68);\n",
+     "        this.text(this.atMarks(log, 24, 665), 66, y, 24, C.ink, 665, 'left', 68);\n"),
+    ("    this.rect(24, 542, 732, 96, C.deep, 14);\n"
+     "    this.text(`载重 ${assessment.weight} / ${assessment.weightLimit}`, 44, 548, 26, C.paper, 345, 'left', 44, true);\n"
+     "    this.text(`军力价值 ${assessment.value} / ${assessment.valueLimit}`, 390, 548, 26, C.paper, 345, 'left', 44, true);\n"
+     "    this.text(`${indexText} · 基础战力 ${assessment.power} · 上限为调试参数，非正式匹配标准`, 42, 598, 19, '#c5d2bd', 700, 'left', 30);\n",
+     "    this.rect(24, 542, 732, 96, C.deep, 14);\n"
+     "    this.text(`载重 ${assessment.weight} / ${assessment.weightLimit}`, 44, 548, 26, C.paper, 345, 'left', 40, true);\n"
+     "    this.text(`军力价值 ${assessment.value} / ${assessment.valueLimit}`, 390, 548, 26, C.paper, 345, 'left', 40, true);\n"
+     "    // Two lines, each its own sentence: the archive with the day and the strength, then the sentence that the limits\n"
+     "    // are not a standard of matchmaking. On one line of 700 at 19 the sentence was within two digits of the edge of\n"
+     "    // its box, and from the tenth archive on, or with a fourth digit in the day before a strength of five digits,\n"
+     "    // the engine drew it at 18 (read on the 048 build).\n"
+     "    this.text(`${indexText} · 基础战力 ${assessment.power}\\n上限为调试参数，非正式匹配标准`, 42, 588, 19, '#c5d2bd', 700, 'left', 48);\n"),
+    ("    this.text(lockReason || (assessment.ready ? '✓ 配置符合本地预算，可保存；不代表已进入对战。' : assessment.reasons.join('；')), 36, 1156, 23, C.ink, 708, 'left', 56);\n",
+     "    const verdict = this.atMarks(lockReason || (assessment.ready ? '✓ 配置符合本地预算，可保存；不代表已进入对战。' : assessment.reasons.join('；')), 23, 708);\n"
+     "    this.text(verdict, 36, 1156, 23, C.ink, 708, 'left', 56);\n"),
+])
+
+# ------------------------------------------------------------------ the tests of the archives: the editor they run calls atMarks
+revise(ARCHIVE_TESTS, [
+    ("import { storageMessages } from './storage-messages.mjs';\n",
+     "import { storageMessages } from './storage-messages.mjs';\nimport { lineWidth, FONTS } from './font-widths.mjs';\n"),
+    ("  assert.ok(section.startsWith('  function archives() {'));\n",
+     "  assert.ok(section.startsWith('  function archives() {'));\n"
+     "  // The editor breaks its line of reasons at a mark with the page's atMarks (049), which measures as the engine\n"
+     "  // does with the canvas of a browser: here with the widths of the font the game is played in, as\n"
+     "  // test/screen-harness.mjs gives the page its measure. A page without the helper — the one before the fix — is given\n"
+     "  // one that returns the text.\n"
+     "  const helper = (source.match(/  private atMarks\\([\\s\\S]*?\\n  \\}\\n/) ?? ['function atMarks(text) { return text; }'])[0].replace('private atMarks(', 'function atMarks(');\n"
+     "  const atMarks = new Function('measureText', `${stripTypeScriptTypes(helper)}; return atMarks;`)((text, size) => lineWidth(text, size, FONTS[0][1]));\n"),
+    ("    section: () => {}, currentLayer: 'Page',", "    section: () => {}, atMarks, currentLayer: 'Page',"),
+])
+
+# What is appended to the page tests.
+tests = game / TESTS
+tests.write_text(tests.read_text(encoding='utf-8') + (here / 'new/pages-tests.append.mjs').read_text(encoding='utf-8'), encoding='utf-8')
+print(TESTS, 'the tests of 049 appended')
+
+print('049 patched into', game)

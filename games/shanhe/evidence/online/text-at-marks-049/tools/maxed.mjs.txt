@@ -1,0 +1,43 @@
+// 049 — how far a campaign one site short of unification can be built up by rule actions alone: the largest
+// numbers a player can reach before the economy freezes. Started from the harness's beforeFinal snapshots.
+import { snapshots, clone } from '/game/test/screen-harness.mjs';
+import * as rules from '/game/assets/Rules.ts';
+const shape = message => message.replace(/\d+/g, '#');
+const messages = new Map();
+const note = result => { if (result.message && !messages.has(shape(result.message))) messages.set(shape(result.message), result.message); else if (result.message && result.message.length > messages.get(shape(result.message)).length) messages.set(shape(result.message), result.message); };
+for (const route of ['balanced', 'cavalry', 'siege']) {
+  const state = clone({ balanced: snapshots.beforeFinal, cavalry: snapshots.beforeFinal, siege: snapshots.beforeFinal }[route]);
+  const stalled = new Set();
+  let days = 0;
+  function waitFor(predicate) { let count = 0; while (!predicate()) { const result = rules.endDay(state); note(result); if (!result.ok) return false; if (++count > 4000) return false; } days += count; return true; }
+  function upgrade(id, target) {
+    while (state.buildings[id] < target) {
+      if (!waitFor(() => !rules.buildReason(state, id))) { stalled.add(`${id}@${state.buildings[id]}: ${rules.buildReason(state, id)}`); return; }
+      const result = rules.build(state, id); note(result);
+      if (!result.ok) { stalled.add(`${id}@${state.buildings[id]}: ${result.message}`); return; }
+      waitFor(() => state.construction === null);
+    }
+  }
+  const order = ['hall', 'homes', 'warehouse', 'farm', 'lumber', 'quarry', 'mine', 'market', 'barracks', 'archery', 'stable', 'workshop'];
+  for (let round = 1; round <= 6; round++) for (const id of order) if (state.buildings[id] < round) upgrade(id, round);
+  const capacity = rules.capacity(state), powerBefore = rules.power(state);
+  for (const unit of ['siege', 'cavalry', 'archer', 'militia']) {
+    for (let guard = 0; guard < 400 && rules.armySize(state) < capacity; guard++) {
+      const want = Math.min(10, capacity - rules.armySize(state));
+      if (rules.recruitReason(state, unit, want)) { if (!waitFor(() => !rules.recruitReason(state, unit, want)) || rules.recruitReason(state, unit, want)) break; }
+      const result = rules.recruit(state, unit, want); note(result); if (!result.ok) break;
+    }
+  }
+  const daysBefore = state.day;
+  // Days after everything: how the header reads when the stock only grows to its cap (then discarded).
+  for (let i = 0; i < 400; i++) rules.endDay(state);
+  console.log(`--- ${route}: day ${state.day} (+${days} of waiting, +400 more), owned ${Object.keys(state.owned).length}`);
+  console.log('buildings', JSON.stringify(state.buildings));
+  console.log('stalled', JSON.stringify([...stalled]));
+  console.log('capacity', capacity, 'army', JSON.stringify(state.army), 'size', rules.armySize(state), 'power', powerBefore, '→', rules.power(state));
+  console.log('resources', JSON.stringify(state.resources), 'logs', state.logs.length);
+  const most = rules.SITES.map(site => site.power).sort((a, b) => b - a)[0];
+  console.log('greatest defense', most, 'forecast against the capital (assault)', JSON.stringify(rules.forecast(state, 'r6-capital', 'assault')));
+  console.log('income', JSON.stringify(rules.income(state)).slice(0, 400));
+}
+console.log('messages', JSON.stringify([...messages.values()]));

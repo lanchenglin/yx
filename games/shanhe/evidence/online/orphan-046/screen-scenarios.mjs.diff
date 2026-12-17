@@ -1,0 +1,37 @@
+--- /tmp/shanhe-heartbeat-045/stage/game/test/screen-scenarios.mjs	2026-12-05 05:24:12.913619864 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/screen-scenarios.mjs	2026-12-05 08:09:59.793892237 +0800
+@@ -1,4 +1,5 @@
+ import { snapshots, sealed, readyLoadout, matchFixture, crowdedFixture, finishedFixture, lostBattle, screen, online, clone } from './screen-harness.mjs';
++import { readFileSync } from 'node:fs';
+ import { BATTLE_NODES } from '../assets/Battle.ts';
+ import * as rules from '../assets/Rules.ts';
+ 
+@@ -143,12 +144,27 @@
+       yield [`${label} ${kind}`, view, false];
+     }
+   }
+-  const notices = ['资源不足，无法开工。', '已连接本机权威服务器；这是独立成长战役，本地档案不上传兑换。', '已恢复本标签的待确认指令；请用重试按钮确认结果。', '配置无效：只能携带当前档案拥有的兵种与物资。'];
++  // One the rules write, and every sentence the page writes in a notice of its own, read from its source: no
++  // copy of such a sentence is kept here that could differ from the page's.
++  const pageSource = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
++  const literals = argument => [...argument.matchAll(/'([^']*)'/g)].map(([, text]) => text);
++  const own = [...pageSource.matchAll(/this\.notice\(([^;]*?)\);/g)].flatMap(([, argument]) => literals(argument));
++  const notices = ['资源不足，无法开工。', ...own];
+   for (const message of notices) {
+     const view = screen(snapshots.firstRegion, { online: true, tab: 'world' });
+     view.ctx.toast = message; view.draw();
+     yield ['world long notice', view, false];
+   }
++  // Every sentence the network reminder can show: the page's own (what it gives netError) and the network
++  // client's (what it throws), read from their sources, each in the band as the page draws it.
++  const clientSource = readFileSync(new URL('../assets/NetworkClient.ts', import.meta.url), 'utf8');
++  const reminders = [...new Set([
++    ...[...pageSource.matchAll(/this\.netError = ([^;]*?);/g)].flatMap(([, assignment]) => literals(assignment)),
++    ...[...clientSource.matchAll(/new Error\(([^;]*?)\);/g)].flatMap(([, argument]) => literals(argument)),
++  ].filter(text => /[一-鿿]/.test(text)))];
++  for (const [index, message] of reminders.entries()) {
++    yield [`network reminder ${index + 1}`, online(snapshots.firstRegion, { tab: 'network', netError: message }), false];
++  }
+   const locked = screen(snapshots.firstRegion, { tab: 'world', region: 1, siteId: 'r2-bandit' });
+   yield ['world attack reason', locked, false];
+   // The notice that covers everything when the window is too small for the sheet.

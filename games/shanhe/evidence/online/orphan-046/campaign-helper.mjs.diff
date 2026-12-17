@@ -1,0 +1,19 @@
+--- /tmp/shanhe-heartbeat-045/stage/game/test/campaign-helper.mjs	2026-12-05 05:24:12.912982654 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/campaign-helper.mjs	2026-12-05 08:09:59.793599327 +0800
+@@ -4,7 +4,15 @@
+   recruit, recruitReason, forecast, attack, attackReason, canAttack, choosePolicy,
+ } from '../assets/Rules.ts';
+ 
+-function ok(result) { assert.equal(result.ok, true, result.message); }
++// Every message the rules hand back while a campaign is played, the longest of each shape (digits as #): the
++// layout tests see that the notice which shows a message holds it.
++export const campaignMessages = [];
++function ok(result) {
++  assert.equal(result.ok, true, result.message);
++  const shape = message => message.replace(/\d+/g, '#');
++  const at = campaignMessages.findIndex(message => shape(message) === shape(result.message));
++  if (at < 0) campaignMessages.push(result.message); else if (result.message.length > campaignMessages[at].length) campaignMessages[at] = result.message;
++}
+ function waitFor(state, predicate) {
+   for (let count = 0; !predicate(); count++) {
+     assert.ok(count < 2000, `campaign stalled at day ${state.day}`);

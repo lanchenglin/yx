@@ -1,0 +1,119 @@
+"""Copy the 045 evidence into the workspace, under the names the records use. Never overwrites.
+
+Usage: archive.py local   — after the local drivers on the main preview: the sources, the diffs, the
+                            node tests, the mutations, the types, the build and its comparisons, the
+                            switch read-back and the eight local runs.
+       archive.py online  — after the two online runs: the run before the fix and the two of the fix.
+Every receipt is scanned for a credential before it is copied; nothing of the browsers' private
+contexts is read or copied.
+"""
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+root = Path('/tmp/shanhe-heartbeat-045')
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = game / 'evidence/online/heartbeat-045'
+OLD = Path('/tmp/shanhe-presence-044/stage/game')
+EXPORT = Path('/mnt/d/YXBuilds/shanhe-online-web-045/build/web-mobile')
+SECRET = re.compile(r'(?i)bearer\s+\S+|eyJ[A-Za-z0-9_-]{10,}')
+mode = sys.argv[1]
+
+
+def put(source, name):
+    source, target = Path(source), EV / name
+    assert source.is_file() and not target.exists(), name
+    if source.suffix == '.json':
+        assert not SECRET.search(source.read_text(encoding='utf-8')), f'credential in {source}'
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+
+
+def run_of(run):
+    # The receipt and the picture names of one driver run; only the public files of the folder are looked at.
+    folder = root / 'runs' / run
+    names = sorted(p.name for p in folder.glob('*.png'))
+    assert names and (folder / 'receipt.json').is_file() and not SECRET.search((folder / 'receipt.json').read_text(encoding='utf-8')), run
+    return folder, names
+
+
+if mode == 'local':
+    EV.mkdir(parents=True, exist_ok=False)
+    for source, name in (
+        (root / 'src/patch.py', 'patch.py.txt'), (root / 'src/mutate.py', 'mutate.py.txt'), (root / 'src/checks.sh', 'checks.sh.txt'), (root / 'src/land.sh', 'land.sh.txt'), (root / 'src/local.sh', 'local.sh.txt'),
+        (root / 'full-stage.tap', 'full-stage.tap'), (root / 'before-fix.tap', 'before-fix.tap'), (root / 'before/pages-tests.tap', 'before/pages-tests.tap'), (root / 'mutations.txt', 'mutations.txt'),
+        (root / 'strict.out', 'strict.out'), (root / 'strict-control.out', 'strict-control.out'), (root / 'text-fit-report.txt', 'text-fit-report.txt'), (root / 'restage-difference.txt', 'restage-difference.txt'),
+        (root / 'workspace-full.tap', 'rule-tests.tap'), (root / 'workspace-pages.tap', 'pages-tests.tap'), (root / 'workspace-server.tap', 'server-tests.tap'),
+        (Path('/mnt/d/YXBuilds/shanhe-online-web-045/result.json'), 'creator-build.json'), (root / 'build-045.log', 'build-045.log'), (root / 'compiled-strings.txt', 'compiled-strings.txt'),
+        (root / 'switch-readback.txt', 'switch-readback.txt'),
+    ):
+        put(source, name)
+    # The comparison of the two exports, in the shape of the earlier versions.
+    changed = (root / 'build-against-044.txt').read_text(encoding='utf-8').splitlines()
+    assert len(changed) == 4 and changed[0] == '9c9' and changed[2] == '---' and [line.split()[2] for line in (changed[1], changed[3])] == ['./assets/main/index.js'] * 2
+    assert changed[3].split()[1] == hashlib.sha256((EXPORT / 'assets/main/index.js').read_bytes()).hexdigest()
+    (EV / 'build-against-044.txt').write_text('changed  ./assets/main/index.js\n\n' + '\n'.join(changed) + '\n', encoding='utf-8')
+    # The sources as accepted, and what they changed from 044's.
+    for name, copy in (('assets/ShanheGame.ts', 'ShanheGame.ts.txt'), ('test/pages.test.mjs', 'pages.test.mjs.txt'), ('test/server.test.mjs', 'server.test.mjs.txt'), ('test/online-smoke.py', 'online-smoke.py.txt')):
+        put(game / name, copy)
+        diff = subprocess.run(['diff', '-u', str(OLD / name), str(game / name)], capture_output=True, text=True)
+        assert diff.returncode == 1, name
+        (EV / {'assets/ShanheGame.ts': 'page.diff', 'test/online-smoke.py': 'online-smoke.diff'}.get(name, Path(name).name + '.diff')).write_text(diff.stdout, encoding='utf-8')
+    # The drivers load and fit; the three that did not change are 044's.
+    check = subprocess.run([sys.executable, '-I', str(game / 'test/driver-check.py')], capture_output=True, text=True)
+    lines = check.stdout.splitlines()
+    assert check.returncode == 0 and len(lines) == 4 and all(line.endswith(': every loaded name is defined and every call to a function of this file fits its definition') for line in lines), check.stdout + check.stderr
+    (EV / 'driver-check.txt').write_text(check.stdout, encoding='utf-8')
+    hashes = [(hashlib.sha256((game / 'test' / name).read_bytes()).hexdigest(), 'test/' + name) for name in ('shell-smoke.py', 'window-smoke.py', 'online-smoke.py', 'browser-smoke.py', 'driver-check.py')]
+    old_hashes = (game / 'evidence/online/presence-044/after-acceptance-driver-hashes.txt').read_text(encoding='utf-8')
+    assert all(old_hashes.count(f'{digest}  {name}') == 1 for digest, name in hashes if name != 'test/online-smoke.py')
+    (EV / 'after-acceptance-driver-hashes.txt').write_text(
+        '# Hashes after the 045 acceptance. The online driver gained a moment in the waiting room in which the engine of the other side\'s page is paused '
+        '(no frame, so no update()) and the server is read to hear that page still, that page to receive the view, and to draw the room again once its frames are back.\n'
+        '# The browser, window, shell drivers and the driver self-check did not change since 044 (their hashes are those of 044\'s list); the reading of label sizes did not change either.\n'
+        + ''.join(f'{digest}  {name}\n' for digest, name in hashes), encoding='utf-8')
+    files = ['assets/ShanheGame.ts', 'assets/BattleStatus.ts', 'assets/NetworkClient.ts', 'server/game-server.mjs', 'server/main.mjs', 'server/README.md', 'test/pages.test.mjs', 'test/screen-scenarios.mjs',
+             'test/screen-harness.mjs', 'test/battle.test.mjs', 'test/online-smoke.py', 'test/browser-smoke.py', 'test/window-smoke.py', 'test/shell-smoke.py', 'test/driver-check.py', 'web-template/web-mobile/index.html']
+    (EV / 'source-sha256.json').write_text('# SHA-256 of the workspace files of the 045 change, as accepted (sha256sum format)\n'
+        + ''.join(f'{hashlib.sha256((game / name).read_bytes()).hexdigest()}  {name}\n' for name in files), encoding='utf-8')
+    windows = Path('/mnt/d/YXGames/Shanhe-Online-045/assets')
+    assert all(p.read_bytes() == (game / 'assets' / p.relative_to(windows)).read_bytes() for p in windows.rglob('*') if p.is_file())
+    strict = (root / 'strict.out').read_text(encoding='utf-8')
+    control = (root / 'strict-control.out').read_text(encoding='utf-8')
+    assert strict == 'tsc exit 0\n' and control.rstrip().endswith('tsc exit 2') and all(code in control for code in ('TS2551', 'TS2365', 'TS2322'))
+    (EV / 'strict-check.json').write_text(json.dumps({
+        'typescript': '5.9.2',
+        'image': 'sha256:12e9cae9d69693260f8943377473c4a89d29ff0da412ac44a0b4e806a565f150',
+        'exit': 0, 'diagnostics': 0,
+        'flags': '--noEmit --strict --allowImportingTsExtensions --experimentalDecorators --skipLibCheck --target ES2020 --module ESNext --moduleResolution node',
+        'files': ['ShanheGame.ts', 'Rules.ts', 'Archives.ts', 'ArchiveStorage.ts', 'CampaignStorage.ts', 'NetworkClient.ts', 'Battle.ts', 'BattleStatus.ts', 'SheetFit.ts'],
+        'declarations': ['engine bin/.declarations/cc.d.ts', 'Shanhe-Online-039/temp/declarations/cc.env.d.ts', 'cc.custom-macro.d.ts', 'jsb.d.ts'],
+        'windowsAssetsIdentical': True, 'sourceIdenticalToWindows': True,
+        'control': 'the same command on a copy of the staged assets with two deliberate type errors in the new code (a due time that starts as a text; a call to a method that does not exist) exits 2 and reports TS2365, TS2322 and TS2551',
+        'note': 'run on the staged sources before they were copied into the workspace; the workspace files were then verified byte-identical to the staged copy, and the Windows project assets to the workspace',
+    }, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    # The eight local runs: before the switch on a temporary static service, then on the main preview.
+    LOCAL = (('shell-251', 'shell-receipt-251.json', '251-'), ('local360-252', 'local-360-receipt-252.json', '252-360-'),
+             ('local390-253', 'local-receipt-253.json', '253-390-'), ('window-254', 'window-receipt-254.json', '254-'),
+             ('main-shell-256', 'shell-receipt-256.json', '256-'), ('main-local360-257', 'main-local-360-receipt-257.json', '257-360-main-'),
+             ('main-local390-258', 'main-local-receipt-258.json', '258-390-main-'), ('main-window-259', 'window-receipt-259.json', '259-'))
+    for run, receipt, prefix in LOCAL:
+        folder, names = run_of(run)
+        put(folder / 'receipt.json', receipt)
+        for name in names:
+            put(folder / name, prefix + name)
+    print('local evidence archived:', len(list(EV.iterdir())), 'files')
+elif mode == 'online':
+    assert EV.is_dir()
+    for run, receipt, prefix in (('online-touch-250', 'before-fix-receipt-250.json', 'before-250-'), ('online-touch-260', 'touch-receipt-260.json', 'touch-'), ('online-desktop-261', 'desktop-receipt-261.json', 'desktop-')):
+        folder, names = run_of(run)
+        put(folder / 'receipt.json', receipt)
+        for name in names:
+            put(folder / name, prefix + name)
+    print('online evidence archived:', len(list(EV.iterdir())), 'files')
+else:
+    sys.exit('local or online')

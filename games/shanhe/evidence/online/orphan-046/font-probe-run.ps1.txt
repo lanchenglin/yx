@@ -1,0 +1,14 @@
+$ErrorActionPreference = 'Stop'
+$chrome = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+$dir = 'D:\YXBuilds\shanhe-font-probe-046'
+foreach ($lang in @('system', 'zh-CN', 'en-US')) {
+  $a = @('--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', "--user-data-dir=$dir\profile", '--dump-dom')
+  if ($lang -ne 'system') { $a += "--lang=$lang" }
+  $a += "file:///D:/YXBuilds/shanhe-font-probe-046/probe.html"
+  $out = "$dir\out-$lang.txt"; $err = "$dir\err-$lang.txt"
+  $p = Start-Process -FilePath $chrome -ArgumentList $a -PassThru -RedirectStandardOutput $out -RedirectStandardError $err -WindowStyle Hidden
+  $t = 0
+  while (-not $p.HasExited -and $t -lt 90) { Start-Sleep -Milliseconds 500; $t += 0.5; $p.Refresh() }
+  if (-not $p.HasExited) { "lang=$lang still running after $t seconds: stopping it"; Stop-Process -Id $p.Id -Force }
+  else { "lang=$lang exit=$($p.ExitCode) after $t seconds; out $((Get-Item $out).Length) bytes; err $((Get-Item $err).Length) bytes" }
+}

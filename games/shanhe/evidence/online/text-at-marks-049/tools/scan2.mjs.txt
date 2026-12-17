@@ -1,0 +1,51 @@
+// 049 — a second scan: the boxes that show what the rules write — battle reports, chronicle entries, notices — with
+// their numbers set by hand as large as the rules allow (a report of a lost battle and of the last one, the longest
+// chronicle entries, the longest messages). Estimated in the font the game is played in; a reading, not a test.
+import { snapshots, clone, screen } from '/game/test/screen-harness.mjs';
+import { drawnSize, wrappedLines, lineWidth, FONTS } from '/game/test/text-fit.mjs';
+import { campaignMessages } from '/game/test/campaign-helper.mjs';
+import * as rules from '/game/assets/Rules.ts';
+const NOTO = FONTS[0][1];
+function fullest(base) {
+  const state = clone(base);
+  for (const id of Object.keys(state.buildings)) state.buildings[id] = 6;
+  const cap = rules.capacity(state), room = rules.armyCapacity(state);
+  for (const key of rules.RESOURCE_KEYS) state.resources[key] = cap;
+  state.army = { militia: 53, archer: 52, cavalry: 104, siege: room - 209 };
+  return state;
+}
+const attack = rules.power(fullest(snapshots.beforeFinal));
+const big = fullest(snapshots.beforeFinal), bigWon = fullest(snapshots.won);
+console.log('the fullest army attacks with', attack, 'capacity', rules.capacity(big));
+const views = [];
+const take = (name, view) => views.push([name, view]);
+const far = rules.SITES.map(site => site.name).sort((a, b) => b.length - a.length)[0];
+const battle = (won, site, losses) => ({ siteId: 'r6-capital', won, attack, defense: 4875, losses, reward: { food: 1109, wood: 875, stone: 1100, iron: 700, gold: 360 },
+  text: `${won ? '攻克' : '未能攻克'}${site}，战力${attack}对4875，损失${losses}。${won ? '战利品已入库，溢出不保留；请安抚属地。' : '未获得战利品，可休养征兵后再战。'}` });
+for (const [label, state, won, losses] of [['unfinished', big, true, 526], ['unfinished lost', big, false, 526], ['won', bigWon, true, 526]]) {
+  state.lastBattle = battle(won, far, losses);
+  take(`${label} report of ${far}`, screen(state, { modal: label === 'won' ? 'victory' : 'result' }));
+}
+// The longest chronicle entries at the largest numbers, eight of them.
+const entries = [
+  `第1234日 · ${far}安抚完成，治安100；…`,
+  `第1234日 · 攻克${far}，战力${attack}对4875，损失526。战利品已入库，溢出不保留；请安抚属地。`,
+  '第1234日 · 苍岳州施行民生政策。民生：本州粮税+50%，其他采集也+25%；青岚政策亦影响家园。不增加储量或仓容。',
+  '第1234日 · 玄京州施行军备政策。军备：全军基础战力+4%，六州最多24%；不发放物资，不增加军额或仓容。',
+  '第1234日 · 攻城工坊升至6级。',
+  '第1234日 · 已推进一日，结算有限采集、工程与治理；驻军不耗粮。',
+];
+const logged = clone(bigWon); logged.logs = [...entries, ...campaignMessages.slice(0, 2)];
+take('chronicle logs with the longest entries', screen(logged, { tab: 'chronicle', chroniclePage: 'logs' }));
+console.log('the chronicle entries as the page shows them:');
+const rows = [];
+for (const [name, view] of views) for (const box of view.texts) {
+  if (!String(box.value).trim()) continue;
+  const size = box.size, drawn = drawnSize(String(box.value), box.w, box.h, size, box.lineHeight, NOTO), lines = wrappedLines(String(box.value), drawn, box.w, NOTO);
+  const widths = lines.map(line => lineWidth(line, drawn, NOTO));
+  rows.push({ name, layer: box.layer, text: String(box.value), size, drawn, box: `${box.w}x${box.h}`, lines, fill: Math.max(...widths) / box.w, y: box.y });
+}
+for (const row of rows) {
+  if (row.layer === 'Page' && row.name.startsWith('chronicle') && row.y < 640) continue;
+  console.log(`${row.drawn < row.size ? 'SHRUNK ' : '       '}${row.size}→${row.drawn} ${row.box} fill ${row.fill.toFixed(3)} [${row.name}/${row.layer}] ${JSON.stringify(row.lines).slice(0, 420)}`);
+}

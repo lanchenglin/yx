@@ -1,0 +1,30 @@
+--- /tmp/shanhe-space-047/stage/game/test/wrap-readback.mjs	2026-12-05 10:49:17.049511697 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/wrap-readback.mjs	2026-12-05 13:44:40.049189685 +0800
+@@ -13,9 +13,10 @@
+ // elsewhere, than the estimate says is listed there, not here.
+ import { readFileSync } from 'node:fs';
+ import { drawnSize, wrappedLines, lineWidth, FONTS, advance } from './text-fit.mjs';
+-import { lineHeightOf, snapshots, online } from './screen-harness.mjs';
+-import { textScreens, feedbackMessages as MESSAGES } from './screen-scenarios.mjs';
++import { lineHeightOf, snapshots, online, screen } from './screen-harness.mjs';
++import { textScreens, archived, feedbackMessages as MESSAGES } from './screen-scenarios.mjs';
+ import { campaignMessages } from './campaign-helper.mjs';
++import { storageMessages } from './storage-messages.mjs';
+ import { BATTLE_NODES } from '../assets/Battle.ts';
+ 
+ const boxes = new Map();
+@@ -46,6 +47,14 @@
+   ...[...page.matchAll(/this\.netError = ([^;]*?);/g)].flatMap(([, assignment]) => literals(assignment)),
+   ...[...client.matchAll(/new Error\(([^;]*?)\);/g)].flatMap(([, argument]) => literals(argument)),
+ ].filter(text => /[一-鿿]/.test(text)))) take(text, band.size, band.lineHeight, band.w, band.h, 'network reminder');
++// Every message the storage can hand the page, in the box the page gives it: the band of a failed save on a page;
++// the same on an archive page for what a save fails with (a load that ended unreadable leaves no archive to select);
++// the notice.
++const { atOpening, ofASave, notice: ofTheNotice } = storageMessages();
++const boxOf = (state, setup, layer) => screen(state, setup).texts.find(box => box.layer === layer);
++for (const message of [...atOpening, ...ofASave]) { const box = boxOf(snapshots.firstRegion, { tab: 'home', saveError: message }, 'SaveWarning'); take(box.value, box.size, box.lineHeight, box.w, box.h, 'the warning of a failed save'); }
++for (const message of ofASave) { const box = boxOf(snapshots.won, { tab: 'archives', archiveView: 'loadout', ...archived(), saveError: message }, 'SaveWarning'); take(box.value, box.size, box.lineHeight, box.w, box.h, 'the warning of a failed save on an archive page'); }
++for (const message of ofTheNotice) { const box = boxOf(snapshots.firstRegion, { tab: 'home', toast: message }, 'Notice'); take(box.value, box.size, box.lineHeight, box.w, box.h, 'a notice of the storage'); }
+ for (const message of campaignMessages.filter(message => !/^(攻克|未能攻克)/.test(message))) take(message, notice.size, notice.lineHeight, notice.w, notice.h, 'notice of a campaign message');
+ const far = BATTLE_NODES.map(node => node.name).sort((a, b) => b.length - a.length)[0];
+ for (const sentence of ['A1补给中断，战力降；30秒起损耗。', '西前营招募5攻城车，编为A3。', `A1撤回${far}。`, `A1前往${far}。`, 'A1拆分出A3。', 'A1并入A3。', `A1抵达${far}。`, 'A1已全军覆没。', `我方占领${far}。`, `西芦苇渡—${far}交锋。`, '战斗结束：我方落败。']) {

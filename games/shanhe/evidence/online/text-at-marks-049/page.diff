@@ -1,0 +1,93 @@
+--- /tmp/shanhe-space-048/stage/game/assets/ShanheGame.ts	2026-12-05 13:35:05.636022033 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/assets/ShanheGame.ts	2026-12-05 16:32:43.804658350 +0800
+@@ -38,6 +38,15 @@
+ type Hit = { id: string; x: number; y: number; w: number; h: number; run: () => void; enabled: boolean };
+ const f = (n: number) => Math.floor(n).toLocaleString('en-US');
+ const short = (n: number) => n >= 10000 ? `${(n / 1000).toFixed(1)}k` : f(n);
++// The width of a text as the engine measures a label of the page: a canvas of the browser in the label's font.
++// The node tests give the page their own measure in its place (test/screen-harness.mjs).
++let measureCanvas: CanvasRenderingContext2D | null = null;
++function measureText(text: string, size: number): number {
++  const context = measureCanvas ?? (measureCanvas = document.createElement('canvas').getContext('2d'));
++  if (!context) return text.length * size;
++  context.font = `${size}px sans-serif`;
++  return context.measureText(text).width;
++}
+ 
+ @ccclass('ShanheGame')
+ export class ShanheGame extends Component {
+@@ -365,6 +374,29 @@
+   }
+   private hit(id: string, x: number, y: number, w: number, h: number, run: () => void) { this.hits.push({ id, x, y, w, h, run, enabled: true }); }
+   private costs(cost: Partial<Resources>) { return RESOURCE_KEYS.filter(k => cost[k]).map(k => `${RESOURCE_NAMES[k]} ${f(cost[k]!)}`).join(' · '); }
++  // Where a text that wraps to two lines breaks. The engine fills a line to its edge and breaks a Chinese sentence
++  // between any two characters, so where it breaks depends on how many digits its numbers carry: on the 048 build the
++  // report of a won battle read "…战利品已入" / "库，溢出不保留…" and of a lost one "…未获得战利" / "品，可休养征兵后再战。"
++  // Such a text is broken here after a mark — after the end of a sentence where one has room, else after the end of
++  // a clause —, at the mark that leaves both lines the most room: two pixels at least on either side, six characters
++  // at least on each, and no mark left to begin the second line. A text that fits a line, or has no such mark, is
++  // left to the engine.
++  private atMarks(text: string, size: number, width: number): string {
++    if (text.length < 13 || text.includes('\n') || measureText(text, size) <= width) return text;
++    const MARKS = '。，；：、！？';
++    let cut = 0, room = 2, sentence = false;
++    for (let at = 1; at < text.length; at++) {
++      const mark = text[at];
++      if (!MARKS.includes(mark) || MARKS.includes(text[at + 1] || '')) continue;
++      const end = at + 1;
++      if (end < 6 || text.length - end < 6) continue;
++      const spare = Math.min(width - measureText(text.slice(0, end), size), width - measureText(text.slice(end), size));
++      // The end of a sentence is taken over the end of a clause, and among equals the one with the most room.
++      const ends = '。！？'.includes(mark);
++      if (spare > 2 && (ends && !sentence || ends === sentence && spare > room)) { room = spare; cut = end; sentence = ends; }
++    }
++    return cut ? text.slice(0, cut) + '\n' + text.slice(cut) : text;
++  }
+   private render() {
+     if (!this.ready) return;
+     if (this.root) { this.root.active = false; this.root.destroy(); }
+@@ -687,7 +719,7 @@
+       logs.forEach((log, i) => {
+         const y = 648 + i * 82; this.circle(44, y + 24, 4, C.gold);
+         if (i < logs.length - 1) this.line([[44, y + 31], [44, y + 101]], C.line);
+-        this.text(log, 66, y, 24, C.ink, 665, 'left', 68);
++        this.text(this.atMarks(log, 24, 665), 66, y, 24, C.ink, 665, 'left', 68);
+       });
+     }
+     const checkpoint = checkpointInfo(this.state);
+@@ -815,7 +847,7 @@
+     }
+     const battle = this.state.lastBattle;
+     const won = this.modal === 'victory';
+-    const y = this.overlay(won ? '山河一统' : battle?.won ? '捷报传来' : '暂退整军', won ? this.saveError ? '六州统一，但本次封存尚未安全保存。请勿关闭页面，返回后重试保存。' : this.online ? '六州归一，服务器已记录本次统一。到档案配置兵员与补给，再进入逐鹿创建或加入房间。' : '六州归一，本地档案已封存。可配置练习编队；联机必须在服务器模式独立完成成长。' : battle?.text || '', 668);
++    const y = this.overlay(won ? '山河一统' : battle?.won ? '捷报传来' : '暂退整军', won ? this.saveError ? '六州统一，但本次封存尚未安全保存。请勿关闭页面，返回后重试保存。' : this.online ? '六州归一，服务器已记录本次统一。到档案配置兵员与补给，再进入逐鹿创建或加入房间。' : '六州归一，本地档案已封存。可配置练习编队；联机必须在服务器模式独立完成成长。' : this.atMarks(battle?.text || '', 25, 636), 668);
+     this.castle(390, y + 245, true, won);
+     if (battle) {
+       this.text(`我军战力 ${f(battle.attack)}   /   敌军 ${f(battle.defense)}`, 80, y + 310, 26, C.ink, 620, 'center', 45);
+@@ -1100,9 +1132,13 @@
+     const assessment = assessLoadout(archive, draft);
+     const lockReason = this.online ? loadoutLockReason(this.serverView?.room || null) : '';
+     this.rect(24, 542, 732, 96, C.deep, 14);
+-    this.text(`载重 ${assessment.weight} / ${assessment.weightLimit}`, 44, 548, 26, C.paper, 345, 'left', 44, true);
+-    this.text(`军力价值 ${assessment.value} / ${assessment.valueLimit}`, 390, 548, 26, C.paper, 345, 'left', 44, true);
+-    this.text(`${indexText} · 基础战力 ${assessment.power} · 上限为调试参数，非正式匹配标准`, 42, 598, 19, '#c5d2bd', 700, 'left', 30);
++    this.text(`载重 ${assessment.weight} / ${assessment.weightLimit}`, 44, 548, 26, C.paper, 345, 'left', 40, true);
++    this.text(`军力价值 ${assessment.value} / ${assessment.valueLimit}`, 390, 548, 26, C.paper, 345, 'left', 40, true);
++    // Two lines, each its own sentence: the archive with the day and the strength, then the sentence that the limits
++    // are not a standard of matchmaking. On one line of 700 at 19 the sentence was within two digits of the edge of
++    // its box, and from the tenth archive on, or with a fourth digit in the day before a strength of five digits,
++    // the engine drew it at 18 (read on the 048 build).
++    this.text(`${indexText} · 基础战力 ${assessment.power}\n上限为调试参数，非正式匹配标准`, 42, 588, 19, '#c5d2bd', 700, 'left', 48);
+     this.button('loadout:army', '兵种', 24, 646, 356, 120, () => { this.draftPage = 'army'; this.render(); }, this.draftPage === 'army' ? 'primary' : 'secondary');
+     this.button('loadout:resources', '补给', 400, 646, 356, 120, () => { this.draftPage = 'resources'; this.render(); }, this.draftPage === 'resources' ? 'primary' : 'secondary');
+     const kind = this.draftPage, step = kind === 'army' ? 5 : 50;
+@@ -1128,7 +1164,8 @@
+       this.rect(24, 1022, 732, 120, C.paper, 9);
+       this.text('每点一次 ±5 名。兵员合计决定载重与军力价值；至少携带 1 名兵，粮食不少于兵数的一半。\n带不走的兵员与物资仍留在原档，不会损失。', 40, 1028, 22, C.muted, 704, 'left', 108);
+     }
+-    this.text(lockReason || (assessment.ready ? '✓ 配置符合本地预算，可保存；不代表已进入对战。' : assessment.reasons.join('；')), 36, 1156, 23, C.ink, 708, 'left', 56);
++    const verdict = this.atMarks(lockReason || (assessment.ready ? '✓ 配置符合本地预算，可保存；不代表已进入对战。' : assessment.reasons.join('；')), 23, 708);
++    this.text(verdict, 36, 1156, 23, C.ink, 708, 'left', 56);
+     this.button('save-loadout', lockReason ? this.serverView?.room?.phase === 'waiting' ? '先取消准备再保存' : '对局结束后可保存' : '保存出征配置', 24, 1292, 472, 120, () => {
+       const currentLock = this.online ? loadoutLockReason(this.serverView?.room || null) : '';
+       if (currentLock) { this.notice(currentLock); return; }

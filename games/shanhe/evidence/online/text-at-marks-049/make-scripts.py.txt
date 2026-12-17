@@ -1,0 +1,48 @@
+"""049 — the scripts of the run, from 048's: every 048 that names the current version becomes 049, and every 047 that
+names the version before it becomes 048. build.sh, land.sh and probe-before.sh are changed apart after that (the
+project of 049 is made from 048's; the landing patches twice; the probe before the fix runs the readback too)."""
+from pathlib import Path
+
+was = Path('/tmp/shanhe-space-048/src')
+now = Path('/tmp/shanhe-space-049/src')
+
+
+def carry(name):
+    text = (was / f'{name}.txt').read_text(encoding='utf-8') if (was / f'{name}.txt').exists() else (was / name).read_text(encoding='utf-8')
+    return text.replace('048', '@@').replace('047', '048').replace('@@', '049')
+
+
+def swap(text, old, new):
+    assert text.count(old) == 1, (text.count(old), old[:70])
+    return text.replace(old, new)
+
+
+for name in ('local.sh', 'campaign.sh', 'switch-readback.sh', 'online.sh'):
+    (now / name).write_text(carry(name), encoding='utf-8')
+    print(name, 'written')
+
+build = swap(carry('build.sh'), 'was=/mnt/d/YXGames/Shanhe-Online-048', 'was=/mnt/d/YXGames/Shanhe-Online-048')
+build = swap(build, "# 049 — the Windows project of 049 is made from 048's", "# 049 — the Windows project of 049 is made from 048's")
+(now / 'build.sh').write_text(build, encoding='utf-8')
+print('build.sh written')
+
+land = carry('land.sh')
+land = swap(land, "# 049 — bring the staged copy into the workspace, and prove it is the one the checks ran on.\n#  1. the staged copy is left where the checks ran on it, and is staged a second time, apart (048's copy and the\n#     patch): the two must be the same, file for file;\n#  2. patch the workspace and compare it with the staged copy file for file;\n",
+             "# 049 — bring the staged copy into the workspace, and prove it is the one the checks ran on.\n#  1. the staged copy is left where the checks ran on it, and is staged a second time, apart (048's copy and the\n#     two patches): the two must be the same, file for file;\n#  2. patch the workspace (twice, the same patches) and compare it with the staged copy file for file — the file the\n#     patch adds, test/font-widths.mjs, is in both —;\n")
+land = swap(land, 'python3 -I "$root/src/patch.py" "$root/stage-again"\n', 'python3 -I "$root/src/patch.py" "$root/stage-again"\npython3 -I "$root/src/patch-tools.py" "$root/stage-again"\n')
+land = swap(land, 'python3 -I "$root/src/patch.py" "$game"\n', 'python3 -I "$root/src/patch.py" "$game"\npython3 -I "$root/src/patch-tools.py" "$game"\n')
+(now / 'land.sh').write_text(land, encoding='utf-8')
+print('land.sh written')
+
+probe = swap(carry('probe-before.sh'),
+             "# 049 — the drivers of the staged copy, in their last version, against the 048 build on the temporary static port:\n"
+             "# the readings before the fix that the records cite, by the rule the version ships with. Local practice only.\n"
+             "# Usage: probe-before.sh <port> <first run number>\n",
+             "# 049 — the driver of the staged copy, in its last version, against the 048 build on the temporary static port: the\n"
+             "# reading before the fix that the records cite, by the rule the version ships with (the local driver at 360x640;\n"
+             "# the campaign run too if the number is given). The driver is expected to fail its last check of the text: that is\n"
+             "# the reading. Local practice only.\n"
+             "# Usage: probe-before.sh <port> <first run number> [second run number for the campaign]\n")
+probe = swap(probe, 'one "$((first + 1))" campaign --full-campaign --viewport 390x844\n', 'test -z "${3:-}" || one "$3" campaign --full-campaign --viewport 390x844\n')
+(now / 'probe-before.sh').write_text(probe, encoding='utf-8')
+print('probe-before.sh written')

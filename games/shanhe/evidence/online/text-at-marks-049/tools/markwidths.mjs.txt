@@ -1,0 +1,22 @@
+// The widths of the lines of the cases of mark_faults, as TEXT_SIZES measures them (without closing marks), in Noto Sans SC.
+import { lineWidth, FONTS } from '/game/test/font-widths.mjs';
+const NOTO = FONTS[0][1], closing = /[!,.:;'}\]%\?>、‘“》？。，！]+$/;
+const w = (line, size) => Math.round(lineWidth(line.replace(closing, '').trim(), size, NOTO) * 100) / 100;
+const WON = '攻克玄京城，战力7128对5766，损失10。战利品已入库，溢出不保留；请安抚属地。';
+const LOST = '未能攻克岚口关，战力110对119，损失5。未获得战利品，可休养征兵后再战。';
+const MIL = day => `第${day}日 · 青岚州施行军备政策。军备：全军基础战力+4%，六州最多24%；不发放物资，不增加军额或仓容。`;
+const INDEX = (a, b) => `第 ${a} / ${b} 份 · 第162日统一 · 基础战力 5497`;
+const cases = [
+  [WON, 25, ['攻克玄京城，战力7128对5766，损失10。战利品已入', '库，溢出不保留；请安抚属地。']],
+  [LOST, 25, ['未能攻克岚口关，战力110对119，损失5。未获得战利', '品，可休养征兵后再战。']],
+  [WON, 25, ['攻克玄京城，战力7128对5766，损失10。', '战利品已入库，溢出不保留；请安抚属地。']],
+  [WON, 25, ['攻克玄京城，战力7128对5766，', '损失10。', '战利品已入库，溢出不保留；请安抚属地。']],
+  [MIL(1000), 24, ['第1000日 · 青岚州施行军备政策。军备：全军基础战力+4%，', '六州最多24%；不发放物资，不增加军额或仓容。']],
+  [MIL(12345), 24, ['第12345日 · 青岚州施行军备政策。军备：全军基础战力+4', '%，六州最多24%；不发放物资，不增加军额或仓容。']],
+  [INDEX(1, 1) + ' · 上限为调试参数，非正式匹配标准', 19, [INDEX(1, 1) + ' · 上限为调试参数，非正式匹配标准']],
+  [INDEX(10, 10) + '\n上限为调试参数，非正式匹配标准', 19, [INDEX(10, 10), '上限为调试参数，非正式匹配标准']],
+];
+for (const [text, size, lines] of cases) {
+  const whole = Math.round(lineWidth(text.replaceAll('\n', ''), size, NOTO) * 100) / 100;
+  console.log(JSON.stringify(lines.map(line => w(line, size))), 'whole', whole, 'box', size === 25 ? 636 : size === 24 ? 665 : 700);
+}

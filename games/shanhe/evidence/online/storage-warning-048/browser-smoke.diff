@@ -1,0 +1,122 @@
+--- /tmp/shanhe-space-047/stage/game/test/browser-smoke.py	2026-12-05 10:49:17.091735441 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/browser-smoke.py	2026-12-05 13:44:40.051558208 +0800
+@@ -25,6 +25,19 @@
+ }"""
+ 
+ 
++# Makes the browser's own storage refuse every write while window.__refuseWrites is set, as a full disk or a
++# private window does; the game's page is not touched, and a reload clears it.
++FAILING_WRITES = """() => { const setItem = Storage.prototype.setItem; Storage.prototype.setItem = function (key, value) {
++  if (window.__refuseWrites) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); return setItem.call(this, key, value); }; }"""
++# The band that warns of a failed save: [text, fontSize, actualFontSize, the lines the engine broke the text into]
++# of its label; a page without the band reads as an empty list.
++BAND = r"""() => {
++  const under = node => { for (let n = node; n; n = n.parent) if (n.name === 'SaveWarning') return true; return false; };
++  return cc.director.getScene().getComponentsInChildren(cc.Label).filter(l => l.node.activeInHierarchy && l.string && under(l.node))
++    .map(l => [l.string, l.fontSize, l.actualFontSize, l.textLayoutData ? l.textLayoutData.parsedString.slice() : []]);
++}"""
++
++
+ # A click rebuilds the screen and a new label has no size until the engine has drawn the next
+ # frame, so what depends on the drawing is read in the second animation frame from now, in the
+ # same request as the wait: a reading asked for after the wait can fall between a rebuild and the
+@@ -45,6 +58,17 @@
+     return sizes, reads
+ 
+ 
++# The band of a failed save, read once it is laid out; a page without it reads as an empty list.
++def read_band(page, attempts=15):
++    band = []
++    for _ in range(attempts):
++        band = read_in_two_frames(page, BAND)
++        if band and all(drawn > 0 and lines for _, _, drawn, lines in band):
++            break
++        page.wait_for_timeout(100)
++    return band
++
++
+ CLOSING = re.compile(r"[!,.:;'}\]%\?>、‘“》？。，！]+$")
+ WORD = re.compile(r"[\dA-Za-z,.]+|\S")
+ LINE_START = re.compile(r"^[；：）】”’〕〉」』]")
+@@ -139,14 +163,14 @@
+             if not condition:
+                 raise AssertionError(name)
+             receipt['checks'].append(name)
+-        def shot(name):
+-            page.screenshot(path=str(args.out / f'{name}.png'))
++        def shot_on(on, name):
++            on.screenshot(path=str(args.out / f'{name}.png'))
+             # Read back the size the engine drew each label at (TEXT_SIZES). A click can rebuild the
+             # screen between two frames and a new label has no size until it is laid out, so the
+             # reading is taken two frames on and again while it has no sized label; a screen without
+             # one after every attempt is a failed read, not a clean screen.
+             try:
+-                sizes, reads = read_label_sizes(page)
++                sizes, reads = read_label_sizes(on)
+                 if not sizes:
+                     raise AssertionError('no label was laid out when the sizes were read')
+                 alone, split, marks = wrapped_faults(sizes)
+@@ -163,6 +187,8 @@
+                 receipt['text'].append(entry)
+             except Exception as error:
+                 receipt['text'].append({'screen': name, 'unavailable': str(error)[:200]})
++        def shot(name):
++            shot_on(page, name)
+         def place(page, x, y):
+             # Design pixels (780x1688 from the top-left) to CSS pixels: SHOW_ALL scales the canvas
+             # and centres it in the viewport, so a narrow viewport has side margins.
+@@ -263,6 +289,25 @@
+             page.reload()
+             wait("s.phase === 'playing'")
+             check('reload preserves finite ledger and state', snapshot()['owned'] == saved['owned'] and snapshot()['resources'] == saved['resources'] and snapshot()['day'] == saved['day'] and snapshot()['ledger'] == saved['ledger'])
++            # The browser refuses to write the save: the band says so at its written size, and its retry saves the
++            # day that was not saved. Only the browser's own storage is made to refuse; nothing of the game is touched.
++            # Read on the 047 build, in the one line the band had: 15.
++            page.evaluate(FAILING_WRITES)
++            page.evaluate('window.__refuseWrites = true')
++            day = snapshot()['day']
++            tap('next-day')
++            wait('s.saveError')
++            refused = read_band(page)
++            check('a save the browser refuses is said in the band', len(refused) == 1 and refused[0][0] == snapshot()['saveError'] and '本机存储写入失败' in refused[0][0])
++            check('the warning of a refused save is two lines at its written size', refused[0][2] >= refused[0][1] and len(refused[0][3]) == 2)
++            shot('save-refused')
++            page.evaluate('window.__refuseWrites = false')
++            tap('auto')
++            wait('!s.saveError')
++            check('the retry saves the day that was not saved', snapshot()['day'] == day + 1 and not snapshot()['saveError'])
++            page.reload()
++            wait("s.phase === 'playing'")
++            check('the retried save holds after a reload', snapshot()['day'] == day + 1 and not snapshot()['saveError'])
+             tap('auto')
+             day = snapshot()['day']
+             wait(f's.day > {day}')
+@@ -375,6 +420,9 @@
+             bad_page.wait_for_function(PROBE, timeout=60000)
+             bad = bad_page.evaluate(PROBE)
+             check('invalid save warns instead of overwriting', bool(bad['saveError']) and bad_page.evaluate("localStorage.getItem('shanhe.profile.v1')") == '{broken')
++            # The band says it at its written size, on two lines (read on the 047 build: 15, on the one line of 44).
++            unreadable = read_band(bad_page)
++            check('an unreadable save is said in the band at its written size', len(unreadable) == 1 and unreadable[0][2] >= unreadable[0][1] and len(unreadable[0][3]) == 2)
+             def bad_tap(id):
+                 current = bad_page.evaluate(PROBE)
+                 target = next(b for b in current['buttons'] if b['id'] == id and b['enabled'])
+@@ -382,7 +430,17 @@
+                 bad_page.wait_for_timeout(100)
+             bad_tap('next-day')
+             check('temporary play preserves invalid original', bad_page.evaluate("localStorage.getItem('shanhe.profile.v1')") == '{broken')
+-            bad_page.screenshot(path=str(args.out / 'invalid-save.png'))
++            shot_on(bad_page, 'invalid-save')
++            # With the key of a v1 save beside it, the sentence of the legacy save follows the warning: three lines.
++            bad_page.evaluate("localStorage.setItem('shanhe.campaign.v1', '{}')")
++            bad_page.reload()
++            bad_page.wait_for_function(PROBE, timeout=60000)
++            with_legacy = read_band(bad_page)
++            legacy_state = bad_page.evaluate(PROBE)
++            check('the sentence of a legacy save follows the warning, three lines at the written size',
++                  bool(legacy_state['saveError']) and legacy_state['legacyPresent'] and len(with_legacy) == 1 and with_legacy[0][2] >= with_legacy[0][1]
++                  and len(with_legacy[0][3]) == 3 and with_legacy[0][0].endswith('检测到旧版v1单机存档，已原样保留，不导入、不兑换档案。'))
++            shot_on(bad_page, 'invalid-save-with-legacy')
+             bad_tap('tab:chronicle')
+             bad_tap('reset')
+             bad_tap('confirm-reset')

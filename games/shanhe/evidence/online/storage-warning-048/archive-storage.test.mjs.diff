@@ -1,0 +1,29 @@
+--- /tmp/shanhe-space-047/stage/game/test/archive-storage.test.mjs	2026-12-05 10:49:17.048564789 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/archive-storage.test.mjs	2026-12-05 13:44:40.050318996 +0800
+@@ -380,6 +380,26 @@
+   assert.equal(writes(f)[0][1], ARCHIVE_SAVE_KEY);
+ });
+ 
++test('a library too full for a new campaign says so once, in words the notice breaks well', () => {
++  const f = fixture([[ARCHIVE_SAVE_KEY, encodeProfile(fullProfile())]]);
++  assert.equal(f.adapter.load().status, 'loaded');
++  const result = f.adapter.startNewCampaign();
++  failure(result);
++  // To 047 the reason was "统一档案已满（24份），不能开始无法封存的新战役；原档案与战役未更改。": behind the
++  // fallback its second line began with the bracket, and its last clause said what the fallback says.
++  assert.equal(result.message, '新建战役已取消，原档案与当前进度未更改：统一档案已满，已有24份；不能开始无法封存的新战役。');
++  assert.deepEqual(writes(f), []);
++});
++
++test('a storage that cannot be read is the trouble named, though no id could be made either', () => {
++  const both = new ArchiveStorage({ getItem: denied, setItem: denied }, () => '').load();
++  assert.equal(both.status, 'unavailable');
++  assert.equal(both.message, '无法访问本机存储；当前仅临时游玩，未覆盖任何存档。请重试读取。');
++  const idAlone = new ArchiveStorage({ getItem: () => null, setItem: denied }, () => '').load();
++  assert.equal(idAlone.status, 'unavailable');
++  assert.equal(idAlone.message, '无法取得不重复的战役标识，当前仅临时游玩；请重试读取，未保存任何数据。');
++});
++
+ test('capacity refuses graduation and fresh campaigns without deleting any archive or draft', () => {
+   const profile = fullProfile();
+   const raw = encodeProfile(profile);

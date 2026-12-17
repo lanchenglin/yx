@@ -1,0 +1,283 @@
+--- /tmp/shanhe-heartbeat-045/stage/game/test/pages.test.mjs	2026-12-05 05:24:12.950215077 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/pages.test.mjs	2026-12-05 08:09:59.797794073 +0800
+@@ -11,7 +11,8 @@
+   snapshots, screen, online, cssSize, matchFixture, lineHeightOf, lineHeightAssignments, RESOURCE_NAMES,
+ } from './screen-harness.mjs';
+ import { campaignPages, campaignDialogViews, campaignStates, onlineScreens, textScreens, feedbackMessages as MESSAGES } from './screen-scenarios.mjs';
+-import { renderedSize, textReport, lineWidth } from './text-fit.mjs';
++import { campaignMessages } from './campaign-helper.mjs';
++import { renderedSize, drawnSize, textReport, lineWidth, wrappedLines, FONTS, scaled } from './text-fit.mjs';
+ 
+ // Every screen — campaign pages, footer, dialogs, the archive editor and the online
+ // screens — is drawn with fixed 780x1688 coordinates. These tests run the real drawing
+@@ -163,6 +164,13 @@
+   for (const [side, expected] of [['a', '我400/敌350'], ['b', '我350/敌400']])
+     assert.deepEqual(strengthLines(page(crowded('centre')(side))).map(drawn), [{ value: expected, under: 390, w: 132, size: 22 }],
+       `${side}: one line under the place, centred, nothing shrunk`);
++  // Where it hangs: 94 design pixels below the top of the place's hit region, which starts 28 above its
++  // centre — three under the name plate, which ends 63 below the centre. Measured on the build, the ink
++  // then sits midway between the plate and the next row of places (it hung 6.5 under the plate and 10
++  // above the next row before).
++  const centre = page(crowded('centre')('a')), place = centre.controls.get('battle-node:center');
++  assert.equal(strengthLines(centre)[0].y - place.y, 94, 'the line hangs 94 design pixels below the top of the place');
++  assert.deepEqual([place.w, place.h], [120, 120]);
+   // The widest line the rules allow keeps its size in that box; it did not fit the old 120.
+   assert.equal(renderedSize('我400/敌400', 132, 30, 22, 30), 22, 'the widest line fits 132');
+   assert.ok(renderedSize('我400/敌400', 120, 30, 22, 30) < 22, 'the widest line did not fit the old 120 box');
+@@ -445,6 +453,7 @@
+   const report = textReport();
+   const describe = entry => `${entry.declared}→${entry.rendered} ${entry.w}x${entry.h} “${entry.value.slice(0, 30)}” [${entry.where.join(', ')}]`;
+   assert.ok(report.total > 400, `the report covers the screens (${report.total} text boxes)`);
++  assert.deepEqual(report.fonts, FONTS.map(([font]) => font), 'every box is read in both fonts');
+   assert.deepEqual(report.shrunk.map(describe), [], 'text that the engine would shrink below its declared size');
+   assert.deepEqual(report.small.filter(entry => entry.rendered < 19).map(describe), [], 'labels below 19 design pixels');
+   // No box is so short for its size that its single line would crowd the glyphs.
+@@ -704,6 +713,230 @@
+   assert.doesNotMatch(source, /pollClock/, 'nothing is counted in frames any more');
+ });
+ 
++// The readings of the four tests below: both fonts of text-fit.mjs, and each with its Latin part five
++// percent narrower and wider — a margin around a measured font, which catches a line that runs a few
++// hundredths of an em under the width of its box.
++const READINGS = FONTS.flatMap(([font, widths]) => [[font, widths, 1], [font, scaled(widths, 0.95), 0.95], [font, scaled(widths, 1.05), 1.05]]);
++const reading = ([font, , by]) => `${font}${by === 1 ? '' : ` with its Latin part ${by < 1 ? 'narrower' : 'wider'} by five percent`}`;
++const withoutClosing = line => line.replace(/[!,.:;'}\]%\?>、‘“》？。，！]+$/, '');
++
++test('no wrapped text leaves one character alone on its last line', () => {
++  // A paragraph that wraps keeps two characters at least on its last line, in every box it is drawn in, in
++  // every reading. The engine never starts a line with a closing mark: it carries the character before it,
++  // which is how a single character comes to stand with its full stop at the end of a line ("…出征配" /
++  // "置。"). Read at the size the engine draws the text at: one above its written size whenever the box has a
++  // line to spare, and at that size a line breaks a character or two sooner — the sentence of the unified
++  // land was one line at 22 in the home card's note and left "置。" alone at 23, as the 045 build showed.
++  assert.equal(READINGS.length, 6, 'both fonts, each with its Latin part five percent narrower and wider');
++  assert.deepEqual(READINGS.filter(([, , by]) => by === 1).map(([font]) => font), FONTS.map(([font]) => font), 'and each font as measured');
++  // The line breaking itself: only the full stop overflows, so the character before it is carried along.
++  assert.deepEqual(wrappedLines('一二三四五。', 10, 52), ['一二三四', '五。'], 'a closing mark never starts a line');
++  assert.deepEqual(wrappedLines('一二三四五。', 10, 60), ['一二三四五。'], 'what fits is not broken');
++  assert.deepEqual(wrappedLines('一二三四五。\n六七八。', 10, 52), ['一二三四', '五。', '六七八。'], 'paragraph by paragraph');
++  // The size the engine draws at, as measured on the 045 build (in Arial; the sentences are the same in both fonts).
++  const unified = '四十二地已统一，经济状态已冻结；请到档案页查看成果与出征配置。';
++  const described = '每级提高每日收粮24；只提速，不增加有限收获额度。';
++  for (const [, font] of FONTS) {
++    assert.deepEqual([drawnSize(unified, 684, 114, 22, 28, font), drawnSize(unified, 684, 28, 22, 28, font)], [23, 22], 'a box with lines to spare is drawn one larger, a box of one line is not');
++    assert.deepEqual([drawnSize(described, 684, 56, 22, 28, font), drawnSize(described, 684, 56, 23, 28, font)], [23, 24], '22 became 23 and 23 became 24 in a box of two lines');
++    assert.deepEqual([drawnSize(described, 684, 112, 25, 35, font), drawnSize(described, 684, 28, 25, 28, font)], [26, 25], '25 became 26 in a box of four lines and stayed 25 in one');
++    assert.deepEqual(wrappedLines(unified, 22, 684, font), [unified], 'at the written size the sentence is one line');
++    assert.deepEqual(wrappedLines(unified, 23, 684, font), ['四十二地已统一，经济状态已冻结；请到档案页查看成果与出征配', '置。'], 'at the drawn size it is not');
++  }
++  // What a font makes of a line: behind three digits, the dot between two spaces is a third of an em in
++  // Arial and a whole one in Noto Sans SC, the font the game is played in.
++  assert.deepEqual(FONTS.map(([, font]) => wrappedLines('999秒 · A1补给中断，战力下降；30秒起损耗。', 29, 620, font).length), [2, 1], 'a line that fits in Arial does not in Noto Sans SC');
++  assert.equal(lineWidth('·', 29, FONTS[0][1]), 29); assert.equal(lineWidth('·', 29, FONTS[1][1]), 29 * 0.333);
++  const stranded = [];
++  for (const [name, view] of textScreens()) for (const box of view.texts) {
++    const value = String(box.value ?? '');
++    if (!value.trim()) continue;
++    for (const read of READINGS) {
++      const [, widths] = read, size = drawnSize(value, box.w, box.h, box.size, box.lineHeight, widths);
++      for (const paragraph of value.split('\n')) {
++        const lines = wrappedLines(paragraph, size, box.w, widths), last = withoutClosing(lines.at(-1));
++        if (lines.length > 1 && lineWidth(last, size, widths) < size * 2 - 0.01)
++          stranded.push(`${name}: “${paragraph}” at ${box.size}→${size} in ${box.w}x${box.h} (in ${reading(read)}) ends with “${lines.at(-1)}”`);
++      }
++    }
++  }
++  assert.deepEqual(stranded, []);
++  // What became of the ones that did, in the boxes they are drawn in, in the font the game is played in.
++  const lastOf = (box, font = FONTS[0][1]) => { const size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, font); return wrappedLines(box.value, size, box.w, font).at(-1); };
++  const screens = [...textScreens()];
++  const records = screens.find(([name]) => name === 'chronicle records')[1].texts.find(box => box.value.includes('入列；驻军无日耗'));
++  assert.equal(lastOf(records), records.value, 'the chronicle’s note of a recruitment is one line');
++  assert.deepEqual(screens.find(([name]) => name === 'instructions')[1].texts.filter(box => box.value === '不必急着出征。让田里有粮，营中有兵，再争万里山河。').map(box => lastOf(box)), ['不必急着出征。让田里有粮，营中有兵，再争万里山河。'], 'the instructions at the start are one line');
++  const help = (page, index) => screens.find(([name]) => name === `network battle help ${page + 1}`)[1].texts.filter(box => box.layer === 'Overlay' && box.size === 38 && box.w === 620 && box.h === 280)[index];
++  assert.deepEqual([lastOf(help(1, 0)), lastOf(help(2, 1)), lastOf(help(1, 1))], ['已解锁兵种和足额物资。', '战损只影响远征副本，不扣原档。', '铁储量有限。灰色地点未侦察。'], 'three pages of the battlefield rules end with a whole phrase');
++  // The third page begins "点「编队 / 补兵」：": Noto Sans SC sets 」 at half width before ：, so one character more
++  // stays on each of its lines; Arial's Chinese sets both whole. The engine broke them so on the 045 build.
++  assert.equal(lastOf(help(1, 0), FONTS[1][1]), '地、已解锁兵种和足额物资。', 'in Arial');
++  assert.deepEqual(FONTS.map(([, font]) => ['」。', '。」', '」汉', '，。', '\u201c\u201c', '\u201c汉', '\u2014\u2014'].map(pair => Math.round(lineWidth(pair, 10, font) * 100) / 100)), [[15, 15, 20, 15, 15, 20, 16.76], [20, 20, 20, 20, 6.66, 13.33, 20]], 'Noto Sans SC sets the first of two such signs at half width and sets two em dashes a little over one and a half; Arial sets the signs of its Chinese whole');
++  // Where a reading names no font, the text is read in the font the game is played in: the first line of that page
++  // fits 620 at 39 in Noto Sans SC and does not in Arial.
++  const first = '点「编队 / 补兵」：每方最多3队。可';
++  const measures = font => [Math.round(lineWidth(first, 39, font) * 10) / 10, renderedSize(first, 620, 54, 38, 54, font), drawnSize(first, 620, 108, 38, 54, font)];
++  assert.deepEqual(FONTS.map(([, font]) => measures(font)), [[619.9, 38, 39], [639.2, 37, 38]], 'the line is 619.9 wide in Noto Sans SC and 639.2 in Arial');
++  assert.deepEqual(measures(), [619.9, 38, 39], 'no font named: read in the font the game is played in');
++  assert.equal(wrappedLines(help(1, 0).value, 39, 620).at(-1), '已解锁兵种和足额物资。', 'and broken as that font breaks it');
++  for (const read of READINGS) {
++    const [, widths] = read;
++    assert.deepEqual([help(1, 0), help(2, 1), help(1, 1)].map(box => drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths)), [39, 39, 39], `drawn one above their written size (in ${reading(read)})`);
++  }
++  // The capital's description (assets/Rules.ts), in the header of a region: two lines at 20 in 266, where "城防提高10%"
++  // left the second a sixth of an em under the width of the box.
++  const capital = name => screens.find(([screen]) => screen === name)[1].texts.find(box => box.value.startsWith('玄京重防：'));
++  for (const name of ['world before the capital', 'world distant capital', 'world when unified']) {
++    assert.equal(capital(name).value, '玄京重防：银税征收更快，城防增10%；须占全部42点。');
++    for (const read of READINGS) {
++      const [, widths] = read, box = capital(name), size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths);
++      const lines = wrappedLines(box.value, size, box.w, widths);
++      assert.deepEqual([size, lines.length, withoutClosing(lines.at(-1))], [20, 2, '防增10%；须占全部42点'], `${name} (in ${reading(read)})`);
++      assert.ok(lineWidth(lines[1], size, widths) <= box.w - size, `${name}: the second line has an em to spare (in ${reading(read)})`);
++    }
++  }
++  const wasCapital = '玄京重防：银税征收更快，城防提高10%；须占全部42点。';
++  assert.ok(266 - lineWidth(wrappedLines(wasCapital, 20, 266)[1], 20) < 4, 'as it was, the second line ran within a fifth of an em of the width of the box');
++  assert.deepEqual(wrappedLines(wasCapital, 20, 266, scaled(FONTS[0][1], 1.06)), ['玄京重防：银税征收更快，城', '防提高10%；须占全部42', '点。'], 'and left “点。” alone as soon as its Latin part was six percent wider');
++  const note = screens.find(([name]) => name === 'home when unified')[1].texts.find(box => box.layer === 'Page' && box.y === 1190 && box.h === 114);
++  assert.equal(note.value, '四十二地已统一，经济已冻结；请到档案页查看成果与出征配置。');
++  assert.equal(lastOf(note), note.value, 'what the home card says of a unified land is one line');
++  // Every sentence the page writes in a notice of its own is drawn among the long notices: the scenarios read
++  // them from the page's source, so that no copy of a sentence could differ from the page's.
++  const pageSource = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
++  const own = [...pageSource.matchAll(/this\.notice\(([^;]*?)\);/g)].flatMap(([, argument]) => [...argument.matchAll(/'([^']*)'/g)].map(([, text]) => text));
++  assert.equal(own.length, 5, 'the page writes five sentences of its own into a notice');
++  const drawn = screens.filter(([name]) => name === 'world long notice').map(([, view]) => view.texts.find(box => box.layer === 'Notice'));
++  assert.deepEqual(own.filter(text => !drawn.some(box => box.value === text)), [], 'each of them is drawn');
++  assert.ok(drawn.some(box => box.value === '已连接本机权威服务器；这是独立成长战役，本地档案不兑换。'), 'among them the notice of a first connection');
++  assert.equal(wrappedLines('已连接本机权威服务器；这是独立成长战役，本地档案不上传兑换。', 23, 684).at(-1), '换。', 'as it was, it ended with one character');
++  // Every sentence the network reminder can show — the page's own and the network client's — is drawn in the
++  // band as the page draws it: beside the retry, 25 written and 26 drawn, three lines at the most.
++  const reminders = screens.filter(([name]) => name.startsWith('network reminder ')).map(([, view]) => view.texts.find(box => box.layer === 'NetworkError'));
++  assert.equal(reminders.length, 31, 'thirty-one sentences: six of the page, twenty-five of the network client');
++  const reminded = online(snapshots.firstRegion, { tab: 'home', netError: MESSAGES.netError });
++  const band = reminded.texts.find(box => box.layer === 'NetworkError');
++  assert.equal(band.w, 508); assert.equal(band.size, 25); assert.equal(band.lineHeight, 35);
++  const retry = reminded.controls.get('network-retry');
++  assert.ok(band.x + band.w <= retry.x && retry.x + retry.w <= 760, `the reminder ends at ${band.x + band.w}, the retry runs from ${retry.x} to ${retry.x + retry.w}`);
++  assert.deepEqual([retry.x, retry.w], [556, 184]);
++  for (const box of [...reminders, band]) for (const read of READINGS) {
++    const [, widths] = read, size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths), lines = wrappedLines(box.value, size, box.w, widths);
++    assert.ok(size >= 25, `${box.value}: shrunk to ${size} (in ${reading(read)})`);
++    assert.ok(lines.length <= 3, `${box.value}: ${lines.length} lines in the band (in ${reading(read)})`);
++  }
++  assert.equal(lastOf(band), band.value, 'the longest reminder is one line');
++  for (const [was, width] of [['上一条指令结果未知，请重试原指令确认。', 492], ['服务器状态格式不兼容，请勿继续发出指令。', 508],
++                              ['浏览器无法安全创建联机身份，请使用支持 Web Locks 的现代浏览器；本地练习不受影响。', 508],
++                              ['服务器暂时无法创建联机身份，请稍后重连；不要清除原浏览器数据，本地练习不受影响。', 508], ['同步失败，请检查连接；共享战场不会暂停。', 508]])
++    assert.ok(lineWidth(wrappedLines(was, 26, width).at(-1).replace(/[!,.:;'}\]%\?>、‘“》？。，！]+$/, ''), 26) < 52 - 0.01, `${was}: as it was, it ended with one character`);
++});
++
++test('the latest event fits the lines that show it, whatever the clock says', () => {
++  // Every sentence the rules write into a match's events, each at its longest and behind a seconds count of
++  // three digits ("999秒 · "): the line of the orders panel and the one line under the map, at the size the
++  // engine draws them (29), in every reading. When a sentence is added or changed in assets/Battle.ts, the
++  // list here and its fragments are to follow.
++  const source = readFileSync(new URL('../assets/Battle.ts', import.meta.url), 'utf8');
++  assert.equal((source.match(/\bmessage = /g) ?? []).length, 5, 'five orders tell in a sentence what they did');
++  assert.equal((source.match(/\b(?:localEvent|event)\(/g) ?? []).length, 10, 'two functions write the events: their definitions and eight calls');
++  const far = BATTLE_NODES.map(node => node.name).sort((a, b) => b.length - a.length)[0];
++  assert.equal(far.length, 4, 'no place has a longer name');
++  const LONGEST = ['A1补给中断，战力降；30秒起损耗。', '西前营招募5攻城车，编为A3。', `A1撤回${far}。`, `A1前往${far}。`, 'A1拆分出A3。', 'A1并入A3。', `A1抵达${far}。`, 'A1已全军覆没。', `我方占领${far}。`, `西芦苇渡—${far}交锋。`, '战斗结束：我方落败。'].map(text => `999秒 · ${text}`);
++  for (const fragment of ['补给中断，战力降；30秒起损耗。', '招募${order.count}${unit.name}，编为${squadLabel(slot)}。', '撤回${destination.name}。', '前往${destination.name}。', '拆分出${squadLabel(slot)}。', '并入${squadLabel(target.id)}。', '抵达${nodeDefinition(squad.nodeId)!.name}。', '已全军覆没。', '占领${node.name}。', '交锋。', '战斗结束：'])
++    assert.ok(source.includes(fragment), `the rules still write “${fragment}”`);
++  const { match } = onlineScreens();
++  const latest = text => match({ battle: { ...match('a').battle, events: [text] } });
++  for (const text of LONGEST) {
++    // The line of the orders panel (its size, at most the two lines it shows, and two characters at least on
++    // the second) and the one line under the map (716 wide, 24 written: drawn at 25, one line, never shrunk).
++    const panel = online(snapshots.won, { tab: 'network', room: latest(text), selectedSquad: 'a1', battleNode: 'center', modal: 'battle-orders' });
++    const line = panel.texts.find(box => box.layer === 'Overlay' && box.x === 80 && box.size === 28 && box.w === 620 && box.h === 120);
++    assert.equal(line.value, text);
++    const field = online(snapshots.won, { tab: 'network', room: latest(text), selectedSquad: 'a1', battleNode: 'center' });
++    const under = field.texts.find(box => box.layer === 'Page' && box.x === 32 && box.y === 1374);
++    assert.equal(under.value, text);
++    assert.deepEqual([under.w, under.h, under.size], [716, 48, 24]);
++    for (const read of READINGS) {
++      const [, widths] = read;
++      const size = drawnSize(text, line.w, line.h, line.size, line.lineHeight, widths), lines = wrappedLines(text, size, line.w, widths);
++      assert.equal(size, 29, `${text}: not drawn at 29 in the panel (in ${reading(read)})`);
++      assert.ok(lines.length <= 2, `${text}: ${lines.length} lines in the panel (in ${reading(read)})`);
++      assert.ok(lineWidth(withoutClosing(lines.at(-1)), size, widths) >= size * 2 - 0.01, `${text}: the panel's line ends with “${lines.at(-1)}” (in ${reading(read)})`);
++      assert.equal(drawnSize(text, under.w, under.h, under.size, under.lineHeight, widths), 25, `${text}: shrunk under the map (in ${reading(read)})`);
++      assert.deepEqual(wrappedLines(text, 25, under.w, widths), [text], `${text}: one line under the map (in ${reading(read)})`);
++    }
++  }
++  // The sentence as it was, in 045 ("…战力下降；30秒后开始损耗。"): in Arial it ended the panel's line
++  // with "耗。", as the 045 build showed; in Noto Sans SC, the font the game is played in, with "损耗。".
++  // One word less ("30秒起损耗") was enough in Arial and left "耗。" in Noto Sans SC: the dot is a whole em
++  // there, and the line ran a hundredth of an em over the width of the panel. "战力降" makes it a line again.
++  const was = '999秒 · A1补给中断，战力下降；30秒后开始损耗。', [noto, arial] = FONTS.map(([, font]) => font);
++  assert.deepEqual(wrappedLines(was, 28, 620, arial), ['999秒 · A1补给中断，战力下降；30秒后开始损', '耗。']);
++  assert.deepEqual(wrappedLines(was, 29, 620, arial), ['999秒 · A1补给中断，战力下降；30秒后开始损', '耗。'], 'at the drawn size too');
++  assert.deepEqual(wrappedLines(was, 29, 620, noto), ['999秒 · A1补给中断，战力下降；30秒后开始', '损耗。'], 'in Noto Sans SC');
++  assert.deepEqual(wrappedLines('999秒 · A1补给中断，战力下降；30秒起损耗。', 29, 620, noto), ['999秒 · A1补给中断，战力下降；30秒起损', '耗。'], 'one word less was not enough there');
++  assert.deepEqual(wrappedLines('999秒 · A1补给中断，战力下降；30秒起损耗。', 29, 620, arial), ['999秒 · A1补给中断，战力下降；30秒起损耗。'], 'though it was in Arial');
++});
++
++test('every message the rules hand back in a campaign fits the notice that shows it', () => {
++  // The messages of the campaign the screen fixtures come from (screen-harness.mjs), the longest of each shape.
++  // The reports of battles are left out: the page shows a battle in its own panel, and the notice it also
++  // writes is gone before that panel closes. A notice is two lines, 684 wide and 23 written: what fits one
++  // line is drawn at 24, the rest at 23.
++  const notices = campaignMessages.filter(message => !/^(攻克|未能攻克)/.test(message));
++  assert.ok(notices.length >= 10, `${notices.length} messages`);
++  assert.ok(notices.some(message => message.includes('入列；驻军无日耗')) && notices.some(message => message.includes('级开工，需')), 'among them a recruitment and a building started');
++  for (const message of notices) for (const read of READINGS) {
++    const [, widths] = read, size = drawnSize(message, 684, 56, 23, 28, widths), lines = wrappedLines(message, size, 684, widths);
++    assert.ok(size >= 23, `${message}: shrunk to ${size} (in ${reading(read)})`);
++    assert.ok(lines.length <= 2 && lineWidth(withoutClosing(lines.at(-1)), size, widths) >= size * 2 - 0.01, `${message}: ${lines.length} lines, the last “${lines.at(-1)}” (in ${reading(read)})`);
++  }
++});
++
++test('the ledger’s summary keeps every amount whole on two lines', () => {
++  // Five amounts with thousands separators under the ledger's table, in a box of two lines. Left to the
++  // engine, the amounts moved the break wherever they fell: with those of the fixture the last one stood
++  // alone on the second line, by six tenths of a pixel; with an amount of four digits at the head the line
++  // broke inside the last amount ("…银两 7," / "048"), in both fonts. The engine takes a run of digits for
++  // one word and the separator for another, so a line may always break after a separator. The page now
++  // writes three amounts on the first line and two on the second, each a line by itself.
++  const screens = [...textScreens()];
++  const summary = view => view.texts.find(box => box.layer === 'Overlay' && box.x === 80 && box.w === 620 && box.h === 75 && box.size === 23);
++  const ledgers = screens.filter(([name]) => name.startsWith('ledger '));
++  assert.equal(ledgers.length, 2, 'the ledger of the home and of one region are among the screens');
++  for (const [name, view] of ledgers) {
++    const box = summary(view), lines = box.value.split('\n');
++    assert.equal(lines.length, 2, `${name}: two lines`);
++    assert.deepEqual(lines.map(line => line.split(' / ').length), [3, 2], `${name}: three amounts, then two`);
++    assert.match(lines.join(' / '), /^(粮食|木材|石料|铁锭|银两) \d{1,3}(,\d{3})*( \/ (粮食|木材|石料|铁锭|银两) \d{1,3}(,\d{3})*){4}$/, `${name}: “${box.value}”`);
++    for (const read of READINGS) {
++      const [, widths] = read, size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths);
++      assert.equal(size, 24, `${name}: not drawn at 24 (in ${reading(read)})`);
++      for (const line of lines) {
++        assert.deepEqual(wrappedLines(line, size, box.w, widths), [line], `${name}: “${line}” is broken (in ${reading(read)})`);
++        assert.ok(lineWidth(line, size, widths) <= box.w, `${name}: “${line}” is wider than the box (in ${reading(read)})`);
++      }
++    }
++  }
++  // As it was, one paragraph: with the amounts of the fixture the last one stood alone; with an amount of
++  // four digits at the head, the line broke inside the last one.
++  for (const [, font] of FONTS) {
++    assert.deepEqual(wrappedLines('粮食 15,774 / 木材 6,056 / 石料 5,452 / 铁锭 4,279 / 银两 7,048', 24, 620, font), ['粮食 15,774 / 木材 6,056 / 石料 5,452 / 铁锭 4,279 / 银两 ', '7,048']);
++    assert.deepEqual(wrappedLines('粮食 9,774 / 木材 6,056 / 石料 5,452 / 铁锭 4,279 / 银两 7,048', 24, 620, font), ['粮食 9,774 / 木材 6,056 / 石料 5,452 / 铁锭 4,279 / 银两 7,', '048']);
++  }
++  // The most the ledger can show: the whole reserve of every place in one amount, seven digits (the largest
++  // reserve of one place is under a hundred and fifty thousand). Three of them leave the first line an em
++  // under the box.
++  for (const read of READINGS) {
++    const line = ['粮食', '木材', '石料'].map(name => `${name} 1,234,567`).join(' / ');
++    assert.deepEqual(wrappedLines(line, 24, 620, read[1]), [line], `three amounts of seven digits are one line (in ${reading(read)})`);
++    assert.ok(lineWidth(line, 24, read[1]) <= 620 - 24, `three amounts of seven digits leave the box an em (in ${reading(read)})`);
++  }
++  assert.match(readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8'), /\$\{totals\.slice\(0, 3\)\.join\(' \/ '\)\}\\n\$\{totals\.slice\(3\)\.join\(' \/ '\)\}`/, 'the page writes the two lines itself');
++});
++
+ test('the web page names the game, carries its icon, and changes nothing else of the engine page', () => {
+   // The builder copies build-templates/web-mobile over the build output as it is, so the page
+   // the players open is this file. It is the engine's own page for this project (the fixture is
+@@ -760,7 +993,7 @@
+   const note = view => view.texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 1190);
+   const besideTitle = view => view.texts.find(box => box.layer === 'Page' && box.x === 352 && box.y === 944);
+   const page = (state, id) => screen(state, { selected: id });
+-  const fits = (text, name) => assert.equal(renderedSize(text.value, text.w, text.h, text.size, text.lineHeight), text.size, `${name}: the note is not shrunk`);
++  const fits = (text, name) => { for (const [font, widths] of FONTS) assert.equal(renderedSize(text.value, text.w, text.h, text.size, text.lineHeight, widths), text.size, `${name}: the note is not shrunk (in ${font})`); };
+   const mentions = (view, pattern) => view.texts.filter(box => box.layer === 'Page' && pattern.test(box.value));
+   const { poor, building, stocked, drained } = campaignStates;
+ 
+@@ -813,7 +1046,7 @@
+   assert.equal(note(view).color, '#muted');
+   assert.equal(view.controls.get('build').enabled, true);
+   view = page(campaignStates.maxed, 'market');
+-  assert.equal(note(view).value, '四十二地已统一，经济状态已冻结；请到档案页查看成果与出征配置。');
++  assert.equal(note(view).value, '四十二地已统一，经济已冻结；请到档案页查看成果与出征配置。');
+   assert.equal(note(view).color, '#muted');
+   fits(note(view), 'the campaign is complete');
+ });

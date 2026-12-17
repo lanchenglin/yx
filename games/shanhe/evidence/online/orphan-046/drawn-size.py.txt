@@ -1,0 +1,53 @@
+"""A reading on a build, kept as evidence: the size the engine draws a text at, in boxes of one, two and four
+lines, for each size the page writes. The labels are the page's own (its text()), temporary, destroyed after.
+
+What is read: a box of one line has its text at the written size; a box with a line to spare has it one above,
+when the wrapped text still fits — which is why a line breaks sooner than the written size says.
+
+Usage: drawn-size.py <port> <out.json>
+"""
+import json
+import math
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+# [text, size, height]: through the page's own text(), 684 wide, as the page makes a label of its texts.
+MAKE = """items => { const page = cc.director.getScene().getChildByName('Canvas').getComponent('ShanheGame');
+  cc.director.getScene().getChildByName('Canvas').getChildByName('Probe')?.destroy();
+  const root = new cc.Node('Probe'); page.node.addChild(root);
+  window.__reading = items.map(([text, size, h]) => page.text(text, 48, 200, size, '#6b6b60', 684, 'left', h));
+  for (const l of window.__reading) { l.node.removeFromParent(); root.addChild(l.node); l.horizontalAlign = cc.Label.HorizontalAlign.LEFT; l.verticalAlign = cc.Label.VerticalAlign.TOP; }
+  return items.length; }"""
+READ = """() => (window.__reading || []).map(l => ({fontSize: l.fontSize, drawn: l.actualFontSize, lineHeight: l.lineHeight, height: l.node._uiProps.uiTransformComp.contentSize.height}))"""
+DESTROY = "() => { cc.director.getScene().getChildByName('Canvas').getChildByName('Probe')?.destroy(); return true; }"
+ONE_LINE = '每级提高每日收粮24；只提速，不增加有限收获额度。'                         # 26 characters: one line in 684 at every size read
+WRAPS_AT_23 = '四十二地已统一，经济状态已冻结；请到档案页查看成果与出征配置。'          # 31 characters: one line at 22, two from 23
+WRAPS_LATER = '四十二地已统一，经济已冻结；请到档案页查看成果与出征配置。'              # 29 characters: one line up to 23
+
+port, out = int(sys.argv[1]), Path(sys.argv[2])
+items = [[text, size, lines * math.ceil(size * 1.4)] for size in (20, 22, 23, 25, 28, 30, 38) for lines in (1, 2, 4) for text in (ONE_LINE, WRAPS_AT_23, WRAPS_LATER)]
+result = {'origin': f'http://127.0.0.1:{port}', 'rows': []}
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+    page = context.new_page()
+    page.goto(result['origin'] + '/')
+    page.wait_for_function(f'() => !!(({PROBE})())', timeout=60000)
+    for start in range(0, len(items), 21):
+        part = items[start:start + 21]
+        page.evaluate(MAKE, part)
+        for _ in range(40):
+            page.wait_for_timeout(150)
+            reading = page.evaluate(READ)
+            if len(reading) == len(part) and all(row['drawn'] > 0 for row in reading): break
+        assert len(reading) == len(part) and all(row['drawn'] > 0 for row in reading), ('not laid out', reading)
+        for (text, size, h), row in zip(part, reading):
+            result['rows'].append({'text': text, 'written': size, 'box': f'684x{h}', 'linesOfTheBox': round(h / math.ceil(size * 1.4)), 'drawn': row['drawn'], 'lineHeight': row['lineHeight']})
+        page.evaluate(DESTROY)
+    browser.close()
+out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding='utf-8')
+for row in result['rows']:
+    print(f"{row['written']} written in {row['box']} ({row['linesOfTheBox']} line{'s' if row['linesOfTheBox'] > 1 else ''}, line height {row['lineHeight']}): drawn at {row['drawn']} | {row['text'][:16]}")

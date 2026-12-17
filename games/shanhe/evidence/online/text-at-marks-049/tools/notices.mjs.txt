@@ -1,0 +1,35 @@
+// 049 — where the line breaks fall in the notices the rules hand back, for every count of digits: the notice of two
+// lines (684 wide at 23) and, for the long ones, of three lines. Estimated; a reading, not a test.
+import { campaignMessages } from '/game/test/campaign-helper.mjs';
+import { lineHeightOf } from '/game/test/screen-harness.mjs';
+import { wrappedLines, drawnSize, FONTS } from '/game/test/text-fit.mjs';
+const NOTO = FONTS[0][1];
+const PUNCT = /[。，；：、！？]$/;
+const shapes = new Map(campaignMessages.filter(message => !/^(攻克|未能攻克)/.test(message)).map(message => [message.replace(/\d+/g, '#'), message]));
+// The shortage messages with the hint, which the ordinary routes never hand back: composed as the rules compose them.
+const reserve = key => `${key}来源不足：库存0、可采0，缺8；未占领储备不计入，可回退检查点`;
+shapes.set('shortage', `${reserve('木材')}；${reserve('石料')}；${reserve('银两')}。`);
+shapes.set('shortage hint', `${reserve('木材')}；${reserve('石料')}；${reserve('铁锭')}；${reserve('银两')}。`);
+const variants = message => {
+  const numbers = [...message.matchAll(/\d+/g)];
+  const out = new Set([message]);
+  for (const [at, number] of numbers.entries()) for (const digits of [1, 2, 3, 4, 5]) {
+    let index = 0; out.add(message.replace(/\d+/g, found => index++ === at ? '8'.repeat(digits) : found));
+  }
+  return [...out];
+};
+for (const [label, h] of [['two lines', 56], ['three lines', 84]]) {
+  const contexts = new Map(); let shrunk = 0, count = 0;
+  for (const [shape, message] of shapes) for (const text of variants(message)) {
+    count++;
+    const drawn = drawnSize(text, 684, h, 23, lineHeightOf(23, h), NOTO);
+    if (drawn < 23) { shrunk++; if (shrunk <= 4) console.log('   shrunk example', drawn, text); }
+    const lines = wrappedLines(text, drawn, 684, NOTO);
+    for (let i = 1; i < lines.length; i++) {
+      const key = `${PUNCT.test(lines[i - 1]) ? '  ' : '✗ '}"${lines[i - 1].slice(-5)} ⟂ ${lines[i].slice(0, 5)}"`;
+      const entry = contexts.get(key) ?? { n: 0, shapes: new Set() }; entry.n++; entry.shapes.add(shape.slice(0, 14)); contexts.set(key, entry);
+    }
+  }
+  console.log(`\n== notice of ${label}: ${count} texts, shrunk ${shrunk}, uncontrolled ${[...contexts].filter(([key]) => key.startsWith('✗')).reduce((sum, [, entry]) => sum + entry.n, 0)}`);
+  for (const [key, entry] of [...contexts].sort((a, b) => b[1].n - a[1].n).slice(0, 40)) console.log(`  ${String(entry.n).padStart(4)} ${key}  [${[...entry.shapes].slice(0, 2).join(' | ')}]`);
+}

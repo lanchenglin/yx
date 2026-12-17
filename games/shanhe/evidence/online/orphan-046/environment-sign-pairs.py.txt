@@ -1,0 +1,36 @@
+"""Which pairs of fullwidth signs the page's font sets closer than the sum of their widths, in the browser of
+the test environment under FONTCONFIG_FILE. Usage: pairs.py <out.json>"""
+import json
+import os
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+SIGNS = '，。、；：？！“”‘’（）《》「」『』【】〈〉〔〕·…—–×±％＃＆＊＋－／＝＠｜～￥'
+PAIRS = """signs => { const c = document.createElement('canvas').getContext('2d'); c.font = '1000px sans-serif';
+  const w = text => c.measureText(text).width;
+  const base = w('汉字'), one = {}, pair = {}, edge = {};
+  for (const a of signs) { one[a] = w('汉' + a + '字') - base; edge[a] = [w(a + '字') - w('字'), w('汉' + a) - w('汉')]; }
+  for (const a of signs) for (const b of signs) pair[a + b] = w('汉' + a + b + '字') - base;
+  return { one, edge, pair, ideograph: w('汉字') - w('汉') }; }"""
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+    page = context.new_page(); page.goto('http://127.0.0.1:43146/')
+    reading = page.evaluate(PAIRS, SIGNS)
+    browser.close()
+Path(sys.argv[1]).write_text(json.dumps({'configuration': os.environ.get('FONTCONFIG_FILE', ''), **reading}, ensure_ascii=False), encoding='utf-8')
+one, pair, edge = reading['one'], reading['pair'], reading['edge']
+ideograph = reading['ideograph']
+print(os.environ.get('FONTCONFIG_FILE', '').split('/')[-1], '| an ideograph', ideograph, 'an ideograph beside a sign', round(one['。'] - 1000, 1))
+trimmed = [(a, b, round(one[a] + one[b] - pair[a + b])) for a in SIGNS for b in SIGNS if one[a] + one[b] - pair[a + b] > 5]
+print(len(SIGNS) * len(SIGNS), 'pairs;', len(trimmed), 'set closer than the sum of their widths')
+by_first, by_second = {}, {}
+for a, b, saving in trimmed:
+    by_first.setdefault(a, []).append(b); by_second.setdefault(b, []).append(a)
+for a, bs in by_first.items(): print(f'  after {a}: {"".join(bs)}  ({"".join(sorted(set(b for b, x, s in trimmed if b in bs)))[:0]}saving {sorted(set(s for x, y, s in trimmed if x == a))})')
+print('  by the second sign:', {b: ''.join(a) for b, a in by_second.items()})
+edges = {a: [round(x - one[a]) for x in edge[a]] for a in SIGNS}
+print('  at the start of a line, difference from the middle:', {a: e[0] for a, e in edges.items() if abs(e[0]) > 5})
+print('  at the end of a line, difference from the middle:  ', {a: e[1] for a, e in edges.items() if abs(e[1]) > 5})

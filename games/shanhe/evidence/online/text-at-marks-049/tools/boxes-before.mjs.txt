@@ -1,0 +1,41 @@
+// 049 — the texts to read back on the 048 build before anything is changed: the sentences the rules write, with
+// every count of digits a player can reach, each in the box the page shows it in; the index line and the line of
+// reasons of the archive editor. Written as JSON to the standard output in the form wrap-readback.py reads.
+import { snapshots, clone, lineHeightOf } from '/game/test/screen-harness.mjs';
+import { campaignMessages } from '/game/test/campaign-helper.mjs';
+import { drawnSize, wrappedLines, FONTS } from '/game/test/text-fit.mjs';
+import * as rules from '/game/assets/Rules.ts';
+const boxes = new Map();
+function take(text, size, width, height, where) {
+  const key = `${text}|${size}|${width}|${height}`;
+  const entry = boxes.get(key) ?? { text, size, lineHeight: lineHeightOf(size, height), width, height, where: [] };
+  if (entry.where.length < 3 && !entry.where.includes(where)) entry.where.push(where);
+  boxes.set(key, entry);
+}
+const far = rules.SITES.map(site => site.name).sort((a, b) => b.length - a.length)[0], near = rules.SITES[0].name;
+const attacks = [99, 999, 9999, 21014], defenses = [55, 999, 8044], losses = [9, 99, 526];
+const battles = [];
+for (const name of [near, far]) for (const won of [true, false]) for (const attack of attacks) for (const defense of defenses) for (const loss of losses)
+  battles.push(`${won ? '攻克' : '未能攻克'}${name}，战力${attack}对${defense}，损失${loss}。${won ? '战利品已入库，溢出不保留；请安抚属地。' : '未获得战利品，可休养征兵后再战。'}`);
+const real = campaignMessages.filter(message => /^(攻克|未能攻克)/.test(message));
+for (const text of [...new Set([...battles, ...real])]) take(text, 25, 636, 70, 'the report of a battle');
+const days = [5, 157, 1000, 12345];
+const policies = [];
+// The entry the rules write when a policy is chosen, composed as choosePolicy composes it.
+for (const region of rules.REGIONS) for (const policy of ['civil', 'military']) policies.push(`${region.name}施行${policy === 'civil' ? '民生' : '军备'}政策。${rules.policyDescription(policy)}`);
+console.error('policy entries', JSON.stringify(policies));
+for (const text of battles.filter((_, index) => index % 2 === 0)) for (const day of days) take(`第${day}日 · ${text}`, 24, 665, 68, 'a battle entry of the chronicle');
+for (const text of policies) for (const day of days) take(`第${day}日 · ${text}`, 24, 665, 68, 'a policy entry of the chronicle');
+for (const text of campaignMessages.filter(message => !/^(攻克|未能攻克|[0-9]+名)/.test(message))) for (const day of days.slice(0, 3)) take(`第${day}日 · ${text}`, 24, 665, 68, 'another entry of the chronicle');
+for (const unit of rules.UNITS) for (const count of [1, 9, 99, 473]) for (const day of days.slice(0, 3)) take(`第${day}日 · ${count}名${unit.name}入列；驻军无日耗，出征另需粮草。`, 24, 665, 68, 'a recruit entry of the chronicle');
+for (const [a, b] of [[1, 1], [9, 9], [10, 10], [12, 24], [24, 24]]) for (const day of [162, 999, 1000, 12345]) for (const power of [0, 5497, 21014, 23378])
+  take(`第 ${a} / ${b} 份 · 第${day}日统一 · 基础战力 ${power} · 上限为调试参数，非正式匹配标准`, 19, 700, 30, 'the index line of the archive editor');
+for (const [n, w, v] of [[1, 801, 4001], [263, 9999, 99999], [66, 1388, 7149]]) take(`行军粮草不足，至少需要${n}粮食。；运输重量${w}超过上限800。；出征价值${v}超过上限4000。`, 23, 708, 56, 'the line of reasons of the archive editor');
+for (const [w, v] of [[801, 4001], [24065, 37929], [57000, 91200], [99999, 99999]]) take(`至少选择1名兵员。；运输重量${w}超过上限800。；出征价值${v}超过上限4000。`, 23, 708, 56, 'the line of reasons of the archive editor');
+process.stdout.write(JSON.stringify({
+  fonts: Object.fromEntries(FONTS.map(([font, widths]) => [font, Object.fromEntries(widths)])),
+  boxes: [...boxes.values()].map(entry => ({ ...entry, ...Object.fromEntries(FONTS.map(([font, widths]) => [font, {
+    drawn: drawnSize(entry.text, entry.width, entry.height, entry.size, entry.lineHeight, widths),
+    estimated: entry.text.split('\n').map(paragraph => wrappedLines(paragraph, drawnSize(entry.text, entry.width, entry.height, entry.size, entry.lineHeight, widths), entry.width, widths)),
+  }])) })),
+}));

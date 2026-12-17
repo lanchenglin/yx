@@ -1,0 +1,70 @@
+--- /tmp/shanhe-presence-044/stage/game/assets/ShanheGame.ts	2026-12-05 04:23:33.869447666 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/assets/ShanheGame.ts	2026-12-05 05:24:13.271065325 +0800
+@@ -80,8 +80,9 @@
+   private online = false;
+   private netBusy = false;
+   private netError = '';
+-  private pollClock = 0;
++  private nextPollAt = 0;
+   private pollBusy = false;
++  private heartbeat: ReturnType<typeof setInterval> | null = null;
+   private roomCode = '';
+   private editingCode = false;
+   private selectedSquad = '';
+@@ -119,6 +120,7 @@
+     }
+     this.ready = true;
+     this.windowSmall = this.windowTooSmall(); screen.on('window-resize', this.refit, this);
++    this.startHeartbeat();
+     if (sys.isBrowser && typeof location !== 'undefined' && new URLSearchParams(location.search).get('mode') === 'online') {
+       this.tab = 'network'; this.render(); void this.connectOnline();
+     } else this.render();
+@@ -128,6 +130,7 @@
+     input.off(Input.EventType.MOUSE_UP, this.mouse, this);
+     game.off(Game.EVENT_HIDE, this.hide, this);
+     screen.off('window-resize', this.refit, this);
++    this.stopHeartbeat();
+     if (sys.isBrowser && typeof document !== 'undefined') {
+       document.removeEventListener('visibilitychange', this.browserVisibility);
+       document.removeEventListener('freeze', this.browserSuspend);
+@@ -135,6 +138,23 @@
+     }
+   }
+   private hide() { this.paused = true; this.clock = 0; this.persist(); this.render(); }
++  // Asking the server for the view, at most once a second, from the frames and from a plain browser
++  // timer alike. A tab that is not in front, or a window another one covers, gets no frames: asked
++  // by the frames alone, such a page fell silent while its player was still there, and the server
++  // took it for gone after its five seconds, as it takes any page it does not hear. The timer does
++  // run without frames. What the server makes of a silent page is its rule and is not changed here.
++  private pollWhenDue(now = Date.now()) {
++    if (!this.online || !this.network || this.pollBusy || this.netBusy || now < this.nextPollAt) return;
++    this.nextPollAt = now + 1000; this.pollBusy = true;
++    void this.network!.poll().then(view => { this.applyServer(view); this.netError = this.network!.hasPending ? '上一条指令结果未知，请重试原指令确认。' : ''; if (!this.busy && !this.editingCode) this.render(); })
++      .catch(() => { this.netError = '连接中断，正在重连；共享战场继续。'; this.render(); })
++      .finally(() => { this.pollBusy = false; });
++  }
++  // The timer asks only once the page is ready; it is made once, and only in a browser.
++  private startHeartbeat() {
++    if (this.heartbeat === null && sys.isBrowser && typeof setInterval === 'function') this.heartbeat = setInterval(() => { if (this.ready) this.pollWhenDue(); }, 1000);
++  }
++  private stopHeartbeat() { if (this.heartbeat !== null) { clearInterval(this.heartbeat); this.heartbeat = null; } }
+   private touch(e: EventTouch) { this.lastTouch = Date.now(); const p = e.getUILocation(); this.click(p.x, p.y); }
+   private mouse(e: EventMouse) { if (Date.now() - this.lastTouch < 600 || e.getButton() !== 0) return; const p = e.getUILocation(); this.click(p.x, p.y); }
+   private click(x: number, y: number) {
+@@ -147,15 +167,7 @@
+   update(dt: number) {
+     if (!this.ready) return;
+     if (this.toastTime > 0) { this.toastTime -= dt; if (this.toastTime <= 0) { this.toast = ''; if (!this.editingCode) this.render(); } }
+-    if (this.online) {
+-      this.pollClock += dt;
+-      if (this.pollClock >= 1 && !this.pollBusy && !this.netBusy) {
+-        this.pollClock = 0; this.pollBusy = true;
+-        void this.network!.poll().then(view => { this.applyServer(view); this.netError = this.network!.hasPending ? '上一条指令结果未知，请重试原指令确认。' : ''; if (!this.busy && !this.editingCode) this.render(); })
+-          .catch(() => { this.netError = '连接中断，正在重连；共享战场继续。'; this.render(); })
+-          .finally(() => { this.pollBusy = false; });
+-      }
+-    }
++    if (this.online) this.pollWhenDue();
+     if (this.paused || this.modal || this.netBusy) return;
+     if (this.busy) {
+       this.busy.elapsed += Math.min(dt, 0.1);

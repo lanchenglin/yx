@@ -1,0 +1,51 @@
+"""Where the pictures of the two online runs of 049 differ from those of 048's runs of the same kind: the box of the differing pixels of each
+picture that is not the same bytes, and whether that picture also differed between 048's run and 047's (where nothing of the online pages had
+changed), with its box then. Read after the runs; nothing of the browsers' private contexts is looked at.
+
+    /home/lan/projects/bhsp/.venv/bin/python -I picture-differences.py <output file>
+"""
+import sys
+from pathlib import Path
+from PIL import Image, ImageChops
+
+root = Path('/tmp/shanhe-space-049')
+online = game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online')
+was_048, was_047 = online / 'storage-warning-048', online / 'wrap-047'
+RUNS = (('touch', 'online-touch-324', 'touch-receipt-307.json', 'touch-'), ('desktop', 'online-desktop-325', 'desktop-receipt-308.json', 'desktop-'))
+EDITOR = ('archive-save-confirmed', 'archive-save-unknown', 'archive-supplies-large-targets', 'archive-troops-large-targets', 'ended-loadout-editable',
+          'playing-loadout-locked', 'prepared-loadout-locked', 'unready-loadout-editable')  # the archive editor: its index line is the change of 049
+
+
+def box(folder, name, other, other_name):
+    a, b = Image.open(folder / name).convert('RGB'), Image.open(other / other_name).convert('RGB')
+    if a.size != b.size:
+        return 'another size'
+    found = ImageChops.difference(a, b).getbbox()
+    return 'the same bytes' if found is None else str(found)
+
+
+out = sys.argv[1]
+assert not Path(out).exists(), out
+lines = ['# Where the pictures of the online runs of 049 differ from those of 048\'s runs of the same kind: the box of the differing pixels of each picture that',
+         '# is not the same bytes (x0, y0, x1, y1 from the top-left; the size of the picture at the head of each run), and whether that picture also differed',
+         '# between 048\'s run and 047\'s, where nothing of the online pages had changed, with its box then.',
+         '# "editor" marks the eight pictures that show the archive editor, whose index line is the change of 049 (one line at 18 before, two at 19 now).',
+         '# Every picture of a run has the same size in both versions. Made with PIL\'s ImageChops.difference().getbbox() after the runs; the readings of',
+         '# every screen (how many labels, the smallest size) are in the receipts and are 048\'s.']
+for kind, run, before_receipt, prefix in RUNS:
+    now = {name: name for name in sorted(p.name for p in (root / 'runs' / run).glob('*.png'))}  # in the run's folder a picture has its screen's name alone
+    before = {name[len(prefix):]: name for name in sorted(p.name for p in was_048.glob(prefix + '*.png'))}
+    assert sorted(now) == sorted(before) and len(now) == 65, (len(now), len(before))
+    size = Image.open(root / 'runs' / run / next(iter(now.values()))).size
+    changed = [screen for screen in sorted(now) if (root / 'runs' / run / now[screen]).read_bytes() != (was_048 / before[screen]).read_bytes()]
+    lines.append(f'{kind} (049\'s run against 048\'s {before_receipt[len(prefix) + len("receipt-"):-5]}): {len(now)} pictures of {size[0]}x{size[1]}, {len(now) - len(changed)} the same bytes, {len(changed)} not')
+    for screen in changed:
+        now_box = box(root / 'runs' / run, now[screen], was_048, before[screen])
+        then = box(was_048, before[screen], was_047, before[screen])  # every picture of 048's run has one of 047's under the same name
+        lines.append(f'  {screen[:-4]}{"  editor" if screen[:-4] in EDITOR else ""}  049/048 {now_box}  048/047 {then}')
+    assert sum(screen[:-4] in EDITOR for screen in changed) == len(EDITOR), kind
+    assert 'another size' not in '\n'.join(lines[-len(changed):]), kind  # every picture has the size of 048's
+Path(out).write_text('\n'.join(lines) + '\n', encoding='utf-8')
+print(len(lines), 'lines written to', out)
+for line in lines[:1] + [line for line in lines if line.startswith(('touch', 'desktop'))] + lines[5:7]:
+    print(line[:200])

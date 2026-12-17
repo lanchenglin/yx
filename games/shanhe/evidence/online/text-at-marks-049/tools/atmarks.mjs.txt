@@ -1,0 +1,40 @@
+// 049 — what the page draws after the patch, for the texts at issue, in the node harness.
+import { snapshots, clone, screen, sealed, lineHeightOf } from '/game/test/screen-harness.mjs';
+import { wrappedLines, drawnSize, lineWidth, FONTS } from '/game/test/text-fit.mjs';
+import { emptyLoadout } from '/game/assets/Archives.ts';
+import * as rules from '/game/assets/Rules.ts';
+const NOTO = FONTS[0][1];
+const far = '山河帝都', near = rules.SITES[0].name;
+const told = clone(snapshots.firstRegion);
+const dialog = sentence => { told.lastBattle = { ...told.lastBattle, text: sentence }; return screen(told, { modal: 'result' }).texts.find(box => box.layer === 'Overlay' && box.size === 25 && box.w === 636); };
+console.log('== the report');
+for (const sentence of ['攻克玄京城，战力7128对5766，损失10。战利品已入库，溢出不保留；请安抚属地。', '未能攻克岚口关，战力110对119，损失5。未获得战利品，可休养征兵后再战。',
+  `攻克${far}，战力23378对8044，损失526。战利品已入库，溢出不保留；请安抚属地。`, `未能攻克${far}，战力9999对8044，损失526。未获得战利品，可休养征兵后再战。`, '攻克竹影寨，战力101对55，损失1。战利品已入库，溢出不保留；请安抚属地。']) {
+  const box = dialog(sentence);
+  console.log(JSON.stringify(box.value.split('\n')), [box.x, box.y, box.w, box.h, box.size, box.lineHeight], 'as the engine alone:', JSON.stringify(wrappedLines(sentence, 25, 636)));
+}
+const logged = clone(snapshots.firstRegion);
+const entry = logs => screen({ ...logged, logs }, { tab: 'chronicle', chroniclePage: 'logs' }).texts.filter(box => box.layer === 'Page' && box.x === 66);
+console.log('== the chronicle');
+for (const day of [5, 37, 157, 1000, 12345]) {
+  const civil = `第${day}日 · 青岚州施行民生政策。${rules.policyDescription('civil')}`, military = `第${day}日 · 青岚州施行军备政策。${rules.policyDescription('military')}`;
+  const boxes = entry([civil, military, `第${day}日 · 攻克玄京城，战力7128对5766，损失10。战利品已入库，溢出不保留；请安抚属地。`, `第${day}日 · 未能攻克山河帝都，战力9999对8044，损失526。未获得战利品，可休养征兵后再战。`, `第${day}日 · 18名弓手入列；驻军无日耗，出征另需粮草。`, `第${day}日 · 攻城工坊升至6级。`]);
+  for (const box of boxes) console.log(day, JSON.stringify(box.value.split('\n')), box.h, box.lineHeight, box.value.includes('\n') ? '' : 'as it was');
+}
+console.log('== the editor');
+const archived = { tab: 'archives', archiveView: 'loadout', profileDurable: true, profile: { archives: [sealed], loadouts: { [sealed.id]: null }, selectedArchiveId: sealed.id } };
+const none = clone(emptyLoadout(sealed));
+const soldiers = clone(none); for (const unit of rules.UNITS) soldiers.army[unit.id] = sealed.army[unit.id];
+const everything = clone(soldiers); for (const key of rules.RESOURCE_KEYS) everything.resources[key] = sealed.resources[key];
+const supplies = clone(none); for (const key of rules.RESOURCE_KEYS) supplies.resources[key] = sealed.resources[key];
+for (const [label, draft] of [['nothing', none], ['soldiers', soldiers], ['everything', everything], ['supplies', supplies]]) {
+  const view = screen(snapshots.won, { ...archived, draft });
+  const verdict = view.texts.find(box => box.layer === 'Page' && box.x === 36 && box.y === 1156);
+  const index = view.texts.find(box => box.layer === 'Page' && box.value.includes('上限为调试参数'));
+  const carried = view.texts.filter(box => box.layer === 'Page' && (box.value.startsWith('载重') || box.value.startsWith('军力价值')));
+  console.log(label, JSON.stringify(verdict.value.split('\n')), '| index', JSON.stringify(index.value.split('\n')), [index.x, index.y, index.w, index.h, index.size, index.lineHeight], '| above', carried.map(box => [box.value, box.h, box.lineHeight, drawnSize(box.value, box.w, box.h, box.size, box.lineHeight)]));
+}
+const page = screen(snapshots.start);
+for (const [text, size, width] of [['工匠待命 · 资源充足，可开工。', 23, 708], ['一二三四五六七八，一二三四五六七八。一二三四五六七八九。', 10, 240], ['一二三四五六七八，' + '一'.repeat(20), 10, 150], ['一二三，四。', 10, 40], ['一二三四五，六七八九十。\n一一一一一一，二二二二。', 10, 100]])
+  console.log('atMarks', JSON.stringify(text), size, width, '→', JSON.stringify(page.ctx.atMarks(text, size, width)));
+console.log('widths', lineWidth('一二三四五六七八，一二三四五六七八。', 10), lineWidth('一二三四五六七八九。', 10), lineWidth('一二三四五六七八，' + '一'.repeat(10), 10));

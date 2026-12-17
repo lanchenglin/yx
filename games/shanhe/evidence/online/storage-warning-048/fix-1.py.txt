@@ -1,0 +1,60 @@
+"""048 — the first revision of the scripts of the checks, after the first run of checks.sh:
+  • the module of the messages: it no longer holds the page tests to exact counts — with 047's storage it threw
+    while the tests were loading, and the control before the fix showed one file failing instead of its tests —,
+    it refuses an empty list alone; the counts are the page tests' now;
+  • the page tests: the counts of what a player can meet, and a reason of Archives behind its prefix (a mutation
+    that dropped the prefix had been seen by nothing);
+  • the readback tool: another name for the notices of the storage, `notice` being taken in the file;
+  • the control of strict: its two deliberate type errors on two lines;
+  • one mutation: its anchor did not exist in the module.
+Exact, single-match replacements.   Usage: fix-1.py
+"""
+import ast
+from pathlib import Path
+
+SRC = Path('/tmp/shanhe-space-048/src')
+
+
+def fix(path, pairs, parse):
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (path.name, text.count(old), old[:70])
+        text = text.replace(old, new)
+    if parse:
+        ast.parse(text)
+    path.write_text(text, encoding='utf-8')
+    print(path.name, len(pairs), 'replacements')
+
+
+fix(SRC / 'new/storage-messages.mjs', [
+    ("  const counts = [atOpening.length, ofASave.length, notice.length, reasons.length, ...Object.values(met).map(list => list.length)];\n"
+     "  if (counts.some(count => !count) || met.atOpening.length !== 5 || met.ofASave.length !== 10 || met.notice.length !== 12) throw new Error(`the messages of the storage are not as expected: ${counts}`);\n",
+     "  // No list may be empty — a selector that finds nothing is a message nobody reads; how many each holds is for\n"
+     "  // the page tests to say.\n"
+     "  for (const [name, list] of Object.entries({ atOpening, ofASave, notice, 'met.atOpening': met.atOpening, 'met.ofASave': met.ofASave, 'met.notice': met.notice }))\n"
+     "    if (!list.length) throw new Error(`the storage's messages of ${name} are none`);\n"),
+], parse=False)
+
+fix(SRC / 'new/pages-tests.append.mjs', [
+    ("  assert.equal(MESSAGES.saveError, failedWrite, 'the message of a failed save in the fixtures is what a refused write says');\n",
+     "  assert.equal(MESSAGES.saveError, failedWrite, 'the message of a failed save in the fixtures is what a refused write says');\n"
+     "  assert.deepEqual([met.atOpening.length, met.ofASave.length], [5, 10], 'the ones a player can meet');\n"
+     "  assert.ok(ofASave.includes('战役与统一档案未写入：本地档案或编队无效：必须为普通对象'), 'a reason of Archives comes behind the prefix Archives gives it');\n"),
+    ("  assert.equal(notice.length, 121);\n", "  assert.equal(notice.length, 121);\n  assert.equal(met.notice.length, 12, 'the ones a player can meet');\n"),
+], parse=False)
+
+fix(SRC / 'patch.py', [
+    ("\"const { atOpening, ofASave, notice } = storageMessages();\\n\"", "\"const { atOpening, ofASave, notice: ofTheNotice } = storageMessages();\\n\""),
+    ("\"for (const message of notice) { const box = boxOf(snapshots.firstRegion, { tab: 'home', toast: message }, 'Notice');",
+     "\"for (const message of ofTheNotice) { const box = boxOf(snapshots.firstRegion, { tab: 'home', toast: message }, 'Notice');"),
+], parse=True)
+
+fix(SRC / 'checks.sh', [
+    ('                 ("this.text(this.saveError, 34, y + 6, 22, C.ink, 712, \'left\', lines === 1 ? 44", "this.text(22, 34, y + 6, this.saveError, C.ink, 712, \'left\', lines === 1 ? 44")):',
+     '                 ("Math.min(length <= 32 ? 1 : length <= 60 ? 2 : 3,", "Math.min(length <= 32 ? \'1\' : length <= 60 ? 2 : 3,")):'),
+], parse=False)
+
+fix(SRC / 'make-mutate.py', [
+    ('MODULE, "|新建战役已取消，原档案与当前进度未更改：统一档案已满，已有\\\\d+份；不能开始", ""',
+     'MODULE, "新建战役已取消，原档案与当前进度未更改：统一档案已满，已有\\\\d+份；不能开始|", ""'),
+], parse=True)

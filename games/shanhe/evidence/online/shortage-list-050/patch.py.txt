@@ -1,0 +1,212 @@
+"""050 — the patch of the page and of the tests of the page: applied to a copy of 049's staged copy.
+
+    python3 -I patch.py <game directory>
+
+Every replacement must find its anchor exactly once; the script stops before writing anything in the page if one does not.
+"""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1])
+assert (game / 'assets/ShanheGame.ts').is_file() and (game / 'test/pages.test.mjs').is_file(), game
+
+
+def patch(name, pairs):
+    # Every replacement of a file must match exactly once before the file is written.
+    path = game / name
+    text = path.read_text(encoding='utf-8')
+    for was, now in pairs:
+        assert text.count(was) == 1, (name, text.count(was), was[:80])
+        text = text.replace(was, now)
+    path.write_text(text, encoding='utf-8')
+    print(f'{name} {len(pairs)} replacements')
+
+
+# ------------------------------------------------------------------ the page
+PAGE = [(
+    '''    // A paragraph a reason where the four lines of the note hold them all: three resources short were one
+    // paragraph, and the engine left its last reserve alone on a third line ("… 现有0，可采" / "7048。"). More
+    // reasons than lines — four resources and the hint — stay one paragraph, its reasons closed with the marks
+    // the engine carries down to the next line ("，" and "。"), not with "；" and "：", which it leaves at the
+    // start of one.
+    const apart = !!budget && (lead ? 1 : 0) + listed.length <= 4;
+    const shortage = budget ? apart ? listed.join('；\\n') + '。'
+      : named.map(part => part.replace('：', '，')).join('。') + '。' + (hinted ? '\\n' + hint + '。' : '') : '';
+''', '''    // A paragraph a reason where the four lines of the note hold them all: three resources short were one
+    // paragraph, and the engine left its last reserve alone on a third line ("… 现有0，可采" / "7048。"). More
+    // reasons than lines — four resources short and the hint, with a reason before them — are listed two to a
+    // line behind one heading (listedNote, from 050: until then they stayed one paragraph, and on the 049 build
+    // the engine cut "… 石料来源不" / "足，库存0 …", "缺" / "2000。" and "银" / "两来源不足"). What that cannot
+    // hold in four lines stays one paragraph as before, its reasons closed with the marks the engine carries
+    // down to the next line ("，" and "。"), not with "；" and "：", which it leaves at the start of one.
+    const apart = !!budget && (lead ? 1 : 0) + listed.length <= 4, listedWell = apart ? '' : this.listedNote(named, lead, hint, hinted, 22, 28, 114, 684);
+    const shortage = budget ? apart ? listed.join('；\\n') + '。' : listedWell
+      || this.mergedNote(named, hint, hinted) : '';
+'''), (
+    '''      : done ? reason : (apart && lead ? lead + '\\n' : lead) + shortage || '工匠待命 · 资源充足，可开工';
+''', '''      // A reason before the shortage has the first line whenever the shortage keeps its lines.
+      : done ? reason : ((apart || listedWell) && lead ? lead + '\\n' : lead) + shortage || '工匠待命 · 资源充足，可开工';
+'''), (
+    '''  private home() {
+''', r'''  // The reasons of the note as one paragraph, for what the list cannot hold — the note as 046 to 049 drew it when it had
+  // more reasons than lines —, its reasons closed with the marks the engine carries down to the next line ("，" and
+  // "。"), not with "；" and "：", which it leaves at the start of one; the hint, if there is one, in a paragraph of its own.
+  private mergedNote(named: string[], hint: string, hinted: boolean): string {
+    return named.map(part => part.replace('：', '，')).join('。') + '。' + (hinted ? '\n' + hint + '。' : '');
+  }
+  // The note of the home card when it has more reasons than its four lines (050): the short resources two to a
+  // line behind one heading — "来源不足：木材缺3750、石料缺3000；", or in the other form of the rules
+  // "库存不足，可采补足：木材缺40、石料缺30；" —, each with the amount it is short of what the heading counts; the
+  // other reasons a line each; the hint last with what the heading left out — that stock and what can be collected
+  // were both counted. Until 050 such a note stayed one paragraph, and on the 049 build the engine cut "… 石料来源不" /
+  // "足，库存0 …", "缺" / "2000。" and "银" / "两来源不足", and in the other form "… 石料库存不" / "足，需…".
+  // A reason before the shortage is counted a line and measured, and the caller writes it first. Every line ends
+  // with a mark and is whole where the engine draws it: a note that leaves a line of its box unused is drawn one
+  // size larger, so a line is measured at that size then. What does not hold in the lines of the box is given
+  // back as '', and the caller leaves the reasons to the engine as one paragraph. The numbers are those of the
+  // note's box: 22 written, a line of 28, 114 high and 684 wide.
+  private listedNote(named: string[], lead: string, hint: string, hinted: boolean, size: number, line: number, height: number, width: number): string {
+    // What the rules write of a resource that cannot be paid (Rules.ts): short of what can be collected too, or
+    // short in stock alone — then what can be collected makes it up, and the note does not need its amounts.
+    const SHORT = /^(\S+?)(来源不足：库存\d+、可采\d+，缺(\d+)|库存不足：需(\d+)，现有(\d+)，可采\d+)$/,
+      HEADING: Record<string, string> = { 来源不足: '来源不足：', 库存不足: '库存不足，可采补足：' }, kindOf = (found: RegExpExecArray) => found[2].slice(0, 4);
+    const short = named.map(part => SHORT.exec(part)), shortBy = (found: RegExpExecArray) => found[3] ?? Number(found[4]) - Number(found[5]);
+    if (!short.some(Boolean)) return '';
+    const rows: { text: string, kind: string, count: number }[] = [];
+    // The short resources kind by kind, two to a row behind the heading of their kind; the other reasons a line each.
+    // The kinds in the order they are met; a Set is not walked with for…of (the engine's build would read it as an array).
+    const kinds = Array.from(new Set(short.flatMap(found => found ? [kindOf(found)] : [])));
+    for (const kind of kinds) {
+      for (const found of short) {
+        if (!found || kindOf(found) !== kind) continue;
+        const row = rows[rows.length - 1], said = found[1] + '缺' + shortBy(found);
+        if (row?.kind === kind && row.count === 1) { row.text += '、' + said; row.count = 2; }
+        else rows.push({ text: (row?.kind === kind ? '' : HEADING[kind]) + said, kind, count: 1 });
+      }
+    }
+    named.forEach((part, at) => { if (!short[at]) rows.push({ text: part, kind: '', count: 1 }); });
+    const lines = rows.map((row, at) => row.text + (at < rows.length - 1 || hinted ? '；' : '。')).concat(hinted ? ['库存加可采仍不够；' + hint + '。'] : []),
+      count = lines.length + (lead ? 1 : 0);
+    const drawn = count * line * (size + 1) / size <= height ? size + 1 : size;
+    return count <= Math.floor(height / line) && lines.concat(lead ? [lead] : []).every(item => measureText(item, drawn) <= width) ? lines.join('\n') : '';
+  }
+  private home() {
+''')]
+
+# ------------------------------------------------------------------ the tests of the page
+TESTS = [(
+    '''  assert.ok([...shapes].some(shape => (shape.match(/来源不足/g) ?? []).length === 4 && !/[；：]/.test(shape)), 'four resources short even with the reserves: one paragraph closed with full stops');
+''', '''  // From 050 four resources short are two to a line behind one heading (until then one paragraph: on the 049 build the
+  // engine cut "… 石料来源不" / "足，库存0 …", "缺" / "2000。" and "银" / "两来源不足", and the reason before the shortage ran into it).
+  const LISTED = '来源不足：木材缺#、石料缺#；\\n铁锭缺#、银两缺#；\\n库存加可采仍不够；未占领储备不计入，可回退检查点。';
+  assert.ok(shapes.has(LISTED), 'four resources short even with the reserves: two to a line behind one heading, the hint last');
+  assert.ok(shapes.has('需要议事厅#级。\\n' + LISTED), 'and with a reason before: the reason has the first line of four');
+  const withReason = [...shapes].filter(shape => /^需要议事厅#级。\\n来源不足：/.test(shape) && shape.split('\\n').length === 4 && (shape.match(/来源不足/g) ?? []).length === 1);
+  assert.ok(withReason.some(shape => /^需要议事厅#级。\\n来源不足：木材缺#、石料缺#；\\n(铁锭|银两)缺#；\\n/.test(shape)), 'a reason, three resources short and the hint: four lines, the third resource alone on the third');
+  assert.ok([...shapes].some(shape => /^来源不足：[^\\n]*\\n[^\\n]*\\n/.test(shape) && shape.split('\\n').length === 3), 'four resources short and the hint alone: three lines');
+  assert.ok(![...shapes].some(shape => shape.includes('来源不足，')), 'no shortage is left to the engine as one paragraph');
+  // The other form of the rules: short in stock alone, where what can be collected makes it up. Four resources and a
+  // reason before them were one paragraph too ("… 石料库存不" / "足，需…", "银" / "两库存不足"), found by the rule of 050.
+  assert.ok(shapes.has('需要议事厅#级。\\n库存不足，可采补足：木材缺#、石料缺#；\\n铁锭缺#、银两缺#。'), 'four resources short in stock and a reason before: the reason, then two rows behind one heading');
+  assert.ok(![...shapes].some(shape => shape.includes('库存不足，需')), 'no shortage of stock is left to the engine as one paragraph');
+'''), (
+    '''      assert.deepEqual(box.value.split('\\n').flatMap(paragraph => faultsOf(wrappedLines(paragraph, size, box.w, widths), size, widths)), [], `${how} (in ${reading(read)})`);
+''', '''      assert.deepEqual(box.value.split('\\n').flatMap(paragraph => faultsOf(wrappedLines(paragraph, size, box.w, widths), size, widths)), [], `${how} (in ${reading(read)})`);
+      // A line the page wrote behind the heading of 050 is whole where the engine draws it: the amount stays on the line of its resource.
+      if (/来源不足：|库存不足，可采补足：/.test(box.value)) assert.deepEqual(box.value.split('\\n').map(line => wrappedLines(line, size, box.w, widths)), box.value.split('\\n').map(line => [line]),
+        `${how}: every line of the list whole (in ${reading(read)})`);
+'''), (
+    r'''  // Every sentence the rules write for a battle — their own words, as assets/Rules.ts writes them —, with every count
+''', r'''  // The list the home card's note makes of more reasons than its four lines (listedNote, from 050), by itself. Its lines are
+  // offered only where each is whole as the engine will draw it — a note that leaves a line of its box unused is drawn one
+  // size larger — and where they are no more than the box has lines; otherwise '' is given back and the caller leaves the
+  // reasons to the engine. The numbers are those of the note: 22 written, a line of 28, 114 high, 684 wide.
+  const list = (named, lead = '', hinted = true) => String(page.ctx.listedNote(named, lead, '未占领储备不计入，可回退检查点', hinted, 22, 28, 114, 684));
+  const short = (name, amount) => `${name}来源不足：库存0、可采0，缺${amount}`, four = [short('木材', 3750), short('石料', 3000), short('铁锭', 2000), short('银两', 2500)];
+  assert.equal(list(four), '来源不足：木材缺3750、石料缺3000；\n铁锭缺2000、银两缺2500；\n库存加可采仍不够；未占领储备不计入，可回退检查点。', 'four resources short and the hint: three lines');
+  assert.equal(list(four, '', false), '来源不足：木材缺3750、石料缺3000；\n铁锭缺2000、银两缺2500。', 'without the hint the last row ends with a full stop');
+  assert.equal(list(four, '需要议事厅4级。'), list(four), 'a reason before is counted and measured, and written by the caller');
+  // A row that is not whole where three lines are drawn (one size larger) is not offered; whole where four are drawn (the
+  // written size) it is. The count of digits is taken from the widths of the font, not written here.
+  const row = digits => `来源不足：木材缺${'1'.repeat(digits)}、石料缺${'1'.repeat(digits)}；`;
+  let digits = 1;
+  while (lineWidth(row(digits), 23, FONTS[0][1]) <= 684) digits++;
+  assert.ok(lineWidth(row(digits), 22, FONTS[0][1]) <= 684, `a row of ${digits} digits in each amount: more than a line at 23, a line at 22`);
+  const wide = [short('木材', '1'.repeat(digits)), short('石料', '1'.repeat(digits)), short('铁锭', 2000), short('银两', 2500)];
+  assert.equal(list(wide), '', 'three lines are drawn at 23: the row would not be whole there, and nothing is offered');
+  assert.equal(list(wide, '需要议事厅4级。'), `来源不足：木材缺${'1'.repeat(digits)}、石料缺${'1'.repeat(digits)}；\n铁锭缺2000、银两缺2500；\n库存加可采仍不够；未占领储备不计入，可回退检查点。`,
+    'four lines are drawn at 22: the same row is whole there, and offered');
+  // More lines than the box has are not offered, however narrow they are.
+  assert.equal(list([...four, '粮草不足：可征0，缺10'], '需要议事厅4级。'), '', 'a reason, four resources short on two rows, another reason and the hint: five lines');
+  assert.equal(list(four, '需要议事厅4级。'), list(four), 'the same without the other reason: four lines');
+  assert.equal(list(['粮草不足：可征0，缺10', '工匠不足：现有0、上限5'], '需要议事厅4级。'), '', 'no resource short as the rule knows it: nothing is offered');
+  // What the list cannot hold is left to the engine as one paragraph (mergedNote), closed with the marks it carries down.
+  const merged = (named, hinted) => String(page.ctx.mergedNote(named, '未占领储备不计入，可回退检查点', hinted));
+  assert.equal(merged(['木材来源不足：库存0、可采0，缺3750', '石料来源不足：库存0、可采0，缺3000'], true), '木材来源不足，库存0、可采0，缺3750。石料来源不足，库存0、可采0，缺3000。\n未占领储备不计入，可回退检查点。',
+    'the reasons as one paragraph, closed with full stops and commas, the hint in another');
+  assert.equal(merged(['木材库存不足：需40，现有0，可采14000'], false), '木材库存不足，需40，现有0，可采14000。', 'and without the hint');
+  assert.equal(list(four, '需要议事厅4级。'.repeat(6)), '', 'a reason before too long for a line is measured too: nothing is offered');
+  // The other form of the rules: short in stock alone. The amount is what the stock is short of; what can be collected
+  // is not said — the heading says it makes it up.
+  const stocked = (name, need, have) => `${name}库存不足：需${need}，现有${have}，可采14000`;
+  assert.equal(list([stocked('木材', 1400, 400), stocked('石料', 300, 0), stocked('铁锭', 20, 0), stocked('银两', 55, 0)], '需要议事厅4级。', false), '库存不足，可采补足：木材缺1000、石料缺300；\n铁锭缺20、银两缺55。',
+    'four resources short in stock and a reason before: the reason, then two rows behind one heading');
+  assert.equal(list([short('木材', 3750), stocked('石料', 300, 0), short('铁锭', 2000), stocked('银两', 55, 0)]),
+    '来源不足：木材缺3750、铁锭缺2000；\n库存不足，可采补足：石料缺300、银两缺55；\n库存加可采仍不够；未占领储备不计入，可回退检查点。', 'of both kinds: a row a kind, behind the heading of its kind');
+  // Every sentence the rules write for a battle — their own words, as assets/Rules.ts writes them —, with every count
+'''), (
+    r'''  ...lines.flatMap((line, i) => i < lines.length - 1 && /[\d,.]$/.test(line) && /^[\d,]/.test(lines[i + 1]) ? [`broken between “${line}” and “${lines[i + 1]}”`] : []),
+''', r'''  ...lines.flatMap((line, i) => i < lines.length - 1 && /[\d,.]$/.test(line) && /^[\d,]/.test(lines[i + 1]) ? [`broken between “${line}” and “${lines[i + 1]}”`] : []),
+  // From 050: an amount pushed off the word that measures it — a line ending with one of these words and no amount,
+  // the digits of the amount at the start of the next —, as the engine drew the note of the home card with four
+  // resources short on the 049 build ("… 可采0，缺" / "2000。…"). A word cut in two ("来源不" / "足") is not seen: the
+  // engine breaks between any two characters, and no list of words tells where a word ends.
+  ...lines.flatMap((line, i) => i < lines.length - 1 && /(?:缺|库存|可采|战力|损失|上限|现有)$/.test(line) && /^\d/.test(lines[i + 1]) ? [`an amount off its measure between “${line}” and “${lines[i + 1]}”`] : []),
+'''), (
+    r'''  [true, 31.1, 2, 1], 'the first passes by width and fails by words, the second the other way about');
+''', r'''  [true, 31.1, 2, 1], 'the first passes by width and fails by words, the second the other way about');
+  // From 050: an amount pushed off the word that measures it, as the 049 build drew the note of the home card; and nothing
+  // where the amount stays with its word or where no digits follow.
+  assert.deepEqual([faultsOf(['一二三四五六七八九铁锭来源不足，库存0、可采0，缺', '2000。'], 22), faultsOf(['一二三四五六缺3750、', '石料缺3000；'], 22), faultsOf(['库存', '可采'], 22)],
+    [['ends with “2000。”', 'an amount off its measure between “一二三四五六七八九铁锭来源不足，库存0、可采0，缺” and “2000。”'], [], []],
+    'an amount off its measure between two lines (and the amount alone on the last: two findings), and not where the amount stays with its word or no digits follow');
+''')]
+
+# The other test of the home card, where the longest messages of the rules are read on two buildings.
+CARD = [(
+    r'''  assert.equal(text.value.split('来源不足').length - 1, 4, 'every short resource is still named');
+  assert.equal(text.color, '#red');
+  fits(text, 'four resources short even with the reserves');
+''', r'''  assert.equal(['木材', '石料', '铁锭', '银两'].filter(name => text.value.includes(name + '缺')).length, 4, 'every short resource is still named, with the amount it is short');
+  assert.equal(text.color, '#red');
+  fits(text, 'four resources short even with the reserves');
+  // From 050 two to a line behind one heading, the hint last, behind the reason of the hall: four whole lines at the
+  // written size. (Three lines, without a reason before them, leave the fourth unused and are drawn one size larger:
+  // the test of every shape reads that.)
+  assert.match(text.value, /^需要议事厅4级。\n来源不足：木材缺\d+、石料缺\d+；\n铁锭缺\d+、银两缺\d+；\n库存加可采仍不够；未占领储备不计入，可回退检查点。$/, 'four resources short: two to a line behind one heading, the hint last');
+  for (const [font, widths] of FONTS) {
+    const size = drawnSize(text.value, text.w, text.h, text.size, text.lineHeight, widths);
+    assert.deepEqual([size, ...text.value.split('\n').map(line => wrappedLines(line, size, text.w, widths).length)], [22, 1, 1, 1, 1], `four whole lines at the written size (in ${font})`);
+  }
+'''), (
+    r'''  assert.match(text.value, /^需要议事厅3级。木材来源不足/);
+  fits(text, 'a hall reason before four shortages');
+  assert.equal(mentions(view, /来源不足/).length, 1);
+  // More reasons than the note has lines stay one paragraph, closed with the marks the engine carries down: as it
+  // was, a line of it began with “；”.
+  assert.deepEqual(text.value.split('\n').map(part => part.split('。').length - 1), [5, 1], 'the hall’s reason and four shortages closed with full stops in one paragraph, the hint in another');
+  assert.equal(/[；：]/.test(text.value), false, 'no semicolon or colon in it: the engine leaves those at the start of a line');
+''', r'''  // From 050 the reason has the first line and the four shortages follow two to a line behind one heading (until then
+  // they were one paragraph that the reason ran into, and the engine cut “来源不” / “足” and “缺” / “2000。” on the 049 build).
+  assert.deepEqual(text.value.split('\n'), ['需要议事厅3级。', '来源不足：木材缺110、石料缺65；', '铁锭缺45、银两缺75；', '库存加可采仍不够；未占领储备不计入，可回退检查点。'], 'a hall reason, four shortages two to a line, the hint: four lines');
+  fits(text, 'a hall reason before four shortages');
+  assert.equal(mentions(view, /来源不足/).length, 1);
+  for (const [font, widths] of FONTS) {
+    const size = drawnSize(text.value, text.w, text.h, text.size, text.lineHeight, widths);
+    assert.deepEqual([size, ...text.value.split('\n').map(line => wrappedLines(line, size, text.w, widths).length)], [22, 1, 1, 1, 1], `four whole lines at the written size (in ${font})`);
+  }
+''')]
+
+patch('assets/ShanheGame.ts', PAGE)
+patch('test/pages.test.mjs', TESTS + CARD)
+print(f'050 patched into {game}')

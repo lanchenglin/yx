@@ -1,0 +1,66 @@
+#!/bin/bash
+# 047 — the checks of the staged copy, one after another: the driver self-check, the full suite, the control before
+# the fix (046's page with 047's tests), the mutations, strict and its control, the text report and the list of
+# texts for the readback on the build. Every exit status is kept.
+# Usage: checks.sh            (once, on the copy the mutations have not run on)
+set -u
+root=/tmp/shanhe-space-047
+image=node:22.19.0-bookworm-slim
+run='docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges'
+tests='test/rules.test.mjs test/storage.test.mjs test/archives.test.mjs test/archive-storage.test.mjs test/battle.test.mjs test/network-client.test.mjs test/server.test.mjs test/pages.test.mjs'
+tsc='node /opt/yx/node_modules/typescript/bin/tsc --noEmit --strict --allowImportingTsExtensions --experimentalDecorators --skipLibCheck --target ES2020 --module ESNext --moduleResolution node /engine/cc.d.ts /decl/cc.env.d.ts /decl/cc.custom-macro.d.ts /decl/jsb.d.ts /src/ShanheGame.ts /src/Rules.ts /src/Archives.ts /src/ArchiveStorage.ts /src/CampaignStorage.ts /src/NetworkClient.ts /src/Battle.ts /src/BattleStatus.ts /src/SheetFit.ts'
+declarations='--mount type=bind,src=/mnt/d/CocosEditors/Creator-3.8.8/resources/resources/3d/engine/bin/.declarations,dst=/engine,readonly --mount type=bind,src=/mnt/d/YXGames/Shanhe-Online-039/temp/declarations,dst=/decl,readonly'
+mkdir -p "$root/logs" "$root/readback"
+
+# The copy the checks run on: 046's copy with the patch.
+rm -rf "$root/stage/game" "$root/mutations"
+cp -r /tmp/shanhe-space-046/stage/game "$root/stage/game"
+python3 -I "$root/src/patch.py" "$root/stage/game" > "$root/logs/patch.txt" 2>&1
+echo "patch exit $?" >> "$root/logs/patch.txt"
+python3 -I "$root/stage/game/test/driver-check.py" > "$root/logs/driver-check.txt" 2>&1
+echo "driver-check exit $?" >> "$root/logs/driver-check.txt"
+
+$run --mount "type=bind,src=$root/stage/game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap $tests > "$root/full-stage.tap" 2>&1
+echo "full-stage exit $?" >> "$root/full-stage.tap"
+
+# The control: 046's page (its three changed files) with everything else of 047.
+rm -rf "$root/before"; mkdir -p "$root/before"
+cp -r "$root/stage/game" "$root/before/game"
+for file in assets/Rules.ts assets/ShanheGame.ts assets/NetworkClient.ts; do cp "/tmp/shanhe-space-046/stage/game/$file" "$root/before/game/$file"; done
+$run --mount "type=bind,src=$root/before/game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap $tests > "$root/before-fix.tap" 2>&1
+echo "before-fix exit $?" >> "$root/before-fix.tap"
+for file in pages network-client rules; do $run --mount "type=bind,src=$root/before/game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap test/$file.test.mjs > "$root/before/$file-tests.tap" 2>&1; echo "$file-tests exit $?" >> "$root/before/$file-tests.tap"; done
+
+python3 -I "$root/src/mutate.py" "$root/stage/game" "$root/mutations" > "$root/mutations.txt" 2>&1
+echo "mutations exit $?" >> "$root/mutations.txt"
+
+docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop ALL --security-opt no-new-privileges \
+  --mount "type=bind,src=$root/stage/game/assets,dst=/src,readonly" $declarations \
+  sha256:12e9cae9d69693260f8943377473c4a89d29ff0da412ac44a0b4e806a565f150 $tsc > "$root/strict.out" 2>&1
+echo "tsc exit $?" >> "$root/strict.out"
+
+# The control: the same command on a copy of the staged assets with two deliberate type errors in lines this
+# version touched (a text sent where a number is; a number where the separator of a split is) must not pass.
+rm -rf "$root/strict-control"; mkdir -p "$root/strict-control"; cp -r "$root/stage/game/assets" "$root/strict-control/assets"
+python3 -I - "$root/strict-control/assets/ShanheGame.ts" <<'PY'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1]); text = path.read_text(encoding='utf-8')
+for old, new in (("80, y + 416, 23, C.ink, 620, 'center', 80);", "80, y + '416', 23, C.ink, 620, 'center', 80);"),
+                 ("this.costs(battle.reward).split(' · ')", "this.costs(battle.reward).split(2)")):
+    assert text.count(old) == 1, old
+    text = text.replace(old, new)
+path.write_text(text, encoding='utf-8')
+PY
+docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop ALL --security-opt no-new-privileges \
+  --mount "type=bind,src=$root/strict-control/assets,dst=/src,readonly" $declarations \
+  sha256:12e9cae9d69693260f8943377473c4a89d29ff0da412ac44a0b4e806a565f150 $tsc > "$root/strict-control.out" 2>&1
+echo "tsc exit $?" >> "$root/strict-control.out"
+
+$run --mount "type=bind,src=$root/stage/game,dst=/game,readonly" -w /game $image node test/text-fit.mjs > "$root/text-fit-report.txt" 2>&1
+echo "text-fit exit $?" >> "$root/text-fit-report.txt"
+# The texts of the staged scenarios that wrap, for the readback on the build.
+$run --mount "type=bind,src=$root/stage/game,dst=/game,readonly" --mount "type=bind,src=$root/readback,dst=/out" -w /game $image node --no-warnings test/wrap-readback.mjs > "$root/readback/boxes-047.json" 2> "$root/readback/boxes-047.err"
+echo "boxes exit $?" >> "$root/readback/boxes-047.err"
+find "$root/stage/game" -name __pycache__
+date '+checks done %H:%M:%S'

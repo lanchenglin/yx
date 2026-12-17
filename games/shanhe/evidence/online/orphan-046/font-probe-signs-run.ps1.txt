@@ -1,0 +1,9 @@
+$dir = 'D:\YXBuilds\shanhe-font-probe-046'
+foreach ($browser in @(@('chrome', 'C:\Program Files\Google\Chrome\Application\chrome.exe'), @('edge', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'))) {
+  $a = @('--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', "--user-data-dir=$dir\profile-$($browser[0])", '--dump-dom', "file:///D:/YXBuilds/shanhe-font-probe-046/probe5.html")
+  $out = "$dir\out-probe5-$($browser[0]).txt"; $err = "$dir\err-probe5-$($browser[0]).txt"
+  $p = Start-Process -FilePath $browser[1] -ArgumentList $a -PassThru -RedirectStandardOutput $out -RedirectStandardError $err -WindowStyle Hidden
+  $t = 0
+  while (-not $p.HasExited -and $t -lt 60) { Start-Sleep -Milliseconds 500; $t += 0.5; $p.Refresh() }
+  if (-not $p.HasExited) { "$($browser[0]) still running after $t seconds: stopping it"; Stop-Process -Id $p.Id -Force } else { "$($browser[0]): exit after $t seconds; out $((Get-Item $out).Length) bytes; err $((Get-Item $err).Length) bytes" }
+}

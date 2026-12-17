@@ -1,0 +1,75 @@
+// The texts whose wrapping is read back on a build by wrap-readback.py: every text box of the tested screens
+// that wraps at the size the engine draws it at, in either font, or comes within two characters of its box's
+// edge; the sentences the network reminder can show, the messages of a campaign, and the longest sentences a
+// match's events can hold, each in the box that shows it. Written as JSON to the standard output with the
+// widths of both fonts of text-fit.mjs, each text with the size the estimate draws it at and the lines the
+// estimate makes of it, in each font.
+//
+//   node test/wrap-readback.mjs > boxes.json
+//   python test/wrap-readback.py --port 43150 boxes.json reading.json [--font "Noto Sans SC"]
+//
+// The reading is of the estimate against the engine, in the font the browser of the reading draws in (the
+// tool measures it on the page before it reads): a text the engine draws at another size, or breaks
+// elsewhere, than the estimate says is listed there, not here.
+import { readFileSync } from 'node:fs';
+import { drawnSize, wrappedLines, lineWidth, FONTS, advance } from './text-fit.mjs';
+import { lineHeightOf, snapshots, online, screen } from './screen-harness.mjs';
+import { textScreens, archived, feedbackMessages as MESSAGES } from './screen-scenarios.mjs';
+import { campaignMessages } from './campaign-helper.mjs';
+import { storageMessages } from './storage-messages.mjs';
+import { BATTLE_NODES } from '../assets/Battle.ts';
+
+const boxes = new Map();
+function take(value, size, lineHeight, width, height, where) {
+  if (!String(value).trim()) return;
+  const key = `${value}|${size}|${lineHeight}|${width}|${height}`;
+  const entry = boxes.get(key) ?? { text: String(value), size, lineHeight, width, height, where: [] };
+  if (entry.where.length < 3 && !entry.where.includes(where)) entry.where.push(where);
+  boxes.set(key, entry);
+}
+const shows = (value, size, lineHeight, width, height) => FONTS.some(([, font]) => {
+  const drawn = drawnSize(value, width, height, size, lineHeight, font), paragraphs = String(value).split('\n');
+  return paragraphs.some(paragraph => wrappedLines(paragraph, drawn, width, font).length > 1 || lineWidth(paragraph, drawn, font) > width - drawn * 2);
+});
+for (const [name, view] of textScreens()) {
+  for (const box of view.texts) {
+    if (!String(box.value).trim()) continue;
+    if (shows(box.value, box.size, box.lineHeight, box.w, box.h)) take(box.value, box.size, box.lineHeight, box.w, box.h, name);
+  }
+}
+// The band of the network reminder, the notice, the line of the orders panel and the one under the map.
+const band = online(snapshots.firstRegion, { tab: 'home', netError: MESSAGES.netError }).texts.find(box => box.layer === 'NetworkError');
+const notice = textScreens().find(([name]) => name === 'world long notice')[1].texts.find(box => box.layer === 'Notice');
+const read = name => readFileSync(new URL(name, import.meta.url), 'utf8');
+const page = read('../assets/ShanheGame.ts'), client = read('../assets/NetworkClient.ts');
+const literals = argument => [...argument.matchAll(/'([^']*)'/g)].map(([, text]) => text);
+for (const text of new Set([
+  ...[...page.matchAll(/this\.netError = ([^;]*?);/g)].flatMap(([, assignment]) => literals(assignment)),
+  ...[...client.matchAll(/new Error\(([^;]*?)\);/g)].flatMap(([, argument]) => literals(argument)),
+].filter(text => /[一-鿿]/.test(text)))) take(text, band.size, band.lineHeight, band.w, band.h, 'network reminder');
+// Every message the storage can hand the page, in the box the page gives it: the band of a failed save on a page;
+// the same on an archive page for what a save fails with (a load that ended unreadable leaves no archive to select);
+// the notice.
+const { atOpening, ofASave, notice: ofTheNotice } = storageMessages();
+const boxOf = (state, setup, layer) => screen(state, setup).texts.find(box => box.layer === layer);
+for (const message of [...atOpening, ...ofASave]) { const box = boxOf(snapshots.firstRegion, { tab: 'home', saveError: message }, 'SaveWarning'); take(box.value, box.size, box.lineHeight, box.w, box.h, 'the warning of a failed save'); }
+for (const message of ofASave) { const box = boxOf(snapshots.won, { tab: 'archives', archiveView: 'loadout', ...archived(), saveError: message }, 'SaveWarning'); take(box.value, box.size, box.lineHeight, box.w, box.h, 'the warning of a failed save on an archive page'); }
+for (const message of ofTheNotice) { const box = boxOf(snapshots.firstRegion, { tab: 'home', toast: message }, 'Notice'); take(box.value, box.size, box.lineHeight, box.w, box.h, 'a notice of the storage'); }
+for (const message of campaignMessages.filter(message => !/^(攻克|未能攻克)/.test(message))) take(message, notice.size, notice.lineHeight, notice.w, notice.h, 'notice of a campaign message');
+const far = BATTLE_NODES.map(node => node.name).sort((a, b) => b.length - a.length)[0];
+for (const sentence of ['A1补给中断，战力降；30秒起损耗。', '西前营招募5攻城车，编为A3。', `A1撤回${far}。`, `A1前往${far}。`, 'A1拆分出A3。', 'A1并入A3。', `A1抵达${far}。`, 'A1已全军覆没。', `我方占领${far}。`, `西芦苇渡—${far}交锋。`, '战斗结束：我方落败。']) {
+  const text = `999秒 · ${sentence}`;
+  take(text, 28, lineHeightOf(28, 120), 620, 120, 'the line of the orders panel');
+  take(text, 24, lineHeightOf(24, 48), 716, 48, 'the line under the map');
+}
+process.stdout.write(JSON.stringify({
+  fonts: Object.fromEntries(FONTS.map(([font, widths]) => [font, Object.fromEntries(widths)])),
+  boxes: [...boxes.values()].map(entry => {
+    const paragraphs = String(entry.text).split('\n');
+    const estimate = ([, font]) => {
+      const drawn = drawnSize(entry.text, entry.width, entry.height, entry.size, entry.lineHeight, font);
+      return { drawn, estimated: paragraphs.map(paragraph => wrappedLines(paragraph, drawn, entry.width, font)) };
+    };
+    return { ...entry, ...Object.fromEntries(FONTS.map(font => [font[0], estimate(font)])) };
+  }),
+}));

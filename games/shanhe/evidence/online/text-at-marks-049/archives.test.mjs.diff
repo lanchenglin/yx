@@ -1,0 +1,32 @@
+--- /tmp/shanhe-space-048/stage/game/test/archives.test.mjs	2026-12-05 13:35:05.638564151 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/archives.test.mjs	2026-12-05 16:32:43.805557538 +0800
+@@ -9,6 +9,7 @@
+ } from '../assets/Archives.ts';
+ import { completeCampaign } from './campaign-helper.mjs';
+ import { storageMessages } from './storage-messages.mjs';
++import { lineWidth, FONTS } from './font-widths.mjs';
+ import * as networkStatus from '../assets/NetworkClient.ts';
+ 
+ const STORAGE = storageMessages();
+@@ -56,6 +57,12 @@
+   const section = source.slice(source.indexOf('  private archives() {'), source.indexOf('  private ledgerDialog() {'))
+     .replace('private archives()', 'function archives()');
+   assert.ok(section.startsWith('  function archives() {'));
++  // The editor breaks its line of reasons at a mark with the page's atMarks (049), which measures as the engine
++  // does with the canvas of a browser: here with the widths of the font the game is played in, as
++  // test/screen-harness.mjs gives the page its measure. A page without the helper — the one before the fix — is given
++  // one that returns the text.
++  const helper = (source.match(/  private atMarks\([\s\S]*?\n  \}\n/) ?? ['function atMarks(text) { return text; }'])[0].replace('private atMarks(', 'function atMarks(');
++  const atMarks = new Function('measureText', `${stripTypeScriptTypes(helper)}; return atMarks;`)((text, size) => lineWidth(text, size, FONTS[0][1]));
+   const dependencies = { ...networkStatus, RESOURCE_KEYS, UNITS, emptyLoadout, assessLoadout, EXPEDITION_RULES,
+     C: { ink: '', paper: '', muted: '', deep: '' }, f: String,
+     RESOURCE_NAMES: { food: '粮食', wood: '木材', stone: '石料', iron: '铁锭', gold: '银两' } };
+@@ -63,7 +70,7 @@
+   const buttons = new Map(), labels = [], sent = [], rectangles = [], textBoxes = [];
+   const ctx = { online, serverView: { room }, profile: { archives: [a], loadouts: { [a.id]: draft } },
+     selectedArchive: () => (withArchive ? a : undefined), profileDurable: true, archiveView: 'loadout', draftPage: 'army', draft, state: { owned: {} },
+-    section: () => {}, currentLayer: 'Page', castle: () => {}, resourceIcon: () => {},
++    section: () => {}, atMarks, currentLayer: 'Page', castle: () => {}, resourceIcon: () => {},
+     rect: (x, y, w, h) => rectangles.push({ x, y, w, h, layer: ctx.currentLayer }),
+     text: (value, x, y, size, color, w, align, h) => { labels.push(value); textBoxes.push({ value, x, y, w, h }); },
+     render: () => {}, persist: () => {},

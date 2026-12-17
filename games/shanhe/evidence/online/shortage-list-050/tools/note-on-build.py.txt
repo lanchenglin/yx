@@ -1,0 +1,54 @@
+"""How a build's engine draws the home card's note for given texts: each text is given to the page's own text() in the note's box (as the page gives
+its texts), and the size it is drawn at and the lines the engine made are read. With `marks` ([size, width]) the text is handed to the page's
+atMarks first, as the page does where it breaks a text at a mark. A picture of the card is taken with the note drawn where the page draws it.
+
+A reading, not a test. Opens the local practice of an origin: no identity, no server request; changes nothing of the game.
+
+    /home/lan/projects/bhsp/.venv/bin/python -I note-on-build.py <port> <out folder> <name> <marks: 0|1> <text with ⏎ for a line break> [...]
+"""
+import json, sys
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')"
+port, out = sys.argv[1], Path(sys.argv[2])
+assert not out.exists(), out
+out.mkdir(parents=True)
+origin = f'http://127.0.0.1:{port}'
+OWN = """items => { const page = cc.director.getScene().getChildByName('Canvas').getComponent('ShanheGame');
+  cc.director.getScene().getChildByName('Canvas').getChildByName('Probe')?.destroy();
+  const root = new cc.Node('Probe'); page.node.addChild(root);
+  window.__given = items.map(([text, , , , marks]) => marks && page.atMarks ? page.atMarks(text, marks[0], marks[1]) : text);
+  window.__readback = window.__given.map((given, index) => { const [text, size, width, height, color, at] = items[index];
+    if (at) { page.rect(at[0] - 8, at[1] - 6, width + 16, height + 12, '#fffaf0', 0); }
+    const l = page.text(given, at ? at[0] : 48, at ? at[1] : 200, size, color, width, 'left', height);
+    l.node.removeFromParent(); root.addChild(l.node); l.horizontalAlign = cc.Label.HorizontalAlign.LEFT; l.verticalAlign = cc.Label.VerticalAlign.TOP; return l; });
+  return items.length; }"""
+READ = "() => (window.__readback || []).map(l => [l.actualFontSize, l.textLayoutData ? l.textLayoutData.parsedString.slice() : [], l.string])"
+DESTROY = "() => { cc.director.getScene().getChildByName('Canvas').getChildByName('Probe')?.destroy(); window.__readback = []; window.__given = []; return true; }"
+rest = sys.argv[3:]
+found = {'origin': origin, 'notes': []}
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+    page = context.new_page()
+    page.goto(origin + '/')
+    page.wait_for_function(f'() => !!(({PROBE})())', timeout=60000)
+    for name, marks, text in zip(rest[::3], rest[1::3], rest[2::3]):
+        # [the text, the size, the width, the height, the colour, where the page draws the note, the marks for atMarks or nothing]
+        page.evaluate(OWN, [[text.replace('⏎', '\n'), 22, 684, 114, '#a74838', [48, 1190], [22, 684] if marks == '1' else None]])
+        reading = None
+        for _ in range(40):
+            page.wait_for_timeout(120)
+            reading = page.evaluate(READ)
+            if reading and all(drawn > 0 and lines for drawn, lines, _ in reading):
+                break
+        given = page.evaluate("() => window.__given")
+        page.screenshot(path=str(out / f'{name}.png'))
+        page.evaluate(DESTROY)
+        found['notes'].append({'name': name, 'text': text.replace('⏎', '\n'), 'given': given[0], 'drawn': reading[0][0], 'lines': reading[0][1]})
+        print(name, '| drawn', reading[0][0], '| given:', given[0].replace('\n', '⏎'))
+        for line in reading[0][1]:
+            print('      |', line)
+    browser.close()
+(out / 'reading.json').write_text(json.dumps(found, ensure_ascii=False, indent=1), encoding='utf-8')

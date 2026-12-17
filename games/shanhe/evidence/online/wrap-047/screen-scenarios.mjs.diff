@@ -1,0 +1,41 @@
+--- /tmp/shanhe-space-046/stage/game/test/screen-scenarios.mjs	2026-12-05 08:19:24.493549012 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/screen-scenarios.mjs	2026-12-05 11:00:08.276452504 +0800
+@@ -18,7 +18,10 @@
+   const drained = clone(snapshots.firstRegion);
+   for (const key of rules.RESOURCE_KEYS) { drained.resources[key] = 0; for (const source of Object.values(drained.ledger.sources)) source.remaining[key] = 0; }
+   drained.buildings.hall = 2;
+-  return { poor, building, stocked, drained, maxed: clone(snapshots.won) };
++  // Work in progress and four resources short: the note keeps its lines for the shortage alone.
++  const buildingShort = clone(snapshots.firstRegion); buildingShort.construction = { id: 'lumber', remaining: 2 };
++  for (const key of rules.RESOURCE_KEYS) buildingShort.resources[key] = 0;
++  return { poor, building, stocked, drained, buildingShort, maxed: clone(snapshots.won) };
+ })();
+ 
+ // Five militia against a bandit camp: a defeat the rules still allow, for the page that warns of it.
+@@ -38,6 +41,10 @@
+     ['world first target', snapshots.start, { tab: 'world', region: 0, siteId: 'r1-bandit' }, ['attack', 'tactic:steady', 'tactic:assault', 'tactic:ambush', 'region:0', 'region:5', 'site:r1-bandit'], 2],
+     ['world after first region', snapshots.firstRegion, { tab: 'world', region: 1, siteId: 'r2-bandit' }, ['attack', 'tactic:steady', 'region:1'], 2],
+     ['world own site', snapshots.firstRegion, { tab: 'world', region: 0, siteId: 'r1-city' }, ['pacify'], 3],
++    // The maps no scenario drew to 046: the third, the fourth and the fifth region, with their descriptions.
++    ['world third region', snapshots.beforeFinal, { tab: 'world', region: 2, siteId: 'r3-city' }, ['pacify', 'region:2', 'region:3'], 3],
++    ['world fourth region', snapshots.fourthRegion, { tab: 'world', region: 3, siteId: 'r4-bandit' }, ['pacify', 'region:3', 'region:4'], 3],
++    ['world fifth region', snapshots.beforeFinal, { tab: 'world', region: 4, siteId: 'r5-city' }, ['pacify', 'region:4', 'region:5'], 3],
+     ['world before the capital', snapshots.beforeFinal, { tab: 'world', region: 5, siteId: 'r6-capital' }, ['attack'], 2],
+     ['world distant capital', snapshots.start, { tab: 'world', region: 5, siteId: 'r6-capital' }, ['attack'], 2],
+     ['world outmatched', outnumbered(), { tab: 'world', region: 1, siteId: 'r2-bandit' }, ['attack'], 2],
+@@ -65,11 +72,15 @@
+     ['checkpoint', snapshots.firstRegion, { modal: 'rewind' }, ['cancel-rewind', 'confirm-rewind']],
+     ['instructions', snapshots.firstRegion, { modal: 'help' }, ['close']],
+     ['defeat report', lostBattle(), { modal: 'result' }, ['close-result']],
++    // Reports of won battles: the last fort of the first region, and the first capture of the fourth.
++    ['won report', snapshots.firstRegion, { modal: 'result' }, ['close-result']],
++    ['report of the fourth region', snapshots.fourthRegion, { modal: 'result' }, ['close-result']],
+     ['victory report', snapshots.won, { modal: 'victory' }, ['close-result']],
+     ['ledger home', snapshots.firstRegion, { modal: 'ledger', ledgerRegion: -1 }, ['ledger:home', 'ledger:region:0', 'ledger:region:5', 'close-ledger']],
+     ['ledger last region', snapshots.beforeFinal, { modal: 'ledger', ledgerRegion: 5 }, ['ledger:region:5', 'close-ledger']],
+     ['policy open', snapshots.start, { modal: 'policy', region: 0 }, ['policy:civil', 'policy:military', 'confirm-policy', 'cancel-policy']],
+     ['policy decided', snapshots.firstRegion, { modal: 'policy', region: 0 }, ['policy:civil', 'policy:military', 'confirm-policy', 'cancel-policy']],
++    ['policy military', snapshots.start, { modal: 'policy', policyChoice: 'military' }, ['policy:civil', 'policy:military', 'confirm-policy', 'cancel-policy']],
+   ];
+ }
+ // The same dialogs, drawn: [name, view, controls].

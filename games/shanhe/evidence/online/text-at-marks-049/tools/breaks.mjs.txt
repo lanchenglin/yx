@@ -1,0 +1,51 @@
+// 049 — where the engine's line break falls in the sentences the rules write, for every count of digits a player
+// can reach: a break that does not follow a punctuation mark is "uncontrolled" (it may cut a word). Estimated with
+// text-fit.mjs in the font the game is played in. A reading, not a test.
+import { lineHeightOf } from '/game/test/screen-harness.mjs';
+import { wrappedLines, drawnSize, FONTS } from '/game/test/text-fit.mjs';
+import * as rules from '/game/assets/Rules.ts';
+const NOTO = FONTS[0][1];
+const PUNCT = /[。，；：、！？]$/;
+const survey = (label, texts, w, h, size) => {
+  const contexts = new Map();
+  let shrunk = 0, most = 0;
+  for (const text of texts) {
+    const drawn = drawnSize(text, w, h, size, lineHeightOf(size, h), NOTO);
+    if (drawn < size) shrunk++;
+    const lines = wrappedLines(text, drawn, w, NOTO);
+    most = Math.max(most, lines.length);
+    for (let i = 1; i < lines.length; i++) {
+      const key = `“${lines[i - 1].slice(-3)} ⟂ ${lines[i].slice(0, 3)}”${PUNCT.test(lines[i - 1]) ? '' : '  ✗ uncontrolled'}`;
+      contexts.set(key, (contexts.get(key) ?? 0) + 1);
+    }
+  }
+  console.log(`\n== ${label}: ${texts.length} texts; shrunk ${shrunk}; most lines ${most}; distinct breaks ${contexts.size}`);
+  for (const [key, count] of [...contexts].sort((a, b) => b[0].localeCompare(a[0]))) console.log(`   ${String(count).padStart(4)}  ${key}`);
+};
+const names = [...new Set(rules.SITES.map(site => site.name))];
+const attacks = [10, 99, 100, 999, 1000, 1878, 3075, 6859, 9999, 10000, 21014], defenses = [55, 119, 999, 1000, 1728, 4875], losses = [1, 9, 10, 99, 100, 526];
+const battles = [];
+for (const name of names) for (const won of [true, false]) for (const attack of attacks) for (const defense of defenses) for (const loss of losses)
+  battles.push(`${won ? '攻克' : '未能攻克'}${name}，战力${attack}对${defense}，损失${loss}。${won ? '战利品已入库，溢出不保留；请安抚属地。' : '未获得战利品，可休养征兵后再战。'}`);
+survey('the report of a battle in its dialog (636 wide, 25)', battles, 636, 70, 25);
+// The same sentences as chronicle entries, with the day in front; and the last one with the sentence of unification.
+const days = [5, 99, 157, 999, 1000, 12345];
+const entries = [];
+for (const text of battles.filter((_, index) => index % 7 === 0)) for (const day of days) entries.push(`第${day}日 · ${text}`);
+const completed = rules.SITES.length ? '四十二地已统一，经济已冻结；请到档案页查看成果与出征配置。' : '';
+for (const day of days) entries.push(`第${day}日 · 攻克山河帝都，战力9627对8044，损失12。战利品已入库，溢出不保留；请安抚属地。${completed}`);
+survey('battle entries of the chronicle (665 wide, 24)', entries, 665, 68, 24);
+const policies = [];
+for (const region of rules.REGIONS) for (const kind of ['civil', 'military']) for (const day of days) policies.push(`第${day}日 · ${region.name}施行${kind === 'civil' ? '民生' : '军备'}政策。${rules.policyDescription(region.id, kind)}`);
+survey('policy entries of the chronicle (665 wide, 24)', policies, 665, 68, 24);
+const others = [];
+for (const building of rules.BUILDINGS) for (const level of [1, 2, 6]) for (const day of days) {
+  others.push(`第${day}日 · ${building.name}${level}级开工，需${building.days}日。`);
+  others.push(`第${day}日 · ${building.name}升至${level}级。`);
+}
+for (const unit of rules.UNITS) for (const count of [1, 9, 10, 99, 100, 526]) for (const day of days) others.push(`第${day}日 · ${count}名${unit.name}入列；驻军无日耗，出征另需粮草。`);
+for (const day of days) others.push(`第${day}日 · 已推进一日，结算有限采集、工程与治理；驻军不耗粮。`);
+survey('other entries of the chronicle (665 wide, 24)', others, 665, 68, 24);
+// The same entries in the notice, as the rules hand them back (without the day).
+survey('the same sentences in the notice (684 wide, 23, two lines)', [...battles, ...others.map(text => text.replace(/^第\d+日 · /, '')), ...policies.map(text => text.replace(/^第\d+日 · /, ''))], 684, 56, 23);
+survey('the same sentences in the notice of three lines (684 wide, 23)', [...battles, ...policies.map(text => text.replace(/^第\d+日 · /, ''))], 684, 84, 23);

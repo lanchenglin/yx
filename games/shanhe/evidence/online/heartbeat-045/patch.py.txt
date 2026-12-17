@@ -1,0 +1,262 @@
+"""045 — the page keeps asking the server for the view while it gets no frames.
+
+The page asked the server for the view from its frames alone (a counter in update(), once a
+second). A tab that is not in front, or a window another one covers, gets no frames: measured on
+044, a page behind another tab of its browser took four frames in three seconds. Such a page fell
+silent while its player was still there, and the server, which hears a page for five seconds after
+its last asking, took it for gone: five seconds later its grace began to run, and a match it did
+not come back to within a minute was lost by disconnect. A plain browser timer still runs without
+frames (measured the same time: one tick a second behind the tab). So the asking is moved into one
+rule, pollWhenDue(), called from the frames and from a timer of one second alike: at most one ask a
+second, none while an order is in flight or one is unanswered, nothing when the page is not online.
+The timer is made once the page is ready and released with it.
+
+The server is not changed: what it makes of a silent page is its rule and stays so. A new check of
+the server pins the rule the page now leans on: two sides that only ask for the view once a second
+are heard for as long as they ask, and a side that stops keeps the whole of its grace.
+
+Also here: the browser driver stops the frames of one page in the waiting room (the engine is
+paused, so update() is not called) and reads that the server still hears it and it still receives.
+
+Usage: patch.py <game directory>
+Exact, single-match replacements; an anchor that is missing or ambiguous stops the script.
+"""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1])
+
+
+def edit(name, pairs):
+    path = game / name
+    text = path.read_bytes().decode('utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (name, text.count(old), old[:70])
+        text = text.replace(old, new)
+    path.write_bytes(text.encode('utf-8'))
+
+
+def insert_before(name, anchor, text):
+    path = game / name
+    source = path.read_bytes().decode('utf-8')
+    assert source.count(anchor) == 1, (name, source.count(anchor), anchor[:70])
+    assert text not in source, name
+    path.write_bytes(source.replace(anchor, text + anchor).encode('utf-8'))
+
+
+for name in ('assets/ShanheGame.ts', 'test/pages.test.mjs', 'test/server.test.mjs', 'test/online-smoke.py'):
+    source = (game / name).read_bytes().decode('utf-8')
+    assert 'pollWhenDue' not in source and 'no_frames_in_room' not in source and 'a page without frames' not in source, name
+
+# The asking itself, as it was inside update(): the same lines, four spaces less deep in a method of its own.
+OLD_ASK = """        void this.network!.poll().then(view => { this.applyServer(view); this.netError = this.network!.hasPending ? '上一条指令结果未知，请重试原指令确认。' : ''; if (!this.busy && !this.editingCode) this.render(); })
+          .catch(() => { this.netError = '连接中断，正在重连；共享战场继续。'; this.render(); })
+          .finally(() => { this.pollBusy = false; });
+"""
+assert OLD_ASK in Path('/tmp/shanhe-presence-044/stage/game/assets/ShanheGame.ts').read_text(encoding='utf-8')
+ASK = ''.join(line[4:] + '\n' for line in OLD_ASK.splitlines())
+
+edit('assets/ShanheGame.ts', [
+    ("""  private pollClock = 0;
+  private pollBusy = false;
+""", """  private nextPollAt = 0;
+  private pollBusy = false;
+  private heartbeat: ReturnType<typeof setInterval> | null = null;
+"""),
+    # The timer is made once the page is ready, and released with it.
+    ("""    this.ready = true;
+    this.windowSmall = this.windowTooSmall(); screen.on('window-resize', this.refit, this);
+""", """    this.ready = true;
+    this.windowSmall = this.windowTooSmall(); screen.on('window-resize', this.refit, this);
+    this.startHeartbeat();
+"""),
+    ("""    game.off(Game.EVENT_HIDE, this.hide, this);
+    screen.off('window-resize', this.refit, this);
+""", """    game.off(Game.EVENT_HIDE, this.hide, this);
+    screen.off('window-resize', this.refit, this);
+    this.stopHeartbeat();
+"""),
+    ("""  private hide() { this.paused = true; this.clock = 0; this.persist(); this.render(); }
+""", """  private hide() { this.paused = true; this.clock = 0; this.persist(); this.render(); }
+  // Asking the server for the view, at most once a second, from the frames and from a plain browser
+  // timer alike. A tab that is not in front, or a window another one covers, gets no frames: asked
+  // by the frames alone, such a page fell silent while its player was still there, and the server
+  // took it for gone after its five seconds, as it takes any page it does not hear. The timer does
+  // run without frames. What the server makes of a silent page is its rule and is not changed here.
+  private pollWhenDue(now = Date.now()) {
+    if (!this.online || !this.network || this.pollBusy || this.netBusy || now < this.nextPollAt) return;
+    this.nextPollAt = now + 1000; this.pollBusy = true;
+""" + ASK + """  }
+  // The timer asks only once the page is ready; it is made once, and only in a browser.
+  private startHeartbeat() {
+    if (this.heartbeat === null && sys.isBrowser && typeof setInterval === 'function') this.heartbeat = setInterval(() => { if (this.ready) this.pollWhenDue(); }, 1000);
+  }
+  private stopHeartbeat() { if (this.heartbeat !== null) { clearInterval(this.heartbeat); this.heartbeat = null; } }
+"""),
+    # The frames ask by the same rule; nothing is counted in them any more.
+    ("""    if (this.online) {
+      this.pollClock += dt;
+      if (this.pollClock >= 1 && !this.pollBusy && !this.netBusy) {
+        this.pollClock = 0; this.pollBusy = true;
+""" + OLD_ASK + """      }
+    }
+""", """    if (this.online) this.pollWhenDue();
+"""),
+])
+
+edit('test/pages.test.mjs', [
+    ("""import { readdirSync, readFileSync } from 'node:fs';
+""", """import { readdirSync, readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+"""),
+])
+
+insert_before('test/pages.test.mjs', "test('the web page names the game, carries its icon, and changes nothing else of the engine page', () => {\n", r"""test('the page asks the server for the view once a second at most, from the frames and from a browser timer alike', async () => {
+  const source = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
+  // The three rules as written, run with a stand-in clock, a stand-in browser and stand-in timers.
+  const method = name => { const rule = source.match(new RegExp(`  (private ${name}\\(.*\\) \\{[\\s\\S]*?\\n  \\})`)); assert.ok(rule, `${name} is a method of its own`); return rule[1]; };
+  let clock = 0;
+  const timers = [];
+  const standIns = {
+    Date: { now: () => clock }, sys: { isBrowser: true },
+    setInterval: (run, ms) => { const timer = { run, ms, cleared: false }; timers.push(timer); return timer; },
+    clearInterval: timer => { assert.equal(timers.filter(one => one === timer).length, 1, 'a timer this page made'); assert.equal(timer.cleared, false, 'cleared once'); timer.cleared = true; },
+  };
+  const classText = `${stripTypeScriptTypes(`class Page {\n${['pollWhenDue', 'startHeartbeat', 'stopHeartbeat'].map(method).join('\n')}\n}`)}\nreturn Page.prototype;`;
+  const make = (instead = {}) => new Function(...Object.keys(standIns), classText)(...Object.keys(standIns).map(name => Object.hasOwn(instead, name) ? instead[name] : standIns[name]));
+  const rules = make();
+  const ask = rules.pollWhenDue, start = rules.startHeartbeat, stop = rules.stopHeartbeat;
+  const settle = async () => { for (let turn = 0; turn < 10; turn++) await Promise.resolve(); };
+  // A page with the three rules of the class above, and a stand-in link to the server: the page is
+  // its own link, asked through poll().
+  const page = () => {
+    const state = Object.assign(Object.create(rules), { online: true, ready: true, network: null, nextPollAt: 0, pollBusy: false, netBusy: false, heartbeat: null, busy: null, editingCode: false, netError: '', hasPending: false, asks: 0, views: [], drawn: 0,
+      answer: n => Promise.resolve(n), poll() { this.asks++; return this.answer(this.asks); }, applyServer(view) { this.views.push(view); }, render() { this.drawn++; } });
+    state.network = state; return state;
+  };
+  // From the frames: once a second at most, counted from the ask, not from the answer.
+  const frames = page();
+  ask.call(frames, 0); assert.deepEqual([frames.asks, frames.pollBusy], [1, true]);
+  ask.call(frames, 100); ask.call(frames, 999); assert.equal(frames.asks, 1, 'not twice within a second');
+  await settle(); assert.deepEqual([frames.views, frames.drawn, frames.pollBusy, frames.netError], [[1], 1, false, ''], 'the view is applied and drawn when the answer comes');
+  ask.call(frames, 1000); assert.equal(frames.asks, 2, 'due again one second after the last ask');
+  // An answer that does not come holds the next ask; so does an order in flight.
+  const silent = page(); silent.answer = () => new Promise(() => {});
+  ask.call(silent, 0); ask.call(silent, 5000); ask.call(silent, 5000); assert.equal(silent.asks, 1, 'no second ask while one is unanswered');
+  const ordering = page(); ordering.netBusy = true; ask.call(ordering, 0); assert.equal(ordering.asks, 0, 'never over an order in flight');
+  // Not online, or nothing to ask with: nothing is asked.
+  const local = page(); local.online = false; ask.call(local, 0); assert.equal(local.asks, 0, 'not online');
+  const bare = page(); bare.network = null; ask.call(bare, 0); assert.equal(bare.asks, 0, 'nothing to ask with');
+  // The drawing goes with the frames as before: a view that comes while the page draws a battle or holds the room code is applied, not drawn.
+  const moving = page(); moving.busy = {}; ask.call(moving, 0); await settle(); assert.deepEqual([moving.views, moving.drawn], [[1], 0]);
+  const typing = page(); typing.editingCode = true; ask.call(typing, 0); await settle(); assert.deepEqual([typing.views, typing.drawn], [[1], 0]);
+  // An answer that fails says so on the page, does not hold the next ask, and the words go once an answer comes.
+  const lost = page(); lost.answer = () => Promise.reject(new Error('offline')); ask.call(lost, 0); await settle();
+  assert.deepEqual([lost.drawn, lost.netError, lost.pollBusy], [1, '连接中断，正在重连；共享战场继续。', false]);
+  ask.call(lost, 1000); assert.equal(lost.asks, 2, 'asked again a second after a failed ask'); await settle();
+  lost.answer = n => Promise.resolve(n); ask.call(lost, 2000); await settle(); assert.deepEqual([lost.asks, lost.views, lost.netError], [3, [3], '']);
+
+  // The timer: made once with the page in a browser, asking only once the page is ready.
+  clock = 0; timers.length = 0;
+  const away = page();
+  start.call(away, standIns.sys, standIns.setInterval); start.call(away, standIns.sys, standIns.setInterval);
+  assert.deepEqual(timers.map(timer => [timer.ms, timer.cleared]), [[1000, false]], 'one timer of one second, however often it is started');
+  const tick = () => { clock += 1000; for (const timer of timers) if (!timer.cleared) timer.run(); };
+  away.ready = false; tick(); assert.deepEqual([away.asks, clock], [0, 1000], 'nothing before the page is ready');
+  away.ready = true; tick(); await settle();
+  assert.deepEqual([away.asks, clock, away.views, away.drawn, away.pollBusy], [1, 2000, [1], 1, false], 'then once a second, applied and drawn like an answer to the frames');
+  // A page that gets no frames at all is asked for every second for as long as it is away.
+  for (let second = 3; second <= 12; second++) { tick(); await settle(); assert.deepEqual([away.asks, clock], [second - 1, second * 1000], `second ${second} without frames`); }
+  // Frames and timer share the one ask a second: whichever comes first takes it, the other waits.
+  clock = 12400; ask.call(away); assert.equal(away.asks, 11, 'the frames do not add to what the timer asked in the same second');
+  clock = 13000; ask.call(away); assert.equal(away.asks, 12, 'the frames take the next second themselves'); await settle();
+  timers[0].run(); assert.equal(away.asks, 12, 'and the timer, coming right after them, waits');
+  // An answer that does not come holds the timer's next ask too.
+  away.answer = () => new Promise(() => {}); tick(); assert.equal(away.asks, 13); tick(); tick(); assert.equal(away.asks, 13, 'no second ask from the timer while one is unanswered');
+  stop.call(away, standIns.clearInterval); assert.deepEqual([timers[0].cleared, away.heartbeat], [true, null], 'released with the page');
+  stop.call(away, standIns.clearInterval); assert.equal(timers.filter(timer => timer.cleared).length, 1, 'releasing twice clears nothing twice');
+  // Not online: the timer asks nothing. Outside a browser, or without timers: none is made.
+  const idle = page(); idle.online = false; start.call(idle, standIns.sys, standIns.setInterval); idle.ready = true;
+  tick(); assert.equal(idle.asks, 0, 'not online');
+  stop.call(idle, standIns.clearInterval);
+  const native = page();
+  make({ sys: { isBrowser: false } }).startHeartbeat.call(native); make({ setInterval: undefined }).startHeartbeat.call(native);
+  assert.equal(native.heartbeat, null, 'no timer outside a browser, or where there are none');
+  assert.equal(timers.length, 2, 'no timer outside a browser, or without timers');
+  assert.doesNotThrow(() => stop.call(page(), standIns.clearInterval), 'a page that never made one releases nothing');
+
+  // Where the three are wired: the timer starts with the page once it is ready, is released with it, and the frames ask too.
+  const onLoad = source.slice(source.indexOf('  onLoad() {'), source.indexOf('  onDestroy() {')), onDestroy = source.slice(source.indexOf('  onDestroy() {'), source.indexOf('  private hide()'));
+  assert.match(onLoad, /this\.ready = true;\n[^\n]*\n\s+this\.startHeartbeat\(\);\n/, 'the timer starts with the page, once the page is ready');
+  assert.match(onDestroy, /this\.stopHeartbeat\(\);/, 'and is released with it');
+  assert.match(source, /\n  update\(dt: number\) \{[\s\S]*?\n    if \(this\.online\) this\.pollWhenDue\(\);\n/, 'the frames ask from their update');
+  assert.doesNotMatch(source, /pollClock/, 'nothing is counted in frames any more');
+});
+
+""")
+
+insert_before('test/server.test.mjs', "  await t.test('restart restores campaigns, sessions, drafts and receipts; active matches are interrupted, never awarded', async () => {\n", """  await t.test('two sides that only ask for the view once a second are heard the whole time, and a side that stops keeps the whole of its grace', async () => {
+    await readyPair(a, b);
+    // No order from either side for two and a half minutes: only what a page does once a second,
+    // frames or no frames. Each side is heard from the other's all along, and nobody's grace runs.
+    for (let elapsed = 1; elapsed <= 150; elapsed++) {
+      await f.advance(1); await a.poll(); await b.poll();
+      if (elapsed % 30 === 0) assert.deepEqual([a.state.room.phase, ...[a, b].map(player => player.state.room.players.map(member => member.connected))], ['playing', [true, true], [true, true]], `${elapsed}s on`);
+    }
+    // Then one side falls silent while the other keeps asking: taken for gone after five seconds, and lost
+    // a minute after that — not sooner, for its grace is whole — to the side that stayed.
+    let ended = 0;
+    for (let elapsed = 3; elapsed <= 90 && !ended; elapsed += 3) {
+      await f.advance(3); await b.poll();
+      if (b.state.room.phase === 'ended') ended = elapsed;
+      else {
+        assert.equal(b.state.room.players.find(member => member.side === 'a').connected, elapsed < 6, `${elapsed}s of silence`);
+        assert.equal(b.state.room.players.find(member => member.side === 'b').connected, true, `${elapsed}s: the side that asks is heard`);
+      }
+    }
+    assert.deepEqual([ended, b.state.room.phase, b.state.room.battle.winner, b.state.room.battle.reason], [66, 'ended', 'b', 'disconnect'], 'lost a minute after its five seconds, not before');
+  });
+""")
+
+edit('test/online-smoke.py', [
+    # A moment in the real browser, in the waiting room, right after the other side was offline and back.
+    ("""        def given_back():
+""", """        def no_frames_in_room(a,b):
+            # The page of the other side gets no frame for a while, as a tab in the background or a window
+            # another one covers gets none: its engine is paused, so its update() is not called. A plain browser
+            # timer still runs there. The server goes on hearing that page and it goes on receiving: it sees our
+            # side prepare and unprepare meanwhile, and it draws the room again once its frames are back.
+            other=lambda:next(p for p in snap(a)['server']['room']['players'] if p['side']=='b')
+            rows=lambda page:sorted(s for s in page_labels(page) if s.startswith(('你 · ','对手 · ')))
+            both=['你 · 等待准备','对手 · 等待准备']
+            b.evaluate('() => cc.director.pause()')
+            try:
+                a.wait_for_timeout(12000)
+                paused=b.evaluate('() => cc.director.isPaused()')
+                report['noFrames']={'paused':paused,'seconds':12,'heard':bool(other().get('connected')),'row':next((s for s in page_labels(a) if s.startswith('对手 · ')),None)}
+                check('a page without frames is still heard by the server',other()['connected'] and rows(a)==both)
+                tap(a,'room-ready');wait(b,"s.server.room.players.find(p=>p.side==='a').ready",6000)
+                report['noFrames']['preparedSeen']=next(p for p in snap(b)['server']['room']['players'] if p['side']=='a')['ready']
+                check('a page without frames still receives the view',next(p for p in snap(b)['server']['room']['players'] if p['side']=='a')['ready'] is True)
+                tap(a,'room-ready');wait(b,"!s.server.room.players.find(p=>p.side==='a').ready",6000)
+            finally:b.evaluate('() => cc.director.resume()')
+            wait(a,"!s.netBusy")
+            for _ in range(20):
+                if rows(b)==both:break
+                b.wait_for_timeout(500)
+            check('a page draws the room again once its frames are back',paused is True and b.evaluate('() => cc.director.isPaused()') is False and rows(b)==both)
+            shot(b,'frames-back-room')
+        def given_back():
+"""),
+    ("""                opponent_away_in_room(a,b)
+                if args.ready_lock:ready_lock_before_start(a,b)
+""", """                opponent_away_in_room(a,b)
+                no_frames_in_room(a,b)
+                if args.ready_lock:ready_lock_before_start(a,b)
+"""),
+    ("""                    'opponent-away-room','opponent-away-map','opponent-away-orders']
+""", """                    'opponent-away-room','opponent-away-map','opponent-away-orders','frames-back-room']
+"""),
+])
+
+print('045 patched', game)

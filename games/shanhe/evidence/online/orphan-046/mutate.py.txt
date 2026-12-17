@@ -1,0 +1,104 @@
+"""Mutation check for the stranded last lines, the ledger's summary, the fonts and the strength under a place
+(046): each deliberate defect must make a test fail. An entry is (file, name, old, new, tests); `old` must be found exactly once in the
+staged copy.
+
+Four that were tried are not in the list, for they are not defects. The sentence of the empty archive as it
+was: at the size the engine draws it (26) it breaks after twenty-five characters and keeps two on its last
+line ("…建筑和" / "政策。"), as the first run of this check with the drawn size found — it had seemed to leave
+one alone at the written size, and is left as it was. A reminder box a little narrower than
+its line when the line still fits at the drawn size: nothing on screen differs (the first runs of this check
+kept two such alive, as no test could tell — and then the drawn size was measured, and a box that seemed to
+hold its line was found to leave one character alone). A checkpoint hint that stands alone behind a stray
+separator: the rules write the hint only behind a resource that is short, so no message reaches such a case —
+the page no longer has a branch for it. A notice of a first connection that says it as before was also kept
+alive by the first run, for the scenarios held a copy of that sentence and drew the copy; the scenarios now
+read the page's own sentences, and it fails as it should. The default font of advance itself is never used —
+every function of the module hands the font on — so a defect there changes nothing (a first mutant on it was
+kept alive); where no font is named, the reading is turned on each of the four functions whose default the tests use."""
+import shutil, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-046')
+stage, mutants = root / 'stage/game', root / 'mutants'
+PAGE, RULES, BATTLE, CLIENT, FIT, HELPER = 'assets/ShanheGame.ts', 'assets/Rules.ts', 'assets/Battle.ts', 'assets/NetworkClient.ts', 'test/text-fit.mjs', 'test/campaign-helper.mjs'
+PAGES, BATTLE_AND_PAGES, RULES_AND_PAGES = ['test/pages.test.mjs'], ['test/battle.test.mjs', 'test/pages.test.mjs'], ['test/rules.test.mjs', 'test/pages.test.mjs']
+STRENGTH = "if (line) this.text(line, x - 66, y + {y}, 22, C.ink, 132, 'center', 30, true);"
+BAND = "this.text(reminderText, 36, 1324, 25, C.ink, {w}, 'left', 112);\n        this.button('network-retry', '重试/同步', {x}, 1320, {bw}, 120, "
+DRAWN = "for (let candidate = Math.floor(size) + {more}; candidate >= 1; candidate--) {{\n    if (lineCount(text, candidate, w, font) * lineHeight * candidate / size <= h + 0.01) return candidate;"
+HINT = "named.join('；') + (hinted ? '；\\n' + hint : '') + '。'"
+mutations = [
+    (PAGE, 'the strength line hangs where it did', STRENGTH.format(y=66), STRENGTH.format(y=64), PAGES),
+    (PAGE, 'the strength line hangs too low', STRENGTH.format(y=66), STRENGTH.format(y=70), PAGES),
+    (PAGE, 'the network reminder gets back its old width', BAND.format(w=508, x=556, bw=184), BAND.format(w=452, x=500, bw=240), PAGES),
+    (PAGE, 'the reminder is two short of its line at the drawn size', BAND.format(w=508, x=556, bw=184), BAND.format(w=492, x=556, bw=184), PAGES),
+    (PAGE, 'the wider reminder runs under the retry', BAND.format(w=508, x=556, bw=184), BAND.format(w=508, x=540, bw=200), PAGES),
+    (PAGE, 'the first connection says it as before', '这是独立成长战役，本地档案不兑换。', '这是独立成长战役，本地档案不上传兑换。', PAGES),
+    (PAGE, 'the rules page three says it as before', '`点「编队 / 补兵」：每方最多${BATTLE_RULES.squadSlots}队。', '`点「编队 / 补兵」打开面板，每方最多${BATTLE_RULES.squadSlots}队。', PAGES),
+    (PAGE, 'the rules page four says it as before', "['肆 · 补给与视野', '据点连到本营，并留有粮食。", "['肆 · 补给与视野', '保持据点连到本营，并留有粮食。", PAGES),
+    (PAGE, 'the rules page six says it as before', "'断线宽限累计，重连不清零。", "'断线宽限累计计算，重连不清零。", PAGES),
+    (PAGE, 'the instructions say it as before', '营中有兵，再争万里山河。', '营中有兵，再去争那万里山河。', PAGES),
+    (PAGE, 'the checkpoint hint is joined to the shortages again', HINT, "named.join('；') + (hinted ? (named.length ? '；' : '') + hint : '') + '。'", PAGES),
+    (PAGE, 'the checkpoint hint is dropped', HINT, "named.join('；') + '。'", PAGES),
+    (RULES, 'the recruitment note says it as before', '名${unit.name}入列；驻军无日耗', '名${unit.name}加入军队；驻军无日耗', PAGES),
+    (PAGE, 'the ledger’s summary is one paragraph again', "this.text(`${totals.slice(0, 3).join(' / ')}\\n${totals.slice(3).join(' / ')}`,", "this.text(totals.join(' / '),", PAGES),
+    (PAGE, 'the ledger’s summary breaks after two amounts', "this.text(`${totals.slice(0, 3).join(' / ')}", "this.text(`${totals.slice(0, 2).join(' / ')}", PAGES),
+    (PAGE, 'the ledger’s summary is two lines of the same width as before', "`${totals.slice(0, 3).join(' / ')}\\n${totals.slice(3).join(' / ')}`, 80, y + 910, 23, C.ink, 620, 'left', 75);", "`${totals.slice(0, 3).join(' / ')}\\n${totals.slice(3).join(' / ')}`, 80, y + 910, 23, C.ink, 620, 'left', 40);", PAGES),
+    (RULES, 'the capital says it as before', "城防增10%；须占全部42点。'", "城防提高10%；须占全部42点。'", PAGES),
+    (RULES, 'the unified land says it as before', "const COMPLETED = '四十二地已统一，经济已冻结；", "const COMPLETED = '四十二地已统一，经济状态已冻结；", RULES_AND_PAGES),
+    (BATTLE, 'the supply warning says it as before', '补给中断，战力降；30秒起损耗。`', '补给中断，战力下降；30秒后开始损耗。`', BATTLE_AND_PAGES),
+    (BATTLE, 'the supply warning is a word longer', '补给中断，战力降；30秒起损耗。`', '补给中断，战力下降；30秒起损耗。`', BATTLE_AND_PAGES),
+    (CLIENT, 'the unreadable state says it as before', "throw new Error('服务器状态格式不兼容，请勿继续发指令。');", "throw new Error('服务器状态格式不兼容，请勿继续发出指令。');", PAGES),
+    (CLIENT, 'the browser without Web Locks is told as before', "throw new Error('无法安全创建联机身份：请使用支持 Web Locks 的现代浏览器；本地练习不受影响。');",
+     "throw new Error('浏览器无法安全创建联机身份，请使用支持 Web Locks 的现代浏览器；本地练习不受影响。');", PAGES),
+    (CLIENT, 'the full or failing server is told of as before', "'服务器暂时无法创建联机身份，请稍后重连；不要清除原浏览器数据，本地练习不会受影响。'",
+     "'服务器暂时无法创建联机身份，请稍后重连；不要清除原浏览器数据，本地练习不受影响。'", PAGES),
+    (CLIENT, 'the failed sync says it as before', "throw new Error('同步失败，请检查连接；共享战场不暂停。');", "throw new Error('同步失败，请检查连接；共享战场不会暂停。');", PAGES),
+    (FIT, 'a box with lines to spare is not drawn larger', DRAWN.format(more='1'), DRAWN.format(more='0'), PAGES),
+    (FIT, 'a box with lines to spare is drawn two larger', DRAWN.format(more='1'), DRAWN.format(more='2'), PAGES),
+    (FIT, 'a closing mark may start a line', '        const carry = NOT_AT_LINE_START.test(parts[i]) && i - 1 > start ? 1 : 0;\n        start = i - carry;\n        lines.push(carry', '        const carry = 0;\n        start = i - carry;\n        lines.push(carry', PAGES),
+    (FIT, 'a text is broken in Arial where no font is named', 'export function wrappedLines(text, size, width, font = NOTO) {', 'export function wrappedLines(text, size, width, font = ARIAL) {', PAGES),
+    (FIT, 'a text is measured in Arial where no font is named', 'export function lineWidth(text, size, font = NOTO) {', 'export function lineWidth(text, size, font = ARIAL) {', PAGES),
+    (FIT, 'the size after shrinking is read in Arial where no font is named', 'export function renderedSize(text, w, h, size, lineHeight = Math.ceil(size * 1.4), font = NOTO) {', 'export function renderedSize(text, w, h, size, lineHeight = Math.ceil(size * 1.4), font = ARIAL) {', PAGES),
+    (FIT, 'the size the engine draws at is read in Arial where no font is named', 'export function drawnSize(text, w, h, size, lineHeight = Math.ceil(size * 1.4), font = NOTO) {', 'export function drawnSize(text, w, h, size, lineHeight = Math.ceil(size * 1.4), font = ARIAL) {', PAGES),
+    (FIT, 'the two fonts change names', "export const FONTS = [['Noto Sans SC', NOTO], ['Arial', ARIAL]];", "export const FONTS = [['Noto Sans SC', ARIAL], ['Arial', NOTO]];", PAGES),
+    (FIT, 'no sign is set closer before another', 'return rule && before && after ? rule(before, after) : 0;', 'return 0;', PAGES),
+    (FIT, 'a sign is set closer before any sign, at the start of a line too', 'return rule && before && after ? rule(before, after) : 0;', 'return rule ? rule(before, after) : 0;', PAGES),
+    (FIT, 'a sign set closer is counted whole in the width of a line', 'width += advance(char, font) * size - closer(font, before, char) * size;', 'width += advance(char, font) * size;', PAGES),
+    (FIT, 'paragraphs are broken as one', "  for (const paragraph of String(text).split('\\n')) {\n    const parts = paragraph.match", '  for (const paragraph of [String(text)]) {\n    const parts = paragraph.match', PAGES),
+    (HELPER, 'the messages of a campaign are not collected', 'if (at < 0) campaignMessages.push(result.message);', "if (at < 0) campaignMessages.push('');", PAGES),
+    (FIT, 'a margin scales nothing', 'const scaled = new Map([...font].map(([char, width]) => [char, width < 1 ? width * by : width]));', 'const scaled = new Map([...font]);', PAGES),
+    ('test/pages.test.mjs', 'the margin around a font is left out of the readings', 'const READINGS = FONTS.flatMap(([font, widths]) => [[font, widths, 1], [font, scaled(widths, 0.95), 0.95], [font, scaled(widths, 1.05), 1.05]]);', 'const READINGS = FONTS.flatMap(([font, widths]) => [[font, widths, 1]]);', PAGES),
+    (FIT, 'the page’s fonts are read only once for the shrink of a box', '      for (const [font, widths] of FONTS) {\n        const rendered = renderedSize(', '      for (const [font, widths] of FONTS.slice(0, 1)) {\n        const rendered = renderedSize(', PAGES),
+]
+
+# Every anchor must be found exactly once, or the check proves nothing.
+for file, name, old, new, _ in mutations:
+    assert (stage / file).read_text(encoding='utf-8').count(old) == 1, ('anchor', name)
+    assert old != new, name
+
+
+def run(index):
+    file, name, old, new, tests = mutations[index]
+    mutant = mutants / f'm{index:02d}/game'
+    if mutant.exists(): shutil.rmtree(mutant.parent)
+    shutil.copytree(stage, mutant)
+    target = mutant / file
+    text = target.read_bytes().decode('utf-8')
+    assert text.count(old) == 1, (name, text.count(old))
+    target.write_bytes(text.replace(old, new).encode('utf-8'))
+    out = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=128m',
+        '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--mount', f'type=bind,src={mutant},dst=/game,readonly', '-w', '/game',
+        'node:22.19.0-bookworm-slim', 'node', '--test', *tests], capture_output=True, text=True)
+    output = out.stdout + out.stderr
+    failed = [line.strip()[7:] for line in output.splitlines() if line.lstrip().startswith('not ok')]  # subtests are indented
+    return index, name, out.returncode != 0, failed
+
+
+with ThreadPoolExecutor(2) as pool:
+    results = sorted(pool.map(run, range(len(mutations))))
+for index, name, killed, failed in results:
+    print(('KILLED   ' if killed else 'SURVIVED ') + name + ' | ' + '; '.join(failed[:3]), flush=True)
+survivors = [name for _, name, killed, _ in results if not killed]
+print('survivors:', survivors)
+sys.exit(1 if survivors else 0)

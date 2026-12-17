@@ -1,0 +1,24 @@
+"""047 — one-off: widths of given texts as the page's own canvas measures them in the browser of the tests (the
+font of wsl-device-fonts.conf), to set against the table of text-fit.mjs. Reads the local practice of the origin;
+changes nothing of the game. Usage: measure-page.py <port> <json file: [[text, size], ...]>"""
+import json
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+port, items = sys.argv[1], json.loads(Path(sys.argv[2]).read_text(encoding='utf-8'))
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    page = browser.new_page(viewport={'width': 1280, 'height': 900})
+    page.goto(f'http://127.0.0.1:{port}/', wait_until='load')
+    page.wait_for_function("() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')", timeout=60000)
+    read = page.evaluate("""items => { const context = document.createElement('canvas').getContext('2d');
+      return items.map(([text, size, bold]) => { context.font = `${bold ? 'bold ' : ''}${size}px sans-serif`;
+        const whole = context.measureText(text).width, parts = [...text].map(char => context.measureText(char).width);
+        return [text, size, Math.round(whole * 1000) / 1000, Math.round(parts.reduce((a, b) => a + b, 0) * 1000) / 1000, parts.map(width => Math.round(width * 1000) / 1000)]; }); }""", items)
+    browser.close()
+for text, size, whole, summed, parts in read:
+    print(f'{size}px  whole {whole}  sum of characters {summed}  {text}')
+    if abs(whole - summed) > 0.005:
+        print('    characters:', ' '.join(f'{char}={width}' for char, width in zip(text, parts) if width != size))

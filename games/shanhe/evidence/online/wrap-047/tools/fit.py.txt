@@ -1,0 +1,65 @@
+"""047 — a reading only (not a test): how texts wrap in a box as test/text-fit.mjs would estimate it, in both fonts
+and in each of the six readings (each font with its Latin part five percent narrower and wider), at the size the
+engine draws them at, judged by the rule the page tests and the drivers hold from 047: a wrapped paragraph's last
+line keeps two words at least — a number with its percent sign is one word — and two em at least; and no amount is
+broken at its separator or between its digits.
+
+Usage: fit.py <width> <height> <size> <lineHeight> <text> [<text> ...]
+"""
+import re
+import sys
+sys.path.insert(0, '/tmp/shanhe-space-046/view/pyfit')
+import pyfit
+
+CLOSING = re.compile(r"[!,.:;'}\]%\?>、‘“》？。，！]+$")
+WORD = re.compile(r'[\dA-Za-z,.%]+|\S')
+
+
+def scaled(font, by):
+    return {char: (width * by if ord(char) < 0x2E80 else width) for char, width in font.items()}
+
+
+def drawn(text, w, h, size, lh, font):
+    for candidate in range(size + 1, 0, -1):
+        if len(pyfit.wrapped(text, candidate, w, font)) * lh * candidate / size <= h + 0.01:
+            return candidate
+    return 1
+
+
+def fault(lines, size, font):
+    # What the rule finds on the lines of one paragraph of two lines or more: None, or what is wrong.
+    last = CLOSING.sub('', lines[-1]).strip()
+    words, width = WORD.findall(last), pyfit.line_width(last, size, font)
+    if len(words) < 2:
+        return f'the last line “{lines[-1]}” is one word'
+    if width < size * 2 - 0.01:
+        return f'the last line “{lines[-1]}” is {width / size:.2f} em'
+    for index, line in enumerate(lines[:-1]):
+        if re.search(r'[\d,]$', line) and re.match(r'[\d,]', lines[index + 1]):
+            return f'an amount is broken between “{line[-6:]}” and “{lines[index + 1][:6]}”'
+    return None
+
+
+def report(text, w, h, size, lh):
+    seen = {}
+    for name, base in (('Noto Sans SC', pyfit.NOTO), ('Arial', pyfit.ARIAL)):
+        for by in (0.95, 1, 1.05):
+            font = scaled(base, by)
+            candidate = drawn(text, w, h, size, lh, font)
+            lines = pyfit.wrapped(text, candidate, w, font)
+            found = fault(lines, candidate, font)
+            seen.setdefault((candidate, tuple(lines)), []).append((name, by, found))
+    return seen
+
+
+if __name__ == '__main__':
+    w, h, size, lh = (int(value) for value in sys.argv[1:5])
+    for text in sys.argv[5:]:
+        print(text)
+        for (candidate, lines), readings in report(text, w, h, size, lh).items():
+            names = sorted({f'{name}{by if by != 1 else ""}' for name, by, _ in readings})
+            found = sorted({f for _, _, f in readings if f})
+            print(f'    drawn {candidate}, {len(lines)} line(s) in {len(readings)} of 6 readings; '
+                  + ('; '.join(found) if found else 'no fault'))
+            for line in lines:
+                print(f'        {pyfit.line_width(line, candidate, pyfit.NOTO):6.1f} |{line}')

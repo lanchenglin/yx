@@ -1,0 +1,31 @@
+--- /tmp/shanhe-space-047/stage/game/assets/ShanheGame.ts	2026-12-05 10:49:17.087875409 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/assets/ShanheGame.ts	2026-12-05 13:44:40.044103438 +0800
+@@ -381,13 +381,25 @@
+     const archiveFeedback = this.tab === 'archives' && !!this.selectedArchive();
+     const reminder = this.online && !!this.netError;
+     const reminderText = this.saveError ? `${this.saveError}\n${this.netError}` : this.netError;
++    // A line of 712 holds 32 characters at 22, and the messages of the storage run to 74: drawn in the one line
++    // this band had, the engine shrank them to 15 (read on the 047 build). The band takes the lines its message
++    // needs — one to 32 characters, two to 60, three beyond — and at most two on an archive page, where the two
++    // actions begin at 1292; it grows downwards, into the room the notice has above the footer. A message that
++    // needs fewer lines than its band has is drawn one above its size, as a wrapped text is in a box with a line
++    // to spare.
+     if (this.saveError && !(reminder && this.networkReminder())) {
+-      const y = archiveFeedback ? 1218 : 1320;
+-      this.makeLayer('SaveWarning'); this.rect(20, y, 740, 58, '#f4dfc7', 10); this.text(this.saveError, 34, y + 6, 22, C.ink, 712, 'left', 44);
++      const y = archiveFeedback ? 1218 : 1320, length = this.saveError.length;
++      const lines = Math.min(length <= 32 ? 1 : length <= 60 ? 2 : 3, archiveFeedback ? 2 : 3);
++      this.makeLayer('SaveWarning'); this.rect(20, y, 740, lines === 1 ? 58 : lines * 28 + 12, '#f4dfc7', 10);
++      this.text(this.saveError, 34, y + 6, 22, C.ink, 712, 'left', lines === 1 ? 44 : lines * 28);
+     }
+     if (this.toast && !this.saveError && !this.modal && !this.paused && !reminder) {
+       const y = archiveFeedback ? 1218 : this.tab === 'network' && this.serverView?.room?.battle?.status === 'playing' ? 1374 : 1320;
+-      this.makeLayer('Notice'); this.rect(32, y, 716, 68, C.deep, 12); this.text(this.toast, 48, y + 6, 23, C.paper, 684, 'center', 56);
++      // Two lines at 23 hold 58 characters, and the longest message of the storage has 74: an imported campaign with
++      // the sentence of a legacy save behind it was drawn at 18. Where the notice begins at 1320 it takes a third
++      // line for such a message.
++      const lines = this.toast.length > 58 && y === 1320 ? 3 : 2;
++      this.makeLayer('Notice'); this.rect(32, y, 716, lines === 2 ? 68 : 96, C.deep, 12); this.text(this.toast, 48, y + 6, 23, C.paper, 684, 'center', lines * 28);
+     }
+     if (this.busy && !this.paused) this.battleOverlay();
+     if (this.modal || this.paused) this.dialog();

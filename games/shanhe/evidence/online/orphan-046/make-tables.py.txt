@@ -1,0 +1,40 @@
+"""The two width tables of test/text-fit.mjs from what the Windows browser measured: its page font with the
+browser's language Chinese (Noto Sans SC), and with it English (Arial). Each row of a table is a width and
+the characters that have it, under one em; what is a whole em is the module's rule for the rest. The
+characters kept are those of the page's sources (chars.json) and ASCII;
+the rest of what was measured is a whole em or never appears.
+Usage: make-tables.py <folder of the browser's outputs> <chars.json> <noto.rows> <arial.rows>"""
+import json
+import re
+import sys
+from pathlib import Path
+
+folder, page = Path(sys.argv[1]), set(json.loads(Path(sys.argv[2]).read_text(encoding='utf-8')))
+BACKSLASH, QUOTE = chr(92), chr(39)
+keep = lambda char: char in page or 0x20 <= ord(char) <= 0x7E
+
+def quoted(text):
+    return QUOTE + text.replace(BACKSLASH, BACKSLASH * 2).replace(QUOTE, BACKSLASH + QUOTE) + QUOTE
+
+def table(name, target):
+    reading = json.loads(re.search(r'<pre id="out">(.*?)</pre>', (folder / name).read_text(encoding='utf-8'), re.S).group(1))
+    # The browser prints the document with an ampersand and the two angle brackets written as entities, in the text of the page.
+    entity = {'&amp;': '&', '&lt;': '<', '&gt;': '>'}
+    widths = {entity.get(char, char): round(width / 100, 3) for char, width in reading['regular']['sans'].items()}
+    groups = {}
+    for char, width in sorted(widths.items()):
+        if len(char) == 1 and width < 1 and keep(char):
+            groups.setdefault(width, []).append(char)
+    rows = ['[%g, %s]' % (width, quoted(''.join(groups[width]))) for width in sorted(groups)]
+    lines, line = [], '  '
+    for row in rows:
+        if len(line) + len(row) + 2 > 196:
+            lines.append(line.rstrip()); line = '  '
+        line += row + ', '
+    lines.append(line.rstrip().rstrip(','))
+    Path(target).write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    under = [char for char in page if char in widths and widths[char] < 1]
+    print(f'{Path(target).name}: {len(rows)} rows on {len(lines)} lines, {sum(len(v) for v in groups.values())} characters; page characters under one em: {len(under)}, kept {sum(1 for char in under if keep(char))}; browser language {reading["language"]}')
+
+table('out-system.txt', sys.argv[3])
+table('out-en-US.txt', sys.argv[4])

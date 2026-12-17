@@ -1,0 +1,22 @@
+// 049 — every shape of message the rules hand back while a campaign is played to the end (the longest of each shape,
+// as the campaign helper keeps them), and the shapes of the shortage message of a cost.
+import { campaignMessages } from '/game/test/campaign-helper.mjs';
+import { snapshots, clone } from '/game/test/screen-harness.mjs';
+import * as rules from '/game/assets/Rules.ts';
+const shape = message => message.replace(/\d+/g, '#');
+const all = new Map(campaignMessages.map(message => [shape(message), message]));
+// The shortage messages: every building at every level, with an empty stock, with the reserves spent, and short of the cap.
+const seen = new Set();
+for (const base of [snapshots.start, snapshots.opened, snapshots.firstRegion, snapshots.beforeFinal]) for (const building of rules.BUILDINGS) {
+  if (seen.has(`${Object.keys(base.owned).length}|${building.id}|${base.buildings[building.id]}`)) continue; seen.add(`${Object.keys(base.owned).length}|${building.id}|${base.buildings[building.id]}`);
+  const cost = rules.buildingCost(base, building.id);
+  for (const [label, change] of [['empty stock', state => { for (const key of rules.RESOURCE_KEYS) state.resources[key] = 0; }],
+    ['drained', state => { for (const key of rules.RESOURCE_KEYS) { state.resources[key] = 0; for (const source of Object.values(state.ledger.sources)) source.remaining[key] = 0; } }],
+    ['nearly empty', state => { for (const key of rules.RESOURCE_KEYS) state.resources[key] = Math.max(0, state.resources[key] - 1); }]]) {
+    const state = clone(base); change(state);
+    const message = rules.budgetWarning(state, cost);
+    if (message && !all.has('shortage ' + shape(message))) all.set('shortage ' + shape(message), message);
+  }
+}
+for (const [key, message] of all) console.log(message);
+console.log(all.size, 'shapes');

@@ -1,0 +1,36 @@
+#!/bin/bash
+# 046 — one run of the online driver with a fresh private test library: a container of its own on 43147
+# (the export given, a new data directory), the driver against the main preview and that container, then the
+# container is stopped and its data directory kept. The driver is the one in the tree.
+# Usage: online.sh <run number> <touch|desktop> <045|046: the export the 43147 container serves> <resume-contexts directory>
+set -u
+number=$1; kind=$2; build=$3; resume=$4
+root=/tmp/shanhe-space-046
+G=/home/lan/projects/yx-shanhe-pvp/games/shanhe
+DEVICE=/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf
+PY=/home/lan/projects/bhsp/.venv/bin/python
+run=online-$kind-$number
+data=/tmp/shanhe-fault-authority-$number
+name=shanhe-fault-dev-$number
+test ! -e "$root/runs/$run" && test ! -e "$data"
+! docker container inspect "$name" >/dev/null 2>&1
+mkdir -m 700 "$data"
+case $kind in
+  touch) size=(--viewport 360x640) ;;
+  desktop) size=(--mouse --viewport 1280x900) ;;
+  *) exit 'touch or desktop' ;;
+esac
+docker run -d --rm --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+  --mount "type=bind,src=$G,dst=/game,readonly" --mount "type=bind,src=/mnt/d/YXBuilds/shanhe-online-web-$build/build/web-mobile,dst=/web,readonly" \
+  --mount "type=bind,src=$data,dst=/data" -p 127.0.0.1:43147:43147 -w /game node:22.19.0-bookworm-slim node server/main.mjs --host 0.0.0.0 --port 43147 --data /data/state.json --web-root /web > /dev/null
+for _ in $(seq 40); do curl -s -o /dev/null --max-time 2 http://127.0.0.1:43147/ && break; sleep 0.5; done
+echo "fault container $name up (HTTP $(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:43147/)), serving the $build export, data $data" >> "$root/logs/online-$kind.txt"
+FONTCONFIG_FILE="$DEVICE" "$PY" -I "$G/test/online-smoke.py" --port 43146 --fault-port 43147 --full --capacity-rejection --archive-feedback --ready-lock --natural-victory \
+  --supply-cutoff --supply-detour --retreat-upkeep --recruit-controls --pending-recruit-selection --network-faults --identity-storage-fault --journal-storage-fault \
+  "${size[@]}" --resume-contexts "$resume" --out "$root/runs/$run" > "$root/logs/$run.log" 2>&1
+status=$?
+echo "$run exit $status $(python3 -I -c "import json,sys;r=json.load(open(sys.argv[1],encoding='utf-8'));print(r['status'],len(r['checks']),'checks',r.get('failure',''))" "$root/runs/$run/receipt.json" 2>&1 | tail -1)" >> "$root/logs/online-$kind.txt"
+docker stop "$name" > /dev/null 2>&1
+echo "$name stopped" >> "$root/logs/online-$kind.txt"
+tail -n 3 "$root/logs/online-$kind.txt" | cut -c1-300
+exit $status

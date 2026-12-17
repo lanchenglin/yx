@@ -1,0 +1,26 @@
+"""Copy into the 047 evidence the reading of the policy dialog's two descriptions on the 047 export, made after the
+local and the online evidence was archived.
+
+wrap-readback.mjs takes for a reading every text that wraps or comes within two characters of its box's edge. Since
+047 each sentence of a description of the policies fits its line with room to spare, so the tool takes neither,
+and the engine had not been read on them: the texts were given to the tree's wrap-readback.py on the 047 export
+(a temporary static service on 43150, stopped after the reading), in boxes made by a tool written for this alone
+from the line of the page that draws them and from the rules. Never overwrites.
+
+Usage: archive-dialog.py
+"""
+import re
+import shutil
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-047')
+EV = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/wrap-047')
+SECRET = re.compile(r'(?i)bearer\s+[a-f0-9]{64}|eyJ[A-Za-z0-9_-]{10,}')  # a session of this server is 64 hex characters
+assert EV.is_dir()
+for source, name in ((root / 'view/extra-boxes-dialog.mjs', 'tools/extra-boxes-dialog.mjs.txt'), (root / 'readback/policy-dialog-box.json', 'policy-dialog-box.json'),
+                     (root / 'readback/wrap-reading-policy-dialog.json', 'wrap-reading-policy-dialog.json'), (root / 'readback/wrap-reading-policy-dialog.log', 'wrap-reading-policy-dialog.log'),
+                     (Path(__file__).resolve(), 'archive-dialog.py.txt')):
+    assert source.is_file() and not (EV / name).exists(), name
+    assert not SECRET.search(source.read_text(encoding='utf-8')), name
+    shutil.copyfile(source, EV / name)
+print('the reading of the policy dialog archived:', len(list(EV.rglob('*'))), 'entries in the evidence')

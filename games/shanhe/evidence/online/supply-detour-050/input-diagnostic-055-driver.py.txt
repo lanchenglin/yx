@@ -1,0 +1,98 @@
+"""Read-only room redraw observations with real mouse/keyboard input.
+Uses one existing test-owned browser state; never joins/creates a room.
+"""
+import json
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+from playwright.sync_api import sync_playwright
+
+out = Path('/tmp/shanhe-room-input-diagnostic-055')
+out.mkdir(exist_ok=False)
+origin = 'http://127.0.0.1:43146'
+probe = """() => {
+    const scene = cc.director.getScene();
+    const s = scene.getChildByName('Canvas').getComponent('ShanheGame').getSnapshot();
+    function find(n) {
+        if(n.name==='RoomCodeInput')return n;
+        for(const c of n.children){const result=find(c);if(result)return result;}
+    }
+    const n=find(scene);
+    return {node:n?.uuid, value:n?.getComponentsInChildren(cc.Label).find(l=>l.node.name==='Value')?.string,
+        active:document.activeElement?.tagName,
+        enabled:s.buttons.find(b=>b.id==='room-join')?.enabled,
+        online:s.online, netBusy:s.netBusy, revision:s.server?.revision,
+        roomPresent:!!s.server?.room, netError:s.netError};
+}"""
+report = {'status':'failed','observations':[], 'errors':[], 'offOrigin':[], 'actionRequests':0, 'sessionRequests':0}
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(executable_path='/usr/bin/google-chrome',chromium_sandbox=True,
+        args=['--disable-dev-shm-usage','--use-angle=swiftshader','--enable-unsafe-swiftshader'])
+    ctx=browser.new_context(viewport={'width':1280,'height':900},locale='zh-CN',service_workers='block',
+        storage_state='/tmp/shanhe-online-supply-detour-desktop-051/private-contexts/player-1.json')
+    def guard(route):
+        u=urlsplit(route.request.url)
+        if (u.scheme=='http' and u.netloc==urlsplit(origin).netloc) or u.scheme in ('data','blob'):
+            route.continue_()
+        else:
+            report['offOrigin'].append(route.request.url);route.abort()
+    ctx.route('**/*',guard)
+    def request(req):
+        path=urlsplit(req.url).path
+        if req.method=='POST' and path=='/api/action':report['actionRequests']+=1
+        if req.method=='POST' and path=='/api/session':report['sessionRequests']+=1
+    ctx.on('request',request)
+    page=ctx.new_page();page.on('pageerror',lambda e:report['errors'].append(str(e)))
+    try:
+        page.goto(origin+'/?mode=online')
+        page.wait_for_function("() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()?.online")
+        button=page.evaluate("() => cc.director.getScene().getChildByName('Canvas').getComponent('ShanheGame').getSnapshot().buttons.find(b=>b.id==='tab:network')")
+        box=page.locator('#GameCanvas').bounding_box()
+        scale=min(box['width']/780,box['height']/1688)
+        page.mouse.click(box['x']+(box['width']-780*scale)/2+button['x']*scale,
+            box['y']+(box['height']-1688*scale)/2+button['y']*scale)
+        page.wait_for_function('() => {const s=('+probe+')();return !s.netBusy && !!s.node;}')
+        before=page.evaluate(probe)
+        assert not before['roomPresent']
+        cdp=ctx.new_cdp_session(page)
+        for rate in (1,8):
+            cdp.send('Emulation.setCPUThrottlingRate',{'rate':rate})
+            for text in ('ABC','ABCDEF','12AB!?','UVWXYZ'):
+                box=page.locator('#GameCanvas').bounding_box()
+                scale=min(box['width']/780,box['height']/1688)
+                page.mouse.click(box['x']+(box['width']-780*scale)/2+390*scale,
+                    box['y']+(box['height']-1688*scale)/2+910*scale)
+                page.wait_for_function("() => ['INPUT','TEXTAREA'].includes(document.activeElement?.tagName)")
+                page.keyboard.press('Control+A');page.keyboard.insert_text(text)
+                editing=page.evaluate(probe)
+                start=time.monotonic()
+                page.keyboard.press('Tab')
+                page.wait_for_function("() => !['INPUT','TEXTAREA'].includes(document.activeElement?.tagName)")
+                page.wait_for_timeout(80)
+                sampled=page.evaluate(probe)
+                sampled_ms=round((time.monotonic()-start)*1000)
+                page.wait_for_function('old => {const s=('+probe+')();return s.node && s.node!==old;}',arg=editing['node'],timeout=5000)
+                settled=page.evaluate(probe)
+                settle_ms=round((time.monotonic()-start)*1000)
+                expected=text.isalpha() and len(text)==6
+                observation={'cpuThrottleRate':rate,'input':text,'editingValue':editing['value'],
+                    'settledValue':settled['value'],'atLegacyWaitMs':sampled_ms,
+                    'nodeReplacedAtLegacyWait':sampled['node']!=editing['node'],
+                    'enabledAtLegacyWait':sampled['enabled'],'settledMs':settle_ms,
+                    'settledEnabled':settled['enabled'],'expectedEnabled':expected,
+                    'focusedAfterSettle':settled['active'] in ('INPUT','TEXTAREA')}
+                report['observations'].append(observation)
+                assert settled['value']==text and settled['enabled']==expected
+                assert not observation['focusedAfterSettle'] and settled['revision']==before['revision']
+        cdp.send('Emulation.setCPUThrottlingRate',{'rate':1})
+        page.screenshot(path=str(out/'room-input-settled.png'))
+        assert not report['actionRequests'] and not report['sessionRequests']
+        assert not report['errors'] and not report['offOrigin']
+        report['status']='passed'
+    except Exception as e:
+        report['failure']=str(e)
+        raise
+    finally:
+        (out/'receipt.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
+        browser.close()
+print(json.dumps(report,ensure_ascii=False,indent=2))

@@ -1,0 +1,23 @@
+// 047 — one-off: texts in a box under the six readings of the page tests, with what their rule would find.
+// Usage (in a container with the staged copy at /game): node /view/readings.mjs <items: [[text, w, h, size, lineHeight]]>
+import { readFileSync } from 'node:fs';
+import { FONTS, scaled, drawnSize, wrappedLines, lineWidth } from '/game/test/text-fit.mjs';
+const items = JSON.parse(readFileSync('/view/readings-items.json', 'utf8'));
+const READINGS = FONTS.flatMap(([font, widths]) => [[font, widths, 1], [font, scaled(widths, 0.95), 0.95], [font, scaled(widths, 1.05), 1.05]]);
+const withoutClosing = line => line.replace(/[!,.:;'}\]%\?>、‘“》？。，！]+$/, '');
+const wordCount = line => (line.match(/[\dA-Za-z,.]+|\S/g) ?? []).length;
+const LINE_START = /^[；：）】”’〕〉」』]/;
+const faultsOf = (lines, size, widths) => [
+  ...(lines.length > 1 && (wordCount(withoutClosing(lines.at(-1))) < 2 || lineWidth(withoutClosing(lines.at(-1)), size, widths) < size * 2 - 0.01) ? [`ends with “${lines.at(-1)}”`] : []),
+  ...lines.flatMap((line, i) => i < lines.length - 1 && /[\d,.]$/.test(line) && /^[\d,]/.test(lines[i + 1]) ? [`broken between “${line}” and “${lines[i + 1]}”`] : []),
+  ...lines.slice(1).filter(line => LINE_START.test(line)).map(line => `a line starts with “${line}”`),
+];
+const round = value => Math.round(value * 100) / 100;
+for (const [text, w, h, size, lineHeight] of items) {
+  console.log(`\n== ${text}  [${w}x${h}, ${size} written]`);
+  for (const read of READINGS) {
+    const [font, widths, by] = read, drawn = drawnSize(text, w, h, size, lineHeight, widths), lines = wrappedLines(text, drawn, w, widths);
+    const faults = text.split('\n').flatMap(paragraph => faultsOf(wrappedLines(paragraph, drawn, w, widths), drawn, widths));
+    console.log(`  ${font} ${by}: drawn ${drawn}, lines ${lines.length}, widths ${lines.map(line => round(lineWidth(line, drawn, widths))).join(' / ')} of ${w}; ${lines.join(' ⏎ ')} ${faults.length ? 'FAULTS ' + faults.join('; ') : ''}`);
+  }
+}

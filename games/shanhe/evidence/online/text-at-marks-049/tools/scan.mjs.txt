@@ -1,0 +1,91 @@
+// 049 — a first scan: every text box of pages drawn in states whose numbers are as large as the rules allow,
+// estimated with text-fit.mjs in the font the game is played in. A reading to find candidates, not a test.
+import { snapshots, clone, screen, online, sealed, readyLoadout, matchFixture, crowdedFixture, finishedFixture, lostBattle } from '/game/test/screen-harness.mjs';
+import { drawnSize, wrappedLines, lineWidth, FONTS } from '/game/test/text-fit.mjs';
+import { emptyLoadout, assessLoadout } from '/game/assets/Archives.ts';
+import * as rules from '/game/assets/Rules.ts';
+
+const NOTO = FONTS[0][1];
+// The largest numbers the rules allow, set by hand: every building at its highest level, the stock at the cap,
+// the army at its capacity. From the state one site short of unification (the economy still runs) and from the
+// finished campaign (for the archive).
+function fullest(base) {
+  const state = clone(base);
+  for (const id of Object.keys(state.buildings)) state.buildings[id] = 6;
+  const cap = rules.capacity(state), room = rules.armyCapacity(state);
+  for (const key of rules.RESOURCE_KEYS) state.resources[key] = cap;
+  state.army = { militia: 0, archer: 0, cavalry: 0, siege: 0 };
+  for (const unit of ['siege', 'cavalry', 'archer']) { const count = Math.floor(room * (unit === 'siege' ? 0.6 : unit === 'cavalry' ? 0.2 : 0.1)); state.army[unit] = count; }
+  state.army.militia = room - Object.values(state.army).reduce((sum, count) => sum + count, 0);
+  return state;
+}
+const big = fullest(snapshots.beforeFinal), bigWon = fullest(snapshots.won);
+const info = { capacity: rules.capacity(big), armyCapacity: rules.armyCapacity(big), army: big.army, power: rules.power(big), wonPower: rules.power(bigWon) };
+console.log('fullest by hand', JSON.stringify(info));
+console.log('costs at the last level', JSON.stringify(Object.fromEntries(rules.BUILDINGS.map(b => [b.id, rules.buildingCost({ ...big, buildings: { ...big.buildings, [b.id]: 5 } }, b.id)]))));
+const zero = state => { const copy = clone(state); for (const key of rules.RESOURCE_KEYS) copy.resources[key] = 0; return copy; };
+const drained = state => { const copy = zero(state); for (const source of Object.values(copy.ledger.sources)) for (const key of rules.RESOURCE_KEYS) source.remaining[key] = 0; return copy; };
+
+const views = [];
+const take = (name, view) => views.push([name, view]);
+for (const [label, state] of [['unfinished', big], ['won', bigWon]]) {
+  for (const building of rules.BUILDINGS) take(`${label} home ${building.id}`, screen(state, { selected: building.id }));
+  take(`${label} army`, screen(state, { tab: 'army' }));
+  take(`${label} chronicle regions`, screen(state, { tab: 'chronicle' }));
+  take(`${label} chronicle logs`, screen(state, { tab: 'chronicle', chroniclePage: 'logs' }));
+  take(`${label} ledger home`, screen(state, { modal: 'ledger', ledgerRegion: -1 }));
+  for (const region of rules.REGIONS) take(`${label} ledger ${region.id}`, screen(state, { modal: 'ledger', ledgerRegion: region.id }));
+}
+for (const site of rules.SITES) {
+  take(`unfinished world ${site.id}`, screen(big, { tab: 'world', region: site.region, siteId: site.id }));
+  take(`unfinished world distant ${site.id}`, screen(snapshots.start, { tab: 'world', region: site.region, siteId: site.id }));
+}
+for (const state of [zero, drained]) for (const building of rules.BUILDINGS) {
+  take(`${state === zero ? 'empty stock' : 'drained'} home ${building.id}`, screen(state(big), { selected: building.id }));
+  const buildingState = state(big); buildingState.construction = { id: 'lumber', remaining: 9 };
+  take(`${state === zero ? 'empty stock' : 'drained'} building home ${building.id}`, screen(buildingState, { selected: building.id }));
+}
+// The archive is sealed from a real campaign (the rules check the ledger's conservation): the finished one of the
+// harness. Its editor with everything taken along, and with a lighter draft a player could hold mid-way.
+const archive = sealed;
+const profile = { archives: [archive], loadouts: { [archive.id]: readyLoadout }, selectedArchiveId: archive.id };
+take('archive summary', screen(snapshots.won, { tab: 'archives', profileDurable: true, profile }));
+const draftOf = (armyPart, resourcePart) => { const draft = clone(emptyLoadout(archive));
+  for (const unit of rules.UNITS) draft.army[unit.id] = Math.floor(archive.army[unit.id] * armyPart);
+  for (const key of rules.RESOURCE_KEYS) draft.resources[key] = Math.floor(archive.resources[key] * resourcePart); return draft; };
+for (const [label, draft] of [['everything', draftOf(1, 1)], ['a third', draftOf(1 / 3, 1 / 3)], ['soldiers only', draftOf(1, 0)], ['supplies only', draftOf(0, 1)], ['one soldier', { ...clone(emptyLoadout(archive)), army: { ...clone(emptyLoadout(archive)).army, militia: 1 } }]]) {
+  console.log(`draft ${label} assessed`, JSON.stringify(assessLoadout(archive, draft)));
+  for (const tab of ['army', 'resources']) take(`archive editor ${label} ${tab}`, screen(snapshots.won, { tab: 'archives', archiveView: 'loadout', profileDurable: true, profile, draft, draftPage: tab }));
+}
+take('victory report', screen(snapshots.won, { modal: 'victory' }));
+take('won report', screen(snapshots.firstRegion, { modal: 'result' }));
+// What the rules say of a build at these numbers.
+const reasons = new Map();
+for (const building of rules.BUILDINGS) for (const state of [zero(big), drained(big), big]) { const message = rules.buildReason(state, building.id); if (message) reasons.set(message.replace(/\d+/g, '#'), message); }
+console.log('build reasons', JSON.stringify([...reasons.values()]));
+console.log('shortage of the costliest building, empty stock', JSON.stringify(rules.budgetWarning(zero(big), rules.buildingCost({ ...big, buildings: { ...big.buildings, stable: 5 } }, 'stable'))));
+
+const rows = [];
+const seen = new Set();
+for (const [name, view] of views) {
+  for (const box of view.texts) {
+    if (!String(box.value).trim()) continue;
+    const size = box.size, drawn = drawnSize(String(box.value), box.w, box.h, size, box.lineHeight, NOTO), lines = wrappedLines(String(box.value), drawn, box.w, NOTO);
+    const widths = lines.map(line => lineWidth(line, drawn, NOTO));
+    const fill = Math.max(...widths) / box.w;
+    const last = lines.at(-1);
+    const row = { name, layer: box.layer, text: String(box.value), size, drawn, box: `${box.w}x${box.h}`, lines, fill: Math.round(fill * 1000) / 1000, x: box.x, y: box.y };
+    const key = `${row.text}|${size}|${row.box}`;
+    row.again = seen.has(key); seen.add(key);
+    rows.push(row);
+  }
+}
+console.log(`views ${views.length}, text boxes ${rows.length}, distinct ${seen.size}`);
+const distinct = [];
+for (const row of rows) if (!row.again) distinct.push(row);
+console.log(`distinct boxes ${distinct.length}`);
+const shrunk = distinct.filter(row => row.drawn < row.size);
+console.log(`shrunk by the estimate (${shrunk.length}):`);
+for (const row of shrunk) console.log(`  ${row.size}→${row.drawn} ${row.box} [${row.name}] “${row.text.slice(0, 70)}”`);
+// Every distinct box as one line, for queries.
+for (const row of distinct) console.log('ROW\t' + JSON.stringify(row));

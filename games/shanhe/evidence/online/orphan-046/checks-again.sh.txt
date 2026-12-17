@@ -1,0 +1,12 @@
+#!/bin/bash
+# 046 — the complete checks once more, on the staged copy that is landed in the workspace (a first form of
+# land.sh deleted the copy the first run had checked, so that run's outputs could not be tied to a copy that
+# still existed). The copy is fingerprinted before and after: the checks read it and change nothing in it.
+set -eu
+root=/tmp/shanhe-space-046
+fingerprint() { (cd "$1" && find . -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum); }
+fingerprint "$root/stage/game" > "$root/stage-before-checks-again.sha256"
+bash "$root/src/checks.sh"
+fingerprint "$root/stage/game" > "$root/stage-after-checks-again.sha256"
+if diff "$root/stage-before-checks-again.sha256" "$root/stage-after-checks-again.sha256" > "$root/stage-changed-by-the-checks.txt"; then echo "the staged copy is the same after the checks ($(wc -l < "$root/stage-after-checks-again.sha256") files)"; else echo "THE STAGED COPY CHANGED"; cat "$root/stage-changed-by-the-checks.txt"; exit 1; fi
+date '+checks again done %H:%M:%S'

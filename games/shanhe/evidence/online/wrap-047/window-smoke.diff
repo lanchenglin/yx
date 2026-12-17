@@ -1,0 +1,118 @@
+--- /tmp/shanhe-space-046/stage/game/test/window-smoke.py	2026-12-05 08:19:24.445275245 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/window-smoke.py	2026-12-05 11:00:08.280487237 +0800
+@@ -7,15 +7,24 @@
+ """
+ import argparse
+ import json
++import re
+ from pathlib import Path
+ from urllib.parse import urlsplit
+ 
+ from playwright.sync_api import sync_playwright
+ 
+ PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+-# [text, fontSize, actualFontSize] of every label on screen; SHRINK mode draws a label whose lines do
+-# not fit its box at a smaller actualFontSize than the one written in the source.
+-TEXT_SIZES = """() => cc.director.getScene().getComponentsInChildren(cc.Label).filter(l => l.node.activeInHierarchy && l.string && l.actualFontSize > 0).map(l => [l.string.slice(0, 40), l.fontSize, l.actualFontSize])"""
++# [text, fontSize, actualFontSize, the lines the engine broke the text into, the width of each line without
++# its closing marks as the page measures it in the label's own font] of every label on screen; SHRINK mode
++# draws a label whose lines do not fit its box at a smaller actualFontSize than the one written in the source.
++TEXT_SIZES = r"""() => {
++  const context = document.createElement('canvas').getContext('2d'), closing = /[!,.:;'}\]%\?>、‘“》？。，！]+$/;
++  return cc.director.getScene().getComponentsInChildren(cc.Label).filter(l => l.node.activeInHierarchy && l.string && l.actualFontSize > 0).map(l => {
++    context.font = `${l.isBold ? 'bold ' : ''}${l.actualFontSize}px ${l.fontFamily}`;
++    const lines = l.textLayoutData ? l.textLayoutData.parsedString : [];
++    return [l.string, l.fontSize, l.actualFontSize, lines, lines.map(line => context.measureText(line.replace(closing, '').trim()).width)];
++  });
++}"""
+ # CSS pixels per design pixel, as the engine draws the sheet now: its scale over the pixel ratio it keeps.
+ SHEET_SCALE = "() => cc.view.getScaleX() / cc.screen.devicePixelRatio"
+ # [text, fontSize, actualFontSize] of the notice's own labels, under the live node of that name; the
+@@ -47,6 +56,61 @@
+     return sizes, reads
+ 
+ 
++CLOSING = re.compile(r"[!,.:;'}\]%\?>、‘“》？。，！]+$")
++WORD = re.compile(r"[\dA-Za-z,.]+|\S")
++LINE_START = re.compile(r"^[；：）】”’〕〉」』]")
++
++
++def wrapped_faults(sizes):
++    # What the engine's own line breaking did to the wrapped labels of a screen, by the rule the page tests hold
++    # (pages.test.mjs, "no wrapped text leaves one character alone on its last line"), read from the lines the
++    # engine keeps and the widths the page measures for them (the fourth and the fifth of each reading). A
++    # paragraph of two lines or more keeps two words at least on its last line — an amount is one word — and two
++    # em at least; no amount is broken between two of its lines, at its thousands separator
++    # or its dot, where the engine takes a run of digits for one word and any other character for another; and no
++    # line begins with a closing mark the engine does not carry down ("；", "：", …). The lines spell the label's
++    # string without its line breaks, which is how the last line of a paragraph is told from a line break inside
++    # one; a label whose lines spell something else is not read.
++    # Each finding is [the text's first forty characters, the line, and for a broken amount the start of the next].
++    alone, split, marks = [], [], []
++    for text, _, size, lines, widths in sizes:
++        paragraphs, current, at = [], [], 0  # the places of the lines of each paragraph; where the text is spelled to
++        for index, line in enumerate(lines):
++            current.append(index)
++            for char in line:
++                if char.isspace():
++                    continue
++                while text[at:at + 1].isspace():
++                    at += 1
++                if text[at:at + 1] != char:
++                    current = None
++                    break
++                at += 1
++            if current is None:
++                break
++            while text[at:at + 1].isspace() and text[at] != '\n':
++                at += 1
++            if text[at:at + 1] == '\n':
++                paragraphs.append(current)
++                current = []
++        if current is None:
++            continue
++        paragraphs.append(current)
++        for group in paragraphs:
++            if len(group) < 2:
++                continue
++            last = CLOSING.sub('', lines[group[-1]]).strip()
++            if len(WORD.findall(last)) < 2 or widths[group[-1]] < 2 * size - 0.01:
++                alone.append([text[:40], lines[group[-1]]])
++            for index in group[1:]:
++                if LINE_START.match(lines[index]):
++                    marks.append([text[:40], lines[index][:12]])
++            for index in group[:-1]:
++                if re.search(r'[\d,.]$', lines[index]) and re.match(r'[\d,]', lines[index + 1]):
++                    split.append([text[:40], lines[index][-12:], lines[index + 1][:12]])
++    return alone, split, marks
++
++
+ def main():
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument('--port', type=int, default=43146)
+@@ -141,9 +205,16 @@
+                 scale = page.evaluate(SHEET_SCALE)
+                 entry = {'screen': name, 'labels': len(sizes), 'smallest': min(s[2] for s in sizes),
+                          'smallestCss': round(min(s[2] for s in sizes) * scale, 2),
+-                         'shrunk': [s for s in sizes if s[2] < s[1]]}
++                         'shrunk': [[s[0][:40], *s[1:3]] for s in sizes if s[2] < s[1]]}
+                 if reads > 1:
+                     entry['reads'] = reads
++                alone, split, marks = wrapped_faults(sizes)
++                if alone:
++                    entry['alone'] = alone
++                if split:
++                    entry['split'] = split
++                if marks:
++                    entry['marks'] = marks
+                 receipt['text'].append(entry)
+             except Exception as error:
+                 receipt['text'].append({'screen': name, 'unavailable': str(error)[:200]})
+@@ -210,6 +281,7 @@
+ 
+             check('every captured screen had its label sizes read', all('unavailable' not in t for t in receipt['text']) and len(receipt['text']) >= 7)
+             check('no text is shrunk by its box on any captured screen', all(not t.get('shrunk') for t in receipt['text']))
++            check('no wrapped text leaves one word alone on its last line, breaks an amount or starts a line with a closing mark on any captured screen', all(not t.get('alone') and not t.get('split') and not t.get('marks') for t in receipt['text']))
+             check('no runtime errors', not receipt['runtimeErrors'])
+             check('no external requests', not receipt['offOrigin'])
+             receipt['status'] = 'passed'

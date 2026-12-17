@@ -1,0 +1,46 @@
+"""The local runs of 050 against the runs of 049 they stand for: what each screen read (labels, smallest), what each label says where the counts differ,
+and which pictures are not the same bytes. Read after the runs; nothing of the browsers' private contexts is looked at.
+
+    python3 -I compare-local.py <group: static|main|probe>
+"""
+import json, sys
+from collections import Counter
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-050')
+prev = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/text-at-marks-049')
+TABLES = {
+    'static': (('shell-326', 'shell-receipt-326.json', '326-', 'shell-receipt-312.json', '312-'), ('local360-327', 'local-360-receipt-327.json', '327-360-', 'local-360-receipt-313.json', '313-360-'),
+               ('local390-328', 'local-receipt-328.json', '328-390-', 'local-receipt-314.json', '314-390-'), ('window-329', 'window-receipt-329.json', '329-', 'window-receipt-315.json', '315-'),
+               ('campaign-330', 'campaign-receipt-330.json', '330-campaign-', 'campaign-receipt-317.json', '317-campaign-')),
+    'probe': (('local360-331', 'probe-360-receipt-331.json', 'before-331-', 'probe-360-receipt-310.json', 'before-310-'),
+              ('campaign-332', 'probe-campaign-receipt-332.json', 'before-332-campaign-', 'probe-campaign-receipt-311.json', 'before-311-campaign-')),
+    'main': (('shell-334', 'shell-receipt-334.json', '334-', 'shell-receipt-319.json', '319-'), ('local360-335', 'main-local-360-receipt-335.json', '335-360-main-', 'main-local-360-receipt-320.json', '320-360-main-'),
+             ('local390-336', 'main-local-receipt-336.json', '336-390-main-', 'main-local-receipt-321.json', '321-390-main-'), ('window-337', 'window-receipt-337.json', '337-', 'window-receipt-322.json', '322-'),
+             ('campaign-338', 'main-campaign-receipt-338.json', '338-campaign-main-', 'main-campaign-receipt-323.json', '323-campaign-main-')),
+}
+group = sys.argv[1]
+for run, name, prefix, before_name, before_prefix in TABLES[group]:
+    folder = root / 'runs' / run
+    if not (folder / 'receipt.json').is_file():
+        print(run, 'not finished')
+        continue
+    now = json.loads((folder / 'receipt.json').read_text(encoding='utf-8'))
+    before = json.loads((prev / before_name).read_text(encoding='utf-8'))
+    assert [e['screen'] for e in now.get('text', [])] == [e['screen'] for e in before.get('text', [])], run
+    kept = all(len(e.get('texts', [])) == e['labels'] and (not e['labels'] or min(s for _, s in e['texts']) == e['smallest']) for e in now.get('text', []))
+    print(f"{run}: {now['status']} {len(now['checks'])} checks, {len(now.get('text', []))} screens, texts kept {kept}, viewport {now.get('viewport')}")
+    for t, o in zip(now.get('text', []), before.get('text', [])):
+        if (t['labels'], t['smallest']) != (o['labels'], o['smallest']):
+            print(f"   {t['screen']}: labels 049={o['labels']} 050={t['labels']}, smallest 049={o['smallest']} 050={t['smallest']}")
+    for kind in ('alone', 'split', 'marks', 'elsewhere'):
+        found = [(e['screen'], e[kind]) for e in now.get('text', []) if e.get(kind)]
+        if found:
+            print('   findings', kind, found[:3])
+    now_pictures = {p.name: p.name for p in folder.glob('*.png')}  # in the folder of a run a picture has its screen's name alone
+    before_pictures = {p.name[len(before_prefix):]: p.name for p in prev.glob(before_prefix + '*.png')}
+    assert sorted(now_pictures) == sorted(before_pictures), (run, sorted(set(now_pictures) ^ set(before_pictures)))
+    changed = [screen for screen in sorted(now_pictures) if (folder / now_pictures[screen]).read_bytes() != (prev / before_pictures[screen]).read_bytes()]
+    print(f"   pictures: {len(now_pictures) - len(changed)} of {len(now_pictures)} the same bytes; differ: {[c[:-4] for c in changed]}")
+    if run.startswith('shell'):
+        print('   iconDrawn', now.get('iconDrawn'))

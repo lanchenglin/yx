@@ -1,0 +1,51 @@
+--- /tmp/shanhe-space-046/stage/game/assets/ShanheGame.ts	2026-12-05 08:19:24.491930874 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/assets/ShanheGame.ts	2026-12-05 11:00:08.273863083 +0800
+@@ -464,12 +464,22 @@
+     // Array.from, not a spread: the engine's script build compiles a spread of a Set as if it were an array.
+     const named = Array.from(new Set(parts.filter(part => part !== hint))), hinted = parts.includes(hint);
+     // The hint is a paragraph at the end: the rules write it only behind a resource that is short, never alone.
+-    const shortage = budget ? named.join('；') + (hinted ? '；\n' + hint : '') + '。' : '';
++    // What comes before the shortage: a reason of one line, by the rules — not under work in progress, where
++    // the crew is named beside the title.
++    const listed = [...named, ...(hinted ? [hint] : [])], lead = this.state.construction || reason === budget ? '' : reason;
++    // A paragraph a reason where the four lines of the note hold them all: three resources short were one
++    // paragraph, and the engine left its last reserve alone on a third line ("… 现有0，可采" / "7048。"). More
++    // reasons than lines — four resources and the hint — stay one paragraph, its reasons closed with the marks
++    // the engine carries down to the next line ("，" and "。"), not with "；" and "：", which it leaves at the
++    // start of one.
++    const apart = !!budget && (lead ? 1 : 0) + listed.length <= 4;
++    const shortage = budget ? apart ? listed.join('；\n') + '。'
++      : named.map(part => part.replace('：', '，')).join('。') + '。' + (hinted ? '\n' + hint + '。' : '') : '';
+     const work = this.state.construction, done = this.state.won || level >= b.maxLevel, verb = level ? '升级' : '修建';
+     // Why the button is grey is said once, below it, where four lines fit at full size: the
+     // shortage and any other blocking reason before it. Work in progress is named beside the title.
+     const note = work ? shortage || `施工期间不开新工程 · 竣工后可${verb}${b.name}`
+-      : done ? reason : [reason === budget ? '' : reason, shortage].join('') || '工匠待命 · 资源充足，可开工';
++      : done ? reason : (apart && lead ? lead + '\n' : lead) + shortage || '工匠待命 · 资源充足，可开工';
+     this.rect(24, 932, 732, 380, C.paper, 16);
+     this.text(`${b.name}  Lv.${level}`, 48, 944, 31, C.ink, 300, 'left', 40, true);
+     if (work) this.text(`施工中：${BUILDINGS.find(item => item.id === work.id)?.name} · 剩余 ${work.remaining} 日`, 352, 944, 22, C.muted, 376, 'right', 40);
+@@ -798,7 +808,11 @@
+     if (battle) {
+       this.text(`我军战力 ${f(battle.attack)}   /   敌军 ${f(battle.defense)}`, 80, y + 310, 26, C.ink, 620, 'center', 45);
+       this.text(`本次损失 ${battle.losses} 名兵员`, 80, y + 362, 24, C.muted, 620, 'center', 42);
+-      this.text(battle.won ? `缴获：${this.costs(battle.reward)}` : '兵败非终局。建设农田、补充兵员，再择战术出征。', 80, y + 416, 23, C.ink, 620, 'center', 80);
++      // The loot on two lines cut after a separator, as what five soldiers cost is on the recruit page: with
++      // amounts of three digits the one line was wider than its box, and the engine left the last amount alone
++      // on the second line ("… 铁锭 10 · 银两" / "65") or cut the name of its resource ("… 铁锭 100 · 银" / "两 160").
++      const loot = battle.won ? this.costs(battle.reward).split(' · ') : [], cut = Math.ceil(loot.length / 2);
++      this.text(battle.won ? `缴获：${loot.slice(0, cut).join(' · ')}${loot.length > cut ? `\n${loot.slice(cut).join(' · ')}` : ''}` : '兵败非终局。建设农田、补充兵员，再择战术出征。', 80, y + 416, 23, C.ink, 620, 'center', 80);
+     }
+     this.button('close-result', won ? '查看统一成果' : '收下战报', 80, y + 528, 620, 120, () => { this.modal = ''; this.render(); }, 'primary', true, 30);
+   }
+@@ -1147,7 +1161,9 @@
+     const y = this.overlay(`${REGIONS[this.region].name} · 发展方略`, '夺取州城后选择。当前战役内不可随意切换；回退会连同整州进度一起撤销。', 816);
+     this.button('policy:civil', '重民生', 80, y + 186, 298, 120, () => { this.policyChoice = 'civil'; this.render(); }, this.policyChoice === 'civil' ? 'primary' : 'secondary', true, 30);
+     this.button('policy:military', '重军备', 402, y + 186, 298, 120, () => { this.policyChoice = 'military'; this.render(); }, this.policyChoice === 'military' ? 'primary' : 'secondary', true, 30);
+-    this.text(policyDescription(this.policyChoice), 80, y + 318, 27, C.ink, 620, 'left', 120);
++    // A paragraph a sentence: as one paragraph the civil policy's first line ran a third of an em past its box in
++    // the font the game is played in, and its second began with the semicolon, which the engine does not carry down.
++    this.text(policyDescription(this.policyChoice).replace('；', '；\n'), 80, y + 318, 27, C.ink, 620, 'left', 120);
+     this.text(current ? `本州已选择：${current === 'civil' ? '重民生' : '重军备'}` : policyReason(this.state, this.region, this.policyChoice) || '可以选择；请先比较两条路线。', 80, y + 450, 24, C.muted, 620, 'left', 78);
+     this.button('confirm-policy', '确认本州方略', 80, y + 544, 620, 120, () => {
+       this.modal = ''; this.doAction(() => choosePolicy(this.state, this.region, this.policyChoice), true, { type: 'campaign', action: 'policy', region: this.region, policy: this.policyChoice });

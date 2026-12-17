@@ -1,0 +1,92 @@
+--- /tmp/shanhe-space-048/stage/game/test/wrap-readback.mjs	2026-12-05 13:35:05.638780853 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/wrap-readback.mjs	2026-12-05 16:32:43.844653990 +0800
+@@ -11,19 +11,25 @@
+ // The reading is of the estimate against the engine, in the font the browser of the reading draws in (the
+ // tool measures it on the page before it reads): a text the engine draws at another size, or breaks
+ // elsewhere, than the estimate says is listed there, not here.
++//
++// From 049: the sentences the rules write for a battle and for a policy, with every count of digits a campaign
++// reaches, and the line of reasons and the index line of the archive editor. A text the page breaks at a mark is
++// given with `marks` (the size and the width the page breaks it at): the readback hands it to the page's own atMarks
++// on the build and reads what became of it there. A text a player can meet carries `met`.
+ import { readFileSync } from 'node:fs';
+ import { drawnSize, wrappedLines, lineWidth, FONTS, advance } from './text-fit.mjs';
+ import { lineHeightOf, snapshots, online, screen } from './screen-harness.mjs';
+ import { textScreens, archived, feedbackMessages as MESSAGES } from './screen-scenarios.mjs';
+ import { campaignMessages } from './campaign-helper.mjs';
+ import { storageMessages } from './storage-messages.mjs';
++import { SITES, REGIONS, UNITS, RESOURCE_KEYS, policyDescription } from '../assets/Rules.ts';
+ import { BATTLE_NODES } from '../assets/Battle.ts';
+ 
+ const boxes = new Map();
+-function take(value, size, lineHeight, width, height, where) {
++function take(value, size, lineHeight, width, height, where, flags = {}) {
+   if (!String(value).trim()) return;
+   const key = `${value}|${size}|${lineHeight}|${width}|${height}`;
+-  const entry = boxes.get(key) ?? { text: String(value), size, lineHeight, width, height, where: [] };
++  const entry = boxes.get(key) ?? { text: String(value), size, lineHeight, width, height, where: [], ...flags };
+   if (entry.where.length < 3 && !entry.where.includes(where)) entry.where.push(where);
+   boxes.set(key, entry);
+ }
+@@ -50,11 +56,12 @@
+ // Every message the storage can hand the page, in the box the page gives it: the band of a failed save on a page;
+ // the same on an archive page for what a save fails with (a load that ended unreadable leaves no archive to select);
+ // the notice.
+-const { atOpening, ofASave, notice: ofTheNotice } = storageMessages();
++const { atOpening, ofASave, notice: ofTheNotice, met } = storageMessages();
++const canMeet = message => [...met.atOpening, ...met.ofASave, ...met.notice].includes(message);
+ const boxOf = (state, setup, layer) => screen(state, setup).texts.find(box => box.layer === layer);
+-for (const message of [...atOpening, ...ofASave]) { const box = boxOf(snapshots.firstRegion, { tab: 'home', saveError: message }, 'SaveWarning'); take(box.value, box.size, box.lineHeight, box.w, box.h, 'the warning of a failed save'); }
+-for (const message of ofASave) { const box = boxOf(snapshots.won, { tab: 'archives', archiveView: 'loadout', ...archived(), saveError: message }, 'SaveWarning'); take(box.value, box.size, box.lineHeight, box.w, box.h, 'the warning of a failed save on an archive page'); }
+-for (const message of ofTheNotice) { const box = boxOf(snapshots.firstRegion, { tab: 'home', toast: message }, 'Notice'); take(box.value, box.size, box.lineHeight, box.w, box.h, 'a notice of the storage'); }
++for (const message of [...atOpening, ...ofASave]) { const box = boxOf(snapshots.firstRegion, { tab: 'home', saveError: message }, 'SaveWarning'); take(box.value, box.size, box.lineHeight, box.w, box.h, 'the warning of a failed save', { met: canMeet(message) }); }
++for (const message of ofASave) { const box = boxOf(snapshots.won, { tab: 'archives', archiveView: 'loadout', ...archived(), saveError: message }, 'SaveWarning'); take(box.value, box.size, box.lineHeight, box.w, box.h, 'the warning of a failed save on an archive page', { met: canMeet(message) }); }
++for (const message of ofTheNotice) { const box = boxOf(snapshots.firstRegion, { tab: 'home', toast: message }, 'Notice'); take(box.value, box.size, box.lineHeight, box.w, box.h, 'a notice of the storage', { met: canMeet(message) }); }
+ for (const message of campaignMessages.filter(message => !/^(攻克|未能攻克)/.test(message))) take(message, notice.size, notice.lineHeight, notice.w, notice.h, 'notice of a campaign message');
+ const far = BATTLE_NODES.map(node => node.name).sort((a, b) => b.length - a.length)[0];
+ for (const sentence of ['A1补给中断，战力降；30秒起损耗。', '西前营招募5攻城车，编为A3。', `A1撤回${far}。`, `A1前往${far}。`, 'A1拆分出A3。', 'A1并入A3。', `A1抵达${far}。`, 'A1已全军覆没。', `我方占领${far}。`, `西芦苇渡—${far}交锋。`, '战斗结束：我方落败。']) {
+@@ -62,6 +69,44 @@
+   take(text, 28, lineHeightOf(28, 120), 620, 120, 'the line of the orders panel');
+   take(text, 24, lineHeightOf(24, 48), 716, 48, 'the line under the map');
+ }
++// From 049. The sentences the rules write for a battle — their own words, as assets/Rules.ts writes them —, with
++// every count of digits a campaign reaches: a strength to five digits (23,378 is what a campaign built up by rule
++// actions forecasts against the capital), a defense to four, losses to three, a place of three characters and the
++// capital of four; each in the box that shows it, as the page breaks it there: the report in its dialog (636 wide,
++// 25), and behind a day of one, three, four and five digits as an entry of the chronicle (665, 24). The entries of a
++// policy, composed as choosePolicy composes them. The line of reasons of the archive editor (708, 23) as the page
++// composes it from what assessLoadout finds wrong with a draft — the whole army taken along, or every supply —. The
++// index line of the editor, two lines of the page's own, with one, nine, ten, twelve and twenty-four archives and
++// days of three, four and five digits. A day of five digits is one no campaign is likely to reach.
++const names = SITES.map(site => site.name), longest = [...names].sort((a, b) => b.length - a.length)[0];
++const sentenceOf = (name, won, attack, defense, losses) => `${won ? '攻克' : '未能攻克'}${name}，战力${attack}对${defense}，损失${losses}。${won ? '战利品已入库，溢出不保留；请安抚属地。' : '未获得战利品，可休养征兵后再战。'}`;
++const reports = [];
++for (const name of [names[0], longest]) for (const won of [true, false]) for (const attack of [99, 999, 9999, 23378]) for (const defense of [55, 999, 8044]) for (const losses of [9, 99, 526]) {
++  const sentence = sentenceOf(name, won, attack, defense, losses);
++  reports.push(sentence);
++  for (const day of [5, 157, 1000, 12345]) take(`第${day}日 · ${sentence}`, 24, lineHeightOf(24, 68), 665, 68, 'an entry of the chronicle that tells of a battle', { marks: [24, 665], met: day <= 1000 });
++}
++for (const sentence of reports) take(sentence, 25, lineHeightOf(25, 70), 636, 70, 'the report of a battle in its dialog', { marks: [25, 636], met: true });
++for (const region of REGIONS) for (const policy of ['civil', 'military']) for (const day of [5, 157, 1000, 12345])
++  take(`第${day}日 · ${region.name}施行${policy === 'civil' ? '民生' : '军备'}政策。${policyDescription(policy)}`, 24, lineHeightOf(24, 68), 665, 68, 'an entry of the chronicle that tells of a policy', { marks: [24, 665], met: day <= 1000 });
++const setup = archived(), archive = setup.profile.archives[0], ready = setup.profile.loadouts[archive.id];
++const editor = (extra, draft) => screen(snapshots.won, { ...setup, ...extra, archiveView: 'loadout', draft });
++const soldiers = { ...ready, army: { ...archive.army }, resources: Object.fromEntries(RESOURCE_KEYS.map(key => [key, 0])) };
++const supplies = { ...ready, army: Object.fromEntries(UNITS.map(unit => [unit.id, 0])), resources: { ...archive.resources } };
++for (const draft of [soldiers, supplies]) {
++  const box = editor({}, draft).texts.find(box => box.layer === 'Page' && box.x === 36 && box.y === 1156);
++  // What the page draws there is the line as atMarks broke it; the reading is of the line before, as the page gives it
++  // atMarks — the breaks the page made are taken out (it puts none elsewhere than between two characters).
++  take(box.value.replaceAll('\n', ''), box.size, box.lineHeight, box.w, box.h, 'the line of reasons of the archive editor', { marks: [23, 708], met: true });
++}
++// The archive of the fixture under another identity and another day, as the archive module accepts one.
++const archiveAt = (at, day) => ({ ...archive, campaignId: `test-${at}`, id: `local:test-${at}`, day, finalState: { ...archive.finalState, day } });
++for (const [count, day] of [[1, 162], [9, 999], [10, 162], [12, 1000], [24, 12345]]) {
++  const archives = Array.from({ length: count }, (_, at) => archiveAt(at, day)), chosen = archives.at(-1);
++  const box = editor({ profile: { archives, loadouts: { [chosen.id]: ready }, selectedArchiveId: chosen.id } }, { ...soldiers, archiveId: chosen.id })
++    .texts.find(box => box.layer === 'Page' && String(box.value).includes('上限为调试参数'));
++  take(box.value, box.size, box.lineHeight, box.w, box.h, 'the index line of the archive editor', { met: day <= 1000 });
++}
+ process.stdout.write(JSON.stringify({
+   fonts: Object.fromEntries(FONTS.map(([font, widths]) => [font, Object.fromEntries(widths)])),
+   boxes: [...boxes.values()].map(entry => {

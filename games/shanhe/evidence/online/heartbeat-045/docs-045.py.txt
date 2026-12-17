@@ -1,0 +1,269 @@
+"""Write the 045 acceptance into the records, once its runs have been archived.
+
+Exact, single-match replacements; any anchor that is missing or ambiguous stops here, and
+nothing is written unless the archived receipts say what the text will say. Every link is
+built by `link()` from the file it names, and that file must exist. This file is to be run
+exactly once, after the receipts are archived; it is never to be "tried out" by executing part
+of it. Checking it beforehand is a syntax check and counting its anchors, nothing more.
+"""
+import hashlib
+import json
+from pathlib import Path
+
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = 'evidence/online/heartbeat-045/'
+PREV = 'evidence/online/presence-044/'
+EXPORT = Path('/mnt/d/YXBuilds/shanhe-online-web-045/build/web-mobile')
+NOTICE = '对手连接中断：宽限内不回来，本战判你获胜。'
+NEW = ('a page without frames is still heard by the server', 'a page without frames still receives the view', 'a page draws the room again once its frames are back')
+FRESH = ('frames-back-room',)
+ROOM = ['你 · 等待准备', '对手 · 等待准备']
+
+
+def link(text, name):
+    assert (game / EV / name).exists(), name
+    return f'[{text}]({EV}{name})'
+
+
+def receipt(name):
+    return json.loads((game / EV / name).read_text(encoding='utf-8'))
+
+
+def load(path):
+    return json.loads((game / path).read_text(encoding='utf-8'))
+
+
+def sha(name):
+    return hashlib.sha256((game / name).read_bytes()).hexdigest()
+
+
+def same_as(run, old):
+    return run['status'] == 'passed' and run['checks'] == old['checks'] and [t.get('labels') for t in run.get('text', [])] == [t.get('labels') for t in old.get('text', [])]
+
+
+def same_pictures(prefix, other):
+    names = sorted(p.name[len(prefix):] for p in (game / EV).glob(prefix + '*.png'))
+    assert names and all((game / EV / f'{prefix}{n}').read_bytes() == (game / PREV / f'{other}{n}').read_bytes() for n in names), prefix
+    return names
+
+
+# Local runs: before the switch (251-254, on a temporary static service), then on the main preview (256-259).
+# Nothing on screen changes in this version: the same checks, the same label counts, and the same pictures as 044's.
+LOCAL = (('shell-receipt-251.json', 'shell-receipt-239.json', None), ('local-360-receipt-252.json', 'local-360-receipt-240.json', ('252-360-', '240-360-')),
+         ('local-receipt-253.json', 'local-receipt-241.json', ('253-390-', '241-390-')), ('window-receipt-254.json', 'window-receipt-242.json', ('254-', '242-')),
+         ('shell-receipt-256.json', 'shell-receipt-244.json', None), ('main-local-360-receipt-257.json', 'main-local-360-receipt-245.json', ('257-360-main-', '245-360-main-')),
+         ('main-local-receipt-258.json', 'main-local-receipt-246.json', ('258-390-main-', '246-390-main-')), ('window-receipt-259.json', 'window-receipt-247.json', ('259-', '247-')))
+pictures = 0
+for name, other, shots in LOCAL:
+    run, old = receipt(name), load(PREV + other)
+    assert same_as(run, old), name
+    assert all(not entry.get('shrunk') and 'reads' not in entry for entry in run.get('text', [])), name
+    assert [t.get('smallest') for t in run.get('text', [])] == [t.get('smallest') for t in old.get('text', [])], name
+    if shots:
+        pictures += len(same_pictures(*shots))
+assert pictures == 47 * 2, pictures
+for name, before in (('shell-receipt-251.json', '239'), ('shell-receipt-256.json', '244')):
+    run, number = receipt(name), name.split('-')[-1][:-5]
+    assert len(run['checks']) == 7 and not run['runtimeErrors'] and not run['offOrigin'] and run['shell']['title'] == '山河起业', name
+    # Of the shell driver's five screenshots, four are the same as the same server's in 044; the frame
+    # taken 500 ms after the commit is different every time (the engine is still loading then).
+    SHELL = ('icon', 'load-1-commit', 'load-3-after-2000ms', 'loaded')
+    assert all((game / EV / f'{number}-{n}.png').read_bytes() == (game / PREV / f'{before}-{n}.png').read_bytes() for n in SHELL), name
+    assert (game / EV / f'{number}-load-2-after-500ms.png').read_bytes() != (game / PREV / f'{before}-load-2-after-500ms.png').read_bytes(), name
+
+# The switch: what both entrances serve is the 045 export, the old previews are up, and the one public probe made no identity.
+switch = (game / EV / 'switch-readback.txt').read_text(encoding='utf-8').splitlines()
+SERVED = ['index.html', 'favicon.svg', 'cocos-js/_virtual_cc-Bp5iGE8z.js', 'assets/main/index.js', 'application.js']
+assert switch[0].startswith('# Read back from the main preview (127.0.0.1:43146, container shanhe-online-dev-045)') and len(switch) == 21, len(switch)
+assert [line.split()[2] for line in switch[1:6]] == SERVED and all(line.startswith('same  ') and len(line.split()[1]) == 64 for line in switch[1:6])
+assert all(line.split()[1] == hashlib.sha256((EXPORT / name).read_bytes()).hexdigest() for line, name in zip(switch[1:6], SERVED)), 'served files differ from the export on disk'
+assert switch[6:9] == ['historical preview 43143 → HTTP 200', 'historical preview 43144 → HTTP 200', 'historical preview 43145 → HTTP 200'], switch[6:9]
+assert switch[9:12] == ['GET /api/state without a bearer → HTTP 401', 'DELETE /api/session without a bearer → HTTP 401',
+                        'GET / without query (the same-version local practice) → HTTP 200'], switch[9:12]
+assert switch[12].startswith('POST /api/session (the one public session probe of this switch, run number 255) → HTTP 503') and switch[12].endswith("no identity was created and the answer's body was not read")
+assert switch[13].startswith('# The second entrance (127.0.0.1:43152, container shanhe-online-fresh-045)') and 'not probed' in switch[13]
+assert [line.split()[2] for line in switch[14:19]] == SERVED and all(line.startswith('same  ') for line in switch[14:19]), switch[14:19]
+assert all(line.split()[1] == hashlib.sha256((EXPORT / name).read_bytes()).hexdigest() for line, name in zip(switch[14:19], SERVED)), 'the second entrance serves something else'
+assert switch[19:] == ['GET /api/state without a bearer → HTTP 401', 'GET / without query (the same-version local practice) → HTTP 200'], switch[19:]
+
+# Before the fix: the 045 driver on the 044 build. The page whose frames stopped was taken for gone, and the run
+# stopped at the new check by design: everything before it is 044's, reading for reading.
+before = receipt('before-fix-receipt-250.json')
+old_touch = load(PREV + 'touch-receipt-248.json')
+assert before['status'] == 'failed' and before['failure'] == NEW[0] and not before['errors'] and not before['offOrigin']
+assert before['noFrames'] == {'paused': True, 'seconds': 12, 'heard': False, 'row': '对手 · 连接中断'}
+assert before['checks'] == old_touch['checks'][:72] and len(before['checks']) == 72 and before['checks'][-1] == 'the waiting room row returns when the other side is back'
+assert before['snapshot0']['server']['room']['players'] == [{'side': 'a', 'ready': False, 'connected': True}, {'side': 'b', 'ready': False, 'connected': False}]
+screens = [e['screen'] for e in before['text']]
+assert screens == [e['screen'] for e in old_touch['text'][:22]] + ['failure-0', 'failure-1'] and all('shrunk' in e and not e['shrunk'] for e in before['text'])
+assert sorted(p.name[len('before-250-'):-4] for p in (game / EV).glob('before-250-*.png')) == sorted(screens)
+
+# The online runs: three new checks and one new screen; everything else is 044's, reading for reading.
+read, first_connect = {}, {}
+for name, other in (('touch-receipt-260.json', 'touch-receipt-248.json'), ('desktop-receipt-261.json', 'desktop-receipt-249.json')):
+    run, old = receipt(name), load(PREV + other)
+    assert run['status'] == 'passed' and not run['errors'] and not run['offOrigin'], name
+    assert run['noFrames'] == {'paused': True, 'seconds': 12, 'heard': True, 'row': ROOM[1], 'preparedSeen': True}, name
+    checks = list(run['checks'])
+    assert all(checks.count(n) == 1 for n in NEW) and len(checks) == len(old['checks']) + 3 == 268, name
+    assert [c for c in checks if c not in NEW] == old['checks'] and [k for k, c in enumerate(checks) if c in NEW] == [72, 73, 74], name
+    assert checks[71] == 'the waiting room row returns when the other side is back' and checks[75] == old['checks'][72], name
+    assert all('shrunk' in entry and not entry['shrunk'] and 'reads' not in entry for entry in run['text']) and min(entry['smallest'] for entry in run['text']) >= 20, name
+    old_screens = [e['screen'] for e in old['text']]
+    screens = [e['screen'] for e in run['text']]
+    assert screens[:22] == old_screens[:22] and screens[22] == FRESH[0] and screens[23:] == old_screens[22:] and len(screens) == 65, name
+    assert (run['text'][22]['labels'], run['text'][22]['smallest']) == (46, 20), (name, run['text'][22])
+    # The label counts of every kept screen against 044's. What differs is listed here, not assumed: only the two
+    # screens of the first connection may, for this time each page first found the room the run before left.
+    first_connect[name] = [(t['screen'], o.get('labels'), t.get('labels')) for t, o in zip(run['text'][:22] + run['text'][23:], old['text']) if t.get('labels') != o.get('labels')]
+    assert all(entry[0] in ('player-0-connected', 'player-1-connected') for entry in first_connect[name]), (name, first_connect[name])
+    assert first_connect[name] in ([], [('player-0-connected', 61, 41), ('player-1-connected', 61, 41)]), (name, first_connect[name])
+    assert run['givenBack'] == old['givenBack'] and run['squadButtons'] == old['squadButtons'], name
+    read[name] = run
+lines = sum(entry['labels'] for entry in read['touch-receipt-260.json']['text'])
+assert sorted(p.name[len('touch-'):-4] for p in (game / EV).glob('touch-*.png')) == sorted(e['screen'] for e in read['touch-receipt-260.json']['text'])
+assert sorted(p.name[len('desktop-'):-4] for p in (game / EV).glob('desktop-*.png')) == sorted(e['screen'] for e in read['desktop-receipt-261.json']['text'])
+def counts(differences):
+    # How the label count of every screen compares with 044's run; what differed is said with its numbers.
+    if not differences: return '每屏文字数与044的对应运行逐屏相同'
+    return ('除了首次连接的两个画面（' + '、'.join(f"{screen} {old}行→{new}行" for screen, old, new in differences)
+            + '；对照运行250留下的房间已由服务端按双方断线结束，这一页先画出它的结算面板），其余63屏的文字数与044相同')
+FIRST = first_connect['touch-receipt-260.json']
+COUNTS = '小屏' + counts(FIRST) + '；桌面' + counts(first_connect['desktop-receipt-261.json'])
+DESKTOP_LINES = sum(entry['labels'] for entry in read['desktop-receipt-261.json']['text'])
+
+# The rule tests, the tests against the unchanged page, mutations, types and the build.
+tap = (game / EV / 'rule-tests.tap').read_text(encoding='utf-8').splitlines()
+assert '# tests 217' in tap and '# pass 217' in tap and '# fail 0' in tap and not any(line.lstrip().startswith('not ok') for line in tap)
+pages = (game / EV / 'pages-tests.tap').read_text(encoding='utf-8').splitlines()
+assert '# tests 22' in pages and '# pass 22' in pages and '# fail 0' in pages
+server = (game / EV / 'server-tests.tap').read_text(encoding='utf-8').splitlines()
+assert '# tests 20' in server and '# pass 20' in server and '# fail 0' in server
+stage = (game / EV / 'full-stage.tap').read_text(encoding='utf-8').splitlines()
+assert '# tests 217' in stage and '# pass 217' in stage and '# fail 0' in stage and stage[-1] == 'full-stage exit 0'
+before_tap = (game / EV / 'before-fix.tap').read_text(encoding='utf-8').splitlines()
+assert '# tests 217' in before_tap and '# pass 216' in before_tap and '# fail 1' in before_tap and before_tap[-1] == 'before-fix exit 1'
+assert [line for line in before_tap if line.startswith('not ok')] == ['not ok 139 - the page asks the server for the view once a second at most, from the frames and from a browser timer alike']
+before_pages = (game / EV / 'before/pages-tests.tap').read_text(encoding='utf-8').splitlines()
+assert '# tests 22' in before_pages and '# pass 21' in before_pages and '# fail 1' in before_pages
+mutations = (game / EV / 'mutations.txt').read_text(encoding='utf-8').splitlines()
+assert sum(line.startswith('KILLED   ') for line in mutations) == 29 and not any(line.startswith('SURVIVED') for line in mutations)
+assert 'survivors: []' in mutations and mutations[-1] == 'mutations exit 0'
+assert sum(' | 19 - the page asks the server' in line for line in mutations) == 27
+assert 'two sides that only ask for the view once a second are heard the whole time, and a side that stops keeps the whole of its grace' in [l for l in mutations if l.startswith('KILLED   a page that is heard spends')][0]
+strict = json.loads((game / EV / 'strict-check.json').read_text(encoding='utf-8'))
+assert strict['exit'] == 0 and strict['diagnostics'] == 0 and strict['windowsAssetsIdentical'] and strict['sourceIdenticalToWindows']
+assert (game / EV / 'strict.out').read_text(encoding='utf-8').rstrip().endswith('tsc exit 0')
+control = (game / EV / 'strict-control.out').read_text(encoding='utf-8')
+assert all(code in control for code in ('TS2551', 'TS2365', 'TS2322')) and control.rstrip().endswith('tsc exit 2')
+fit = (game / EV / 'text-fit-report.txt').read_text(encoding='utf-8').splitlines()
+assert fit[0] == 'distinct text boxes: 480' and fit[2] == 'shrunk by the engine (0):'
+build = json.loads((game / EV / 'creator-build.json').read_text(encoding='utf-8'))
+assert build['status'] == 'passed' and build['creatorExit'] == 36 and build['project'].endswith('Shanhe-Online-045')
+compare = (game / EV / 'build-against-044.txt').read_text(encoding='utf-8').splitlines()
+assert len(compare) == 6 and compare[0] == 'changed  ./assets/main/index.js' and compare[1] == '' and compare[2] == '9c9' and compare[4] == '---'
+assert all(line.split()[2:] == ['./assets/main/index.js'] for line in (compare[3], compare[5]))
+assert compare[5].split()[1] == hashlib.sha256((EXPORT / 'assets/main/index.js').read_bytes()).hexdigest() == switch[4].split()[1]
+compiled = (game / EV / 'compiled-strings.txt').read_text(encoding='utf-8')
+assert compare[3].split()[1] in compiled and 'setInterval(: 045 1 times, 044 0 times' in compiled and 'clearInterval(: 045 1 times, 044 0 times' in compiled
+assert 'pollClock: 045 0 times, 044 4 times' in compiled and '),1e3))' in compiled and 'clearInterval(this.heartbeat)' in compiled
+
+# The sources and the driver that were checked are the ones in the tree; the four other drivers did not change since 044.
+for name, copy in (('assets/ShanheGame.ts', 'ShanheGame.ts.txt'), ('test/pages.test.mjs', 'pages.test.mjs.txt'), ('test/server.test.mjs', 'server.test.mjs.txt'), ('test/online-smoke.py', 'online-smoke.py.txt')):
+    assert sha(name) == sha(EV + copy), name
+for name in ('assets/BattleStatus.ts', 'assets/Battle.ts', 'assets/NetworkClient.ts', 'assets/Rules.ts', 'server/game-server.mjs', 'server/main.mjs', 'server/http.mjs', 'server/store.mjs', 'server/validation.mjs',
+             'test/screen-scenarios.mjs', 'test/screen-harness.mjs', 'test/battle.test.mjs', 'web-template/web-mobile/index.html'):
+    assert (game / name).read_bytes() == (Path('/tmp/shanhe-presence-044/stage/game') / name).read_bytes(), name
+hashes = (game / EV / 'after-acceptance-driver-hashes.txt').read_text(encoding='utf-8')
+old_hashes = (game / PREV / 'after-acceptance-driver-hashes.txt').read_text(encoding='utf-8')
+for driver in ('browser-smoke.py', 'window-smoke.py', 'online-smoke.py', 'shell-smoke.py', 'driver-check.py'):
+    assert hashes.count(sha('test/' + driver) + '  test/' + driver) == 1, driver
+    if driver != 'online-smoke.py':
+        assert old_hashes.count(sha('test/' + driver) + '  test/' + driver) == 1, driver
+for line in (game / EV / 'source-sha256.json').read_text(encoding='utf-8').splitlines():
+    if line and not line.startswith('#'):
+        digest, name = line.split('  ', 1)
+        assert sha(name) == digest, name
+helpers = (game / EV / 'driver-check.txt').read_text(encoding='utf-8').splitlines()
+assert len(helpers) == 4 and all(line.endswith(': every loaded name is defined and every call to a function of this file fits its definition') for line in helpers)
+for name in ('page.diff', 'pages.test.mjs.diff', 'server.test.mjs.diff', 'online-smoke.diff', 'patch.py.txt', 'mutate.py.txt', 'checks.sh.txt', 'land.sh.txt', 'local.sh.txt',
+             'build-045.log', 'strict.out', 'strict-control.out', 'restage-difference.txt', 'compiled-strings.txt', 'creator-build.json', 'strict-check.json', 'docs-045.py.txt', 'archive.py.txt'):
+    assert (game / EV / name).exists(), name
+# Nothing in the evidence carries a credential.
+import re
+SECRET = re.compile(r'(?i)bearer\s+[a-f0-9]{64}|eyJ[A-Za-z0-9_-]{10,}')  # a session of this server is 64 hex characters
+for path in (game / EV).rglob('*'):
+    if path.is_file() and path.suffix in ('.json', '.txt', '.tap', '.diff', '.log', '.md', '.out', '.sh'):
+        assert not SECRET.search(path.read_text(encoding='utf-8', errors='replace')), path
+
+
+def rewrite(path, pairs):
+    # The new text of a record, in memory only; the records are written after all are ready.
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (path.name, text.count(old), old[:60])
+        text = text.replace(old, new)
+    assert '{L(' not in text and '{link(' not in text, (path.name, 'unrendered link')
+    return text
+
+
+regression = (
+    "最新045页面拿不到帧时仍向服务器报到：**217 tests passed，0 failed**（" + link('完整TAP', 'rule-tests.tap') + "）。在044的215项上增加1项页面节点测试（" + link('页面测试', 'pages-tests.tap') + "共22项）与1项服务端子测试（" + link('服务端测试', 'server-tests.tap') + "共20项）。"
+    "新的页面测试把 `assets/ShanheGame.ts` 里的三条规则（" + link('差异', 'page.diff') + "）按源码原样取出，配上替身的时钟、浏览器、定时器与服务器连接来跑。帧那边：一秒最多问一次，从发起那一刻算起而不是从回答算起；一条没回来、或指令在途时不问；没联网、没有连接对象时不问；回答到来照旧套用视图，正在画战斗动画或在输入房间码时套用而不重画；回答失败时页面写“连接中断，正在重连；共享战场继续。”、不挡住下一次，回答恢复后这句话消失。"
+    "定时器那边：页面就绪后才问，每秒一次，连续十秒没有帧也每秒问到；帧与定时器共用同一个“一秒一次”，先到的问、后到的等；一条没回来时定时器也不重复问；页面启动几次只建一个定时器，随页面释放且只释放一次，不在浏览器里或没有定时器时不建；`update()` 仍调用同一条规则，帧计数变量不再出现。"
+    "新的服务端子测试把页面新依赖的约定钉住：双方各只每秒索取一次视图、不下任何指令，两分半钟里彼此一直读到对方在线、对局保持进行；随后一方停下，5秒后被当成不在、整整一分钟之后（第66秒）才判负，赢的是留下的一方。服务端代码未改。"
+    + link('变异检查', 'mutations.txt') + "：29种故意植入的缺陷全部被发现——页面27条（定时器没启动、在页面就绪前启动、没随页面释放、间隔与服务端的5秒一样长；想问就问、晚一毫秒才问、上一条没回来又问、指令在途也问、没联网就问、没有连接对象也问；定时器在页面就绪前就问、丢了页面、每次都新建、在浏览器之外建、没有定时器也建；释放时不清定时器、清完不记、下一次要等两秒、帧不再问、问完不放行、视图不套用、失败不吭声、失败的话在恢复后不消失、输入房间码时重画、战斗动画时重画、失败不重画、视图从不重画），服务端2条（不把索取视图当作听到、听到的页面也照样扣宽限）。"
+    + link('修复前', 'before-fix.tap') + "：新测试放到044的源码上，正好是这1项页面测试失败（217项里216项通过；" + link('页面测试单跑', 'before/pages-tests.tap') + "是22项里21项通过）；服务端那条本来就通过，因为服务端没改。"
+    "文字报告" + link('仍是480个文本盒、0处缩小', 'text-fit-report.txt') + "（这一版不改画面）。新工程" + link('strict', 'strict-check.json') + "通过，同一条命令对故意写错的类型报TS2551、TS2365与TS2322；"
+    + link('Creator构建', 'creator-build.json') + "退出36/passed；导出与044相比只有 `assets/main/index.js` 不同（" + link('对照', 'build-against-044.txt') + "）。在导出的脚本里读过（" + link('读数', 'compiled-strings.txt') + "）：建定时器一处、清定时器一处，间隔1e3毫秒，旧的帧计数变量不再出现。浏览器验收见下文，不以节点测试代替实测。\n"
+    "上一版044对手断线时页面上写明：**215 tests passed"
+)
+window_text = (
+    "- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-045`；导出：`D:\\YXBuilds\\shanhe-online-web-045\\build\\web-mobile`。"
+    "217项测试、变异检查29条全部被发现、strict（同一命令对故意写错的类型会报错）、Creator退出36/passed；导出与044相比只有 `assets/main/index.js` 不同（" + link('对照', 'build-against-044.txt') + "）。"
+    "切换前在临时静态服务通过" + link('网页驱动7项', 'shell-receipt-251.json') + "、本地" + link('360×640', 'local-360-receipt-252.json') + "与" + link('默认尺寸', 'local-receipt-253.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-254.json') + "；"
+    "主预览上的" + link('网页驱动7项', 'shell-receipt-256.json') + "、本地" + link('360×640', 'main-local-360-receipt-257.json') + "与" + link('默认尺寸', 'main-local-receipt-258.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-259.json') + "、"
+    + link('260小屏268项', 'touch-receipt-260.json') + "与" + link('261桌面268项', 'desktop-receipt-261.json') + "通过；"
+    "本地与窗口各项的检查清单、每屏文字数与044的对应运行逐条相同，本地与窗口的94张截图与044逐字节相同（这一版不改画面）；联机两次比044各多3项新检查、1屏，其余检查逐条相同。有一次修复前的对照运行（250，在044构建上按设计停在新检查那一项，见下文），不是验收失败。"
+    "主服务与43152各自复用原库，临时fault250、fault260与fault261已在验收结束后停止，数据保留。\n"
+    "- 上一已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-044`；导出：`D:\\YXBuilds\\shanhe-online-web-044\\build\\web-mobile`。"
+)
+entry = (
+    "- **已完成：045 页面拿不到帧时仍向服务器报到。** "
+    "问题：页面向服务器要视图的轮询原来写在引擎的帧循环里（`update()` 里累计时间、每秒一次）。标签页不在前台、或窗口被别的窗口整个盖住时浏览器不给帧（044留档的读数：同一浏览器里另一个标签页在前时，三秒只有4帧，定时器仍是每秒一次）。这样的页面在它的玩家还在时就不再出声，服务端5秒后把它当成不在，再过一分钟的宽限就按断线结算——对局中切到后台约一分钟会判负。这不是规则的本意：宽限针对的是关了标签页、断了网、刷新页面。\n"
+    "  - 改动。轮询收成一条规则 `pollWhenDue()`，帧与一个每秒的浏览器定时器都调用它：一秒最多问一次（哪一边先到哪一边问），指令在途或上一条没回来时不问，没联网时不问；回答的处理与原来逐字相同（套用视图、该重画时重画、失败时写“连接中断，正在重连；共享战场继续。”）。定时器在页面就绪时建、随页面销毁释放，只在浏览器里建。"
+    "只改了 `assets/ShanheGame.ts`（" + link('差异', 'page.diff') + "）；规则数值、存档、对局协议、服务端与网页模板未改——服务端“5秒没消息算不在、累计60秒宽限”的规则原样不动，变的是页面在后台不再沉默。"
+    "留档：" + link('页面源码', 'ShanheGame.ts.txt') + "、" + link('补丁', 'patch.py.txt') + "、" + link('变异脚本', 'mutate.py.txt') + "、" + link('检查脚本', 'checks.sh.txt') + "、" + link('页面测试', 'pages.test.mjs.txt') + "、" + link('服务端测试', 'server.test.mjs.txt') + "、" + link('联机驱动', 'online-smoke.py.txt') + "。测试、变异与构建对照见上文回归一节。\n"
+    "  - 修复前，045的驱动在044构建上（" + link('对照运行250', 'before-fix-receipt-250.json') + "，主试玩切换之前）。在房间里把对方页面的引擎暂停（`cc.director.pause()`：它的 `update()` 不再被调用，模拟拿不到帧的标签页；网络一直是通的）12秒，留下的那一页读到对方 `connected=false`，对方那一行写“对手 · 连接中断”（" + link('小屏截图', 'before-250-failure-0.png') + "）；暂停的那一页停在自己最后一次画出的画面上（" + link('小屏截图', 'before-250-failure-1.png') + "）。运行按设计停在新检查上，此前的" + str(len(before['checks'])) + "项与044逐条相同。这是一次对照，不是验收失败；它留下的房间在一分钟后由服务端按双方断线结束。\n"
+    "  - 实测，都在真实045构建上。切换前在临时静态服务" + link('网页驱动7项', 'shell-receipt-251.json') + "、本地" + link('360×640', 'local-360-receipt-252.json') + "与" + link('默认尺寸', 'local-receipt-253.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-254.json') + "通过，本地与窗口的47张截图与044逐字节相同（这一版不改画面）。"
+    "43146与43152都切换到045构建（容器shanhe-online-dev-045与shanhe-online-fresh-045，各自沿用原数据目录；044及更早的工程与导出保留），切换后读回（" + link('读数', 'switch-readback.txt') + "）：两个入口的页面、图标、引擎包与游戏脚本包都与导出逐字节相同，三个历史预览仍为HTTP200，不带凭据读战况与不带凭据还回身份都是401，一次公开会话探测（运行号255，只探43146）仍为503、未创建身份，43152的空库没有被探测；"
+    "主预览上的" + link('网页驱动7项', 'shell-receipt-256.json') + "、本地" + link('360×640', 'main-local-360-receipt-257.json') + "与" + link('默认尺寸', 'main-local-receipt-258.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-259.json') + "通过，47张截图与044逐字节相同。\n"
+    "  - 联机驱动新增三项真实浏览器检查与一屏（" + link('驱动自检', 'driver-check.txt') + "）。同样的暂停12秒后，留下的那一页读到对方 `connected=true`、两行都仍是“等待准备”；暂停期间我方点“准备”“取消准备”，对方页面的视图里读到 ready 为真（它一帧没画，仍然在收）；帧回来后它照常画出房间。"
+    + link('260小屏268项', 'touch-receipt-260.json') + "与" + link('261桌面268项', 'desktop-receipt-261.json') + "通过——比044各多这3项，其余检查与044的248/249逐条相同；65屏（多出一屏）全部一次读到，共" + str(lines) + "行文字（桌面" + str(DESKTOP_LINES) + "行），0处文字被引擎缩小，运行错误与外部请求均为0。"
+    " " + COUNTS + "。\n"
+    "  - 量不到的部分，如实写：无头浏览器把不在前台的标签页也报告为可见，这一版的效果只在“引擎暂停”的模拟下量过；真实浏览器里把标签页放到后台一分钟再回来、对局仍在进行，需要你在真机或真人浏览器里确认（开两个窗口约战，把其中一个切到后台一分多钟再切回来）。"
+    "另有一条本机量不到、也没能联网核对的限制：据Chrome的公开说明，隐藏超过5分钟的页面里成链的定时器会被压到约每分钟一次。若如此，那时页面约每分钟才报到一次，仍会按断线计；手机浏览器把后台页面整个冻结时，与改动前相同。也就是说这一版把“看不见就判负”的窗口从约一分钟拉长到至少五分钟以上，不是无限。"
+    "回退办法：把 `update()` 里的调用恢复成044的计数（044的工程与导出都保留）。\n"
+    "  - 一次性新身份场景使用同045构建的临时shanhe-fault-dev-260与shanhe-fault-dev-261（都仅127.0.0.1:43147，各自的全新私有/tmp/shanhe-fault-authority-260与-261，不携带主库凭据，容量检查仍只访问主43146）；修复前对照用shanhe-fault-dev-250（044构建，/tmp/shanhe-fault-authority-250）；切换前的本地驱动用只读的临时静态服务43150。"
+    "这些临时服务在验收结束后停止，数据目录保留；主试玩（shanhe-online-dev-045）、第二个入口（shanhe-online-fresh-045）与三个历史预览保持HTTP200，原64身份库未删改。\n"
+)
+acceptance = rewrite(game / 'ONLINE-ACCEPTANCE.md', [
+    ("最新044对手断线时页面上写明：**215 tests passed", regression),
+    ("- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-044`；导出：`D:\\YXBuilds\\shanhe-online-web-044\\build\\web-mobile`。", window_text),
+    ("- 独立服务容器：`shanhe-online-dev-044`；", "- 独立服务容器：`shanhe-online-dev-045`；"),
+    ("- **继续保留：网络与数据边界。**", entry + "- **继续保留：网络与数据边界。**"),
+])
+readme = rewrite(game / 'README.md', [
+    ("## 公共战场操作（Online-044）", "## 公共战场操作（Online-045）"),
+    ("当前运行044在对手断线时把这件事写在页面上。",
+     "当前运行045让页面在拿不到帧时仍向服务器报到。页面向服务器要视图原来只写在引擎的帧循环里；标签页放到后台、或窗口被别的窗口整个盖住时浏览器不给帧，页面就不再出声，服务端5秒后把它当成不在，对局中约一分钟后按断线结算。现在轮询由帧和一个每秒的浏览器定时器共用一条规则（一秒最多问一次，指令在途或上一条没回来时不问），服务端的断线规则没有改，画面上也没有任何变化。"
+     "无头浏览器量不到真实后台标签页，这一版只在“引擎暂停”的模拟下实测（" + link('小屏260', 'touch-receipt-260.json') + "与" + link('桌面261', 'desktop-receipt-261.json') + "各268项；修复前的对照" + link('250', 'before-fix-receipt-250.json') + "在044构建上读到的正相反）。真实浏览器里的效果请你开两个窗口约战、把其中一个切到后台一分多钟再切回来确认。逐版证据见 [heartbeat-045](evidence/online/heartbeat-045/)。\n\n上一版044在对手断线时把这件事写在页面上。"),
+    ("菜单和后台不暂停对手，短断线可以重连；累计断线宽限耗尽判负。",
+     "菜单和后台不暂停对手，短断线可以重连；累计断线宽限耗尽判负。标签页放到后台或窗口被盖住时页面仍每秒向服务器报到，不算断线（045起）；关掉标签页、断网或浏览器把后台页面整个冻结才算。"),
+    ("此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-044`。导出：`D:\\YXBuilds\\shanhe-online-web-044\\build\\web-mobile`。036与034（作废的草稿）、043、042、",
+     "此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-045`。导出：`D:\\YXBuilds\\shanhe-online-web-045\\build\\web-mobile`。036与034（作废的草稿）、044、043、042、"),
+    ('--project "D:\\YXGames\\Shanhe-Online-044" --creator', '--project "D:\\YXGames\\Shanhe-Online-045" --creator'),
+])
+(game / 'ONLINE-ACCEPTANCE.md').write_text(acceptance, encoding='utf-8')
+(game / 'README.md').write_text(readme, encoding='utf-8')
+print('045 written into ONLINE-ACCEPTANCE.md and README.md')

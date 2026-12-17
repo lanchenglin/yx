@@ -1,0 +1,281 @@
+"""050 — the patch of the test tools: the three drivers that read labels, the readback tool and the shell driver. Applied
+to a copy that has patch.py's page and page tests already.
+
+    python3 -I patch-tools.py <game directory>
+
+Every replacement must find its anchor exactly once; the script stops before writing anything if one does not.
+"""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1])
+assert (game / 'assets/ShanheGame.ts').is_file() and (game / 'test/pages.test.mjs').is_file(), game
+assert 'private listedNote(' in (game / 'assets/ShanheGame.ts').read_text(encoding='utf-8'), 'patch.py first'
+changed = []
+
+
+def patch(name, pairs):
+    # Every replacement of a file must match exactly once before any file is written; a file patched a second time
+    # keeps what the first pass asked of it.
+    path = game / name
+    text = path.read_text(encoding='utf-8')
+    for was, now in pairs:
+        assert text.count(was) == 1, (name, text.count(was), was[:80])
+    known = [entry for entry in changed if entry[0] == path]
+    if known:
+        assert known[0][1] == text, name
+        known[0][2].extend(pairs)
+    else:
+        changed.append([path, text, list(pairs)])
+
+
+# ------------------------------------------------------------------ C. what each label says and the size it was drawn at
+LOCAL = r'''                         'shrunk': [[s[0][:40], *s[1:3]] for s in sizes if s[2] < s[1]]}
+'''
+WINDOW = r'''                         'smallestCss': round(min(s[2] for s in sizes) * scale, 2),
+                         'shrunk': [[s[0][:40], *s[1:3]] for s in sizes if s[2] < s[1]]}
+'''
+ONLINE = r'''                    'shrunk':[[s[0][:40],*s[1:3]] for s in sizes if s[2]<s[1]]}
+'''
+patch('test/browser-smoke.py', [(
+    LOCAL,
+    r'''                         'shrunk': [[s[0][:40], *s[1:3]] for s in sizes if s[2] < s[1]],
+                         # From 050: what the page gave each label and the size the engine drew it at.
+                         'texts': [[s[0], s[2]] for s in sizes]}
+''')])
+patch('test/window-smoke.py', [(
+    WINDOW,
+    WINDOW.replace("s[2] < s[1]]}\n", "s[2] < s[1]],\n") + r'''                         # From 050: what the page gave each label and the size the engine drew it at.
+                         'texts': [[s[0], s[2]] for s in sizes]}
+''')])
+patch('test/online-smoke.py', [(
+    ONLINE,
+    ONLINE.replace("s[2]<s[1]]}\n", "s[2]<s[1]],\n") + r'''                    # From 050: what the page gave each label and the size the engine drew it at.
+                    'texts':[[s[0],s[2]] for s in sizes]}
+''')])
+
+# ------------------------------------------------------------------ D. the readback tool asks itself first
+CANARY = r'''
+# The canary of the tool (from 050): a text the page breaks at a mark — a case of the rule as pages.test.mjs reads it, 10
+# written and 150 wide — and the two lines the page must make of it. It is read through the road of every text of the list
+# before any of them is; not coming back in these lines, the reading stops. Until 049 the tool handed the size where the
+# marks should be, the page was asked with nothing, and the first reading on the 049 build said the fix had changed nothing.
+CANARY = '一二三四五六，一二三四五六七八九十。'
+CANARY_LINES = ['一二三四五六，', '一二三四五六七八九十。']
+'''
+patch('test/wrap-readback.py', [(
+    r'''MARK_AT_END = re.compile(r"[。，；：、！？]$")
+''', r'''MARK_AT_END = re.compile(r"[。，；：、！？]$")
+''' + CANARY), (
+    r'''Opens the local practice of an origin (no identity, no server request); the labels are temporary nodes under
+the page's canvas and are destroyed.''',
+    r'''From 050 the tool asks itself first: a text known to be broken by the page's atMarks (the canary, a case of the rule
+of pages.test.mjs) is read through the road of every text of the list and must come back in the two lines the page makes of
+it, or the reading stops before any text is read; `canary` in the reading says what came back. A build without atMarks
+(before 049) does not pass it.
+
+Opens the local practice of an origin (no identity, no server request); the labels are temporary nodes under
+the page's canvas and are destroyed.'''), (
+    r'''        def laid_alone(part):
+''', r'''        # The tool is asked first: see the canary at the head of the file.
+        canary = whole([{'text': CANARY, 'size': 10, 'width': 150, 'height': 30, 'where': 'the canary of the tool', 'marks': [10, 150]}])[0]
+        assert canary[2] == '\n'.join(CANARY_LINES) and canary[1] == CANARY_LINES, (
+            f'the tool does not hand its marks to the page, or the page does not break at a mark as the rule says: asked {CANARY} with the marks '
+            f'[10, 150], the page was given {canary[2]!r} and drew {canary[1]}')
+        result['canary'] = {'asked': CANARY, 'marks': [10, 150], 'given': canary[2], 'drawn': canary[0], 'lines': canary[1]}
+        print(f"the tool's canary: {CANARY} with the marks [10, 150] came back as {' / '.join(canary[1])}, drawn at {canary[0]}", flush=True)
+
+        def laid_alone(part):
+''')])
+
+# ------------------------------------------------------------------ the list the readback tool reads on a build
+patch('test/wrap-readback.mjs', [(
+    r'''import { lineHeightOf, snapshots, online, screen } from './screen-harness.mjs';
+''', r'''import { lineHeightOf, snapshots, online, screen, clone } from './screen-harness.mjs';
+'''), (
+    r'''import { SITES, REGIONS, UNITS, RESOURCE_KEYS, policyDescription } from '../assets/Rules.ts';
+''', r'''import { SITES, REGIONS, UNITS, RESOURCE_KEYS, BUILDINGS, policyDescription } from '../assets/Rules.ts';
+'''), (
+    r'''// From 049. The sentences the rules write for a battle — their own words, as assets/Rules.ts writes them —, with
+''', r'''// From 050. The note of the home card as the page lists it when it has more reasons than its four lines (listedNote):
+// the change of the version, taken whatever the width of its lines — the tested screens leave it out, as none of its
+// lines now wraps or comes near the edge of the box. Both forms of the rules, short of the reserves too and short in
+// stock alone; in every snapshot with the stock as it is, spent, and spent with every reserve collected, for every
+// building the route can still raise: a player meets the note whenever a cost cannot be paid.
+for (const [label, base] of Object.entries(snapshots)) for (const [stock, spent] of [['as it is', ''], ['stock spent', 'stock'], ['reserves spent', 'all']]) {
+  const state = clone(base);
+  for (const key of RESOURCE_KEYS) {
+    if (spent) state.resources[key] = 0;
+    if (spent === 'all') for (const source of Object.values(state.ledger.sources)) source.remaining[key] = 0;
+  }
+  for (const building of BUILDINGS) {
+    if (state.construction || state.buildings[building.id] >= building.maxLevel) continue;
+    const box = screen(state, { selected: building.id }).texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 1190);
+    if (/^来源不足：|库存不足，可采补足：/m.test(box.value)) take(box.value, box.size, box.lineHeight, box.w, box.h, 'the note of the home card as the page lists it', { met: true });
+  }
+}
+// From 049. The sentences the rules write for a battle — their own words, as assets/Rules.ts writes them —, with
+'''), (
+    r'''// on the build and reads what became of it there. A text a player can meet carries `met`.
+''', r'''// on the build and reads what became of it there. A text a player can meet carries `met`. From 050 the note of the
+// home card as the page lists it is taken whatever the width of its lines.
+''')])
+
+# ------------------------------------------------------------------ E. the shell driver's icon picture
+patch('test/shell-smoke.py', [(
+    r'''                # Drawn through an image element at three times the tab size; the file alone would fill the viewport.
+                icon_page.set_content(f'<body style="margin:0;background:#333"><img src="{origin}/{icon["href"]}" width="96" height="96"></body>')
+                icon_page.wait_for_timeout(200)
+                icon_page.screenshot(path=str(args.out / 'icon.png'))
+''', r'''                # Drawn through an image element at three times the tab size; the file alone would fill the viewport.
+                # From 050 the page is of the server's own origin (its html is answered here; the server is not asked) and
+                # the picture is taken once the image is decoded. A page written without one (set_content, until 049) had
+                # its image stopped by the browser on the game server, which sends the file with "X-Content-Type-Options:
+                # nosniff" (net::ERR_BLOCKED_BY_ORB): the picture of the main preview was an empty frame, 200 ms on or
+                # later, while the static server's showed the seal.
+                html = f'<body style="margin:0;background:#333"><img src="{origin}/{icon["href"]}" width="96" height="96"></body>'
+                icon_page.route('**/__icon-of-the-shell-driver',
+                                lambda asked: asked.fulfill(status=200, content_type='text/html; charset=utf-8', body=html))
+                icon_page.goto(f'{origin}/__icon-of-the-shell-driver')
+                icon_page.wait_for_function('() => { const image = document.querySelector("img"); return !!image && image.complete && image.naturalWidth > 0; }',
+                                            timeout=15000)
+                assert icon_page.evaluate('async () => { await document.querySelector("img").decode(); return true; }'), 'the tab icon was not decoded'
+                receipt['iconDrawn'] = icon_page.evaluate('() => { const image = document.querySelector("img"); return [image.naturalWidth, image.naturalHeight]; }')
+                icon_page.screenshot(path=str(args.out / 'icon.png'))
+'''), (
+    r'''theme colour, the icon — and what is on screen while the engine loads. One page load, no input.
+''', r'''theme colour, the icon — and what is on screen while the engine loads. One page load, no input. The icon
+is drawn in a page of the server's own origin once the image is decoded (from 050; receipt: iconDrawn).
+''')])
+
+# ------------------------------------------------------------------ F. an amount pushed off the word that measures it, in the three drivers' rule
+AMOUNT_OLD = r'''            for index in group[:-1]:
+                if re.search(r'[\d,.]$', lines[index]) and re.match(r'[\d,]', lines[index + 1]):
+                    split.append([text[:40], lines[index][-12:], lines[index + 1][:12]])
+'''
+AMOUNT_NEW = r'''            for index in group[:-1]:
+                if re.search(r'[\d,.]$', lines[index]) and re.match(r'[\d,]', lines[index + 1]):
+                    split.append([text[:40], lines[index][-12:], lines[index + 1][:12]])
+                # From 050: an amount pushed off the word that measures it — a line ending with "缺", "库存", "可采",
+                # "战力", "损失", "上限" or "现有" and no amount, the digits of it at the start of the next —, as the
+                # 049 build drew the note of the home card ("… 可采0，缺" / "2000。…"). Asked of the drivers' self-check.
+                elif re.search(r'(?:缺|库存|可采|战力|损失|上限|现有)$', lines[index]) and re.match(r'\d', lines[index + 1]):
+                    split.append([text[:40], lines[index][-12:], lines[index + 1][:12]])
+'''
+for driver in ('browser', 'window', 'online'):
+    patch(f'test/{driver}-smoke.py', [(AMOUNT_OLD, AMOUNT_NEW)])
+
+# ------------------------------------------------------------------ F, in the readback tool
+patch('test/wrap-readback.py', [(
+    r'''not end with a mark is in `unmarked`; one the page broke and the engine wrapped again in `recut`.''',
+    r'''not end with a mark is in `unmarked`; one the page broke and the engine wrapped again in `recut`. From 050 a line that
+begins with the digits of an amount whose measure ("缺", "库存", …) ends the line before is in `amounts`, as the 049 build
+drew the note of the home card ("… 可采0，缺" / "2000。…").'''), (
+    r'''LINE_START = re.compile(r"^[；：）】”’〕〉」』]")
+''', r'''LINE_START = re.compile(r"^[；：）】”’〕〉」』]")
+# A line ending with the word that measures an amount and no amount (from 050). Not MEASURE: that is the tool's
+# own script that measures the font on the page.
+MEASURE_END = re.compile(r"(?:缺|库存|可采|战力|损失|上限|现有)$")
+'''), (
+    r'''unmarked': [], 'recut': [], 'detail': []}''', r'''unmarked': [], 'recut': [], 'amounts': [], 'detail': []}'''), (
+    r'''                    for line in lines[1:]:
+                        if LINE_START.match(line):
+                            result['marks'].append({**record, 'line': line})
+''', r'''                    for at, line in enumerate(lines[1:], 1):
+                        if LINE_START.match(line):
+                            result['marks'].append({**record, 'line': line})
+                        # From 050: an amount pushed off the word that measures it ("… 可采0，缺" / "2000。…"), as the 049 build
+                        # drew the note of the home card; it passed every rule the tool had.
+                        elif MEASURE_END.search(lines[at - 1]) and re.match(r'\d', line):
+                            result['amounts'].append({**record, 'line': line})
+'''), (
+    r'''          f"{len(result['recut'])} broken by the page and wrapped again by the engine")
+''', r'''          f"{len(result['recut'])} broken by the page and wrapped again by the engine, "
+          f"an amount pushed off its measure in {len(result['amounts'])} ({met(result['amounts'])} a player can meet)")
+''')])
+
+# ------------------------------------------------------------------ G. the drivers' self-check: the new rule read, and what each tool's source keeps
+LAST_CASE = r'''    ['a line begun with a full stop is never drawn: the engine carries it down', ['一二三四五。六七八', 20, 20, ['一二三四', '五。六七八'], [80, 100]], found()],
+]
+'''
+patch('test/driver-check.py', [(
+    r'''DEFAULTS = ('browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'shell-smoke.py')
+''', r'''DEFAULTS = ('browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'shell-smoke.py', 'wrap-readback.py')
+'''), (
+    r'''From 049 the local driver also reads the texts the page breaks at a mark (mark_faults),
+the same way.
+''', r'''From 049 the local driver also reads the texts the page breaks at a mark (mark_faults),
+the same way. From 050 each driver also reads an amount pushed off the word that measures it; the readback tool
+(wrap-readback.py) is read for its names and calls like a driver; and what each tool's source must keep is asked
+of the source (KEPT): no run shorter than a whole one would tell.
+'''), (
+    r'''RULE_CASES = [
+''', r'''# From 050: the note of the home card with four resources short and a reason before them, as the 049 build drew it (the
+# reading of 049, "home when the reserves are spent") — "缺" at the end of a line, the amount on the next —, and as the
+# page lists it from 050, where nothing is found. The lines spell the label's string without its line breaks.
+MERGED = ('需要议事厅4级。木材来源不足，库存0、可采0，缺3750。石料来源不足，库存0、可采0，缺3000。铁锭来源不足，库存0、可采0，缺2000。'
+          '银两来源不足，库存0、可采0，缺2500。\n未占领储备不计入，可回退检查点。')
+MERGED_LINES = ['需要议事厅4级。木材来源不足，库存0、可采0，缺3750。石料来源不', '足，库存0、可采0，缺3000。铁锭来源不足，库存0、可采0，缺',
+                '2000。银两来源不足，库存0、可采0，缺2500。', '未占领储备不计入，可回退检查点。']
+LISTED = '需要议事厅4级。\n来源不足：木材缺3750、石料缺3000；\n铁锭缺2000、银两缺2500；\n库存加可采仍不够；未占领储备不计入，可回退检查点。'
+RULE_CASES = [
+'''), (
+    r'''     found(marks=[mark(SPENT, '：库存0、可采0，缺2500；')])],
+''', r'''     # From 050 the amount pushed off “可采” on the second line is read too.
+     found(broken=[cut(SPENT, '木材来源不足：库存0、可采0，缺3750；石料来源不足：库存0、可采', '0，缺3000；铁锭来源不足，库存0、可采0，缺2000；银两来源不足')],
+           marks=[mark(SPENT, '：库存0、可采0，缺2500；')])],
+'''), (
+    LAST_CASE, LAST_CASE.replace('], found()],\n]\n', '], found()],\n', 1) + r'''    ['the note of four resources short as the 049 build drew it: an amount pushed off the word that measures it',
+     [MERGED, 22, 22, MERGED_LINES, [679.47, 625.68, 452.1, 330]],
+     found(broken=[cut(MERGED, '足，库存0、可采0，缺3000。铁锭来源不足，库存0、可采0，缺', '2000。银两来源不足，库存0、可采0，缺2500。')])],
+    ['the same note as the page lists it from 050', [LISTED, 22, 22, LISTED.split('\n'), [144.21, 383.68, 273.68, 528]], found()],
+]
+'''), (
+    r'''    exec(compile(ast.Module(body=kept, type_ignores=[]), '<rule>', 'exec'), space)
+''', r'''    exec(compile(ast.Module(body=kept, type_ignores=[]), '<rule>', 'exec'), space)
+    if 'wrapped_faults' not in space:
+        return []  # from 050 the readback tool is read here too: it keeps the marks of the rule, not the rule
+'''), (
+    r'''    exec(compile(ast.Module(body=kept, type_ignores=[]), '<marks>', 'exec'), space)
+''', r'''    exec(compile(ast.Module(body=kept, type_ignores=[]), '<marks>', 'exec'), space)
+    if 'mark_faults' not in space:
+        return []  # as above
+'''), (
+    r'''def main() -> int:
+''', r'''# From 050, asked of the source of each tool, as no run shorter than a whole one tells: the entry of a screen keeps
+# what the page gave each label and the size the engine drew it at (the three drivers that read labels; until 049 two
+# versions could be compared label by label only by their pictures); the page of the tab icon is of the server's own
+# origin and its image is decoded before the picture is taken (the shell driver: a page written without an origin has
+# its image stopped by the browser on the game server, and the picture was an empty frame); the readback tool asks
+# itself first and keeps the rule of an amount pushed off its measure.
+KEPT = {
+    'browser-smoke.py': [("'texts': [[s[0], s[2]] for s in sizes]", 'the entry of a screen does not keep what each label says and the size it was drawn at')],
+    'window-smoke.py': [("'texts': [[s[0], s[2]] for s in sizes]", 'the entry of a screen does not keep what each label says and the size it was drawn at')],
+    'online-smoke.py': [("'texts':[[s[0],s[2]] for s in sizes]", 'the entry of a screen does not keep what each label says and the size it was drawn at')],
+    'shell-smoke.py': [("icon_page.route('**/__icon-of-the-shell-driver'", "the page of the tab icon is not of the server's own origin"),
+                       ('await document.querySelector("img").decode()', 'the picture of the tab icon is not taken after the image is decoded')],
+    'wrap-readback.py': [('canary = whole(', 'the readback tool does not ask itself first'),
+                         ("result['amounts'].append({**record, 'line': line})", 'the readback tool keeps no rule of an amount pushed off its measure')],
+}
+
+
+def main() -> int:
+'''), (
+    r'''        if not missing and not misused and not rule and not marks:
+''', r'''        kept = [said for there, said in KEPT.get(driver.name, []) if there not in driver.read_text(encoding='utf-8')]
+        for message in kept:
+            print(f'{driver.name}: {message}')
+            failed = True
+        if not missing and not misused and not rule and not marks and not kept:
+'''), (
+    r'''                  + (f'; mark_faults reads the {len(MARK_CASES)} lines it is known by as written' if 'mark_faults' in driver.read_text(encoding='utf-8') else ''))
+''', r'''                  + (f'; mark_faults reads the {len(MARK_CASES)} lines it is known by as written' if 'mark_faults' in driver.read_text(encoding='utf-8') else '')
+                  + (f'; keeps the {len(KEPT[driver.name])} thing{"s" if len(KEPT[driver.name]) > 1 else ""} asked of its source' if driver.name in KEPT else ''))
+''')])
+
+for path, text, pairs in changed:
+    for was, now in pairs:
+        text = text.replace(was, now)
+    path.write_text(text, encoding='utf-8')
+    print(f'{path.name} {len(pairs)} replacements')
+print(f'050 patched the tools of the tests in {game}')

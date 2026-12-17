@@ -1,0 +1,49 @@
+"""Some mutations of mutate.py on a copy, asked the way mutate.py asks them (names on the command line). The mutated
+copies are left in the output folder, which must not be there yet; nothing is deleted.
+
+    python3 -I some.py <game directory> <output folder, new> <name of a mutation> [...]
+"""
+import ast
+import re
+import shutil
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+tree = ast.parse(Path('/tmp/shanhe-space-050/src/mutate.py').read_text(encoding='utf-8'))
+space = {'DRIVERS': None}
+is_name = lambda node: all(isinstance(t, ast.Name) for t in (node.targets[0].elts if isinstance(node.targets[0], ast.Tuple) else node.targets))
+LISTS = {'RULES', 'GAME', 'CLIENT', 'STORAGE', 'MODULE', 'DRIVER', 'TESTS', 'SCENARIOS', 'HARNESS', 'HELPER', 'MUTATIONS', 'RULE_MUTATIONS', 'DRIVERS'}
+tree.body = [node for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom))
+             or (isinstance(node, ast.Assign) and is_name(node) and {t.id for t in (node.targets[0].elts if isinstance(node.targets[0], ast.Tuple) else node.targets)} <= LISTS)]
+exec(compile(tree, '<list>', 'exec'), space)
+RUN = ['docker', 'run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=128m', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--mount']
+stage, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+wanted = sys.argv[3:]
+chosen = [m for m in space['MUTATIONS'] if m[0] in wanted]
+assert set(wanted) <= {m[0] for m in chosen}, sorted(set(wanted) - {m[0] for m in chosen})  # a name may be that of a mutation asked of each of several drivers
+assert not out.exists(), out
+out.mkdir(parents=True)
+
+
+def ask(numbered):
+    index, [name, file, old, new, check] = numbered
+    target = out / f'{index:02d}'
+    shutil.copytree(stage, target / 'game')
+    path = target / 'game' / file
+    assert path.read_text(encoding='utf-8').count(old) == 1, name
+    path.write_text(path.read_text(encoding='utf-8').replace(old, new), encoding='utf-8')
+    if check == 'pages':
+        result = subprocess.run(RUN + [f'type=bind,src={target / "game"},dst=/game,readonly', '-w', '/game', 'node:22.19.0-bookworm-slim', 'node', '--test', '--test-reporter=tap', 'test/pages.test.mjs'],
+                                capture_output=True, text=True)
+        failed = re.findall(r'^not ok \d+ - (.+)$', result.stdout, re.M)
+        return f'{index:02d} {name}: {"seen" if result.returncode == 1 and failed else "NOT SEEN"} by pages — {len(failed)} failed: {"; ".join(sorted(set(failed))[:2])[:200]}'
+    result = subprocess.run([sys.executable, '-I', str(target / 'game/test/driver-check.py')], capture_output=True, text=True)
+    faults = [line for line in result.stdout.splitlines() if ': every loaded name is defined' not in line]
+    return f'{index:02d} {name} ({Path(file).name}): {"seen" if result.returncode == 1 else "NOT SEEN"} by driver — {(faults[0] if faults else result.stdout)[:260]}'
+
+
+with ThreadPoolExecutor(2) as both:
+    for line in both.map(ask, enumerate(chosen, 1)):
+        print(line, flush=True)

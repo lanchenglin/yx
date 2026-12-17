@@ -1,0 +1,34 @@
+--- /tmp/shanhe-space-049/stage/game/test/shell-smoke.py	2026-12-05 13:35:01.874142319 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/shell-smoke.py	2026-12-05 18:52:08.406542818 +0800
+@@ -1,7 +1,8 @@
+ """The web page around the game, on the real Creator export.
+ 
+ What the browser shows in its tab and around the canvas — the title, the description, the
+-theme colour, the icon — and what is on screen while the engine loads. One page load, no input.
++theme colour, the icon — and what is on screen while the engine loads. One page load, no input. The icon
++is drawn in a page of the server's own origin once the image is decoded (from 050; receipt: iconDrawn).
+ Run with an existing Playwright interpreter; serve only the exported web-mobile folder.
+ """
+ import argparse
+@@ -93,8 +94,19 @@
+                 icon_page = context.new_page()
+                 icon_page.set_viewport_size({'width': 96, 'height': 96})
+                 # Drawn through an image element at three times the tab size; the file alone would fill the viewport.
+-                icon_page.set_content(f'<body style="margin:0;background:#333"><img src="{origin}/{icon["href"]}" width="96" height="96"></body>')
+-                icon_page.wait_for_timeout(200)
++                # From 050 the page is of the server's own origin (its html is answered here; the server is not asked) and
++                # the picture is taken once the image is decoded. A page written without one (set_content, until 049) had
++                # its image stopped by the browser on the game server, which sends the file with "X-Content-Type-Options:
++                # nosniff" (net::ERR_BLOCKED_BY_ORB): the picture of the main preview was an empty frame, 200 ms on or
++                # later, while the static server's showed the seal.
++                html = f'<body style="margin:0;background:#333"><img src="{origin}/{icon["href"]}" width="96" height="96"></body>'
++                icon_page.route('**/__icon-of-the-shell-driver',
++                                lambda asked: asked.fulfill(status=200, content_type='text/html; charset=utf-8', body=html))
++                icon_page.goto(f'{origin}/__icon-of-the-shell-driver')
++                icon_page.wait_for_function('() => { const image = document.querySelector("img"); return !!image && image.complete && image.naturalWidth > 0; }',
++                                            timeout=15000)
++                assert icon_page.evaluate('async () => { await document.querySelector("img").decode(); return true; }'), 'the tab icon was not decoded'
++                receipt['iconDrawn'] = icon_page.evaluate('() => { const image = document.querySelector("img"); return [image.naturalWidth, image.naturalHeight]; }')
+                 icon_page.screenshot(path=str(args.out / 'icon.png'))
+                 icon_page.close()
+             check('no runtime errors', not receipt['runtimeErrors'])

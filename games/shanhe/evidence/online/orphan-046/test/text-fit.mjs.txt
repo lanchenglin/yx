@@ -1,0 +1,173 @@
+import { readFile } from 'node:fs/promises';
+import { SCALE, snapshots, screen, online, lineHeightOf } from './screen-harness.mjs';
+import { campaignPages, campaignDialogViews, onlineScreens, archived, feedbackMessages, textScreens } from './screen-scenarios.mjs';
+
+// How large a text really is on screen. The game draws every text as a Label with
+// lineHeight = ceil(size * 1.4), overflow SHRINK and wrapping: whatever does not fit its
+// box is scaled down silently, so a size in the source is a ceiling, not what a player
+// reads. This estimates the size after shrinking from measured advance widths of a system
+// sans-serif (CJK ideographs and fullwidth punctuation are square, Latin letters, digits
+// and spaces are narrower) and a character-level greedy line break. It is an estimate for
+// finding candidates; the browser screenshots remain the evidence.
+// Read in two fonts (FONTS): the one the game is played in, and the one a browser set to English draws.
+// A wrapped text is drawn one above its written size when the box has lines to spare: see drawnSize.
+// test/wrap-readback.py reads the engine's own sizes and lines back on a build and sets them
+// against this estimate.
+
+// The width of a character in em, under two fonts. Each was measured the same way on the machine the game
+// is played on: Chrome's canvas measures every character at 1000 px in the page's font (sans-serif; the page
+// states no language). A CJK ideograph and a fullwidth sign are one em in both.
+// NOTO: the browser with its language set to Chinese. It draws the page in Noto Sans SC, Latin letters,
+// digits and signs included — a digit 0.555, a space 0.224, a slash 0.392 — and in it the signs the page
+// draws are one em too (· × ± ○ ● ■ □ ↑ ↓ ◆ ◇), where Arial's are half. The browser of the tests draws the
+// same font under tools/yx/playtest/wsl-device-fonts.conf and measured the same widths to the third decimal.
+// ARIAL: the browser with its language set to English: Arial's Latin, digits and signs, and a font of the
+// system for the signs Arial lacks. It is what the browser of the tests drew before that file, in every
+// record up to 045.
+const widthsOf = rows => new Map(rows.flatMap(([width, characters]) => [...characters].map(character => [character, width])));
+const NOTO = widthsOf([
+  [0.224, ' '], [0.27, '|'], [0.275, 'ij'], [0.278, ',.:;'], [0.279, '\''], [0.284, 'l'], [0.293, 'I'], [0.302, '‹›'], [0.323, '!'], [0.325, 'f'], [0.338, '()[]{}'], [0.347, '-'], [0.377, 't'],
+  [0.388, 'r'], [0.392, '/\\'], [0.467, '*'], [0.468, 's'], [0.474, '?„'], [0.475, '"z'], [0.498, 'x'], [0.51, 'c'], [0.521, 'vy'], [0.531, 'Y'], [0.535, 'J'], [0.536, '–'], [0.543, 'L'],
+  [0.552, 'Fk'], [0.554, 'e'], [0.555, '#$+0123456789<=>^~'], [0.559, '_'], [0.563, 'a'], [0.564, 'g'], [0.573, 'X'], [0.575, 'V'], [0.589, 'E'], [0.596, 'S'], [0.599, 'T'], [0.603, 'Z'],
+  [0.606, '`o'], [0.607, 'hu'], [0.608, 'A'], [0.61, 'n'], [0.618, 'b'], [0.62, 'dpq'], [0.633, 'P'], [0.635, 'R'], [0.638, 'C'], [0.646, 'K'], [0.657, 'B'], [0.68, '&'], [0.683, '✓'],
+  [0.688, 'D'], [0.689, 'G'], [0.721, 'U'], [0.723, 'N'], [0.728, 'H'], [0.742, 'OQ'], [0.802, 'w'], [0.812, 'M'], [0.878, 'W'], [0.894, '—'], [0.921, '%'], [0.926, 'm'], [0.946, '@']]);
+const ARIAL = widthsOf([
+  [0.191, '\''], [0.222, 'ijl‘’'], [0.26, '|'], [0.278, ' !,./:;I[\\]ft'], [0.333, '()-`r·“”„‹›'], [0.334, '{}'], [0.35, '•'], [0.355, '"'], [0.389, '*'], [0.469, '^'], [0.5, 'Jcksvxyz↑↓'],
+  [0.549, '±÷≈'], [0.556, '#$0123456789?L_abdeghnopqu–'], [0.584, '+<=>~×'], [0.604, '■□○●'], [0.611, 'FTZ'], [0.667, '&ABEKPSVXY'], [0.722, 'CDHNRUw'], [0.749, '✓'], [0.778, 'GOQ'],
+  [0.833, 'Mm★'], [0.835, '◆◇'], [0.889, '%'], [0.944, 'W']]);
+// The fonts a text is read in: the one the game is played in, then the other. A reading names its font.
+export const FONTS = [['Noto Sans SC', NOTO], ['Arial', ARIAL]];
+// How much closer a font sets a sign before another, both on one line — in em, taken off the first of the
+// pair. Noto Sans SC sets some at half width before another (its own rule, read in the browser to the
+// thousandth): one of 、。，：）」 before any of those, before （ or 「; one of ；“”‘’· before one of them; one
+// of （「 before （ or 「; and the second of two em dashes overlaps the first by an eighth. Arial's Chinese
+// has none of it. What begins or ends a line is set whole: the engine measures and draws a line at a time.
+const CLOSE = '，。、：）》」』】〉〕', QUOTE = '；“”‘’·', OPENING = '（《「『【〈〔';
+const CLOSER = new WeakMap([[NOTO, (before, after) => before === '—' && after === '—' ? 0.112
+  : CLOSE.includes(before) && (CLOSE + OPENING).includes(after) || QUOTE.includes(before) && QUOTE.includes(after) || OPENING.includes(before) && OPENING.includes(after) ? 0.5 : 0]]);
+export function closer(font, before, after) { const rule = CLOSER.get(font); return rule && before && after ? rule(before, after) : 0; }
+// A measured font with every width under one em scaled, and the same rule between signs: a reading with a
+// margin around it.
+export function scaled(font, by) {
+  const scaled = new Map([...font].map(([char, width]) => [char, width < 1 ? width * by : width]));
+  if (CLOSER.has(font)) CLOSER.set(scaled, CLOSER.get(font));
+  return scaled;
+}
+export function advance(char, font = NOTO) {
+  const measured = font.get(char);
+  if (measured !== undefined) return measured;
+  const code = char.codePointAt(0);
+  if ((code >= 0x2E80 && code <= 0x9FFF) || (code >= 0xF900 && code <= 0xFAFF) || (code >= 0xFF01 && code <= 0xFF60) || code === 0x3000) return 1; // CJK and fullwidth
+  if (code >= 0x2010 && code <= 0x2027) return 1; // dashes and the ellipsis
+  if (code >= 0x2190 && code <= 0x21FF) return 1; // arrows
+  return 1; // anything else is read as one em, the widest it may be
+}
+
+export function lineWidth(text, size, font = NOTO) {
+  let width = 0, before = '';
+  for (const char of String(text)) { width += advance(char, font) * size - closer(font, before, char) * size; before = char; }
+  return width;
+}
+
+// Line breaking as the engine does it (cocos/2d/utils/text-utils.ts fragmentText): a line
+// takes word tokens while they fit — a run of Latin letters or digits is one token, any
+// other character is one token — and a line never starts with a closing symbol; the
+// previous token is carried to the next line instead.
+// Given back line by line, so that a test can read what the last line of a wrapped text
+// holds. `font` is the widths the text is read with, as in advance; a size may be passed
+// with them (drawnSize) or alone (lineWidth). A sign the font sets closer before the next
+// token is set so only when the two stay on one line: the engine measures a line with what
+// follows in it, and a sign that ends a line is whole.
+const NOT_AT_LINE_START = /^[!,.:;'}\]%\?>、‘“》？。，！]/;
+export function wrappedLines(text, size, width, font = NOTO) {
+  const lines = [];
+  for (const paragraph of String(text).split('\n')) {
+    const parts = paragraph.match(/[a-zA-Z0-9]+|\s|\S/g) ?? [];
+    const widths = parts.map(part => lineWidth(part, size, font));
+    let start = 0, current = 0, line = '';
+    for (let i = 0; i < parts.length; i++) {
+      // The token before this one, set closer before it if the two share a line.
+      const nearer = i > start ? closer(font, parts[i - 1], parts[i]) * size : 0;
+      if (current - nearer + widths[i] > width + 0.01 && i > start) {
+        const carry = NOT_AT_LINE_START.test(parts[i]) && i - 1 > start ? 1 : 0;
+        start = i - carry;
+        lines.push(carry ? line.slice(0, -parts[i - 1].length) : line);
+        line = carry ? parts[i - 1] : '';
+        current = carry ? widths[i - 1] + widths[i] - nearer : widths[i];
+      } else current += widths[i] - nearer;
+      line += parts[i];
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+function lineCount(text, size, width, font = NOTO) {
+  return wrappedLines(text, size, width, font).length;
+}
+
+// The font size a player sees in shrink mode (cocos/2d/assembler/label/text-processing.ts
+// _calculateShrinkFont): the largest whole size not above the declared one whose wrapped
+// lines, at a line height scaled in proportion, fit the box. Returns null when the declared
+// lineHeight is not the one the game's text helper derives from this box.
+export function renderedSize(text, w, h, size, lineHeight = Math.ceil(size * 1.4), font = NOTO) {
+  for (let candidate = Math.floor(size); candidate >= 1; candidate--) {
+    if (lineCount(text, candidate, w, font) * lineHeight * candidate / size <= h + 0.01) return candidate;
+  }
+  return 1;
+}
+
+export const PHONE = 390 / 780; // scale of a 390x844 phone (SHOW_ALL is width-bound there)
+
+// The size the engine draws a text at (the same search, up to one above the declared size): a box with a line
+// to spare has its text one larger than written, and at that size a line breaks sooner. Measured on the 045
+// build through the page's own text(): 22 was drawn at 23 in a box of two lines and of four, and stayed 22 in
+// a box of one; 23 became 24; 25 became 26 in four lines and stayed 25 in one.
+export function drawnSize(text, w, h, size, lineHeight = Math.ceil(size * 1.4), font = NOTO) {
+  for (let candidate = Math.floor(size) + 1; candidate >= 1; candidate--) {
+    if (lineCount(text, candidate, w, font) * lineHeight * candidate / size <= h + 0.01) return candidate;
+  }
+  return 1;
+}
+
+export function textReport() {
+  // Every box once for each font of FONTS.
+  const seen = new Map();
+  for (const [name, view, dialog] of textScreens()) {
+    for (const box of view.texts) {
+      if (!box.value || (dialog ? box.layer === 'Page' : box.layer !== 'Page' && !['Notice', 'SaveWarning', 'NetworkError', 'WindowNotice'].includes(box.layer))) continue;
+      for (const [font, widths] of FONTS) {
+        const rendered = renderedSize(box.value, box.w, box.h, box.size, lineHeightOf(box.size, box.h), widths);
+        const key = `${font}|${box.size}|${rendered}|${box.w}x${box.h}|${box.value}`;
+        const entry = seen.get(key) ?? { font, widths, value: box.value, declared: box.size, rendered, w: box.w, h: box.h, lines: lineCount(box.value, rendered, box.w, widths), where: [] };
+        if (entry.where.length < 3 && !entry.where.includes(name)) entry.where.push(name);
+        seen.set(key, entry);
+      }
+    }
+  }
+  const all = [...seen.values()];
+  return {
+    total: all.filter(entry => entry.font === FONTS[0][0]).length,
+    fonts: [...new Set(all.map(entry => entry.font))],
+    grown: all.filter(entry => drawnSize(entry.value, entry.w, entry.h, entry.declared, lineHeightOf(entry.declared, entry.h), entry.widths) > entry.declared),
+    shrunk: all.filter(entry => entry.rendered < entry.declared - 0.25).sort((a, b) => a.rendered / a.declared - b.rendered / b.declared || a.rendered - b.rendered),
+    small: all.filter(entry => entry.font === FONTS[0][0] && entry.rendered < 22).sort((a, b) => a.rendered - b.rendered),
+    small: all.filter(entry => entry.rendered < 22).sort((a, b) => a.rendered - b.rendered),
+  };
+}
+
+if (process.argv[1] && process.argv[1].endsWith('text-fit.mjs')) {
+  const report = textReport();
+  const px = size => `${(size * SCALE).toFixed(1)}/${(size * PHONE).toFixed(1)}px`;
+  const show = entry => `  ${entry.declared}→${entry.rendered} (${px(entry.rendered)} at 360x640/390x844) ${entry.w}x${entry.h} ${entry.lines}行  “${entry.value.slice(0, 46)}”  [${entry.where.join(', ')}]`;
+  console.log(`distinct text boxes: ${report.total}`);
+  const perFont = (font, entries) => entries.filter(entry => !font || entry.font === font);
+  for (const [font] of FONTS) {
+    console.log(`\nin ${font}${font === FONTS[0][0] ? ', the font the game is played in' : ', a browser set to English'}:`);
+    console.log(`shrunk by the engine (${perFont(font, report.shrunk).length}):`);
+    for (const entry of perFont(font, report.shrunk)) console.log(show(entry));
+    const grown = perFont(font, report.grown);
+    console.log(`drawn one above the written size, the box having lines to spare (${grown.length}): the sizes ${[...new Set(grown.map(entry => `${entry.declared}→${entry.declared + 1}`))].sort().join(', ')}`);
+  }
+  console.log(`\nrendered below 22 design pixels, in ${FONTS[0][0]} (${report.small.length}):`);
+  for (const entry of report.small) console.log(show(entry));
+}

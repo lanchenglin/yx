@@ -1,0 +1,25 @@
+// 049 — how large the numbers of a finished campaign are, to size the digits of texts read back.
+import { snapshots, sealed } from '/game/test/screen-harness.mjs';
+import * as rules from '/game/assets/Rules.ts';
+const show = (label, value) => console.log(label, JSON.stringify(value));
+for (const [name, state] of Object.entries(snapshots)) {
+  if (!state) continue;
+  show(name + ' day', state.day); show(name + ' resources', state.resources); show(name + ' army', state.army);
+  show(name + ' buildings', state.buildings); show(name + ' owned', Object.keys(state.owned).length); show(name + ' battles', state.battles);
+}
+const ledger = snapshots.won.ledger;
+const totals = {};
+for (const key of rules.RESOURCE_KEYS) totals[key] = Object.values(ledger.sources).reduce((sum, source) => sum + source.budget[key], 0);
+show('every source budget of the campaign', totals);
+show('loot keys', Object.keys(ledger.loot).length);
+const loot = {}; for (const key of rules.RESOURCE_KEYS) loot[key] = Object.values(ledger.loot).reduce((sum, item) => sum + (item[key] || 0), 0);
+show('every loot', loot);
+show('consumed', ledger.consumed); show('discarded', ledger.discarded);
+show('logs of the won state', snapshots.won.logs.length); show('longest log', Math.max(...snapshots.won.logs.map(line => line.length)));
+show('longest logs', [...snapshots.won.logs].sort((a, b) => b.length - a.length).slice(0, 5));
+show('lastBattle', snapshots.won.lastBattle);
+show('sealed army/resources', { army: sealed.army, resources: sealed.resources });
+show('sites', rules.SITES ? rules.SITES.length : Object.keys(rules).filter(key => /SITE/.test(key)));
+const biggest = rules.SITES?.map(site => site.power).sort((a, b) => b - a).slice(0, 3);
+show('greatest site power', biggest);
+show('exports', Object.keys(rules).join(' '));

@@ -1,0 +1,36 @@
+"""Some mutations of mutate.py on the development copy: asked the way mutate.py asks them (names on the command line)."""
+import shutil, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+source = Path('/tmp/shanhe-space-049/src/mutate.py').read_text(encoding='utf-8')
+import ast
+tree = ast.parse(source)
+space = {'DRIVERS': None}
+names = lambda node: [t.id for t in (node.targets[0].elts if isinstance(node.targets[0], ast.Tuple) else node.targets)]
+tree.body = [node for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom)) or (isinstance(node, ast.Assign) and all(isinstance(t, ast.Name) for t in (node.targets[0].elts if isinstance(node.targets[0], ast.Tuple) else node.targets)) and not set(names(node)) & {'stage', 'out', 'RUN', 'IMAGE', 'CHECKS'})]
+exec(compile(tree, '<list>', 'exec'), space)
+RUN = ['docker', 'run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=128m', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--mount']
+stage, out = Path('/tmp/shanhe-space-049/scratch/dev/game'), Path('/tmp/shanhe-space-049/scratch/some')
+wanted = sys.argv[1:]
+chosen = [m for m in space['MUTATIONS'] if m[0] in wanted]
+assert len(chosen) == len(wanted), [m[0] for m in chosen]
+def ask(numbered):
+    index, [name, file, old, new, check] = numbered
+    target = out / f'{index:02d}'
+    shutil.copytree(stage, target / 'game')
+    path = target / 'game' / file
+    assert path.read_text(encoding='utf-8').count(old) == 1, name
+    path.write_text(path.read_text(encoding='utf-8').replace(old, new), encoding='utf-8')
+    if check == 'pages':
+        result = subprocess.run(RUN + [f'type=bind,src={target / "game"},dst=/game,readonly', '-w', '/game', 'node:22.19.0-bookworm-slim', 'node', '--test', '--test-reporter=tap', 'test/pages.test.mjs'], capture_output=True, text=True)
+        import re
+        failed = re.findall(r'^not ok \d+ - (.+)$', result.stdout, re.M)
+        print('returncode', result.returncode, 'stderr tail', result.stderr[-300:], flush=True)
+        return f'{name}: {"seen" if result.returncode == 1 and failed else "NOT SEEN"} — {len(failed)} failed: {"; ".join(sorted(set(failed))[:2])[:300]}'
+    result = subprocess.run([sys.executable, '-I', str(target / 'game/test/driver-check.py')], capture_output=True, text=True)
+    return f'{name}: {"seen" if result.returncode == 1 else "NOT SEEN"} — {result.stdout[:300]}'
+shutil.rmtree(out, ignore_errors=True)
+with ThreadPoolExecutor(2) as both:
+    for line in both.map(ask, enumerate(chosen, 1)):
+        print(line, flush=True)
+shutil.rmtree(out, ignore_errors=True)

@@ -1,0 +1,13 @@
+// 047 — the message of the military policy, which the route's campaign never writes, in the box of the notice, with
+// the estimate's size and lines: for wrap-readback.py. The message is built as the rules build it.
+import * as rules from '/game/assets/Rules.ts';
+import { drawnSize, wrappedLines, FONTS } from '/game/test/text-fit.mjs';
+import { readFileSync, writeFileSync } from 'node:fs';
+const source = JSON.parse(readFileSync('/out/boxes-047.json', 'utf8'));
+const items = [[`${rules.REGIONS[0].name}施行军备政策。${rules.policyDescription('military')}`, 23, 28, 684, 56, 'the notice of the military policy, which the route never writes']];
+const estimate = (entry, font) => { const drawn = drawnSize(entry.text, entry.width, entry.height, entry.size, entry.lineHeight, font); return { drawn, estimated: entry.text.split('\n').map(paragraph => wrappedLines(paragraph, drawn, entry.width, font)) }; };
+writeFileSync('/out/extra-boxes-047.json', JSON.stringify({ fonts: source.fonts, boxes: items.map(([text, size, lineHeight, width, height, where]) => {
+  const entry = { text, size, lineHeight, width, height, where: [where] };
+  return { ...entry, ...Object.fromEntries(FONTS.map(font => [font[0], estimate(entry, font[1])])) };
+}) }));
+console.log(items.length, 'box:', items[0][0]);

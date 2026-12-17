@@ -1,0 +1,22 @@
+"""The sign pairs of the Windows browsers against those of the test environment under the device font
+configuration, and the width of the characters of both tables. Usage: compare-pairs.py <out-probe5.txt>…"""
+import json
+import re
+import sys
+from pathlib import Path
+
+env = json.loads(Path('/tmp/shanhe-space-046/fontprobe/pairs-noto.json').read_text(encoding='utf-8'))
+def read(path):
+    dom = Path(path).read_text(encoding='utf-8')
+    body = re.search(r'<pre id="out">(.*?)</pre>', dom, re.S).group(1).replace('&amp;', '&').replace('&lt;', '<').replace('&gt;', '>')
+    return json.loads(body)
+for path in sys.argv[1:]:
+    r = read(path)
+    browser = re.search(r'(Chrome|Edg)/[\d.]+', r['ua']).group(0)
+    trimmed = {a + b for a in env['one'] for b in env['one'] if env['one'][a] + env['one'][b] - env['pair'][a + b] > 5}
+    trimmed_there = {a + b for a in r['one'] for b in r['one'] if r['one'][a] + r['one'][b] - r['pair'][a + b] > 5}
+    same_one = sum(1 for a in r['one'] if abs(r['one'][a] - env['one'][a]) < 1.5)
+    print(f"{browser}, language {r['language']}: an ideograph {r['ideograph']:.1f} (environment {env['ideograph']:.1f}); signs set as in the environment {same_one} of {len(r['one'])}; "
+          f"pairs set closer: there {len(trimmed_there)}, environment {len(trimmed)}, the same pairs {trimmed_there == trimmed}; "
+          f"」。 set closer by {r['help'][2]:.1f}; “点「编队 / 补兵」：每方最多3队。可” is {r['help'][0]:.1f} thousandths of an em wide (without 可 {r['help'][1]:.1f})")
+    print('   widths of the sample there:', ' '.join(f'{ch}={r["width"][ch] / 1000:.3f}' for ch in ['0', ' ', '/', '·', '✓', '■', '—']))

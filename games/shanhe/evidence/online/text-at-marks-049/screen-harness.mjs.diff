@@ -1,0 +1,44 @@
+--- /tmp/shanhe-space-048/stage/game/test/screen-harness.mjs	2026-12-05 13:35:01.873780017 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/screen-harness.mjs	2026-12-05 16:32:43.802438925 +0800
+@@ -12,6 +12,7 @@
+ import { loadoutLockReason } from '../assets/NetworkClient.ts';
+ import { emptyLoadout, assessLoadout, setLoadoutAmount, EXPEDITION_RULES, sealArchive, validateLoadout } from '../assets/Archives.ts';
+ import { completeCampaign } from './campaign-helper.mjs';
++import { lineWidth, FONTS } from './font-widths.mjs';
+ 
+ // Every screen — campaign pages, footer, dialogs, the archive editor and the online
+ // screens — is drawn with fixed 780x1688 coordinates. These tests run the real drawing
+@@ -39,15 +40,16 @@
+ const start = source.indexOf('  private render() {'), end = source.indexOf('  getSnapshot() {');
+ assert.ok(start > 0 && end > start, 'screen code found in the game script');
+ const block = source.slice(start, end);
+-// Three screen helpers sit outside the screen code: the network reminder above render(), the
+-// cost list next to it and the reason a battle ended. They are brought in by their lines so a
+-// script without them still loads here and fails inside the tests that need them; cost lists
+-// are printed with real names and amounts, as a player reads them, and the reason is the real
+-// one the page shows, not a stand-in. The first two are one line each; the reason is several,
+-// taken whole from its signature to the line that closes it.
++// Four screen helpers sit outside the screen code: the network reminder above render(), the
++// cost list next to it, the reason a battle ended and where a text of two lines breaks (atMarks).
++// They are brought in by their lines so a script without them still loads here and fails inside
++// the tests that need them; cost lists are printed with real names and amounts, as a player reads
++// them, and the reason is the real one the page shows, not a stand-in. The first two are one line
++// each; the others are several, taken whole from their signature to the line that closes them.
+ const lines = source.split('\n');
+ const helpers = lines.filter(line => /^  private (networkReminder|costs)\(/.test(line)).join('\n')
+-  + (source.match(/  private battleReason\([\s\S]*?\n  \}\n/) ?? [''])[0];
++  + (source.match(/  private battleReason\([\s\S]*?\n  \}\n/) ?? [''])[0]
++  + (source.match(/  private atMarks\([\s\S]*?\n  \}\n/) ?? [''])[0];
+ for (const mark of ['  private header() {', '  private footer() {', '  private dialog() {', '  private networkPage() {', '  private codeInput(',
+   '  private battleMap() {', '  private archives() {', '  private ledgerDialog() {', '  private policyDialog() {']) {
+   assert.ok(block.includes(mark), `${mark.trim()} is inside the screen code`);
+@@ -73,6 +75,9 @@
+ }
+ const dependencies = { ...rules, BATTLE_NODES, BATTLE_RULES, squadLabel, homeStatus, ownSquadStatus, battleRecruitReason, foeAwayNotice, loadoutLockReason,
+   emptyLoadout, assessLoadout, setLoadoutAmount, EXPEDITION_RULES,
++  // The page measures a text with the canvas of a browser in the font it draws in: here with the widths
++  // measured for that font, Noto Sans SC, the first of FONTS.
++  measureText: (text, size) => lineWidth(text, size, FONTS[0][1]),
+   Node: TestNode, UITransform: Transform, Label: TextLabel, EditBox: RoomCodeBox,
+   W: WIDTH, H: HEIGHT, C: COLORS, ORDER_PANEL_HEIGHT, ORDER_FEEDBACK_Y, RESOURCE_NAMES, KIND_NAMES: KINDS, TACTICS, f: format, short };
+ // The methods stay a class; only the types are stripped. Its prototype is mixed into the

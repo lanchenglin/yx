@@ -1,0 +1,31 @@
+// Every shape of the home card's note (digits as #) that has a paragraph with more than one reason, from the states and the stock of the page test; and how
+// text-fit.mjs says the engine breaks it at the size it is drawn at.
+import { snapshots, screen, clone } from '/game/test/screen-harness.mjs';
+import * as rules from '/game/assets/Rules.ts';
+import { drawnSize, wrappedLines, FONTS } from '/game/test/text-fit.mjs';
+const shapes = new Map();
+for (const [label, base] of Object.entries(snapshots)) for (const [stock, spent] of [['as it is', ''], ['stock spent', 'stock'], ['reserves spent', 'all']]) {
+  const state = clone(base);
+  for (const key of rules.RESOURCE_KEYS) {
+    if (spent) state.resources[key] = 0;
+    if (spent === 'all') for (const source of Object.values(state.ledger.sources)) source.remaining[key] = 0;
+  }
+  for (const building of rules.BUILDINGS) {
+    if (state.construction || state.buildings[building.id] >= building.maxLevel) continue;
+    const box = screen(state, { selected: building.id }).texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 1190);
+    if (!box.value.includes('不足')) continue;
+    const shape = box.value.replace(/\d+/g, '#');
+    if (![...shapes.keys()].includes(shape)) shapes.set(shape, []);
+    shapes.get(shape).push(`${label}, ${stock}, ${building.id}`);
+  }
+}
+let merged = 0;
+for (const [shape, where] of shapes) {
+  const many = shape.split('\n').some(part => (part.match(/不足/g) ?? []).length > 1);
+  if (!many) continue;
+  merged++;
+  const size = drawnSize(shape, 684, 114, 22, 28, FONTS[0][1]);
+  console.log(`\n${where.length} readings, e.g. ${where.slice(0, 3).join(' | ')}  drawn ${size}`);
+  for (const part of shape.split('\n')) for (const line of wrappedLines(part, size, 684, FONTS[0][1])) console.log('   |', line);
+}
+console.log(`\n${shapes.size} shapes, ${merged} with a paragraph of more than one reason`);

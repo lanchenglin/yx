@@ -1,0 +1,50 @@
+"""How the tab icon loads in a page of its own, three ways: a page written with set_content (no origin), a page of the server's own
+origin (its html answered by the browser itself, so the server is not asked), and the page of its own origin with the image
+waited for until it is decoded. Read on a local origin; no identity; nothing of the game is touched.
+
+    /home/lan/projects/bhsp/.venv/bin/python -I icon-load2.py <port> <out folder>
+"""
+import json, sys, time
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+port, out = sys.argv[1], Path(sys.argv[2])
+assert not out.exists(), out
+out.mkdir(parents=True)
+origin = f'http://127.0.0.1:{port}'
+HTML = f'<body style="margin:0;background:#333"><img src="{origin}/favicon.svg" width="96" height="96"></body>'
+READY = '() => { const image = document.querySelector("img"); return image ? [image.complete, image.naturalWidth, image.naturalHeight] : null; }'
+DECODED = 'async () => { const image = document.querySelector("img"); try { await image.decode(); return "decoded"; } catch (error) { return String(error); } }'
+found = {'origin': origin, 'tries': []}
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    context = browser.new_context(viewport={'width': 96, 'height': 96}, device_scale_factor=1, is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+    page = context.new_page()
+    page.goto(origin + '/')
+    page.wait_for_function("() => !!globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot?.()", timeout=60000)
+    for way in ('written', 'own origin', 'own origin, decoded'):
+        icon_page = context.new_page()
+        icon_page.set_viewport_size({'width': 96, 'height': 96})
+        failed = []
+        icon_page.on('requestfailed', lambda request: failed.append([request.url, request.failure]))
+        began = time.time()
+        if way == 'written':
+            icon_page.set_content(HTML)
+        else:
+            icon_page.route('**/__icon-of-the-driver', lambda route: route.fulfill(status=200, content_type='text/html; charset=utf-8', body=HTML))
+            icon_page.goto(origin + '/__icon-of-the-driver')
+        decoded = icon_page.evaluate(DECODED) if way == 'own origin, decoded' else None
+        at = []
+        for _ in range(60):
+            state = icon_page.evaluate(READY)
+            at.append([round((time.time() - began * 1) * 1000), state])
+            if state and state[0]:
+                break
+            icon_page.wait_for_timeout(100)
+        icon_page.screenshot(path=str(out / f'{way.replace(" ", "-").replace(",", "")}.png'))
+        found['tries'].append({'way': way, 'state': state, 'ms': at[-1][0], 'decoded': decoded, 'failed': failed})
+        print(f'{way:24} state {state} after {at[-1][0]} ms decoded {decoded} failed {failed}')
+        icon_page.close()
+    context.close()
+    browser.close()
+(out / 'reading.json').write_text(json.dumps(found, ensure_ascii=False, indent=1), encoding='utf-8')

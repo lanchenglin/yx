@@ -1,0 +1,126 @@
+--- /tmp/shanhe-space-047/stage/game/test/pages.test.mjs	2026-12-05 10:49:17.090920134 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/pages.test.mjs	2026-12-05 13:44:40.046803963 +0800
+@@ -10,7 +10,8 @@
+   SCALE, FEEDBACK_TOP, ARCHIVE_FEEDBACK_TOP, FOOTER_TOP, WIDTH, HEIGHT, overlaps, inside, overlapSize, clone,
+   snapshots, screen, online, cssSize, matchFixture, lineHeightOf, lineHeightAssignments, RESOURCE_NAMES,
+ } from './screen-harness.mjs';
+-import { campaignPages, campaignDialogViews, campaignStates, onlineScreens, textScreens, feedbackMessages as MESSAGES } from './screen-scenarios.mjs';
++import { campaignPages, campaignDialogViews, campaignStates, onlineScreens, textScreens, archived, feedbackMessages as MESSAGES } from './screen-scenarios.mjs';
++import { storageMessages } from './storage-messages.mjs';
+ import { campaignMessages, completeCampaign } from './campaign-helper.mjs';
+ import { renderedSize, drawnSize, textReport, lineWidth, wrappedLines, FONTS, scaled } from './text-fit.mjs';
+ 
+@@ -1269,3 +1270,113 @@
+   assert.equal(note(view).color, '#muted');
+   fits(note(view), 'the campaign is complete');
+ });
++
++test('the band of a failed save draws every message of the storage at its written size', () => {
++  // The band had one line of 712 at 22, and the messages of the storage run to 74 characters: read on the 047 build,
++  // the profile that cannot be read and a save the browser refused were drawn at 15. No screen had shown them —
++  // the message of a failed save in a test was a sentence of the test's own, fifteen characters long. Every message
++  // the storage can hand the page is read here in the band the page gives it, in six readings; a load that ended
++  // unreadable leaves no archive to select, so the band of an archive page is asked about what a save fails with.
++  const { atOpening, ofASave, failedWrite, met } = storageMessages();
++  assert.deepEqual([atOpening.length, ofASave.length, new Set([...atOpening, ...ofASave]).size], [5, 119, 124], 'five messages of a load, 119 of a save, none shared');
++  assert.equal(MESSAGES.saveError, failedWrite, 'the message of a failed save in the fixtures is what a refused write says');
++  assert.deepEqual([met.atOpening.length, met.ofASave.length], [5, 10], 'the ones a player can meet');
++  assert.ok(ofASave.includes('战役与统一档案未写入：本地档案或编队无效：必须为普通对象'), 'a reason of Archives comes behind the prefix Archives gives it');
++  const editor = { tab: 'archives', archiveView: 'loadout', ...archived() };
++  const places = [['a page', snapshots.firstRegion, { tab: 'home' }, [...atOpening, ...ofASave], FEEDBACK_TOP], ['an archive page', snapshots.won, editor, ofASave, ARCHIVE_FEEDBACK_TOP]];
++  for (const [place, state, setup, messages, top] of places) for (const message of messages) {
++    const view = screen(state, { ...setup, saveError: message }), box = view.texts.find(entry => entry.layer === 'SaveWarning');
++    assert.deepEqual([box.value, box.size, box.w], [message, 22, 712], `${place}: the band says what the storage said`);
++    const surface = feedbackSurfaces(view, message);
++    assert.ok(surface.y >= top && surface.y + surface.h <= FOOTER_TOP, `${place}: the band of “${message.slice(0, 16)}” stays between the page and the footer (${surface.y}+${surface.h})`);
++    for (const [id, control] of view.controls) assert.equal(overlaps(surface, control), false, `${place}: the band of “${message.slice(0, 16)}” covers ${id}`);
++    for (const read of READINGS) {
++      const [, widths] = read, size = drawnSize(message, box.w, box.h, box.size, box.lineHeight, widths);
++      assert.ok(size >= box.size, `“${message}”: drawn at ${size} in ${box.w}x${box.h} (in ${reading(read)})`);
++    }
++  }
++  // The ones a player can meet are drawn among the screens the tests read: in the band of a page for all of them,
++  // in the band of an archive page for what a save fails with.
++  const screens = [...textScreens()];
++  const drawnIn = (message, layer, y) => screens.some(([, view]) => view.texts.some(box => box.layer === layer && box.value === message && box.y === y));
++  for (const message of met.atOpening) assert.ok(drawnIn(message, 'SaveWarning', FEEDBACK_TOP + 6), `“${message}” is drawn in the band of a page among the screens`);
++  for (const message of met.ofASave) {
++    assert.ok(drawnIn(message, 'SaveWarning', FEEDBACK_TOP + 6), `“${message}” is drawn in the band of a page among the screens`);
++    assert.ok(drawnIn(message, 'SaveWarning', ARCHIVE_FEEDBACK_TOP + 6), `“${message}” is drawn in the band of an archive page among the screens`);
++  }
++  // As it was, in the one line of 44 the band had: [the size, the lines], as the engine drew it on the 047 build.
++  const inOneLine = text => { const size = drawnSize(text, 712, 44, 22, lineHeightOf(22, 44)); return [size, wrappedLines(text, size, 712).length]; };
++  assert.deepEqual([atOpening[0], atOpening[1], atOpening[2], failedWrite].map(inOneLine), [[15, 1], [15, 2], [22, 1], [15, 2]],
++    'as it was: the profile that cannot be read at 15 on one line, the same with a legacy save beside it at 15 on two, a storage that cannot be read at 22, a refused write at 15 on two');
++  // The lines the band takes: one to 32 characters, two to 60, three beyond; two at most on an archive page, where
++  // the actions begin at 1292. [the height of the text's box, its line height].
++  const shape = (text, place) => {
++    const box = screen(place === 'page' ? snapshots.firstRegion : snapshots.won, { ...(place === 'page' ? { tab: 'home' } : editor), saveError: text }).texts.find(entry => entry.layer === 'SaveWarning');
++    return [box.h, box.lineHeight];
++  };
++  for (const [length, page, archivePage] of [[32, [44, 31], [44, 31]], [33, [56, 28], [56, 28]], [60, [56, 28], [56, 28]], [61, [84, 28], [56, 28]], [74, [84, 28], [56, 28]]]) {
++    assert.deepEqual(shape('字'.repeat(length), 'page'), page, `a message of ${length} characters on a page`);
++    assert.deepEqual(shape('字'.repeat(length), 'archive'), archivePage, `a message of ${length} characters on an archive page`);
++  }
++  // What the band is painted on: 6 above the text and 6 below it, and the band of three lines ends at 1416, above
++  // the footer at 1442.
++  const painted = (state, setup, message) => feedbackSurfaces(screen(state, { ...setup, saveError: message }), message);
++  assert.deepEqual([32, 46, 74].map(length => painted(snapshots.firstRegion, { tab: 'home' }, '字'.repeat(length)).h), [58, 68, 96]);
++  assert.equal(painted(snapshots.firstRegion, { tab: 'home' }, '字'.repeat(74)).y + painted(snapshots.firstRegion, { tab: 'home' }, '字'.repeat(74)).h, 1416);
++  const onArchivePage = painted(snapshots.won, editor, '字'.repeat(60));
++  assert.deepEqual([onArchivePage.y, onArchivePage.y + onArchivePage.h], [1218, 1286]);
++});
++
++test('every message of the storage fits the notice that shows it', () => {
++  // The notice has two lines of 684 at 23 — 58 characters —, and the longest message of the storage has 74: the
++  // message of an imported campaign with the sentence of a legacy save behind it was drawn at 18 on the 047 build.
++  // Where the notice begins at 1320 it takes a third line for such a message.
++  const { notice, met } = storageMessages();
++  const noticeOf = message => screen(snapshots.firstRegion, { tab: 'home', toast: message }).texts.find(box => box.layer === 'Notice');
++  assert.equal(notice.length, 121);
++  assert.equal(met.notice.length, 12, 'the ones a player can meet');
++  for (const message of notice) {
++    const box = noticeOf(message);
++    assert.deepEqual([box.value, box.size, box.w], [message, 23, 684]);
++    for (const read of READINGS) {
++      const [, widths] = read, size = drawnSize(message, box.w, box.h, box.size, box.lineHeight, widths);
++      assert.ok(size >= box.size, `“${message}”: drawn at ${size} in ${box.w}x${box.h} (in ${reading(read)})`);
++    }
++  }
++  const screens = [...textScreens()];
++  for (const message of met.notice) assert.ok(screens.some(([, view]) => view.texts.some(box => box.layer === 'Notice' && box.value === message)), `“${message}” is drawn in the notice among the screens`);
++  const longest = notice.reduce((longest, message) => longest.length >= message.length ? longest : message);
++  assert.equal(longest, met.notice.find(message => message.includes('已读取有限资源v2战役副本') && message.includes('检测到旧版v1单机存档')), 'the longest is the message of an imported campaign with the sentence of a legacy save behind it');
++  assert.deepEqual([longest.length, noticeOf(longest).h, noticeOf(longest).lineHeight], [74, 84, 28], 'and it takes the third line');
++  assert.deepEqual([drawnSize(longest, 684, 56, 23, lineHeightOf(23, 56)), wrappedLines(longest, 18, 684).length], [18, 2], 'as it was, in two lines of 56: drawn at 18');
++  assert.deepEqual([58, 59].map(length => noticeOf('字'.repeat(length)).h), [56, 84], 'two lines to 58 characters, three beyond');
++  // On an archive page the notice has the 68 pixels between the page and its actions, and keeps its two lines.
++  assert.equal(screen(snapshots.won, { tab: 'archives', ...archived(), toast: '字'.repeat(74) }).texts.find(box => box.layer === 'Notice').h, 56);
++  // The sentence of a library too full for a new campaign, as the storage words it now: no line of it begins with a
++  // closing mark in any reading. As it was to 047, its second line began with the bracket.
++  const full = met.notice.find(message => message.includes('不能开始无法封存'));
++  assert.equal(full, '新建战役已取消，原档案与当前进度未更改：统一档案已满，已有24份；不能开始无法封存的新战役。');
++  for (const read of READINGS) {
++    const [, widths] = read;
++    assert.deepEqual(faultsOf(wrappedLines(full, 23, 684, widths), 23, widths), [], `“${full}” (in ${reading(read)})`);
++  }
++  const was = full.replace(/统一档案已满，已有(\d+)份；不能开始无法封存的新战役。/, '统一档案已满（$1份），不能开始无法封存的新战役；原档案与战役未更改。');
++  for (const [font, widths] of FONTS) assert.deepEqual(faultsOf(wrappedLines(was, 23, 684, widths), 23, widths), ['a line starts with “），不能开始无法封存的新战役；原档案与战役未更改。”'], `as it was, in ${font}`);
++});
++
++test('the report of a unified land says where it stands online, and when the final state was not saved', () => {
++  // Two sentences no scenario had drawn: the report in the server's mode, and with a final state that could not be
++  // saved. Each has the two lines of the report's subtitle, 636 wide at 25, at its written size.
++  const dialogs = Object.fromEntries(campaignDialogViews().map(([name, view]) => [name, view]));
++  const subtitle = name => dialogs[name].texts.find(box => box.layer === 'Overlay' && box.w === 636);
++  const names = ['victory report', 'victory report online', 'victory report, the final state not saved'];
++  assert.deepEqual(names.map(name => subtitle(name).value), ['六州归一，本地档案已封存。可配置练习编队；联机必须在服务器模式独立完成成长。',
++    '六州归一，服务器已记录本次统一。到档案配置兵员与补给，再进入逐鹿创建或加入房间。', '六州统一，但本次封存尚未安全保存。请勿关闭页面，返回后重试保存。']);
++  for (const name of names) for (const read of READINGS) {
++    const [, widths] = read, box = subtitle(name), size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths);
++    assert.ok(size >= box.size, `${name}: “${box.value}” drawn at ${size} (in ${reading(read)})`);
++    assert.equal(wrappedLines(box.value, size, box.w, widths).length, 2, `${name}: two lines (in ${reading(read)})`);
++  }
++  // Under the report, hidden by it, the band says what the storage said.
++  assert.equal(dialogs[names[2]].texts.find(box => box.layer === 'SaveWarning').value, MESSAGES.saveError);
++});

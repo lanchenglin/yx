@@ -1,0 +1,120 @@
+"""047 — the third revision of the patch, after the engine was read on the first 047 build (before the landing): the
+message of the campaign when a region takes the civil policy began its second line with the semicolon in the notice
+— the first wording of 047 had moved the break there — and the military message kept its semicolon on the first line
+by 2.8 pixels in the font of the machine, losing it with the Latin part five percent wider. No test read either:
+the test of the notices read their last lines by width only, and the route's campaign takes the civil policy alone.
+Exact, single-match replacements on patch.py, rule.py and mutate.py; an anchor that is missing or ambiguous stops it.
+
+  • both descriptions are worded so that, in the notice, the first line ends with the semicolon and has seven
+    pixels to spare on either side in each of the six readings;
+  • the notices are read by the whole rule of the page tests, the message of the military policy among them, had
+    from the rules themselves; the first line of each policy's message is asked to end with the semicolon;
+  • the rule of the drivers is known by the reading of the first 047 build as well (a twenty-first case).
+Usage: fix-3.py   (in the directory of the scripts)
+"""
+from pathlib import Path
+
+CIVIL_WAS = '民生：本州粮税收集+50%，其他采集+25%；青岚政策亦影响家园。不增加储量或仓容。'
+CIVIL = '民生：本州粮税+50%，其他采集也+25%；青岚政策亦影响家园。不增加储量或仓容。'
+MILITARY_WAS = '军备：全军基础战力+4%，六州最多+24%；不发放物资，不增加军额或仓容。'
+MILITARY = '军备：全军基础战力+4%，六州最多24%；不发放物资，不增加军额或仓容。'
+CIVIL_LINE = "     \"  return policy === 'civil' ? '%s'\\n\"),\n"
+MILITARY_LINE = "    : policy === 'military' ? '%s' : '未知政策。';\\n"
+MILITARY_PAIR = "    (\"%s\",\n     \"%s\"),\n" % (MILITARY_LINE % MILITARY_WAS, MILITARY_LINE % MILITARY)
+
+NOTICE_AT = (
+    "    assert.ok(lines.length <= 2 && lineWidth(withoutClosing(lines.at(-1)), size, widths) >= size * 2 - 0.01, "
+    "`${message}: ${lines.length} lines, the last “${lines.at(-1)}” (in ${reading(read)})`);\n")
+NOTICE = NOTICE_AT + '    assert.deepEqual(faultsOf(lines, size, widths), [], `${message} (in ${reading(read)})`);\n'
+AFTER = r"""  // The message of a policy carries the description after the region's name. The engine does not carry a
+  // semicolon down, so the first line is made to end with it, and the second to begin with a word. The route's
+  // campaign takes the civil policy alone. The military message is had from the rules at the moment the route has
+  // taken its first city and has not chosen yet, on a copy of the state, which the campaign never sees.
+  const civil = notices.filter(message => message.includes('民生政策。'));
+  assert.ok(civil.length >= 1 && notices.every(message => !message.includes('军备政策。')), 'the route takes the civil policy alone');
+  let chosen = null;
+  completeCampaign({ route: 'siege', after: (state, site) => { if (site.id === 'r1-city') chosen = rules.choosePolicy(clone(state), 0, 'military'); } });
+  assert.equal(chosen?.ok, true, chosen?.message);
+  assert.match(chosen.message, /^青岚州施行军备政策。军备：/, 'the message of the rules, as the page shows it');
+  for (const message of [...civil, chosen.message]) for (const read of READINGS) {
+    const [, widths] = read;
+    assert.ok(wrappedLines(message, 23, 684, widths)[0].endsWith('；'), `${message}: the first line ends with the semicolon (in ${reading(read)})`);
+  }
+  // As it was. The civil policy as this version first worded it, read on the engine of the first 047 build: the
+  // first line ended right before the semicolon. The military policy as it was to 046: the semicolon stayed on the
+  // first line in the font of the machine, by 2.8 pixels, and did not with the Latin part five percent wider.
+  const was = '青岚州施行民生政策。""" + CIVIL_WAS + r"""';
+  assert.deepEqual(wrappedLines(was, 23, 684), ['青岚州施行民生政策。民生：本州粮税收集+50%，其他采集+25%', '；青岚政策亦影响家园。不增加储量或仓容。'],
+    'as 047 first worded it, the second line began with the semicolon');
+  assert.deepEqual(faultsOf(wrappedLines(was, 23, 684), 23), ['a line starts with “；青岚政策亦影响家园。不增加储量或仓容。”'], 'and the rule reads it');
+  const noto = FONTS.find(([font]) => font === 'Noto Sans SC')[1];
+  const wasMilitary = '青岚州施行军备政策。""" + MILITARY_WAS + r"""';
+  assert.deepEqual([1, 0.95, 1.05].map(by => faultsOf(wrappedLines(wasMilitary, 23, 684, scaled(noto, by)), 23, scaled(noto, by))),
+    [[], [], ['a line starts with “；不发放物资，不增加军额或仓容。”']],
+    'the military policy as it was to 046: held in the font of the machine, lost with its Latin part five percent wider');
+"""
+# What comes after the loop: the test ends where it ended, with the statements of the policies before its end.
+NOTICE_END_AT = "  }\n});\n\ntest('the ledger’s summary keeps every amount whole on two lines', () => {\n"
+NOTICE_END = "  }\n" + AFTER + "});\n\ntest('the ledger’s summary keeps every amount whole on two lines', () => {\n"
+MESSAGE = '青岚州施行民生政策。' + CIVIL_WAS
+
+
+def revise(name, pairs):
+    path = Path(__file__).with_name(name)
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (name, text.count(old), old[:90])
+        text = text.replace(old, new)
+    path.write_text(text, encoding='utf-8')
+    print(name, len(pairs), 'replacements')
+
+
+revise('patch.py', [
+    # ---------------------------------------------------------------- the page
+    ("'" + CIVIL_WAS + "'", "'" + CIVIL + "'"),
+    (CIVIL_LINE % CIVIL, CIVIL_LINE % CIVIL + MILITARY_PAIR),
+    # ---------------------------------------------------------------- the docstring
+    ('sentences ("…请稍后重连。不要清除…"). The policy dialog gives a\n'
+     'paragraph to each sentence of the description, and the civil policy\'s first sentence loses two characters ("粮税\n'
+     '收集速度+50%" is "粮税收集+50%"), so that it fits its line at 28.\n',
+     'sentences ("…请稍后重连。不要清除…"). The policy dialog gives a\n'
+     'paragraph to each sentence of the description, and the civil policy\'s first sentence is shorter ("本州粮税收集速\n'
+     '度+50%，其他采集+25%" is "本州粮税+50%，其他采集也+25%"), so that it fits its line at 28. The message of the\n'
+     'campaign says the description after the region\'s name, in the notice, 684 wide at 23: there the semicolon must\n'
+     'end the first line, for the engine does not carry it down. As this version first worded it ("本州粮税收集+50%，\n'
+     '其他采集+25%") it began the second line — read on the engine of the first 047 build, before the landing — and\n'
+     'the military message ("…六州最多+24%；") kept its semicolon on the first line by 2.8 pixels in Noto Sans SC, and\n'
+     'lost it with the Latin part five percent wider. Both first sentences are placed now so that the first line ends\n'
+     'with the semicolon, with seven pixels to spare on either side in each of the six readings.\n'),
+    ("does not carry down (faultsOf). The route's campaign is observed once more:",
+     "does not carry down (faultsOf); the messages the rules hand back are read by it in the notice, the message of\n"
+     "the military policy among them, had from the rules, and the first line of a policy's message ends with the\n"
+     "semicolon. The route's campaign is observed once more:"),
+    # ---------------------------------------------------------------- the dialog
+    ("  // sentence is two characters shorter as well: with the cut and the old words the semicolon stood alone on a line.\n",
+     "  // sentence is shorter as well: with the cut and the old words the semicolon stood alone on a line.\n"),
+    # ---------------------------------------------------------------- the notices
+    ("HELPER_IMPORT = (",
+     "NOTICE_AT = (\n    " + repr(NOTICE_AT) + ")\n"
+     "NOTICE = " + repr(NOTICE) + "\n"
+     "NOTICE_END_AT = " + repr(NOTICE_END_AT) + "\n"
+     "NOTICE_END = " + repr(NOTICE_END) + "\n"
+     "HELPER_IMPORT = ("),
+    ("(LONG_AT, LONG), (NEXT_TEST,", "(LONG_AT, LONG), (NOTICE_AT, NOTICE), (NOTICE_END_AT, NOTICE_END), (NEXT_TEST,"),
+])
+
+revise('rule.py', [
+    ("    ['a line begun with a full stop is never drawn: the engine carries it down',",
+     "    ['the message of the civil policy as 047 first worded it, read on the engine of the first 047 build',\n"
+     "     [" + repr(MESSAGE) + ", 23, 23, ['青岚州施行民生政策。民生：本州粮税收集+50%，其他采集+25%', '；青岚政策亦影响家园。不增加储量或仓容。'], [670.96, 437]],\n"
+     "     found(marks=[mark(" + repr(MESSAGE) + ", '；青岚政策亦影响家园。不增加储量或仓容。')])],\n"
+     "    ['a line begun with a full stop is never drawn: the engine carries it down',"),
+])
+
+revise('mutate.py', [
+    ("    ['the loot one paragraph again', GAME,",
+     "    ['the civil policy as 047 first worded it', RULES, \"本州粮税+50%，其他采集也+25%\", \"本州粮税收集+50%，其他采集+25%\", 'pages'],\n"
+     "    ['the civil policy without “也”', RULES, \"其他采集也+25%\", \"其他采集+25%\", 'pages'],\n"
+     "    ['the military policy with its plus sign again', RULES, \"六州最多24%\", \"六州最多+24%\", 'pages'],\n"
+     "    ['the loot one paragraph again', GAME,"),
+])

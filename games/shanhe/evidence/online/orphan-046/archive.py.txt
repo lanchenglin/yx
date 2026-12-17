@@ -1,0 +1,181 @@
+"""Copy the 046 evidence into the workspace, under the names the records use. Never overwrites.
+
+Usage: archive.py local   — after the local drivers on the main preview: the sources, the diffs, the node
+                            tests, the mutations, the types, the build and its comparisons, the font (the
+                            widths measured on the Windows machine, the signs set closer, the readings of the
+                            engine in both fonts), the switch read-back and the eight local runs.
+       archive.py online  — after the three online runs: the control before the fix and the two of the fix.
+Every receipt is scanned for a credential before it is copied; nothing of the browsers' private
+contexts is read or copied. The names of the fonts installed on the Windows machine, which one probe
+read to find the page's font, are not evidence and are not copied.
+"""
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-046')
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = game / 'evidence/online/orphan-046'
+OLD = Path('/tmp/shanhe-heartbeat-045/stage/game')
+PREV = game / 'evidence/online/heartbeat-045'
+PLAYTEST = Path('/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest')
+EXPORT = Path('/mnt/d/YXBuilds/shanhe-online-web-046/build/web-mobile')
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')  # a credential after "Bearer"; the read-back says "without a bearer → HTTP 401"
+mode = sys.argv[1]
+# The files of the change as accepted, and the names their copies and their diffs from 045 carry.
+SOURCES = (
+    ('assets/ShanheGame.ts', 'page.diff'), ('assets/Rules.ts', 'rules.diff'), ('assets/Battle.ts', 'battle.diff'), ('assets/NetworkClient.ts', 'network-client.diff'),
+    ('test/pages.test.mjs', 'pages.test.mjs.diff'), ('test/text-fit.mjs', 'text-fit.mjs.diff'), ('test/screen-scenarios.mjs', 'screen-scenarios.mjs.diff'),
+    ('test/battle.test.mjs', 'battle.test.mjs.diff'), ('test/rules.test.mjs', 'rules.test.mjs.diff'), ('test/campaign-helper.mjs', 'campaign-helper.mjs.diff'),
+    ('test/browser-smoke.py', 'browser-smoke.diff'), ('test/online-smoke.py', 'online-smoke.diff'),
+)
+# New files of this version, kept as they are.
+NEW = ('test/wrap-readback.mjs', 'test/wrap-readback.py')
+# The probes of the font: what was run on the Windows machine and in the browser of the tests.
+PROBES = (
+    ('fontprobe/make-probe.py', 'font-probe-page.py.txt'), ('fontprobe/all-chars.py', 'font-probe-characters.py.txt'), ('fontprobe/run.ps1', 'font-probe-run.ps1.txt'),
+    ('fontprobe/extract.py', 'font-probe-read.py.txt'), ('fontprobe/compare.py', 'font-probe-compare.py.txt'), ('fontprobe/probe4.html', 'font-probe-langs.html.txt'),
+    ('fontprobe/probe5.html', 'font-probe-signs.html.txt'), ('fontprobe/run5.ps1', 'font-probe-signs-run.ps1.txt'), ('fontprobe/compare-pairs.py', 'font-probe-signs-compare.py.txt'),
+    ('fontprobe/env-measure.py', 'environment-measure.py.txt'), ('fontprobe/pairs.py', 'environment-sign-pairs.py.txt'), ('fontprobe/make-tables.py', 'make-tables.py.txt'),
+)
+
+
+def put(source, name):
+    source, target = Path(source), EV / name
+    assert source.is_file() and not target.exists(), name
+    if source.suffix in ('.json', '.txt', '.out', '.tap', '.log', '.conf', '.html', '.ps1', '.py'):
+        assert not SECRET.search(source.read_text(encoding='utf-8', errors='strict')), f'credential in {source}'
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+
+
+def run_of(run):
+    # The receipt and the picture names of one driver run; only the public files of the folder are looked at.
+    folder = root / 'runs' / run
+    names = sorted(p.name for p in folder.glob('*.png'))
+    assert names and (folder / 'receipt.json').is_file() and not SECRET.search((folder / 'receipt.json').read_text(encoding='utf-8')), run
+    return folder, names
+
+
+if mode == 'local':
+    EV.mkdir(parents=True, exist_ok=False)
+    for source, name in (
+        (root / 'src/patch.py', 'patch.py.txt'), (root / 'src/mutate.py', 'mutate.py.txt'), (root / 'src/checks.sh', 'checks.sh.txt'), (root / 'src/land.sh', 'land.sh.txt'),
+        (root / 'src/local.sh', 'local.sh.txt'), (root / 'src/drawn-size.py', 'drawn-size.py.txt'), (root / 'src/compiled.py', 'compiled.py.txt'), (root / 'src/font-evidence.py', 'font-evidence.py.txt'),
+        (root / 'full-stage.tap', 'full-stage.tap'), (root / 'before-fix.tap', 'before-fix.tap'), (root / 'before/pages-tests.tap', 'before/pages-tests.tap'),
+        (root / 'before/battle-tests.tap', 'before/battle-tests.tap'), (root / 'before/rules-tests.tap', 'before/rules-tests.tap'),
+        (root / 'mutations.txt', 'mutations.txt'), (root / 'strict.out', 'strict.out'), (root / 'strict-control.out', 'strict-control.out'), (root / 'text-fit-report.txt', 'text-fit-report.txt'),
+        (root / 'restage-difference.txt', 'restage-difference.txt'), (root / 'driver-check.txt', 'driver-check.txt'),
+        # The staged copy the checks ran on, staged once more apart; the workspace against it.
+        (root / 'src/checks-again.sh', 'checks-again.sh.txt'), (root / 'src/land-driver.sh', 'land-driver.sh.txt'), (root / 'src/online.sh', 'online.sh.txt'),
+        (root / 'src/switch-readback.sh', 'switch-readback.sh.txt'), (root / 'checks-again.log', 'checks-again.log'), (root / 'land.log', 'land.log'), (root / 'land-driver.log', 'land-driver.log'),
+        (root / 'checked-stage.sha256', 'checked-stage.sha256'), (root / 'restaged.sha256', 'restaged.sha256'), (root / 'stage-first.sha256', 'stage-first.sha256'), (root / 'stage-second.sha256', 'stage-second.sha256'),
+        (root / 'stage-first-against-second.txt', 'stage-first-against-second.txt'), (root / 'stage-before-checks-again.sha256', 'stage-before-checks-again.sha256'),
+        (root / 'stage-after-checks-again.sha256', 'stage-after-checks-again.sha256'), (root / 'stage-changed-by-the-checks.txt', 'stage-changed-by-the-checks.txt'),
+        (root / 'restaged-again.sha256', 'restaged-again.sha256'), (root / 'restage-second-difference.txt', 'restage-second-difference.txt'),
+        (root / 'workspace-against-stage.txt', 'workspace-against-stage.txt'), (root / 'workspace-against-stage-before-the-driver.txt', 'workspace-against-stage-before-the-driver.txt'),
+        (root / 'export-045.sha256', 'export-045.sha256'), (root / 'export-046.sha256', 'export-046.sha256'),
+        (root / 'workspace-full.tap', 'rule-tests.tap'), (root / 'workspace-pages.tap', 'pages-tests.tap'), (root / 'workspace-battle.tap', 'battle-tests.tap'), (root / 'workspace-rules.tap', 'rules-tests.tap'),
+        (Path('/mnt/d/YXBuilds/shanhe-online-web-046/result.json'), 'creator-build.json'), (root / 'build-046.log', 'build-046.log'), (root / 'compiled-strings.txt', 'compiled-strings.txt'),
+        (root / 'switch-readback.txt', 'switch-readback.txt'),
+        # The font: the widths measured on the Windows machine, the signs set closer, and the readings of the engine.
+        (root / 'device-font/device-font.json', 'device-font.json'), (root / 'device-font/sign-pairs-of-the-browser-of-the-tests.json', 'sign-pairs-of-the-browser-of-the-tests.json'),
+        (root / 'device-font/reading-on-the-045-build-noto.json', 'reading-on-the-045-build-noto.json'), (root / 'device-font/reading-on-the-045-build-arial.json', 'reading-on-the-045-build-arial.json'),
+        (PLAYTEST / 'wsl-device-fonts.conf', 'wsl-device-fonts.conf.txt'),
+        (root / 'drawn-size-readback.json', 'drawn-size-readback.json'), (root / 'wrap-boxes.json', 'wrap-boxes.json'),
+        (root / 'wrap-reading-noto.json', 'wrap-reading-noto.json'), (root / 'wrap-reading-arial.json', 'wrap-reading-arial.json'),
+    ):
+        put(source, name)
+    for source, name in PROBES:
+        put(root / source, name)
+    for name in NEW:
+        put(game / name, name.rsplit('/', 1)[1] + '.txt')
+    # The comparison of the two exports, in the shape of the earlier versions.
+    changed = (root / 'build-against-045.txt').read_text(encoding='utf-8').splitlines()
+    assert len(changed) == 4 and changed[0] == '9c9' and changed[2] == '---' and [line.split()[2] for line in (changed[1], changed[3])] == ['./assets/main/index.js'] * 2
+    assert changed[3].split()[1] == hashlib.sha256((EXPORT / 'assets/main/index.js').read_bytes()).hexdigest()
+    (EV / 'build-against-045.txt').write_text('changed  ./assets/main/index.js\n\n' + '\n'.join(changed) + '\n', encoding='utf-8')
+    # The sources as accepted, and what they changed from 045's.
+    for name, diff in SOURCES:
+        put(game / name, name + '.txt')
+        result = subprocess.run(['diff', '-u', str(OLD / name), str(game / name)], capture_output=True, text=True)
+        assert result.returncode == 1, name
+        (EV / diff).write_text(result.stdout, encoding='utf-8')
+    # What did not change since 045: the server, the web template, the page's harness and the two drivers that read no text.
+    for name in ('server/game-server.mjs', 'server/main.mjs', 'server/http.mjs', 'server/store.mjs', 'server/validation.mjs', 'server/README.md', 'web-template/web-mobile/index.html',
+                 'test/screen-harness.mjs', 'test/shell-smoke.py', 'test/window-smoke.py', 'test/driver-check.py'):
+        assert (game / name).read_bytes() == (OLD / name).read_bytes(), name
+    # The configuration of the records up to 045 is as it was committed, and the new one is a file of its own.
+    repo = PLAYTEST.parents[2]
+    assert subprocess.run(['git', '-C', str(repo), 'diff', '--quiet', '--', 'tools/yx/playtest/wsl-windows-fonts.conf']).returncode == 0
+    assert subprocess.run(['git', '-C', str(repo), 'status', '--porcelain', '--', 'tools/yx/playtest/wsl-device-fonts.conf'], capture_output=True, text=True).stdout.strip() == '?? tools/yx/playtest/wsl-device-fonts.conf'
+    check = subprocess.run([sys.executable, '-I', str(game / 'test/driver-check.py')], capture_output=True, text=True)
+    lines = check.stdout.splitlines()
+    assert check.returncode == 0 and len(lines) == 4 and all(line.endswith(': every loaded name is defined and every call to a function of this file fits its definition') for line in lines), check.stdout + check.stderr
+    # The copy of the checks ran the self-check on the online driver alone (the one this version changed).
+    alone = subprocess.run([sys.executable, '-I', str(game / 'test/driver-check.py'), str(game / 'test/online-smoke.py')], capture_output=True, text=True)
+    assert alone.returncode == 0 and (EV / 'driver-check.txt').read_text(encoding='utf-8') == alone.stdout + 'driver-check exit 0\n', (EV / 'driver-check.txt').read_text(encoding='utf-8')
+    hashes = [(hashlib.sha256((game / 'test' / name).read_bytes()).hexdigest(), 'test/' + name) for name in ('shell-smoke.py', 'window-smoke.py', 'online-smoke.py', 'browser-smoke.py', 'driver-check.py')]
+    old_hashes = (PREV / 'after-acceptance-driver-hashes.txt').read_text(encoding='utf-8')
+    assert all(old_hashes.count(f'{digest}  {name}') == 1 for digest, name in hashes if name not in ('test/online-smoke.py', 'test/browser-smoke.py'))
+    (EV / 'after-acceptance-driver-hashes.txt').write_text(
+        '# Hashes after the 046 acceptance. The online driver reads the strength under a place two design pixels lower than before (49 below the centre of the place, was 47) and looks\n'
+        '# for it within one pixel (was four); its checks and screens did not change. The local driver expects the sentence of a unified land as the rules write it now (one word less). The window, shell drivers\n'
+        '# and the driver self-check did not change since 045 (their hashes are those of 045\'s list). Two new files read the engine back and are not drivers:\n'
+        '# test/wrap-readback.mjs (the texts to read) and test/wrap-readback.py (the reading), hashed in source-sha256.json.\n'
+        '# From 046 on every driver runs with tools/yx/playtest/wsl-device-fonts.conf, so that the page is drawn in the font of the Windows machine the game is\n'
+        '# played on (Noto Sans SC); the records up to 045 ran with wsl-windows-fonts.conf, which draws Arial:\n'
+        f'# {hashlib.sha256((PLAYTEST / "wsl-device-fonts.conf").read_bytes()).hexdigest()}  tools/yx/playtest/wsl-device-fonts.conf\n'
+        f'# {hashlib.sha256((PLAYTEST / "wsl-windows-fonts.conf").read_bytes()).hexdigest()}  tools/yx/playtest/wsl-windows-fonts.conf (unchanged)\n'
+        + ''.join(f'{digest}  {name}\n' for digest, name in hashes), encoding='utf-8')
+    files = ['assets/ShanheGame.ts', 'assets/Rules.ts', 'assets/Battle.ts', 'assets/NetworkClient.ts', 'assets/BattleStatus.ts', 'server/game-server.mjs', 'server/main.mjs', 'server/README.md',
+             'test/pages.test.mjs', 'test/screen-scenarios.mjs', 'test/screen-harness.mjs', 'test/text-fit.mjs', 'test/battle.test.mjs', 'test/rules.test.mjs', 'test/campaign-helper.mjs',
+             'test/online-smoke.py', 'test/browser-smoke.py', 'test/window-smoke.py', 'test/shell-smoke.py', 'test/driver-check.py', 'test/wrap-readback.mjs', 'test/wrap-readback.py',
+             'web-template/web-mobile/index.html']
+    (EV / 'source-sha256.json').write_text('# SHA-256 of the workspace files of the 046 change, as accepted (sha256sum format)\n'
+        + ''.join(f'{hashlib.sha256((game / name).read_bytes()).hexdigest()}  {name}\n' for name in files), encoding='utf-8')
+    windows = Path('/mnt/d/YXGames/Shanhe-Online-046/assets')
+    assert all(p.read_bytes() == (game / 'assets' / p.relative_to(windows)).read_bytes() for p in windows.rglob('*') if p.is_file())
+    strict = (root / 'strict.out').read_text(encoding='utf-8')
+    control = (root / 'strict-control.out').read_text(encoding='utf-8')
+    assert strict == 'tsc exit 0\n' and control.rstrip().endswith('tsc exit 2') and control.count('TS2345') == 2, control
+    (EV / 'strict-check.json').write_text(json.dumps({
+        'typescript': '5.9.2',
+        'image': 'sha256:12e9cae9d69693260f8943377473c4a89d29ff0da412ac44a0b4e806a565f150',
+        'exit': 0, 'diagnostics': 0,
+        'flags': '--noEmit --strict --allowImportingTsExtensions --experimentalDecorators --skipLibCheck --target ES2020 --module ESNext --moduleResolution node',
+        'files': ['ShanheGame.ts', 'Rules.ts', 'Archives.ts', 'ArchiveStorage.ts', 'CampaignStorage.ts', 'NetworkClient.ts', 'Battle.ts', 'BattleStatus.ts', 'SheetFit.ts'],
+        'declarations': ['engine bin/.declarations/cc.d.ts', 'Shanhe-Online-039/temp/declarations/cc.env.d.ts', 'cc.custom-macro.d.ts', 'jsb.d.ts'],
+        'windowsAssetsIdentical': True, 'sourceIdenticalToWindows': True,
+        'control': 'the same command on a copy of the staged assets with two deliberate type errors in lines this version touched (a number where a text is; a text where a number is) exits 2 and reports TS2345 twice',
+        'note': 'run on the staged sources before they were copied into the workspace; the workspace files were then verified byte-identical to the staged copy, and the Windows project assets to the workspace',
+    }, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    # The eight local runs: before the switch on a temporary static service, then on the main preview.
+    LOCAL = (('shell-262', 'shell-receipt-262.json', '262-'), ('local360-263', 'local-360-receipt-263.json', '263-360-'),
+             ('local390-264', 'local-receipt-264.json', '264-390-'), ('window-265', 'window-receipt-265.json', '265-'),
+             ('shell-268', 'shell-receipt-268.json', '268-'), ('local360-269', 'main-local-360-receipt-269.json', '269-360-main-'),
+             ('local390-270', 'main-local-receipt-270.json', '270-390-main-'), ('window-271', 'window-receipt-271.json', '271-'))
+    for run, receipt, prefix in LOCAL:
+        folder, names = run_of(run)
+        put(folder / 'receipt.json', receipt)
+        for name in names:
+            put(folder / name, prefix + name)
+    print('local evidence archived:', len(list(EV.iterdir())), 'files')
+elif mode == 'online':
+    assert EV.is_dir()
+    # The index line of the loadout page with the numbers of a real campaign, read on the main preview in both fonts.
+    for source, name in ((root / 'wrap-reading-loadout-line-noto.json', 'wrap-reading-loadout-line-noto.json'), (root / 'wrap-reading-loadout-line-arial.json', 'wrap-reading-loadout-line-arial.json'),
+                         (root / 'loadout-line-boxes.json', 'loadout-line-boxes.json')):
+        put(source, name)
+    for run, receipt, prefix in (('online-touch-266', 'before-fix-receipt-266.json', 'before-266-'), ('online-touch-272', 'touch-receipt-272.json', 'touch-'), ('online-desktop-273', 'desktop-receipt-273.json', 'desktop-')):
+        folder, names = run_of(run)
+        put(folder / 'receipt.json', receipt)
+        for name in names:
+            put(folder / name, prefix + name)
+    print('online evidence archived:', len(list(EV.iterdir())), 'files')
+else:
+    sys.exit('local or online')

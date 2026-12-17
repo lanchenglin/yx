@@ -1,0 +1,246 @@
+"""Copy the 049 evidence into the workspace, under the names the records use. Never overwrites.
+
+Usage: archive.py local   — after the local drivers on the main preview: the scripts of the version and the tools made
+                            for it alone, the sources, the diffs, the node tests, the mutations as they ran (and the
+                            first run of the checks, set aside), the types, the build and its comparison with 048's, the
+                            readings of the engine on the 048 build (before the fix) and on the 049 build, the switch
+                            read-back and the local runs (the probes on the 048 export with the staged driver, the five
+                            runs on the temporary static service of the 049 export, the five on the main preview after
+                            the switch).
+       archive.py online  — after the online runs: the two runs (touch and desktop) with what the launcher wrote of them.
+       Optional arguments after the mode: a copy of the root and a draft evidence directory (under /tmp/shanhe-space-049/, not existing yet), for a dry run.
+Every receipt is scanned for a credential before it is copied; nothing of the browsers' private contexts is read or
+copied. docs-049.py is not copied here: docs-049.py copies itself as it ran.
+"""
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else Path('/tmp/shanhe-space-049')  # a copy of it, for a dry run
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else game / 'evidence/online/text-at-marks-049'
+OLD = Path('/tmp/shanhe-space-048/stage/game')
+PREV = game / 'evidence/online/storage-warning-048'
+PLAYTEST = Path('/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest')
+EXPORT = Path('/mnt/d/YXBuilds/shanhe-online-web-049/build/web-mobile')
+EXPORT_048 = Path('/mnt/d/YXBuilds/shanhe-online-web-048/build/web-mobile')
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')  # a credential after "Bearer"; the read-back says "without a bearer → HTTP 401"
+NAMES = ': every loaded name is defined and every call to a function of this file fits its definition'
+WRAPPED = '; wrapped_faults reads the 21 lines it is known by as written'
+MARKS = '; mark_faults reads the 10 lines it is known by as written'
+mode = sys.argv[1]
+# The evidence goes into the tree; on a dry run (a root and a draft directory are given) it goes under this version's working folder outside the tree.
+assert str(root).startswith('/tmp/shanhe-space-049') and (str(EV).startswith(str(game)) or (len(sys.argv) > 3 and str(EV).startswith('/tmp/shanhe-space-049/'))), (root, EV)
+# The files of the change as accepted, and the names of their diffs from 048. The module of the widths is new: it is copied whole.
+CHANGED = ('assets/ShanheGame.ts', 'test/font-widths.mjs', 'test/text-fit.mjs', 'test/screen-harness.mjs', 'test/pages.test.mjs', 'test/archives.test.mjs',
+           'test/wrap-readback.mjs', 'test/wrap-readback.py', 'test/browser-smoke.py', 'test/driver-check.py')
+DIFFS = (('assets/ShanheGame.ts', 'page.diff'), ('test/text-fit.mjs', 'text-fit.mjs.diff'), ('test/screen-harness.mjs', 'screen-harness.mjs.diff'),
+         ('test/pages.test.mjs', 'pages.test.mjs.diff'), ('test/archives.test.mjs', 'archives.test.mjs.diff'), ('test/wrap-readback.mjs', 'wrap-readback.mjs.diff'),
+         ('test/wrap-readback.py', 'wrap-readback.py.diff'), ('test/browser-smoke.py', 'browser-smoke.diff'), ('test/driver-check.py', 'driver-check.diff'))
+# The runs: the probes on the 048 export (the driver of the staged copy; they fail the check of the text by design), the five before the switch on a
+# temporary static service of the 049 export (the first run of the campaign there, 316, stopped on a check of the driver that had to be
+# corrected, and is kept with it), the five on the main preview after it.
+PROBES = (('local360-310', 'probe-360-receipt-310.json', 'before-310-'), ('campaign-311', 'probe-campaign-receipt-311.json', 'before-311-campaign-'))
+STATIC = (('shell-312', 'shell-receipt-312.json', '312-'), ('local360-313', 'local-360-receipt-313.json', '313-360-'), ('local390-314', 'local-receipt-314.json', '314-390-'),
+          ('window-315', 'window-receipt-315.json', '315-'), ('campaign-316', 'campaign-receipt-316-failed.json', '316-campaign-failed-'),
+          ('campaign-317', 'campaign-receipt-317.json', '317-campaign-'))
+MAIN = (('shell-319', 'shell-receipt-319.json', '319-'), ('local360-320', 'main-local-360-receipt-320.json', '320-360-main-'), ('local390-321', 'main-local-receipt-321.json', '321-390-main-'),
+        ('window-322', 'window-receipt-322.json', '322-'), ('campaign-323', 'main-campaign-receipt-323.json', '323-campaign-main-'))
+
+
+def put(source, name):
+    source, target = Path(source), EV / name
+    assert source.is_file() and not target.exists(), name
+    if source.suffix in ('.json', '.txt', '.out', '.tap', '.log', '.conf', '.html', '.ps1', '.py', '.sh', '.sha256', '.diff', '.mjs', '.err'):
+        assert not SECRET.search(source.read_text(encoding='utf-8', errors='strict')), f'credential in {source}'
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+
+
+def put_tree(folder, name):
+    # Every file of a folder of readings or of outputs, under the name it has there.
+    sources = [p for p in sorted(Path(folder).rglob('*')) if p.is_file() and '__pycache__' not in p.parts]
+    assert sources, folder
+    for source in sources:
+        put(source, f'{name}/{source.relative_to(folder)}')
+
+
+def run_of(run):
+    # The receipt and the picture names of one driver run; only the public files of the folder are looked at.
+    folder = root / 'runs' / run
+    names = sorted(p.name for p in folder.glob('*.png'))
+    assert names and (folder / 'receipt.json').is_file() and not SECRET.search((folder / 'receipt.json').read_text(encoding='utf-8')), run
+    return folder, names
+
+
+def runs(list_):
+    for run, receipt, prefix in list_:
+        folder, names = run_of(run)
+        put(folder / 'receipt.json', receipt)
+        for name in names:
+            put(folder / name, prefix + name)
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def files_of(folder, roots=None):
+    # The files of a folder by their path from it; with `roots`, those under the folders named alone.
+    return sorted(p.relative_to(folder) for start in ([folder] if not roots else [folder / name for name in roots])
+                  for p in start.rglob('*') if p.is_file() and '__pycache__' not in p.parts)
+
+
+if mode == 'local':
+    EV.mkdir(parents=True, exist_ok=False)
+    for source, name in (
+        # The scripts of the version, in the order they were made.
+        (root / 'src/patch.py', 'patch.py.txt'), (root / 'src/new/pages-tests.append.mjs', 'pages-tests.append.mjs.txt'), (root / 'src/patch-tools.py', 'patch-tools.py.txt'),
+        (root / 'src/make-mutate.py', 'make-mutate.py.txt'), (root / 'src/mutate.py', 'mutate.py.txt'), (root / 'src/verify-checks.py', 'verify-checks.py.txt'),
+        (root / 'src/checks.sh', 'checks.sh.txt'), (root / 'src/make-scripts.py', 'make-scripts.py.txt'), (root / 'src/land.sh', 'land.sh.txt'),
+        (root / 'src/local.sh', 'local.sh.txt'), (root / 'src/campaign.sh', 'campaign.sh.txt'), (root / 'src/probe-before.sh', 'probe-before.sh.txt'),
+        (root / 'src/build.sh', 'build.sh.txt'), (root / 'src/online.sh', 'online.sh.txt'), (root / 'src/switch-readback.sh', 'switch-readback.sh.txt'),
+        (root / 'src/archive.py', 'archive.py.txt'),
+        # The tools made for this version alone: the campaign built up by rule actions to its end and what it can reach, the scans of every
+        # text box at the largest numbers, the places where the engine's breaking cut a word, the lines of reasons and the index line of the
+        # archive editor, the width of this line or that, and the runner that asks some mutations alone.
+        *[(path, 'tools/' + path.name + '.txt') for path in sorted((root / 'scratch/probe').glob('*.mjs'))],
+        (root / 'scratch/probe/some.py', 'tools/some.py.txt'),
+        # The checks of the staged copy as they ran the fourth time — the one kept: what every step said, and the verdict the verifier read from it.
+        (root / 'logs/checks-run-4.out', 'checks.log'), (root / 'full-stage.tap', 'full-stage.tap'), (root / 'before-fix.tap', 'before-fix.tap'),
+        (root / 'control/pages-tests.tap', 'before/pages-tests.tap'), (root / 'control/archives-tests.tap', 'before/archives-tests.tap'),
+        # The three files apart, on the staged copy.
+        (root / 'stage-pages-tests.tap', 'stage-pages-tests.tap'), (root / 'stage-archives-tests.tap', 'archives-tests.tap'),
+        (root / 'stage-archive-storage-tests.tap', 'archive-storage-tests.tap'),
+        (root / 'mutations.txt', 'mutations.txt'), (root / 'strict.out', 'strict.out'), (root / 'strict-control.out', 'strict-control.out'),
+        (root / 'text-fit-report.txt', 'text-fit-report.txt'), (root / 'logs/driver-check.txt', 'driver-check.txt'), (root / 'logs/patch.txt', 'patch.txt'),
+        (root / 'stage-before-the-patch.sha256', 'stage-before-the-patch.sha256'), (root / 'stage.sha256', 'stage-of-048.sha256'),
+        (root / 'readback/boxes-049.json', 'wrap-boxes.json'),
+        # The staged copy the checks ran on, staged once more apart at the landing; the workspace against it; the suite on the workspace.
+        (root / 'restage-difference.txt', 'restage-difference.txt'), (root / 'checked-stage.sha256', 'checked-stage.sha256'), (root / 'restaged.sha256', 'restaged.sha256'),
+        (root / 'workspace-against-stage.txt', 'workspace-against-stage.txt'), (root / 'logs/land.txt', 'land.log'),
+        (root / 'workspace-full.tap', 'rule-tests.tap'), (root / 'workspace-pages.tap', 'pages-tests.tap'), (root / 'workspace-battle.tap', 'battle-tests.tap'),
+        (root / 'workspace-rules.tap', 'rules-tests.tap'), (root / 'workspace-network-client.tap', 'network-client-tests.tap'),
+        # The build of 049 and what it is against 048's.
+        (root / 'build/export-048.sha256', 'export-048.sha256'), (root / 'build/export-049.sha256', 'export-049.sha256'),
+        (Path('/mnt/d/YXBuilds/shanhe-online-web-049/result.json'), 'creator-build.json'), (root / 'build-049.log', 'build-049.log'), (root / 'logs/build-049.out', 'build-049.out'),
+        (root / 'project-assets.sha256', 'project-assets.sha256'), (root / 'stage-assets.sha256', 'stage-assets.sha256'),
+        # What the engine drew: on the 048 build before the fix (the list of the checks given to a build without the fix), and on the 049 build.
+        (root / 'readings/trial-on-the-048-build.json', 'wrap-reading-on-the-048-build.json'), (root / 'readings/trial-on-the-048-build.log', 'wrap-reading-on-the-048-build.log'),
+        (root / 'readback/wrap-reading-noto.json', 'wrap-reading-noto.json'), (root / 'readback/wrap-reading-noto.log', 'wrap-reading-noto.log'),
+        (root / 'switch-readback.txt', 'switch-readback.txt'),
+        # The logs of the launcher of the local runs.
+        (root / 'logs/probe-before.txt', 'probe-before.log'), (root / 'logs/local-static.txt', 'local-static.log'), (root / 'logs/campaign-static.txt', 'campaign-static.log'),
+        (root / 'logs/local-main.txt', 'local-main.log'), (root / 'logs/campaign-main.txt', 'campaign-main.log'), (root / 'logs/campaign-static-again.txt', 'campaign-static-again.log'),
+    ):
+        put(source, name)
+    # The readings made while the version was designed, on the 048 build: every text box of the tested screens at the largest numbers the rules
+    # allow, and the sentences of battles and of policies at every count of digits, read with the list of 048's tool widened by hand.
+    put_tree(root / 'readings', 'measurements')
+    put_tree(root / 'scratch/out', 'measurements/scans')
+    # The first three runs of the checks and the first reading on the 049 build, set aside whole: in the first, two of 125 mutations were not seen (one
+    # the rule case could not tell, one equivalent); the second was as expected in every step but ran before the readback tool was corrected; the third
+    # was stopped on purpose at its 71st mutation, every step before the mutations as expected, when a check of the driver had to be corrected.
+    put_tree(root / 'superseded', 'superseded')
+    # The comparison of the two exports, in the shape of the earlier versions.
+    was, now = (root / 'build/export-048.sha256').read_text(encoding='utf-8').splitlines(), (root / 'build/export-049.sha256').read_text(encoding='utf-8').splitlines()
+    assert len(was) == len(now) == 27 and [line.split()[1] for line in was] == [line.split()[1] for line in now], 'the two exports do not list the same files'
+    changed = [a.split()[1] for a, b in zip(was, now) if a != b]
+    assert changed == ['./assets/main/index.js'], changed
+    # ...and each list is what is on disk now, file for file.
+    for lines, folder in ((was, EXPORT_048), (now, EXPORT)):
+        assert all(line.split()[0] == sha(folder / line.split()[1]) for line in lines), f'the export in {folder} is not the one that was fingerprinted'
+    (EV / 'build-against-048.txt').write_text('# The 049 export against the 048 export: 27 files each, the same names; the lines that differ.\n'
+                                              + '\n'.join(f'- {a}\n+ {b}' for a, b in zip(was, now) if a != b) + '\n', encoding='utf-8')
+    # The sources as accepted, and what they changed from 048's.
+    for name in CHANGED:
+        put(game / name, name + '.txt')
+    for name, diff in DIFFS:
+        result = subprocess.run(['diff', '-u', str(OLD / name), str(game / name)], capture_output=True, text=True)
+        assert result.returncode == 1, name
+        (EV / diff).write_text(result.stdout, encoding='utf-8')
+    # What did not change since 048: every other file of 048's staged copy, and no file more in the tree than in it and the change.
+    # (the staged copy holds the four folders of the game's code alone: assets, server, test, web-template)
+    old_files, now_files = [str(p) for p in files_of(OLD)], [str(p) for p in files_of(game, ('assets', 'server', 'test', 'web-template'))]
+    assert {p.parts[0] for p in files_of(OLD)} == {'assets', 'server', 'test', 'web-template'}
+    assert set(now_files) - set(old_files) == {'test/font-widths.mjs'} and set(old_files) <= set(now_files), (sorted(set(now_files) - set(old_files)), sorted(set(old_files) - set(now_files)))
+    same = [name for name in old_files if name not in CHANGED]
+    assert all((game / name).read_bytes() == (OLD / name).read_bytes() for name in same), [name for name in same if (game / name).read_bytes() != (OLD / name).read_bytes()]
+    (EV / 'unchanged-since-048.txt').write_text('# The files of the workspace that are byte for byte what they were in 048\'s staged copy (the copy the patch of 048 made\n'
+                                               '# of 047\'s; it holds the four folders of the game\'s code: assets, server, test, web-template): every file of it but the nine\n'
+                                               '# of the change that were in it. The tenth file of the change, test/font-widths.mjs, is new; no other file was added.\n'
+                                               + ''.join(f'{sha(game / name)}  {name}\n' for name in same), encoding='utf-8')
+    # The self-check on the workspace: every driver, then the three that read text, each alone.
+    check = subprocess.run([sys.executable, '-I', str(game / 'test/driver-check.py')], capture_output=True, text=True)
+    lines = check.stdout.splitlines()
+    # Every driver: its names and its calls. The three that read text: their rule of wrapped text on the 21 lines it is known by; the browser
+    # driver also its rule of the texts broken at a mark on the 10 lines it is known by.
+    assert check.returncode == 0 and len(lines) == 4, check.stdout + check.stderr
+    assert [line.split(':')[0] for line in lines] == ['browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'shell-smoke.py'], lines
+    assert lines[0].endswith(WRAPPED + MARKS) and all(line.endswith(WRAPPED) for line in lines[1:3]) and lines[3].endswith(NAMES), lines
+    assert (EV / 'driver-check.txt').read_text(encoding='utf-8') == check.stdout + 'driver-check exit 0\n', (EV / 'driver-check.txt').read_text(encoding='utf-8')
+    for driver in ('browser-smoke.py', 'online-smoke.py', 'window-smoke.py'):
+        alone = subprocess.run([sys.executable, '-I', str(game / 'test/driver-check.py'), str(game / 'test' / driver)], capture_output=True, text=True)
+        assert alone.returncode == 0 and len(alone.stdout.splitlines()) == 1 and 'wrapped_faults reads the 21 lines it is known by as written' in alone.stdout, alone.stdout + alone.stderr
+        assert ('mark_faults reads the 10 lines it is known by as written' in alone.stdout) == (driver == 'browser-smoke.py'), alone.stdout
+    hashes = [(sha(game / 'test' / name), 'test/' + name) for name in ('shell-smoke.py', 'window-smoke.py', 'online-smoke.py', 'browser-smoke.py', 'driver-check.py')]
+    old_hashes = (PREV / 'after-acceptance-driver-hashes.txt').read_text(encoding='utf-8')
+    assert all(old_hashes.count(f'{digest}  {name}') == (0 if name in ('test/browser-smoke.py', 'test/driver-check.py') else 1) for digest, name in hashes), 'a driver changed that was not said to, or did not change that was said to'
+    (EV / 'after-acceptance-driver-hashes.txt').write_text(
+        '# Hashes after the 049 acceptance. The browser driver changed: on every screen it captures it reads the texts the page breaks at a mark\n'
+        '# (the report of a battle, an entry of the chronicle that tells of a battle or of a policy, the index line of the archive editor): every\n'
+        '# line but the last ends with a mark, a line the page measured is one line, the index line is two. One check more at the end of a run.\n'
+        '# The self-check of the drivers changed with it (a second rule is run on the lines it is known by). The other three drivers did not\n'
+        '# change since 048 (their hashes are those of 048\'s list).\n'
+        '# Every driver runs with tools/yx/playtest/wsl-device-fonts.conf, so that the page is drawn in the font of the Windows machine the game is\n'
+        '# played on (Noto Sans SC):\n'
+        f'# {sha(PLAYTEST / "wsl-device-fonts.conf")}  tools/yx/playtest/wsl-device-fonts.conf\n'
+        + ''.join(f'{digest}  {name}\n' for digest, name in hashes), encoding='utf-8')
+    files = ['assets/ShanheGame.ts', 'server/game-server.mjs', 'server/main.mjs', 'server/README.md',
+             'test/font-widths.mjs', 'test/pages.test.mjs', 'test/screen-harness.mjs', 'test/text-fit.mjs', 'test/screen-scenarios.mjs', 'test/campaign-helper.mjs',
+             'test/archives.test.mjs', 'test/online-smoke.py', 'test/browser-smoke.py', 'test/window-smoke.py', 'test/shell-smoke.py',
+             'test/driver-check.py', 'test/wrap-readback.mjs', 'test/wrap-readback.py', 'web-template/web-mobile/index.html']
+    (EV / 'source-sha256.json').write_text('# SHA-256 of the workspace files of the 049 change, as accepted (sha256sum format)\n'
+                                           + ''.join(f'{sha(game / name)}  {name}\n' for name in files), encoding='utf-8')
+    windows = Path('/mnt/d/YXGames/Shanhe-Online-049/assets')
+    assert all(p.read_bytes() == (game / 'assets' / p.relative_to(windows)).read_bytes() for p in windows.rglob('*') if p.is_file())
+    strict = (root / 'strict.out').read_text(encoding='utf-8')
+    control = (root / 'strict-control.out').read_text(encoding='utf-8')
+    assert strict == 'tsc exit 0\n' and control.rstrip().endswith('tsc exit 2') and control.count('error TS2322') == 2 and control.count('error TS') == 2, control
+    (EV / 'strict-check.json').write_text(json.dumps({
+        'typescript': '5.9.2',
+        'image': 'sha256:12e9cae9d69693260f8943377473c4a89d29ff0da412ac44a0b4e806a565f150',
+        'exit': 0, 'diagnostics': 0,
+        'flags': '--noEmit --strict --allowImportingTsExtensions --experimentalDecorators --skipLibCheck --target ES2020 --module ESNext --moduleResolution node',
+        'files': ['ShanheGame.ts', 'Rules.ts', 'Archives.ts', 'ArchiveStorage.ts', 'CampaignStorage.ts', 'NetworkClient.ts', 'Battle.ts', 'BattleStatus.ts', 'SheetFit.ts'],
+        'declarations': ['engine bin/.declarations/cc.d.ts', 'Shanhe-Online-039/temp/declarations/cc.env.d.ts', 'cc.custom-macro.d.ts', 'jsb.d.ts'],
+        'windowsAssetsIdentical': True, 'sourceIdenticalToWindows': True,
+        'control': 'the same command on a copy of the staged assets with two deliberate type errors in two lines this version touched '
+                   '(a number where a string is, in each: what the page gives back when it found no mark; the font the page measures in) exits 2 and reports TS2322 twice',
+        'note': 'run on the staged sources before they were copied into the workspace; the workspace files were then verified byte-identical to the staged copy, and the Windows project assets to the workspace',
+    }, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    # The fourteen local runs: the two probes, six on the static service of the 049 export (the campaign twice), the five on the main preview.
+    runs(PROBES + STATIC + MAIN)
+    print('local evidence archived:', len([p for p in EV.rglob('*') if p.is_file()]), 'files')
+elif mode == 'online':
+    assert EV.is_dir()
+    runs((('online-touch-324', 'touch-receipt-324.json', 'touch-'), ('online-desktop-325', 'desktop-receipt-325.json', 'desktop-')))
+    # What the launcher wrote of each run.
+    touch = (root / 'logs/online-touch.txt').read_text(encoding='utf-8')
+    assert touch.count('fault container shanhe-fault-dev-') == 1 and 'online-touch-324 exit 0 passed' in touch, touch
+    assert touch.count(' stopped\n') == 1 and 'serving the 049 export, data /tmp/shanhe-fault-authority-324' in touch, touch
+    desktop = (root / 'logs/online-desktop.txt').read_text(encoding='utf-8')
+    assert desktop.count('fault container shanhe-fault-dev-') == 1 and 'online-desktop-325 exit 0 passed' in desktop and desktop.count(' stopped\n') == 1, desktop
+    assert 'serving the 049 export, data /tmp/shanhe-fault-authority-325' in desktop and not re.search(r'(?i)bearer\s+\S{16,}', desktop + touch), 'a credential in a log'
+    put(root / 'logs/online-touch.txt', 'online-touch.log')
+    put(root / 'logs/online-desktop.txt', 'online-desktop.log')
+    # Where each picture of the two runs that is not 048's bytes differs, read from the pictures after the runs.
+    put(root / 'online-picture-differences.txt', 'online-picture-differences.txt')
+    put(root / 'scratch/probe/picture-differences.py', 'tools/picture-differences.py.txt')
+    print('online evidence archived:', len([p for p in EV.rglob('*') if p.is_file()]), 'files')
+else:
+    sys.exit('local or online')

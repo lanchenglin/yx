@@ -1,0 +1,23 @@
+// 049 — what the page does with the 288 battle entries of the chronicle: those left to the engine, those broken after a clause.
+import { snapshots, clone, screen } from '/game/test/screen-harness.mjs';
+import * as rules from '/game/assets/Rules.ts';
+const far = rules.SITES.map(site => site.name).sort((a, b) => b.length - a.length)[0], near = rules.SITES[0].name;
+const sentences = [];
+for (const name of [near, far]) for (const victory of [true, false]) for (const attack of [99, 999, 9999, 23378]) for (const defense of [55, 999, 8044]) for (const losses of [9, 99, 526])
+  sentences.push(`${victory ? '攻克' : '未能攻克'}${name}，战力${attack}对${defense}，损失${losses}。${victory ? '战利品已入库，溢出不保留；请安抚属地。' : '未获得战利品，可休养征兵后再战。'}`);
+const told = sentence => { const at = sentence.indexOf('。') + 1; return [sentence.slice(0, at), sentence.slice(at)]; };
+const state = clone(snapshots.firstRegion);
+const logsOf = logs => screen({ ...state, logs }, { tab: 'chronicle', chroniclePage: 'logs' }).texts.filter(text => text.layer === 'Page' && text.x === 66 && text.w === 665);
+const entries = [];
+for (const day of [5, 157, 1000, 12345]) for (const sentence of sentences.filter((_, index) => index % 2 === 0)) entries.push([day, sentence]);
+const left = [], clause = [];
+for (let at = 0; at < entries.length; at += 8) {
+  const shown = entries.slice(at, at + 8), drawn = logsOf(shown.map(([day, sentence]) => `第${day}日 · ${sentence}`));
+  for (const [index, text] of drawn.entries()) {
+    const entry = shown[7 - index], [first, second] = text.value.split('\n');
+    const shape = `${entry[0]}:${entry[1].slice(0, 4)}${/战力(\d+)对(\d+)，损失(\d+)/.exec(entry[1]).slice(1).map(digits => digits.length).join(',')}`;
+    if (second === undefined) left.push(shape);
+    else if (text.value !== `第${entry[0]}日 · ${told(entry[1]).join('\n')}`) clause.push(shape);
+  }
+}
+console.log('LEFT', JSON.stringify(left)); console.log('AT_A_CLAUSE', JSON.stringify(clause)); console.log('entries', entries.length, 'left', left.length, 'clause', clause.length);

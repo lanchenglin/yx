@@ -1,0 +1,81 @@
+"""Mutation check for the page asking the server without frames (045): each deliberate defect must
+make a test fail. An entry is (file, name, old, new, tests); `old` must be found exactly once in the
+staged copy. The page test file is run for every mutant of the page, the server test file for the
+server's."""
+import shutil, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+root = Path('/tmp/shanhe-heartbeat-045')
+stage, mutants = root / 'stage/game', root / 'mutants'
+PAGE, SERVER = 'assets/ShanheGame.ts', 'server/game-server.mjs'
+PAGE_TESTS, SERVER_TESTS = ['test/pages.test.mjs'], ['test/server.test.mjs']
+TIMER = "setInterval(() => { if (this.ready) this.pollWhenDue(); }, 1000)"
+RELEASE = "{ clearInterval(this.heartbeat); this.heartbeat = null; }"
+DRAWN = "if (!this.busy && !this.editingCode) this.render(); })"
+FAILED = "      .catch(() => { this.netError = '连接中断，正在重连；共享战场继续。'; this.render(); })"
+RESET = "this.netError = this.network!.hasPending ? '上一条指令结果未知，请重试原指令确认。' : ''; "
+STARTED = "    this.ready = true;\n    this.windowSmall = this.windowTooSmall(); screen.on('window-resize', this.refit, this);\n    this.startHeartbeat();\n"
+mutations = [
+    (PAGE, 'the timer is never started', "    this.startHeartbeat();\n", '', PAGE_TESTS),
+    (PAGE, 'the timer starts before the page is ready', STARTED, STARTED.replace('    this.startHeartbeat();\n', '').replace('    this.ready = true;\n', '    this.startHeartbeat();\n    this.ready = true;\n'), PAGE_TESTS),
+    (PAGE, 'the timer is not released with the page', "    this.stopHeartbeat();\n", '', PAGE_TESTS),
+    (PAGE, 'the timer asks as seldom as the server listens', TIMER, TIMER.replace('1000)', '5000)'), PAGE_TESTS),
+    (PAGE, 'the page asks whenever it is asked to', "this.netBusy || now < this.nextPollAt) return;", "this.netBusy) return;", PAGE_TESTS),
+    (PAGE, 'the page is a hair late to ask again', "now < this.nextPollAt) return;", "now <= this.nextPollAt) return;", PAGE_TESTS),
+    (PAGE, 'a second ask goes out while one is unanswered', "this.network || this.pollBusy || this.netBusy ||", "this.network || this.netBusy ||", PAGE_TESTS),
+    (PAGE, 'the page asks over an order in flight', "this.network || this.pollBusy || this.netBusy ||", "this.network || this.pollBusy ||", PAGE_TESTS),
+    (PAGE, 'the page asks before it is online', "if (!this.online || !this.network ||", "if (!this.network ||", PAGE_TESTS),
+    (PAGE, 'the page asks with nothing to ask with', "if (!this.online || !this.network ||", "if (!this.online ||", PAGE_TESTS),
+    (PAGE, 'the timer asks before the page is ready', TIMER, "setInterval(() => this.pollWhenDue(), 1000)", PAGE_TESTS),
+    (PAGE, 'the timer loses the page', TIMER, "setInterval(function () { if (this.ready) this.pollWhenDue(); }, 1000)", PAGE_TESTS),
+    (PAGE, 'a second timer is made each time', "if (this.heartbeat === null && sys.isBrowser", "if (sys.isBrowser", PAGE_TESTS),
+    (PAGE, 'the timer is made outside a browser', "this.heartbeat === null && sys.isBrowser && typeof setInterval", "this.heartbeat === null && typeof setInterval", PAGE_TESTS),
+    (PAGE, 'the timer is made where there is none', "sys.isBrowser && typeof setInterval === 'function') this.heartbeat", "sys.isBrowser) this.heartbeat", PAGE_TESTS),
+    (PAGE, 'releasing forgets to clear the timer', RELEASE, "{ this.heartbeat = null; }", PAGE_TESTS),
+    (PAGE, 'releasing forgets that it cleared the timer', RELEASE, "{ clearInterval(this.heartbeat); }", PAGE_TESTS),
+    (PAGE, 'the next ask waits two seconds', "this.nextPollAt = now + 1000;", "this.nextPollAt = now + 2000;", PAGE_TESTS),
+    (PAGE, 'the frames no longer ask', "    if (this.online) this.pollWhenDue();\n", '', PAGE_TESTS),
+    (PAGE, 'a finished ask is never released', "\n      .finally(() => { this.pollBusy = false; });\n  }\n", "\n  }\n", PAGE_TESTS),
+    (PAGE, 'the view is not applied', "void this.network!.poll().then(view => { this.applyServer(view); this.netError", "void this.network!.poll().then(view => { this.netError", PAGE_TESTS),
+    (PAGE, 'a failed ask says nothing', FAILED, "      .catch(() => { this.render(); })", PAGE_TESTS),
+    (PAGE, 'a failed ask keeps its words after an answer comes', RESET, '', PAGE_TESTS),
+    (PAGE, 'a view is drawn while the page holds the room code', DRAWN, "if (!this.busy) this.render(); })", PAGE_TESTS),
+    (PAGE, 'a view is drawn over a battle being drawn', DRAWN, "if (!this.editingCode) this.render(); })", PAGE_TESTS),
+    (PAGE, 'a failed ask is not drawn', FAILED, FAILED.replace("共享战场继续。'; this.render();", "共享战场继续。';"), PAGE_TESTS),
+    (PAGE, 'a view is never drawn', DRAWN, "}) { void 0; })".replace(' { void 0; }', ''), PAGE_TESTS),
+    (SERVER, 'the server does not hear a page that only asks for the view', "{ heartbeat(player, now); json(response, 200, view(player, now)); }", "{ json(response, 200, view(player, now)); }", SERVER_TESTS),
+    (SERVER, 'a page that is heard spends its grace all the same', "Math.max(member.accountedAt, member.lastSeen + heartbeatMs)", "member.lastSeen", SERVER_TESTS),
+]
+
+# Every anchor must be found exactly once, or the check proves nothing.
+for file, name, old, new, _ in mutations:
+    assert (stage / file).read_text(encoding='utf-8').count(old) == 1, ('anchor', name)
+    assert old != new, name
+
+
+def run(index):
+    file, name, old, new, tests = mutations[index]
+    mutant = mutants / f'm{index:02d}/game'
+    if mutant.exists(): shutil.rmtree(mutant.parent)
+    shutil.copytree(stage, mutant)
+    target = mutant / file
+    text = target.read_bytes().decode('utf-8')
+    assert text.count(old) == 1, (name, text.count(old))
+    target.write_bytes(text.replace(old, new).encode('utf-8'))
+    out = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=128m',
+        '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--mount', f'type=bind,src={mutant},dst=/game,readonly', '-w', '/game',
+        'node:22.19.0-bookworm-slim', 'node', '--test', *tests], capture_output=True, text=True)
+    output = out.stdout + out.stderr
+    failed = [line.strip()[7:] for line in output.splitlines() if line.lstrip().startswith('not ok')]  # subtests are indented
+    return index, name, out.returncode != 0, failed
+
+
+with ThreadPoolExecutor(2) as pool:
+    results = sorted(pool.map(run, range(len(mutations))))
+for index, name, killed, failed in results:
+    # The first failing tests of each mutant; every one for the server's, where the new check is far down the list.
+    print(('KILLED   ' if killed else 'SURVIVED ') + name + ' | ' + '; '.join(failed[:14] if file == SERVER else failed[:3]), flush=True)
+survivors = [name for _, name, killed, _ in results if not killed]
+print('survivors:', survivors)
+sys.exit(1 if survivors else 0)

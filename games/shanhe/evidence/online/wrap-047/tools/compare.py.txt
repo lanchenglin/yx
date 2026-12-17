@@ -1,0 +1,51 @@
+"""047 — one-off: the local runs of 047 against their counterparts of 046, screen for screen (the checks, the screens
+read, the labels and the smallest size of each), and the findings of the rule on each run. Read-only.
+Usage: compare.py"""
+import json
+from pathlib import Path
+
+NEW = 'no wrapped text leaves one word alone on its last line, breaks an amount or starts a line with a closing mark on any captured screen'
+root = Path('/tmp/shanhe-space-047')
+prev = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/orphan-046')
+
+
+def load(path):
+    return json.loads(Path(path).read_text(encoding='utf-8'))
+
+
+def screens(run):
+    return [(entry['screen'], entry.get('labels'), entry.get('smallest')) for entry in run.get('text', [])]
+
+
+def report(run, name):
+    findings = [(kind, entry['screen'], entry[kind]) for entry in run.get('text', []) for kind in ('alone', 'split', 'marks') if entry.get(kind)]
+    shrunk = [entry['screen'] for entry in run.get('text', []) if entry.get('shrunk')]
+    reads = [entry['screen'] for entry in run.get('text', []) if 'reads' in entry]
+    return (f"{name}: {run['status']}, {len(run['checks'])} checks, {len(run.get('text', []))} screens read, findings {len(findings)}, shrunk {shrunk}, "
+            f"read in {len(set(map(len, reads)))} ways {reads[:3]}, errors {len(run.get('errors') or [])}, runtime errors {len(run.get('runtimeErrors') or [])}, off origin {run.get('offOrigin')}")
+
+
+for mine, theirs, name in (('shell-281', 'shell-receipt-262.json', 'shell, before the switch'), ('local360-282', 'local-360-receipt-263.json', '360x640, before the switch'),
+                           ('local390-283', 'local-receipt-264.json', 'default size, before the switch'), ('window-284', 'window-receipt-265.json', 'window, before the switch'),
+                           ('shell-288', 'shell-receipt-268.json', 'shell, main preview'), ('local360-289', 'main-local-360-receipt-269.json', '360x640, main preview'),
+                           ('local390-290', 'main-local-receipt-270.json', 'default size, main preview'), ('window-291', 'window-receipt-271.json', 'window, main preview')):
+    if not (root / 'runs' / mine / 'receipt.json').exists():
+        continue
+    run, old = load(root / 'runs' / mine / 'receipt.json'), load(prev / theirs)
+    print('==' + report(run, name))
+    if 'no text is shrunk by its box on any captured screen' in old['checks']:
+        at = old['checks'].index('no text is shrunk by its box on any captured screen') + 1
+        same, shape = run['checks'] == old['checks'][:at] + [NEW] + old['checks'][at:], 'those of 046 with the new one before the last two'
+    else:
+        same, shape = run['checks'] == old['checks'], 'those of 046 (the shell driver reads no text)'
+    print(f"   checks: {shape if same else 'DIFFERENT: ' + str([a for a in run['checks'] if a not in old['checks']]) + ' / ' + str([a for a in old['checks'] if a not in run['checks']])}")
+    if run.get('text') and old.get('text'):
+        mine_s, theirs_s = screens(run), screens(old)
+        names = [a[0] for a in mine_s] == [b[0] for b in theirs_s]
+        print(f"   screens: {len(mine_s)} against {len(theirs_s)}, the same names in the same order: {names}")
+        for a, b in zip(mine_s, theirs_s):
+            if a != b:
+                print(f"   differs: {a[0]}: 047 labels {a[1]} smallest {a[2]}; 046 labels {b[1]} smallest {b[2]}")
+for mine in ('local360-279', 'campaign-280', 'campaign-285', 'campaign-292'):
+    if (root / 'runs' / mine / 'receipt.json').exists():
+        print('==' + report(load(root / 'runs' / mine / 'receipt.json'), mine))

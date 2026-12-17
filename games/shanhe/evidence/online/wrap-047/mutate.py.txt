@@ -1,0 +1,121 @@
+"""047 — mutations of the page, of the page tests and of the drivers' rule. Each is applied alone to a copy of the
+staged copy, and the check named with it must fail on it: the page tests (in a container of their own) for the page
+and its tests, the driver self-check for the rule of each driver. A mutation the checks do not see is listed apart,
+with what became of it.
+
+Left out on purpose, as the checks cannot tell them from the patch: the fourth region said with “器械攻坚” in
+place of “攻城车攻坚” — six characters either way, and both the game's own words for the siege engine (the
+patch names the unit as the army card does); a percent sign left out of the drivers' WORD and of wordCount — it is
+a closing mark, gone before a line is counted; the step past a paragraph's end in wrapped_faults — the loop
+skips every space before the next character, the step included.
+
+Usage: mutate.py <staged game directory> <output directory>
+"""
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+# Absolute paths: a relative one is refused by the container's mount, and a run that never started must not pass
+# for a mutation seen.
+stage, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+IMAGE = 'node:22.19.0-bookworm-slim'
+RUN = ['docker', 'run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=128m', '--cap-drop', 'ALL',
+       '--security-opt', 'no-new-privileges', '--mount']
+
+RULES, GAME, CLIENT = 'assets/Rules.ts', 'assets/ShanheGame.ts', 'assets/NetworkClient.ts'
+TESTS, SCENARIOS, HARNESS, HELPER = 'test/pages.test.mjs', 'test/screen-scenarios.mjs', 'test/screen-harness.mjs', 'test/campaign-helper.mjs'
+# name, file, old, new, check
+MUTATIONS = [
+    ['the fourth region said as to 046', RULES, "description: '苍山重关：石铁丰富；骑兵减20%，攻城车攻坚增15%。'", "description: '苍山重关：石铁采集更快；骑兵减弱20%，器械攻坚提高15%。'", 'pages'],
+    ['the fourth region with its second line a character longer', RULES, "骑兵减20%，攻城车攻坚增15%。'", "骑兵减弱20%，攻城车攻坚增15%。'", 'pages'],
+    ['the civil policy with “速度” again', RULES, "本州粮税+50%", "本州粮税收集速度+50%", 'pages'],
+    ['the civil policy as 047 first worded it', RULES, "本州粮税+50%，其他采集也+25%", "本州粮税收集+50%，其他采集+25%", 'pages'],
+    ['the civil policy without “也”', RULES, "其他采集也+25%", "其他采集+25%", 'pages'],
+    ['the military policy with its plus sign again', RULES, "六州最多24%", "六州最多+24%", 'pages'],
+    ['the loot one paragraph again', GAME, "cut = Math.ceil(loot.length / 2);", "cut = loot.length;", 'pages'],
+    ['the loot cut after the second of five, the third of three', GAME, "cut = Math.ceil(loot.length / 2);", "cut = Math.floor(loot.length / 2);", 'pages'],
+    ['the loot cut after the first', GAME, "cut = Math.ceil(loot.length / 2);", "cut = 1;", 'pages'],
+    ['a second line also for one resource', GAME, "${loot.length > cut ? `", "${loot.length > 0 ? `", 'pages'],
+    ['the note never in paragraphs', GAME, "const apart = !!budget && (lead ? 1 : 0) + listed.length <= 4;", "const apart = false;", 'pages'],
+    ['the note always in paragraphs', GAME, "const apart = !!budget && (lead ? 1 : 0) + listed.length <= 4;", "const apart = !!budget;", 'pages'],
+    ['the note in paragraphs up to three lines', GAME, "(lead ? 1 : 0) + listed.length <= 4;", "(lead ? 1 : 0) + listed.length <= 3;", 'pages'],
+    ['the long note closed as to 046', GAME, "named.map(part => part.replace('：', '，')).join('。') + '。' + (hinted ? '\\n' + hint + '。' : '')", "named.join('；') + (hinted ? '；\\n' + hint : '')", 'pages'],
+    ['the long note with its colons kept', GAME, "named.map(part => part.replace('：', '，')).join('。')", "named.join('。')", 'pages'],
+    ['the reason before the shortages on the first line of them', GAME, "(apart && lead ? lead + '\\n' : lead) + shortage", "lead + shortage", 'pages'],
+    ['the lead read also under work in progress', GAME, "lead = this.state.construction || reason === budget ? '' : reason;", "lead = reason === budget ? '' : reason;", 'pages'],
+    ['the budget taken for a reason before the shortage', GAME, "lead = this.state.construction || reason === budget ? '' : reason;", "lead = this.state.construction ? '' : reason;", 'pages'],
+    ['the policy description one paragraph', GAME, "policyDescription(this.policyChoice).replace('；', '；\\n')", "policyDescription(this.policyChoice)", 'pages'],
+    ['the reminder with its semicolon again', CLIENT, "请稍后重连。不要清除原浏览器数据", "请稍后重连；不要清除原浏览器数据", 'pages'],
+    ['the reminder with a colon', CLIENT, "请稍后重连。不要清除原浏览器数据", "请稍后重连：不要清除原浏览器数据", 'pages'],
+    # the tests
+    ['the rule without its words', TESTS, "(wordCount(withoutClosing(lines.at(-1))) < 2 || lineWidth(", "(lineWidth(", 'pages'],
+    ['the rule without its width', TESTS, " || lineWidth(withoutClosing(lines.at(-1)), size, widths) < size * 2 - 0.01)\n", ")\n", 'pages'],
+    ['the rule without the broken amounts', TESTS, "  ...lines.flatMap((line, i) => i < lines.length - 1 && /[\\d,.]$/.test(line) && /^[\\d,]/.test(lines[i + 1]) ? [`broken between “${line}” and “${lines[i + 1]}”`] : []),\n", "", 'pages'],
+    ['the rule without the marks at the start of a line', TESTS, "  ...lines.slice(1).filter(line => LINE_START.test(line)).map(line => `a line starts with “${line}”`),\n", "", 'pages'],
+    ['no semicolon among the marks', TESTS, "const LINE_START = /^[；：）】”’〕〉」』]/;", "const LINE_START = /^[：）】”’〕〉」』]/;", 'pages'],
+    ['no colon among the marks', TESTS, "const LINE_START = /^[；：）】”’〕〉」』]/;", "const LINE_START = /^[；）】”’〕〉」』]/;", 'pages'],
+    ['the rule on a paragraph of one line too', TESTS, "  ...(lines.length > 1 && (wordCount(", "  ...((wordCount(", 'pages'],
+    ['without the map of the fourth region', SCENARIOS, "    ['world fourth region', snapshots.fourthRegion, { tab: 'world', region: 3, siteId: 'r4-bandit' }, ['pacify', 'region:3', 'region:4'], 3],\n", "", 'pages'],
+    ['without the report of the fourth region', SCENARIOS, "    ['report of the fourth region', snapshots.fourthRegion, { modal: 'result' }, ['close-result']],\n", "", 'pages'],
+    ['without the military policy', SCENARIOS, "    ['policy military', snapshots.start, { modal: 'policy', policyChoice: 'military' }, ['policy:civil', 'policy:military', 'confirm-policy', 'cancel-policy']],\n", "", 'pages'],
+    ['the fourth region taken for the third', HARNESS, "if (site.region === 3 && !fourthRegion)", "if (site.region === 2 && !fourthRegion)", 'pages'],
+    ['the state of the fourth region its last capture', HARNESS, "if (site.region === 3 && !fourthRegion)", "if (site.region === 3)", 'pages'],
+    ['the hook silent after the attacks of the first region', HELPER, "    assert.equal(state.lastBattle.won, true);\n    after(state, site);\n  }\n", "    assert.equal(state.lastBattle.won, true);\n  }\n", 'pages'],
+    ['the hook silent after the other attacks', HELPER, "    assert.equal(state.lastBattle.won, true, `${route}: ${site.id}`);\n    after(state, site);\n", "    assert.equal(state.lastBattle.won, true, `${route}: ${site.id}`);\n", 'pages'],
+    ['the hook called before the attack is won', HELPER, "after(state, site);\n    if (site.kind === 'city')", "if (site.kind === 'city')", 'pages'],
+]
+DRIVERS = ['test/browser-smoke.py', 'test/online-smoke.py', 'test/window-smoke.py']
+RULE_MUTATIONS = [
+    ['the rule without its words', "if len(WORD.findall(last)) < 2 or widths[group[-1]] < 2 * size - 0.01:", "if widths[group[-1]] < 2 * size - 0.01:"],
+    ['the rule without its width', "if len(WORD.findall(last)) < 2 or widths[group[-1]] < 2 * size - 0.01:", "if len(WORD.findall(last)) < 2:"],
+    ['without the marks at the start of a line', "                if LINE_START.match(lines[index]):\n", "                if False and LINE_START.match(lines[index]):\n"],
+    ['without the broken amounts', "                if re.search(r'[\\d,.]$', lines[index]) and re.match(r'[\\d,]', lines[index + 1]):\n", "                if False and re.search(r'[\\d,.]$', lines[index]) and re.match(r'[\\d,]', lines[index + 1]):\n"],
+    ['the rule on a paragraph of one line too', "            if len(group) < 2:\n", "            if len(group) < 1:\n"],
+    ['the last line not cleared of its closing marks', "            last = CLOSING.sub('', lines[group[-1]]).strip()\n", "            last = lines[group[-1]].strip()\n"],
+    ['the width of the first line read for the last', "widths[group[-1]] < 2 * size - 0.01:", "widths[group[0]] < 2 * size - 0.01:"],
+    ['no semicolon among the marks', 'LINE_START = re.compile(r"^[；：）】”’〕〉」』]")', 'LINE_START = re.compile(r"^[：）】”’〕〉」』]")'],
+    ['no colon among the marks', 'LINE_START = re.compile(r"^[；：）】”’〕〉」』]")', 'LINE_START = re.compile(r"^[；）】”’〕〉」』]")'],
+    ['lines that spell something else read all the same', "        if current is None:\n            continue\n", "        if current is None:\n            paragraphs, current = [[list(range(len(lines)))], []\n"],
+]
+for driver in DRIVERS:
+    for [name, old, new] in RULE_MUTATIONS:
+        MUTATIONS.append([f'{Path(driver).name}: {name}', driver, old, new, 'driver'])
+
+
+def pages(directory):
+    result = subprocess.run(RUN + [f'type=bind,src={directory},dst=/game,readonly', '-w', '/game', IMAGE, 'node', '--test', '--test-reporter=tap', 'test/pages.test.mjs'],
+                            capture_output=True, text=True)
+    failed = re.findall(r'^not ok \d+ - (.+)$', result.stdout, re.M)
+    # Seen is a run of the tests that failed on a test, not a run that did not start.
+    return result.returncode == 1 and bool(failed), failed
+
+
+def driver_check(directory):
+    result = subprocess.run([sys.executable, '-I', str(directory / 'test/driver-check.py')], capture_output=True, text=True)
+    found = [line for line in result.stdout.splitlines() if 'wrapped_faults reads' in line or 'does not parse' in line or 'never defined' in line]
+    return result.returncode == 1 and bool(found), found
+
+
+out.mkdir(parents=True, exist_ok=False)
+seen, unseen, lines = 0, [], []
+for index, [name, file, old, new, check] in enumerate(MUTATIONS, 1):
+    target = out / f'{index:02d}'
+    shutil.copytree(stage, target / 'game')
+    path = target / 'game' / file
+    text = path.read_text(encoding='utf-8')
+    assert text.count(old) == 1, (name, text.count(old))
+    path.write_text(text.replace(old, new), encoding='utf-8')
+    code, found = (pages if check == 'pages' else driver_check)(target / 'game')
+    what = f"{index:02d} {name}: {'seen' if code else 'NOT SEEN'} by {check}" + (f' — {found[0][:150]}' if found and check == 'driver' else f' — {len(found)} test(s): ' + '; '.join(sorted(set(found))[:3]) if found else '')
+    lines.append(what)
+    print(what, flush=True)
+    shutil.rmtree(target)
+    if code:
+        seen += 1
+    else:
+        unseen.append(name)
+(out / 'mutations.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+print(f'{seen} of {len(MUTATIONS)} mutations seen; not seen: {unseen}')
+sys.exit(1 if unseen else 0)

@@ -1,0 +1,55 @@
+"""The evidence of the font, from what the Windows browsers and the browser of the tests measured: the
+widths of both fonts as the Windows machine's Chrome gives them (the page's font with the system's language,
+and with the language set to English; the page's font in bold too), the signs it sets closer before one
+another there and in the browser of the tests under the device configuration, and how far the browser of the
+tests measured from the Windows browser under either configuration. The names of the installed fonts, which
+one probe read to find candidates, and the profiles the browsers were given are not kept.
+Usage: font-evidence.py
+"""
+import html
+import json
+import re
+from pathlib import Path
+
+probe, out = Path('/mnt/d/YXBuilds/shanhe-font-probe-046'), Path('/tmp/shanhe-space-046/device-font')
+def reading(name):
+    body = re.search(r'<pre id="out">(.*?)</pre>', (probe / name).read_text(encoding='utf-8'), re.S).group(1)
+    # The browser prints an ampersand and the two angle brackets as entities in the text of the page.
+    return json.loads(html.unescape(body))
+
+def widths(table): return {char: round(value / 100, 3) for char, value in table.items()}
+
+chinese, english, chrome_pairs, edge_pairs = reading('out-system.txt'), reading('out-en-US.txt'), reading('out-probe5-chrome.txt'), reading('out-probe5-edge.txt')
+pairs = json.loads(Path('/tmp/shanhe-space-046/fontprobe/pairs-noto.json').read_text(encoding='utf-8'))
+environment = json.loads(Path('/tmp/shanhe-space-046/fontprobe/env-device.json').read_text(encoding='utf-8'))['sans']
+windows = widths(chinese['regular']['sans'])
+page = set(json.loads(Path('/tmp/shanhe-space-046/probe2/chars.json').read_text(encoding='utf-8')))  # the characters of the page's sources
+alike = lambda chars: sum(1 for char in chars if char in environment and abs(windows[char] - environment[char]) < 0.0015)
+same = [char for char in windows if char in page and char in environment and abs(windows[char] - environment[char]) < 0.0015]
+trimmed = lambda r: sorted(a + b for a in r['one'] for b in r['one'] if r['one'][a] + r['one'][b] - r['pair'][a + b] > 5)
+trim_here = sorted(a + b for a in pairs['one'] for b in pairs['one'] if pairs['one'][a] + pairs['one'][b] - pairs['pair'][a + b] > 5)
+def name(r):
+    found = re.search(r'Edg/[\d.]+', r.get('ua', '')) or re.search(r'Chrome/[\d.]+', r.get('ua', ''))
+    return found.group(0) if found else 'Chrome'
+result = {
+    'what': 'How wide the engine measures a character on the machine the game is played on: the canvas measures every character at 1000 px in the page’s font (sans-serif, a page without a lang).',
+    'pageFont': {
+        'measured': f"{name(chinese)} on Windows with a new profile and the system’s language ({chinese['language']}); {name(edge_pairs)} with a new profile drew the same pixels of two strings in the same font",
+        'font': 'Noto Sans SC (NotoSansSC-VF.ttf of the machine): two strings drawn in it were pixel-identical to the page’s font, for the Chinese and for the Latin alike, with and without a lang on the page',
+        'regular': windows, 'bold': widths(chinese['boldSans']),
+        'signsSetCloser': {'rule': 'a sign of 、。，：）」 before one of those or before （ 「; a sign of ；“”‘’· before one of them; a sign of （ 「 before （ or 「; the second of two em dashes: each pair by half an em, the dashes by an eighth — the first of the pair',
+                           'pairsInChrome': trimmed(chrome_pairs), 'pairsInEdge': trimmed(edge_pairs), 'pairsInTheBrowserOfTheTestsUnderTheDeviceConfiguration': trim_here,
+                           'theSamePairs': trimmed(chrome_pairs) == trimmed(edge_pairs) == trim_here},
+        'aLineAsTheEngineFitsIt': '点「编队 / 补兵」：每方最多3队。可 is 15.895 em wide there (」 is set at half width before ：) and fits 620 at 39; counted character by character it is 16.395 em and does not',
+    },
+    'browserSetToEnglish': {'measured': f"{name(english)} on Windows with a new profile and --lang=en-US", 'font': 'Arial for Latin letters, digits and signs, a font of the system for the rest', 'regular': widths(english['regular']['sans'])},
+    'browserOfTheTests': {
+        'underTools/yx/playtest/wsl-device-fonts.conf': {'charactersOfThePage': len([char for char in page if char in windows]), 'ofThemTheSameWidthAsTheWindowsBrowser': len(same), 'otherCharactersMeasured': len(windows) - len([char for char in page if char in windows]), 'ofThemAlike': alike([char for char in windows if char not in page]), 'configuration': 'wsl-windows-fonts.conf and one rule: the family Arial is answered with Noto Sans SC'},
+        'underTools/yx/playtest/wsl-windows-fonts.conf': 'Arial, as in every record up to 045; its four signs ✓ ★ ◆ ◇ come from another font than a browser set to English on Windows (0.838, 0.896, 0.769, 0.769 for 0.749, 0.833, 0.835, 0.835)',
+    },
+}
+(out / 'device-font.json').write_text(json.dumps(result, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+for source, name in (('fontprobe/pairs-noto.json', 'sign-pairs-of-the-browser-of-the-tests.json'), ('fontprobe/reading-noto-045.json', 'reading-on-the-045-build-noto.json'), ('fontprobe/reading-arial-045.json', 'reading-on-the-045-build-arial.json')):
+    (out / name).write_bytes(Path('/tmp/shanhe-space-046', source).read_bytes())
+print(f"page font: {len(windows)} characters measured in Chrome; of the {len([char for char in page if char in windows])} the page holds, in the browser of the tests under the device configuration {len(same)} the same width; "
+      f"pairs set closer: {len(trimmed(chrome_pairs))} in Chrome, {len(trimmed(edge_pairs))} in Edge, {len(trim_here)} in the browser of the tests, the same: {trimmed(chrome_pairs) == trimmed(edge_pairs) == trim_here}")

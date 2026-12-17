@@ -1,0 +1,17 @@
+// The texts no scenario of 046 drew, in their boxes, with the estimate's size and lines: for wrap-readback.py.
+import { drawnSize, wrappedLines, FONTS } from '/game/test/text-fit.mjs';
+import { readFileSync, writeFileSync } from 'node:fs';
+const source = JSON.parse(readFileSync('/out/boxes-046.json', 'utf8'));
+const items = [
+  ['缴获：粮食 150 · 木材 100 · 石料 25 · 铁锭 12 · 银两 125', 23, 33, 620, 80, 'the loot of the report of 石鹰寨, as run 278 read it'],
+  ['缴获：粮食 120 · 木材 100 · 石料 130 · 铁锭 100 · 银两 160', 23, 33, 620, 80, 'the loot of the report of run 275'],
+  ['缴获：粮食 100 · 木材 70 · 石料 40 · 铁锭 10 · 银两 65', 23, 33, 620, 80, 'the loot of the first reports of run 278'],
+  ['缴获：粮食 90 · 木材 60 · 石料 15 · 铁锭 7 · 银两 75', 23, 33, 620, 80, 'the loot of the last fort of the first region, one line'],
+  ['苍山重关：石铁采集更快；骑兵减弱20%，器械攻坚提高15%。', 20, 28, 266, 86, 'the description of the fourth region, in the box of the map'],
+];
+const estimate = (entry, font) => { const drawn = drawnSize(entry.text, entry.width, entry.height, entry.size, entry.lineHeight, font); return { drawn, estimated: entry.text.split('\n').map(paragraph => wrappedLines(paragraph, drawn, entry.width, font)) }; };
+writeFileSync('/out/extra-boxes.json', JSON.stringify({ fonts: source.fonts, boxes: items.map(([text, size, lineHeight, width, height, where]) => {
+  const entry = { text, size, lineHeight, width, height, where: [where] };
+  return { ...entry, ...Object.fromEntries(FONTS.map(font => [font[0], estimate(entry, font[1])])) };
+}) }));
+console.log(items.length, 'boxes');

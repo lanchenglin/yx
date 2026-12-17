@@ -1,0 +1,23 @@
+"""The page the Windows browser opens: it measures the same characters as widths.json (probe2) with the
+canvas, in the page's own font (sans-serif, the page has no lang) and in Arial and Microsoft YaHei, and
+writes them into the document, which the browser prints with --dump-dom. Usage: make-probe.py <chars.json> <probe.html>
+"""
+import json
+import sys
+from pathlib import Path
+
+chars = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
+html = """<!doctype html>
+<meta charset="utf-8">
+<title>text width</title>
+<pre id="out"></pre>
+<script>
+const chars = @CHARS@;
+const c = document.createElement('canvas').getContext('2d');
+const measure = font => { c.font = font; const o = {}; for (const ch of new Set(chars + '0159 /%+A1WmI·，。中')) o[ch] = Math.round(c.measureText(ch).width) / 10; return o; };
+const out = { language: navigator.language, languages: navigator.languages, htmlLang: document.documentElement.lang, regular: { sans: measure('1000px sans-serif'), arial: measure('1000px Arial'), yahei: measure('1000px "Microsoft YaHei"') }, boldSans: measure('bold 1000px sans-serif') };
+document.getElementById('out').textContent = JSON.stringify(out);
+</script>
+""".replace('@CHARS@', json.dumps(chars, ensure_ascii=False))
+Path(sys.argv[2]).write_text(html, encoding='utf-8')
+print(len(html), 'characters written;', len(set(chars)), 'distinct characters')

@@ -1,0 +1,12 @@
+// 047 — one-off: the labels the page draws on the map of the third region once it is taken, as the driver's campaign
+// shows it (read-only; the page code of the copy mounted at /game, 046's or 047's).
+import { clone, screen } from '/game/test/screen-harness.mjs';
+import { completeCampaign } from '/game/test/campaign-helper.mjs';
+let taken;
+const keep = state => { if (state.owned['r3-fort'] && !taken) taken = clone(state); };
+try { completeCampaign({ route: 'siege', after: keep }); } catch (error) { if (taken) console.error('after the fort the route stopped:', String(error).slice(0, 80)); else throw error; }
+if (!taken) { taken = undefined; completeCampaign({ route: 'siege', observe: keep }); }
+console.error('day', taken.day, 'owned', Object.keys(taken.owned).length, 'policies', JSON.stringify(taken.policies));
+for (const [name, setup] of [['world', { tab: 'world', region: 2, siteId: 'r3-fort' }], ['chronicle', { tab: 'chronicle' }]]) {
+  for (const box of screen(taken, setup).texts) console.log(JSON.stringify([name, box.layer, box.x, box.y, box.w, box.h, box.value]));
+}

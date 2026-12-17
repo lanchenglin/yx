@@ -1,0 +1,25 @@
+--- /tmp/shanhe-space-047/stage/game/assets/ArchiveStorage.ts	2026-12-05 10:49:17.046722274 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/assets/ArchiveStorage.ts	2026-12-05 13:44:40.042118519 +0800
+@@ -219,8 +219,11 @@
+       catch {
+         // No fabricated durable identity when the injected UUID source fails.
+         candidate = emptyProfile('');
+-        status = 'unavailable';
+-        message = '无法取得不重复的战役标识，当前仅临时游玩；请重试读取，未保存任何数据。';
++        // A storage that could not be read is the trouble to name, though no id was made either.
++        if (status !== 'unavailable') {
++          status = 'unavailable';
++          message = '无法取得不重复的战役标识，当前仅临时游玩；请重试读取，未保存任何数据。';
++        }
+       }
+     }
+     this.profile = candidate;
+@@ -257,7 +260,7 @@
+       if (!base && previous !== null) {
+         try { base = decodeProfile(previous); } catch { /* Explicit unreadable reset. */ }
+       }
+-      if (base && base.archives.length >= MAX_ARCHIVES) invalid(`统一档案已满（${MAX_ARCHIVES}份），不能开始无法封存的新战役；原档案与战役未更改。`);
++      if (base && base.archives.length >= MAX_ARCHIVES) invalid(`统一档案已满，已有${MAX_ARCHIVES}份；不能开始无法封存的新战役。`);
+       if (base) this.rememberIds(base);
+       candidate = base ? detached(base) : emptyProfile('');
+       candidate.active = { campaignId: this.nextId(), state: newGame() };

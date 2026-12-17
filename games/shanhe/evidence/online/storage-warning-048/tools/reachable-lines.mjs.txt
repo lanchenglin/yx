@@ -1,0 +1,22 @@
+import { storageMessages } from '/game/test/storage-messages.mjs';
+import { FONTS, scaled, wrappedLines, drawnSize, lineWidth } from '/game/test/text-fit.mjs';
+import { lineHeightOf } from '/game/test/screen-harness.mjs';
+const { band, notice } = storageMessages();
+const noto = FONTS[0][1], arial = FONTS[1][1];
+const READINGS = [['Noto', noto], ['Noto−5', scaled(noto, 0.95)], ['Noto+5', scaled(noto, 1.05)], ['Arial', arial], ['Arial−5', scaled(arial, 0.95)], ['Arial+5', scaled(arial, 1.05)]];
+const count = text => [...text].length;
+const REACHABLE = [
+  '档案无法读取或版本不受支持', '无法访问本机存储', '无法取得不重复的战役标识', '本机档案已被其他会话更改，已停止写入', '待导入的v2战役', '无法核对本机存档，已停止写入', '本机存储写入失败',
+  '战役与统一档案未写入：统一档案已满', '战役与统一档案未写入：档案文本超过', '档案编码失败，未写入：档案文本超过',
+  '检测到旧版v1单机存档', '已读取有限资源v2战役副本', '新建战役已取消，原档案与当前进度未更改：统一档案已满', '无法生成不重复的战役标识，请重试', '安全备份位置已满', '出征草案未保存：不能保存'];
+const pick = (list) => list.filter(text => REACHABLE.some(begin => text.startsWith(begin)));
+for (const [where, texts, size, width] of [['page', pick(band), 22, 712], ['archive page', pick(band), 22, 712], ['notice', pick(notice), 23, 684]]) {
+  for (const text of texts) {
+    const n = count(text);
+    const lines = where === 'notice' ? (n > 58 ? 3 : 2) : n <= 32 ? 1 : n <= 60 ? 2 : 3;
+    const box = lines === 1 ? 44 : lines * 28, lineHeight = lineHeightOf(size, box);
+    const out = READINGS.map(([name, font]) => { const d = drawnSize(text, width, box, size, lineHeight, font); return `${name} ${d}/${wrappedLines(text, d, width, font).length}`; });
+    console.log(`[${where}] ${n} chars, box ${lines}: ${out.join('  ')}`);
+    for (const [name, font] of [READINGS[0], READINGS[3], READINGS[5]]) { const d = drawnSize(text, width, box, size, lineHeight, font); console.log(`     ${name} @${d} (${lineWidth(text, d, font).toFixed(0)}px for one line): ` + wrappedLines(text, d, width, font).join(' ⏎ ')); }
+  }
+}

@@ -1,0 +1,23 @@
+#!/bin/bash
+# 050 — the drivers of the staged copy, in their last version, against the 049 build on the temporary static port:
+# the readings before the fix that the records cite, by the rule the version ships with (the local driver at 360x640;
+# the campaign run too if the number is given). The driver fails a screen that shows an amount pushed off the word
+# that measures it (the note of the home card with four resources short, where its play meets it): that is the
+# reading; where its play does not meet it, the run passes and says so. Local practice only.
+# Usage: probe-before.sh <port> <first run number> [second run number for the campaign]
+set -u
+port=$1; first=$2
+root=/tmp/shanhe-space-050
+G=$root/stage/game
+export FONTCONFIG_FILE="/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf"
+PY=/home/lan/projects/bhsp/.venv/bin/python
+one() { # number name arguments of the driver...
+  local number=$1 name=$2; shift 2
+  test ! -e "$root/runs/$name-$number"
+  $PY -I "$G/test/browser-smoke.py" --port "$port" "$@" --out "$root/runs/$name-$number" > "$root/logs/$name-$number.log" 2>&1
+  echo "$name-$number exit $?" >> "$root/logs/probe-before.txt"
+}
+one "$first" local360 --viewport 360x640
+test -z "${3:-}" || one "$3" campaign --full-campaign --viewport 390x844
+date "+probe before done %H:%M:%S" >> "$root/logs/probe-before.txt"
+cat "$root/logs/probe-before.txt"

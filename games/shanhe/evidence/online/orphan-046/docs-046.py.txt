@@ -1,0 +1,408 @@
+"""Write the 046 acceptance into the three records (and one sentence into the workflow document), once its runs
+have been archived.
+
+Exact, single-match replacements; any anchor that is missing or ambiguous stops here, and
+nothing is written unless the archived receipts say what the text will say. Every link is
+built by `link()` from the file it names, and that file must exist. This file is to be run
+exactly once, after the receipts are archived; it is never to be "tried out" by executing part
+of it. Checking it beforehand is a syntax check and counting its anchors, nothing more.
+"""
+import hashlib
+import json
+import re
+import subprocess
+from pathlib import Path
+
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+repo = game.parents[1]
+EV = 'evidence/online/orphan-046/'
+PREV = 'evidence/online/heartbeat-045/'
+EXPORT = Path('/mnt/d/YXBuilds/shanhe-online-web-046/build/web-mobile')
+STRENGTH = 'squads stacked in one place are one figure a side at full size'
+
+
+def link(text, name):
+    assert (game / EV / name).exists(), name
+    return f'[{text}]({EV}{name})'
+
+
+def receipt(name):
+    return json.loads((game / EV / name).read_text(encoding='utf-8'))
+
+
+def load(path):
+    return json.loads((game / path).read_text(encoding='utf-8'))
+
+
+def read(name):
+    return (game / EV / name).read_text(encoding='utf-8')
+
+
+def sha(name):
+    return hashlib.sha256((game / name).read_bytes()).hexdigest()
+
+
+def screens(run):
+    # What is read of every screen, in order: its name, how many labels, the smallest size among them.
+    return [(entry['screen'], entry.get('labels'), entry.get('smallest')) for entry in run.get('text', [])]
+
+
+def clean(run):
+    # A run that passed, drew no text shrunk by its box and asked nothing outside its origin.
+    return run['status'] == 'passed' and not run.get('errors') and not run.get('runtimeErrors') and not run['offOrigin'] and all(not entry.get('shrunk') and 'reads' not in entry for entry in run.get('text', []))
+
+
+def once(text, old, new, where):
+    assert text.count(old) == 1, (where, text.count(old), old[:60])
+    return text.replace(old, new)
+
+
+# Local runs: before the switch (262-265, on a temporary static service), then on the main preview (268-271).
+# The drivers' checks did not change since 045, and neither did what each screen holds: the same checks, screen for
+# screen the same number of labels and the same smallest size. The pictures are other pictures: another font.
+LOCAL = (('shell-receipt-262.json', 'shell-receipt-251.json', '262-', '251-'), ('local-360-receipt-263.json', 'local-360-receipt-252.json', '263-360-', '252-360-'),
+         ('local-receipt-264.json', 'local-receipt-253.json', '264-390-', '253-390-'), ('window-receipt-265.json', 'window-receipt-254.json', '265-', '254-'),
+         ('shell-receipt-268.json', 'shell-receipt-256.json', '268-', '256-'), ('main-local-360-receipt-269.json', 'main-local-360-receipt-257.json', '269-360-main-', '257-360-main-'),
+         ('main-local-receipt-270.json', 'main-local-receipt-258.json', '270-390-main-', '258-390-main-'), ('window-receipt-271.json', 'window-receipt-259.json', '271-', '259-'))
+pictures, same_pictures = 0, []
+for name, other, mine, theirs in LOCAL:
+    run, old = receipt(name), load(PREV + other)
+    assert clean(run) and run['checks'] == old['checks'] and screens(run) == screens(old), name
+    names = sorted(p.name[len(mine):] for p in (game / EV).glob(mine + '*.png'))
+    assert names == sorted(p.name[len(theirs):] for p in (game / PREV).glob(theirs + '*.png')), name
+    if run.get('text'):
+        pictures += len(names)
+    else:
+        assert len(run['checks']) == 7 and run['shell']['title'] == '山河起业' and names == ['icon.png', 'load-1-commit.png', 'load-2-after-500ms.png', 'load-3-after-2000ms.png', 'loaded.png'], name
+    # Of the pictures that show the game's text, those that are 045's picture byte for byte. The tab icon and the frame taken
+    # at the commit, before the engine has drawn anything, show none of it and are left out.
+    same_pictures += [(name, n) for n in names if n not in ('icon.png', 'load-1-commit.png') and (game / EV / (mine + n)).read_bytes() == (game / PREV / (theirs + n)).read_bytes()]
+assert pictures == 47 * 2, pictures
+assert same_pictures == [], same_pictures
+
+# The switch: what both entrances serve is the 046 export, the old previews are up, and the one public probe made no identity.
+switch = read('switch-readback.txt').splitlines()
+SERVED = ['index.html', 'favicon.svg', 'cocos-js/_virtual_cc-Bp5iGE8z.js', 'assets/main/index.js', 'application.js']
+assert switch[0].startswith('# Read back from the main preview (127.0.0.1:43146, container shanhe-online-dev-046)') and len(switch) == 21, len(switch)
+assert [line.split()[2] for line in switch[1:6]] == SERVED and all(line.startswith('same  ') and len(line.split()[1]) == 64 for line in switch[1:6])
+assert all(line.split()[1] == hashlib.sha256((EXPORT / name).read_bytes()).hexdigest() for line, name in zip(switch[1:6], SERVED)), 'served files differ from the export on disk'
+assert switch[6:9] == ['historical preview 43143 → HTTP 200', 'historical preview 43144 → HTTP 200', 'historical preview 43145 → HTTP 200'], switch[6:9]
+assert switch[9:12] == ['GET /api/state without a bearer → HTTP 401', 'DELETE /api/session without a bearer → HTTP 401', 'GET / without query (the same-version local practice) → HTTP 200'], switch[9:12]
+assert switch[12].startswith('POST /api/session (the one public session probe of this switch, run number 267) → HTTP 503') and switch[12].endswith("no identity was created and the answer's body was not read")
+assert switch[13].startswith('# The second entrance (127.0.0.1:43152, container shanhe-online-fresh-046)') and 'not probed' in switch[13]
+assert [line.split()[2] for line in switch[14:19]] == SERVED and all(line.startswith('same  ') for line in switch[14:19]), switch[14:19]
+assert all(line.split()[1] == hashlib.sha256((EXPORT / name).read_bytes()).hexdigest() for line, name in zip(switch[14:19], SERVED)), 'the second entrance serves something else'
+assert switch[19:] == ['GET /api/state without a bearer → HTTP 401', 'GET / without query (the same-version local practice) → HTTP 200'], switch[19:]
+
+SMALLER = ['archive-supplies-large-targets', 'archive-troops-large-targets', 'archive-save-unknown', 'archive-save-confirmed', 'prepared-loadout-locked', 'unready-loadout-editable', 'playing-loadout-locked', 'ended-loadout-editable']
+
+# Before the fix: the 046 driver on the 045 build (the main preview and the fault container both served 045 then). The
+# run stopped by design at the check that reads the strength line where it hangs now: on 045 it hung two design
+# pixels higher. Everything before it is 045's, reading for reading.
+before = receipt('before-fix-receipt-266.json')
+old_touch = load(PREV + 'touch-receipt-260.json')
+assert before['status'] == 'failed' and before['failure'] == STRENGTH and not before['errors'] and not before['offOrigin']
+assert before['checks'] == old_touch['checks'][:147] and len(before['checks']) == 147 and old_touch['checks'][147] == STRENGTH
+assert [entry['screen'] for entry in before['text']][-2:] == ['failure-0', 'failure-1'], len(before['text'])
+# Before the stop, what differs from 045's run is listed, not assumed: the two screens of the first connection may (the room the
+# run before left), and the loadout page's screens are 19 where 045's run read 20 — the font again, on the 045 build.
+WAS_DIFFERENT = [(a['screen'], b.get('labels'), a.get('labels'), b.get('smallest'), a.get('smallest')) for a, b in zip(before['text'][:-2], old_touch['text'])
+                 if (a.get('labels'), a.get('smallest')) != (b.get('labels'), b.get('smallest'))]
+assert [d[:3] for d in WAS_DIFFERENT if d[3] == d[4]] in ([], [('player-0-connected', 41, 61), ('player-1-connected', 41, 61)]), WAS_DIFFERENT
+assert all(d[0] in SMALLER and d[1] == d[2] and (d[3], d[4]) == (20, 19) for d in WAS_DIFFERENT if d[3] != d[4]), WAS_DIFFERENT
+assert all(not entry.get('shrunk') and 'reads' not in entry for entry in before['text'])
+WAS = before['stackedSquads']
+assert WAS['line'] == {'text': None, 'seen': [{'text': '我45', 'fontSize': 22, 'actualFontSize': 22, 'x': 105, 'y': 894}]} and WAS['squads'] == {'a1': 35, 'a2': 5, 'a3': 5}
+assert old_touch['stackedSquads'] == {'squads': {'a1': 35, 'a2': 5, 'a3': 5}, 'line': {'text': '我45', 'fontSize': 22, 'actualFontSize': 22, 'x': 105, 'y': 894}}
+assert sorted(p.name[len('before-266-'):-4] for p in (game / EV).glob('before-266-*.png')) == sorted(entry['screen'] for entry in before['text'])
+
+# The online runs: the checks and the screens are 045's; the strength line is read where it hangs now.
+read_, differences, IS = {}, {}, {}
+for name, other in (('touch-receipt-272.json', 'touch-receipt-260.json'), ('desktop-receipt-273.json', 'desktop-receipt-261.json')):
+    run, old = receipt(name), load(PREV + other)
+    assert clean(run) and run['checks'] == old['checks'] and len(run['checks']) == 268, name
+    assert [entry['screen'] for entry in run['text']] == [entry['screen'] for entry in old['text']] and len(run['text']) == 65, name
+    assert min(entry['smallest'] for entry in run['text']) >= 19, name  # 19 is the smallest size the page tests allow
+    # The label counts and smallest sizes of every screen against 045's. What differs is listed here, not assumed.
+    differences[name] = [(t['screen'], o.get('labels'), t.get('labels'), o.get('smallest'), t.get('smallest')) for t, o in zip(run['text'], old['text'])
+                         if (t.get('labels'), t.get('smallest')) != (o.get('labels'), o.get('smallest'))]
+    # Only the eight screens of the loadout page differ, in the smallest size alone: the page's index line, written at 19,
+    # was drawn at 20 in Arial and is drawn at 19 in Noto Sans SC with the numbers of a real campaign (read below).
+    if name == 'desktop-receipt-273.json':
+        # One screen more, in the desktop run alone: the feedback band still showed the message of the "ready" tap, which the
+        # page drops 3.5 seconds after it appears; 045's desktop run took that picture after it had gone (the small-screen
+        # runs, 260 and 272, both show it gone).
+        assert differences[name][-1] == ('locked-cavalry-panel', 90, 91, 20, 20), differences[name][-1]
+        differences[name] = differences[name][:-1]
+    assert [entry[0] for entry in differences[name]] == SMALLER and all(entry[1] == entry[2] and (entry[3], entry[4]) == (20, 19) for entry in differences[name]), (name, differences[name])
+    assert run['givenBack'] == old['givenBack'] and run['squadButtons'] == old['squadButtons'], name
+    assert run['noFrames'] == {'paused': True, 'seconds': 12, 'heard': True, 'row': '对手 · 等待准备', 'preparedSeen': True}, name
+    assert run['capacityRejection'] == old['capacityRejection'] and run['faultAuthority'] == old['faultAuthority'], name
+    line = run['stackedSquads']['line']
+    assert line == {'text': '我45', 'fontSize': 22, 'actualFontSize': 22, 'x': 105, 'y': 896}, (name, line)
+    assert run['stackedSquads']['squads'] == WAS['squads'], name
+    IS[name] = line['y']
+    read_[name] = run
+assert IS['touch-receipt-272.json'] - WAS['line']['seen'][0]['y'] == 2, (WAS, IS)
+assert sorted(p.name[len('touch-'):-4] for p in (game / EV).glob('touch-*.png')) == sorted(entry['screen'] for entry in read_['touch-receipt-272.json']['text'])
+assert sorted(p.name[len('desktop-'):-4] for p in (game / EV).glob('desktop-*.png')) == sorted(entry['screen'] for entry in read_['desktop-receipt-273.json']['text'])
+# The index line of the loadout page with the numbers of the run (day 163, power 1652: read from the picture of run 272), given to the
+# engine of the main preview in its box: 19 in Noto Sans SC, 20 in Arial, as the estimate says. The scenarios hold a shorter line (day 162,
+# power 72), which fits at 20 in either font, which is why no node-side reading met this case.
+LINE = '第 1 / 1 份 · 第163日统一 · 基础战力 1652 · 上限为调试参数，非正式匹配标准'
+for name, font, size in (('wrap-reading-loadout-line-noto.json', 'Noto Sans SC', 19), ('wrap-reading-loadout-line-arial.json', 'Arial', 20)):
+    reading = json.loads(read(name))
+    assert reading['font'] == font and reading['origin'] == 'http://127.0.0.1:43146' and reading['scriptSha256'] == switch[4].split()[1] and (reading['texts'], reading['paragraphs'], reading['lines']) == (1, 1, 1), name
+    one = reading['detail'][0]
+    assert one['text'] == LINE and one['drawn'] == size and one['estimatedDrawn'] == size and one['box'] == '700x30, 19 written, line height 27' and reading['drawnDiffer'] == [] and reading['linesDiffer'] == [], name
+LINES = sum(entry['labels'] for entry in read_['touch-receipt-272.json']['text'])
+DESKTOP_LINES = sum(entry['labels'] for entry in read_['desktop-receipt-273.json']['text'])
+
+# The rule tests, the tests against the unchanged page, mutations, types, the build and what was read on it.
+tap = read('rule-tests.tap').splitlines()
+assert '# tests 221' in tap and '# pass 221' in tap and '# fail 0' in tap and not any(line.lstrip().startswith('not ok') for line in tap)
+for name, count in (('pages-tests.tap', 26), ('battle-tests.tap', 48), ('rules-tests.tap', 35)):
+    part = read(name).splitlines()
+    assert f'# tests {count}' in part and f'# pass {count}' in part and '# fail 0' in part, name
+stage = read('full-stage.tap').splitlines()
+assert '# tests 221' in stage and '# pass 221' in stage and '# fail 0' in stage and stage[-1] == 'full-stage exit 0'
+before_tap = read('before-fix.tap').splitlines()
+assert '# tests 221' in before_tap and '# pass 208' in before_tap and '# fail 13' in before_tap and before_tap[-1] == 'before-fix exit 1'
+FAILED = [int(line.split()[2]) for line in before_tap if line.startswith('not ok')]
+assert FAILED == [74, 96, 124, 140, 141, 142, 143, 146, 169, 170, 171, 172, 179], FAILED
+for name, tests, passed in (('before/pages-tests.tap', 26, 20), ('before/battle-tests.tap', 48, 46), ('before/rules-tests.tap', 35, 30)):
+    part = read(name).splitlines()
+    assert f'# tests {tests}' in part and f'# pass {passed}' in part and f'# fail {tests - passed}' in part, name
+mutations = read('mutations.txt').splitlines()
+assert sum(line.startswith('KILLED   ') for line in mutations) == 40 and not any(line.startswith('SURVIVED') for line in mutations)
+assert 'survivors: []' in mutations and mutations[-1] == 'mutations exit 0'
+strict = json.loads(read('strict-check.json'))
+assert strict['exit'] == 0 and strict['diagnostics'] == 0 and strict['windowsAssetsIdentical'] and strict['sourceIdenticalToWindows']
+assert read('strict.out') == 'tsc exit 0\n'
+control = read('strict-control.out')
+assert control.count('TS2345') == 2 and control.rstrip().endswith('tsc exit 2')
+fit = read('text-fit-report.txt').splitlines()
+assert fit[0] == 'distinct text boxes: 512' and fit[2] == 'in Noto Sans SC, the font the game is played in:' and fit[3] == 'shrunk by the engine (0):'
+assert fit[6] == 'in Arial, a browser set to English:' and fit[7] == 'shrunk by the engine (0):' and all(fit[n].startswith('drawn one above the written size, the box having lines to spare (277)') for n in (4, 8)), fit[:10]
+build = json.loads(read('creator-build.json'))
+assert build['status'] == 'passed' and build['creatorExit'] == 36 and build['project'].endswith('Shanhe-Online-046')
+compare = read('build-against-045.txt').splitlines()
+assert len(compare) == 6 and compare[0] == 'changed  ./assets/main/index.js' and compare[2] == '9c9' and compare[4] == '---'
+assert all(line.split()[2:] == ['./assets/main/index.js'] for line in (compare[3], compare[5]))
+assert compare[5].split()[1] == hashlib.sha256((EXPORT / 'assets/main/index.js').read_bytes()).hexdigest() == switch[4].split()[1]
+compiled = read('compiled-strings.txt').splitlines()
+NEW_TIMES = [line for line in compiled if ' times (' in line]
+assert len(NEW_TIMES) == 18 and all(line.endswith(': 046 1 times (045 0), the words before: 046 0 times (045 1)') for line in NEW_TIMES), NEW_TIMES
+
+# What the engine drew, read on the 046 export.
+noto, arial = json.loads(read('wrap-reading-noto.json')), json.loads(read('wrap-reading-arial.json'))
+for reading, font in ((noto, 'Noto Sans SC'), (arial, 'Arial')):
+    assert reading['font'] == font and reading['origin'] == 'http://127.0.0.1:43150' and reading['scriptSha256'] == switch[4].split()[1] and (reading['texts'], reading['paragraphs'], reading['lines']) == (192, 201, 275)
+    assert reading['drawnDiffer'] == [] and reading['shrunk'] == [] and reading['orphans'] == []
+assert noto['fontMeasuredOnPage'] == {'characters': 101, 'astray': {}} and noto['linesDiffer'] == []
+assert arial['fontMeasuredOnPage']['astray'] == {'✓': [0.749, 0.838], '★': [0.833, 0.896], '◆': [0.835, 0.769], '◇': [0.835, 0.769]}
+assert len(arial['linesDiffer']) == 1 and arial['linesDiffer'][0]['where'] == ['ledger last region']
+boxes = json.loads(read('wrap-boxes.json'))
+assert len(boxes['boxes']) == 192 and list(boxes['fonts']) == ['Noto Sans SC', 'Arial']
+font = json.loads(read('device-font.json'))
+assert font['pageFont']['font'].startswith('Noto Sans SC') and font['browserSetToEnglish']['font'].startswith('Arial')
+tests_browser = font['browserOfTheTests']['underTools/yx/playtest/wsl-device-fonts.conf']
+assert (tests_browser['charactersOfThePage'], tests_browser['ofThemTheSameWidthAsTheWindowsBrowser']) == (891, 891), tests_browser
+drawn = json.loads(read('drawn-size-readback.json'))
+assert drawn['origin'] == 'http://127.0.0.1:43150'
+rows = {(r['written'], r['linesOfTheBox'], r['text'][:12]): r['drawn'] for r in drawn['rows']}
+assert len(drawn['rows']) == 63 and all(rows[(22, 4, k)] == 23 and rows[(22, 1, k)] == 22 and rows[(23, 4, k)] == 24 and rows[(25, 4, k)] == 26 for k in ('每级提高每日收粮24；只', '四十二地已统一，经济状态', '四十二地已统一，经济已冻')) and rows[(22, 2, '每级提高每日收粮24；只')] == 23 and rows[(22, 2, '四十二地已统一，经济已冻')] == 23
+
+# The staged copy the checks ran on, and the workspace: the same files.
+first = read('stage-first-against-second.txt').splitlines()
+assert [line.split()[2] for line in first if line[:1] in '<>'] == ['./test/online-smoke.py'] * 2
+for name in ('restage-difference.txt', 'restage-second-difference.txt', 'workspace-against-stage.txt', 'stage-changed-by-the-checks.txt'):
+    assert read(name) == '', name
+assert read('stage-before-checks-again.sha256') == read('stage-after-checks-again.sha256') == read('restaged-again.sha256')
+assert read('workspace-against-stage-before-the-driver.txt') == f"Files /tmp/shanhe-space-046/stage/game/test/online-smoke.py and {game}/test/online-smoke.py differ\n"
+
+# The sources and the drivers that were checked are the ones in the tree; what did not change is 045's.
+for line in read('source-sha256.json').splitlines():
+    if line and not line.startswith('#'):
+        digest, name = line.split('  ', 1)
+        assert sha(name) == digest, name
+for name in ('assets/BattleStatus.ts', 'assets/Archives.ts', 'assets/ArchiveStorage.ts', 'assets/CampaignStorage.ts', 'assets/SheetFit.ts', 'server/game-server.mjs', 'server/main.mjs', 'server/http.mjs',
+             'server/store.mjs', 'server/validation.mjs', 'test/screen-harness.mjs', 'test/storage.test.mjs', 'test/archives.test.mjs', 'test/archive-storage.test.mjs', 'test/network-client.test.mjs',
+             'test/server.test.mjs', 'web-template/web-mobile/index.html'):
+    assert (game / name).read_bytes() == (Path('/tmp/shanhe-heartbeat-045/stage/game') / name).read_bytes(), name
+for name in ('test/wrap-readback.mjs', 'test/wrap-readback.py'):
+    assert (game / name).read_bytes() == (game / EV / (name.rsplit('/', 1)[1] + '.txt')).read_bytes(), name
+hashes = read('after-acceptance-driver-hashes.txt')
+old_hashes = (game / PREV / 'after-acceptance-driver-hashes.txt').read_text(encoding='utf-8')
+for driver in ('browser-smoke.py', 'window-smoke.py', 'online-smoke.py', 'shell-smoke.py', 'driver-check.py'):
+    assert hashes.count(sha('test/' + driver) + '  test/' + driver) == 1, driver
+    if driver not in ('online-smoke.py', 'browser-smoke.py'):
+        assert old_hashes.count(sha('test/' + driver) + '  test/' + driver) == 1, driver
+assert hashes.count(hashlib.sha256((repo / 'tools/yx/playtest/wsl-device-fonts.conf').read_bytes()).hexdigest() + '  tools/yx/playtest/wsl-device-fonts.conf') == 1
+helpers = read('driver-check.txt').splitlines()
+assert len(helpers) == 2 and helpers[0].endswith(': every loaded name is defined and every call to a function of this file fits its definition')
+for name in ('page.diff', 'rules.diff', 'battle.diff', 'network-client.diff', 'pages.test.mjs.diff', 'text-fit.mjs.diff', 'screen-scenarios.mjs.diff', 'battle.test.mjs.diff', 'rules.test.mjs.diff',
+             'campaign-helper.mjs.diff', 'browser-smoke.diff', 'online-smoke.diff', 'patch.py.txt', 'mutate.py.txt', 'checks.sh.txt', 'checks-again.sh.txt', 'land.sh.txt', 'land-driver.sh.txt',
+             'local.sh.txt', 'online.sh.txt', 'switch-readback.sh.txt', 'build-046.log', 'compiled.py.txt', 'drawn-size.py.txt', 'font-evidence.py.txt', 'compiled-strings.txt', 'creator-build.json',
+             'stage-first.sha256', 'stage-second.sha256', 'stage-before-checks-again.sha256', 'stage-after-checks-again.sha256', 'restaged-again.sha256', 'workspace-against-stage-before-the-driver.txt',
+             'docs-046.py.txt', 'archive.py.txt', 'sign-pairs-of-the-browser-of-the-tests.json', 'reading-on-the-045-build-noto.json', 'reading-on-the-045-build-arial.json', 'wsl-device-fonts.conf.txt',
+             'wrap-readback.mjs.txt', 'wrap-readback.py.txt', 'font-probe-page.py.txt', 'font-probe-langs.html.txt', 'font-probe-signs.html.txt', 'make-tables.py.txt',
+             'wrap-reading-loadout-line-noto.json', 'wrap-reading-loadout-line-arial.json', 'loadout-line-boxes.json'):
+    assert (game / EV / name).exists(), name
+# The old configuration is as it was committed, and the new one is a file of its own.
+assert subprocess.run(['git', '-C', str(repo), 'diff', '--quiet', '--', 'tools/yx/playtest/wsl-windows-fonts.conf']).returncode == 0
+assert subprocess.run(['git', '-C', str(repo), 'status', '--porcelain', '--', 'tools/yx/playtest/wsl-device-fonts.conf'], capture_output=True, text=True).stdout.strip() == '?? tools/yx/playtest/wsl-device-fonts.conf'
+# Nothing in the evidence carries a credential, and the names of the fonts installed on the Windows machine are not in it.
+SECRET = re.compile(r'(?i)bearer\s+[a-f0-9]{64}|eyJ[A-Za-z0-9_-]{10,}')  # a session of this server is 64 hex characters
+for path in (game / EV).rglob('*'):
+    if path.is_file() and path.suffix in ('.json', '.txt', '.tap', '.diff', '.log', '.md', '.out', '.sh', '.sha256'):
+        assert not SECRET.search(path.read_text(encoding='utf-8', errors='replace')), path
+        assert 'installed-fonts' not in path.name, path
+
+
+def rewrite(path, pairs):
+    # The new text of a record, in memory only; the records are written after all are ready.
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        text = once(text, old, new, path.name)
+    assert '{L(' not in text and '{link(' not in text, (path.name, 'unrendered link')
+    return text
+
+
+L = link
+RUNS = (
+    "切换前在临时静态服务通过" + L('网页驱动7项', 'shell-receipt-262.json') + "、本地" + L('360×640', 'local-360-receipt-263.json') + "与" + L('默认尺寸', 'local-receipt-264.json') + "各53项、" + L('窗口驱动20项', 'window-receipt-265.json') + "，"
+    "主预览上的" + L('网页驱动7项', 'shell-receipt-268.json') + "、本地" + L('360×640', 'main-local-360-receipt-269.json') + "与" + L('默认尺寸', 'main-local-receipt-270.json') + "各53项、" + L('窗口驱动20项', 'window-receipt-271.json') + "，"
+    + L('272小屏268项', 'touch-receipt-272.json') + "与" + L('273桌面268项', 'desktop-receipt-273.json') + "通过")
+regression = (
+    "最新046折行后不留孤字、兵力标注下移、测试环境改用真机字体：**221 tests passed，0 failed**（" + L('完整TAP', 'rule-tests.tap') + "）。在045的217项上增加4项页面节点测试（" + L('页面测试', 'pages-tests.tap') + "共26项）；"
+    + L('对局测试48项', 'battle-tests.tap') + "与" + L('规则测试35项', 'rules-tests.tap') + "里各有断言随措辞改动。规则数值、存档、对局协议、服务端与网页模板未改；改的是句子、账本汇总的分行与据点下方兵力标注的位置。"
+    "起因一：引擎的缩小模式在文字框多出一行时，会把折行文字画得比书写的字号大1（它找“最大到书写字号加一”的字号；在046构建上读到，" + L('读数', 'drawn-size-readback.json') + "：22号在四行的框里都画成23，两行的框里短句也是，在一行的框里仍是22；23画成24；四行框里的25画成26）。"
+    "大1号时一行早断一两个字，于是有的句子折行后最后一行只剩一个字加句号——引擎不让收尾标点起行，把它前面的字一起带下去，那个字就落了单。"
+    "在045构建上读到这样写的有：统一后家园卡片说明里的统一句（“…出征配”/“置。”）、首次连接提示、开局说明、战场规则第叁、肆两页、纪事里的招募一句与帝都说明、检查点提示排在最后时的建筑受阻说明、网络提醒（“…确”/“认。”），以及事件文字带三位数秒数时编队面板里的补给中断一句（“…开始损”/“耗。”）。"
+    "起因二：以上起先都是在测试环境的浏览器里读的，它把页面画成Arial。在游戏实际运行的这台Windows机器上量（Chrome与Edge，全新配置、系统语言中文，" + L('读数', 'device-font.json') + "）：不带 `lang` 的页面画的是 **Noto Sans SC**，拉丁字母与数字也是，页面声明哪种 `lang` 都一样，只有浏览器界面语言设成英文才画Arial。"
+    "两种字体里数字一样宽；空格窄约五分之一，斜线宽约五分之二，不少字母相差约十分之一；页面用到的符号（· × ± ○ ● ■ □ ↑ ↓ ◆ ◇）在Noto Sans SC里都是整1 em，在Arial里是0.33到0.84 em；相邻两个全角标点时前一个只占半字宽（如“）。”“：每”“，「”，共272对）。也就是说，到045为止的截图与读数里的折行，与玩家看到的不是同一种。"
+    "从这一版起，测试环境的浏览器画真机字体（tools/yx/playtest/" + L('wsl-device-fonts.conf', 'wsl-device-fonts.conf.txt') + "：页面要的字体族由Noto Sans SC应答；页面用到的891个字符的宽度与真机逐个量过，到千分之一em都相同），test/text-fit.mjs带两种字体的实测宽度表（FONTS：Noto Sans SC、Arial）与相邻标点收紧规则，每处读数按两种字体、各自再把拉丁部分缩窄、放宽5%各读一遍（六种读法）；"
+    + L('wrap-readback.py', 'wrap-readback.py.txt') + "在任一种配置下把引擎实际画的字号与断行读回来对照估算。"
+    "按引擎实际画的字号、再按真机字体重读，又有三处要改。补给中断一句（改短后的“…战力下降；30秒起损耗。”在Arial里是一行，在Noto Sans SC里是“…30秒起损”/“耗。”——那个点在Noto里是整1 em，行宽超出了百分之一em），现在是“A1补给中断，战力降；30秒起损耗。”（" + L('对局差异', 'battle.diff') + "）。"
+    "账本汇总：五个带千分位的金额放在两行的框里，断在哪里随金额而定（引擎把一串数字当一个词、逗号另算）——夹具的金额下最后一个单独落在第二行，首位金额是四位数时断在最后一个金额里面（“…银两 7,”/“048”）；现在页面自己把前三个金额写在第一行、后两个写在第二行（" + L('页面差异', 'page.diff') + "）。"
+    "帝都说明也短了一个词（“城防增10%；须占全部42点。”，" + L('规则差异', 'rules.diff') + "）：原句第二行排到离框宽只剩六分之一em，“点。”被挤到第三行，两种字体下都一样；现在是两行，第二行留出约1.2 em。"
+    "其余各处按它实际被画的字号、在它所在的地方改到放得下：十一句话各少一两个字——首次连接提示（“本地档案不兑换。”）、战场规则第叁、肆、陆三页、开局说明（“再争万里山河。”）、纪事里的招募一句（“入列；驻军无日耗”）、统一句（“经济已冻结；”）与网络客户端的四句提示（" + L('网络客户端差异', 'network-client.diff') + "）；检查点提示单独成段；网络提醒带按26号下整句需要的宽度加宽到508，旁边的重试按钮相应变窄。意思没有变。"
+    "据点下方的兵力标注（“我30/敌19”）原先离名称牌近、离下一行据点远（045构建上量得离牌6.5设计像素、离下一行10），下移2设计像素。"
+    "四项页面测试：①每个受检画面里每段折行文字的最后一行至少留两个字，按引擎实际画的字号、按引擎自己的断行规则读；②规则写进对局事件的每句话前面带上“999秒 · ”后，在指令面板那一行（620×120）与地图下那一行（716×48）都放得下；③成长战役里规则交回的每条消息都放得进提示；④账本汇总是两行、三个加两个、每个金额不被断开。"
+    "页面自己写的提示句与网络提醒的句子不再抄进画面夹具：" + L('夹具', 'test/screen-scenarios.mjs.txt') + "从源码里读，测试核对每一句都画了出来。"
+    + L('变异检查', 'mutations.txt') + "：40种故意植入的缺陷全部被发现——兵力标注2条（原位、再低）；提醒带3条（旧宽度、窄2像素、加宽后压到重试按钮）；旧措辞12条（首次连接提示、规则叁肆陆三页、开局说明、检查点提示并回一句与整句丢掉、招募一句、帝都说明、统一句、补给中断的原句与多一个字的中间句）；网络客户端四句各1条；"
+    "账本3条（回到一段、断成二加三、两行各占原框宽）；估算与夹具16条（多出一行时也不放大、放大2号、收尾标点可以起行、没写明字体时四种读法改用Arial、两种字体换名、相邻标点不收紧/在行首也收紧/宽度里不扣、几个段落当一段断、成长消息不收集、拉丁部分的±5%缩放不起作用、读数里去掉±5%的余量、文字报告只读一种字体）。"
+    + L('修复前', 'before-fix.tap') + "：新测试放到045的源码上，正好13项失败（221项里208项通过）：页面6项（四项新测试与随措辞改了断言的2项，" + L('单跑', 'before/pages-tests.tap') + "）、对局2项（" + L('单跑', 'before/battle-tests.tap') + "）、规则5项（" + L('单跑', 'before/rules-tests.tap') + "）。"
+    "文字报告" + L('512个文本盒', 'text-fit-report.txt') + "（比045多32个：网络提醒能显示的31句——页面自己的6句与网络客户端的25句——各在提醒带的框里，夹具从源码里读；页面自己写的提示句也改由源码读出），Noto Sans SC与Arial各0处缩小，各有277个被画得比书写字号大1。在046构建上读回：" + L('Noto Sans SC', 'wrap-reading-noto.json') + "下192段文字、201段、275行，字号不同0、断行不同0、缩字0、孤字0；"
+    + L('Arial', 'wrap-reading-arial.json') + "下只有账本地区行（“✓ … · ✓ …”）断在不同处，是✓★◆◇四个符号的回退字体不同所致（" + L('045构建上的同类读数', 'reading-on-the-045-build-noto.json') + "留作对照）。"
+    "新工程" + L('strict', 'strict-check.json') + "通过，同一条命令对故意写错的类型报两处TS2345；" + L('Creator构建', 'creator-build.json') + "退出36/passed；导出与045相比只有 `assets/main/index.js` 不同（" + L('对照', 'build-against-045.txt') + "）。在导出的脚本里读过（" + L('读数', 'compiled-strings.txt') + "）：18处新句子与数字各出现1次，旧写法0次。"
+    "完整的检查在仓库外的暂存副本上跑了两遍，第二遍在联机驱动收紧之后（" + L('两遍之间', 'stage-first-against-second.txt') + "只有联机驱动一个文件不同）；落地时工作区与暂存副本逐文件相同（" + L('对照', 'workspace-against-stage.txt') + "为空）。浏览器验收见下文，不以节点测试代替实测。\n"
+    "上一版045页面拿不到帧时仍向服务器报到：**217 tests passed"
+)
+window_text = (
+    "- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-046`；导出：`D:\\YXBuilds\\shanhe-online-web-046\\build\\web-mobile`。"
+    "221项测试、变异检查40条全部被发现、strict（同一命令对故意写错的类型会报错）、Creator退出36/passed；导出与045相比只有 `assets/main/index.js` 不同（" + L('对照', 'build-against-045.txt') + "）。" + RUNS + "；"
+    "本地与窗口各项的检查清单、每屏文字数与最小字号和045的对应运行逐屏相同，截图因字体不同与045的不逐字节比较；联机两次的检查清单与65屏和045相同，每屏文字数也相同（桌面有一屏因一条还没消失的提示多一行，见下文），最小字号只在出征配置页的八个画面不同（19，045的运行里是20，见下文）。有一次修复前的对照运行（266，在045构建上按设计停在读兵力标注那一项，见下文），不是验收失败。"
+    "主服务与43152各自复用原库，临时fault266、fault272与fault273已在验收结束后停止，数据保留。\n"
+    "- 上一已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-045`；导出：`D:\\YXBuilds\\shanhe-online-web-045\\build\\web-mobile`。"
+)
+entry = (
+    "- **已完成：046 折行后不留孤字、兵力标注下移、测试环境改用真机字体。** "
+    "问题：有七处文字折行后最后一行只剩一个字加句号。查下去是两件事。其一，引擎在文字框多出一行时，会把折行文字画得比书写的字号大1，大1号时一行早断一两个字。其二，以上起先都是在测试环境的浏览器里读的，它把页面画成Arial；在游戏实际运行的这台Windows机器上，Chrome与Edge画的是Noto Sans SC（拉丁与数字也是，与页面声明的语言无关）。"
+    "两种字体里数字一样宽，空格、斜线、许多字母与页面用到的符号（· × ± ○ ● ■ □ ↑ ↓ ◆ ◇）宽度不同，相邻两个全角标点时前一个只占半字宽。到045为止的截图与读数里的折行，与玩家看到的不是同一种。\n"
+    "  - 改动。页面、规则、对局与网络客户端里十一句话各少一两个字（意思不变）；检查点提示单独成段；网络提醒带加宽到508（旁边的重试按钮相应变窄）；账本汇总由页面分成两行（三个加两个，每个金额不再被断开）；据点下方的兵力标注下移2设计像素（"
+    + L('页面差异', 'page.diff') + "、" + L('规则差异', 'rules.diff') + "、" + L('对局差异', 'battle.diff') + "、" + L('网络客户端差异', 'network-client.diff') + "）。另有三处是读出“大1号”这条规则、再按真机字体重读之后才发现的：带秒数前缀时补给中断的战报、账本汇总、帝都说明（见上文回归一节）。规则数值、存档、对局协议、服务端与网页模板未改。\n"
+    "  - 测试环境。" + L('新配置', 'wsl-device-fonts.conf.txt') + "让测试环境的浏览器画Noto Sans SC——从这一版起所有驱动都用它；旧的 `wsl-windows-fonts.conf` 原样保留，只在对照旧记录时用。"
+    + L('估算器', 'test/text-fit.mjs.txt') + "带两种字体的实测宽度表与相邻标点收紧规则，并给出引擎实际画的字号；四项页面测试按六种读法读每一处折行。" + L('读回工具', 'wrap-readback.py.txt') + "把引擎实际画的字号与断行读回来，在046构建上与估算逐行相同（" + L('Noto Sans SC', 'wrap-reading-noto.json') + "下192段文字、275行，0处不同；" + L('Arial', 'wrap-reading-arial.json') + "下只有账本地区行因四个符号的回退字体不同而断在不同处）。"
+    "留档：" + L('补丁', 'patch.py.txt') + "、" + L('变异脚本', 'mutate.py.txt') + "、" + L('检查脚本', 'checks.sh.txt') + "、" + L('页面测试', 'test/pages.test.mjs.txt') + "、" + L('联机驱动', 'test/online-smoke.py.txt') + "、" + L('真机读数', 'device-font.json') + "、" + L('测量脚本', 'font-evidence.py.txt') + "、" + L('探针页', 'font-probe-langs.html.txt') + "。测试、变异与构建对照见上文回归一节。\n"
+    "  - 联机驱动的容差。读兵力标注那一行时，驱动原来在±4设计像素里找，而这一版只下移了2像素——045与046的构建它都认，浏览器实测证明不了标注真的挪了。现在在±1像素里找（" + L('差异', 'online-smoke.diff') + "）；下面的对照正是停在这一项。\n"
+    "  - 修复前，046的联机驱动在045构建上（" + L('对照运行266', 'before-fix-receipt-266.json') + "，主试玩切换之前，" + L('截图', 'before-266-failure-0.png') + "）。运行按设计停在读兵力标注那一项，此前的147项与045的260逐条相同；回执里记着它当时读到的行：三个队同在一地时写“我45”，纵坐标894，而046构建上同一地点、同一视口下是896，相差2设计像素（离地点中心的距离是47对49）。这是一次对照，不是验收失败。\n"
+    "  - 实测，都在真实046构建上。" + RUNS + "。\n"
+    "  - 联机两次（" + L('小屏272', 'touch-receipt-272.json') + "、" + L('桌面273', 'desktop-receipt-273.json') + "）的检查清单与045的260/261逐条相同，65屏全部一次读到，共" + str(LINES) + "行文字（桌面" + str(DESKTOP_LINES) + "行），每屏文字数与045逐屏相同，0处文字被引擎缩小，运行错误与外部请求均为0。兵力标注那一行在两次运行里都读在新位置（纵坐标896）。最小字号有一处与045的运行不同，如实写：出征配置页的八个画面是19，045的运行里是20。那一行说明（“第 1 / 1 份 · 第163日统一 · 基础战力 1652 · 上限为调试参数，非正式匹配标准”）书写字号是19；在Arial里20号放得下700宽，引擎把它画成20，在Noto Sans SC里放不下，按书写的19号画（在主试玩上把这一行交给引擎" + L('读过', 'wrap-reading-loadout-line-noto.json') + "，与估算一致）。节点夹具里这一行是“第162日、基础战力72”，两种字体下都放得下20号，所以节点侧的检查与读回没有遇到这一情形——夹具里的数字位数比真实对局少，这是下一轮要补的。"
+    "另有一屏的文字数不同，是时机不是改动：桌面273的locked-cavalry-panel（" + L('截图', 'desktop-locked-cavalry-panel.png') + "）比261多一行，反馈带里那时还显示着“已准备，等待对手。”——点“准备”后出现、3.5秒后自行消失的提示；261截图时它已经消失，小屏的272与260都是空的。\n"
+    "  - 量不到的部分，如实写：字体结论来自这台Windows机器上的无头Chrome与Edge（全新配置、系统语言中文）。为什么Chrome给不带 `lang` 的页面选Noto Sans SC，没有查Chromium的源码，按实测处理。有界面的浏览器窗口没有量；手机（iOS与Android的系统中文字体各不相同）、Mac与其他Linux没有量；"
+    "若浏览器改过默认字体或最小字号、或系统里没有这个字体，折行会与这里记的不同——text-fit.mjs可以按同样方法再加一种字体读一遍。测试环境对齐的是这台机器，不是所有真机。\n"
+    "  - 更正两处旧记录：①039的记录写“实测加 `lang` 会改变浏览器给中文选的字体”，那是当时Linux测试环境里的现象；真机的Chrome与Edge上，页面加不加 `lang`（zh-CN、zh、en、en-US、ja、zh-TW都试过）画的都是Noto Sans SC，逐像素相同。页面仍不加 `lang`，加不加留给你定。②“另一个联机入口”那一行在045与046两次切换时都没有跟着更新，一直写着044的构建与容器，这一次改正。\n"
+    "  - 43146与43152都切换到046构建（容器shanhe-online-dev-046与shanhe-online-fresh-046，各自沿用原数据目录；045及更早的工程与导出保留），切换后读回（" + L('读数', 'switch-readback.txt') + "）：两个入口的页面、图标、引擎包与游戏脚本包都与导出逐字节相同，三个历史预览仍为HTTP200，不带凭据读战况与不带凭据还回身份都是401，一次公开会话探测（运行号267，只探43146）仍为503、未创建身份，43152的库没有被探测。\n"
+    "  - 一次性新身份场景使用同046构建的临时shanhe-fault-dev-272与shanhe-fault-dev-273（都仅127.0.0.1:43147，各自的全新私有/tmp/shanhe-fault-authority-272与-273，不携带主库凭据，容量检查仍只访问主43146）；修复前对照用shanhe-fault-dev-266（045构建，/tmp/shanhe-fault-authority-266）；切换前的本地驱动与两种字体的读回用只读的临时静态服务43150。"
+    "这些临时服务在验收结束后停止，数据目录保留；主试玩（shanhe-online-dev-046）、第二个入口（shanhe-online-fresh-046）与三个历史预览保持HTTP200，原64身份库未删改。\n"
+)
+acceptance = rewrite(game / 'ONLINE-ACCEPTANCE.md', [
+    ("最新045页面拿不到帧时仍向服务器报到：**217 tests passed", regression),
+    ("- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-045`；导出：`D:\\YXBuilds\\shanhe-online-web-045\\build\\web-mobile`。", window_text),
+    ("- 另一个联机入口（044构建、全新的空身份库", "- 另一个联机入口（046构建、全新的空身份库"),
+    ("容器 `shanhe-online-fresh-044`，数据 `/tmp/shanhe-online-data-002`。", "容器 `shanhe-online-fresh-046`，数据 `/tmp/shanhe-online-data-002`。"),
+    ("- 独立服务容器：`shanhe-online-dev-045`；", "- 独立服务容器：`shanhe-online-dev-046`；"),
+    ("- **继续保留：网络与数据边界。**", entry + "- **继续保留：网络与数据边界。**"),
+])
+
+README_FONT = 'FONTCONFIG_FILE="$PWD/tools/yx/playtest/wsl-device-fonts.conf" \\\n'
+readme = rewrite(game / 'README.md', [
+    ("## 公共战场操作（Online-045）", "## 公共战场操作（Online-046）"),
+    ("当前运行045让页面在拿不到帧时仍向服务器报到。",
+     "当前运行046让文字折行后不再只剩一个字，把据点下方的兵力标注下移2设计像素，并把测试环境的字体对齐到真机。两处发现：引擎在文字框多出一行时会把折行文字画得比书写的字号大1，大1号时有的句子折行后最后一行只剩一个字加句号——现在十一句话各少一两个字（意思不变），检查点提示单独成段，提醒带加宽，账本汇总由页面分成两行（每个金额不再被断开）；"
+     "测试环境的浏览器起先一直把页面画成Arial，而游戏实际运行的这台Windows机器上Chrome与Edge画的是Noto Sans SC（拉丁与数字也是，与页面声明的语言无关），所以从这一版起测试环境画真机字体（`tools/yx/playtest/wsl-device-fonts.conf`），文字估算带两种字体的实测宽度，每处读数按两种字体各读三遍。规则数值、存档、协议、服务端未改。"
+     "字体只在这台机器的无头Chrome与Edge上量过（" + L('读数', 'device-font.json') + "），手机等其他设备未量；逐版证据见 [orphan-046](evidence/online/orphan-046/)；在046构建上把引擎实际画的字号与断行[读回](evidence/online/orphan-046/wrap-reading-noto.json)，与估算逐行相同。\n\n上一版045让页面在拿不到帧时仍向服务器报到。"),
+    ("此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-045`。导出：`D:\\YXBuilds\\shanhe-online-web-045\\build\\web-mobile`。036与034（作废的草稿）、044、043、042、",
+     "此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-046`。导出：`D:\\YXBuilds\\shanhe-online-web-046\\build\\web-mobile`。036与034（作废的草稿）、045、044、043、042、"),
+    ('--project "D:\\YXGames\\Shanhe-Online-045" --creator', '--project "D:\\YXGames\\Shanhe-Online-046" --creator'),
+    ("042加入结算原因按读的一方写，共20项；", "042加入结算原因按读的一方写、045加入帧与定时器共用一秒一次的报到、046加入折行后不留孤字（按引擎实际画的字号、六种读法）、对局事件与成长消息放得进所在的那一行、账本汇总两行，共26项；"),
+])
+assert readme.count('FONTCONFIG_FILE="$PWD/tools/yx/playtest/wsl-windows-fonts.conf" \\\n') == 2
+readme = readme.replace('FONTCONFIG_FILE="$PWD/tools/yx/playtest/wsl-windows-fonts.conf" \\\n', README_FONT)
+readme = once(readme, "Python和字体路径是本机工具线索，其他机器可使用自有Playwright/Chromium与合法中文字体。",
+               "字体配置（046起）：`wsl-device-fonts.conf` 让浏览器把页面画成Noto Sans SC，也就是游戏实际运行的那台Windows机器上Chrome与Edge画的字体；`wsl-windows-fonts.conf` 画Arial，只在对照045及更早的截图与读数时用。Python和字体路径是本机工具线索，其他机器可使用自有Playwright/Chromium与合法中文字体。", 'README.md')
+
+progress = (game / 'PROGRESS.md').read_text(encoding='utf-8')
+head, rest = progress.split('## 当前运行 Online-045（已验收）')
+old_section, tail = rest.split('## 本机正在运行')
+assert '## 下一轮（046，未动手）' in old_section and old_section.count('\n## ') == 1
+section = (
+    "## 当前运行 Online-046（已验收）\n\n"
+    "- 改动：有七处文字折行后最后一行只剩一个字加句号。查下去是两件事——引擎在文字框多出一行时会把折行文字画得比书写的字号大1，大1号时一行早断一两个字；测试环境的浏览器一直把页面画成Arial，而游戏实际运行的这台Windows机器上Chrome与Edge画的是Noto Sans SC，宽度表不同。"
+    "现在十一句话各少一两个字（意思不变），检查点提示单独成段，网络提醒带加宽，账本汇总由页面分成两行（每个金额不再被断开），据点下方的兵力标注下移2设计像素；测试环境改画真机字体（`tools/yx/playtest/wsl-device-fonts.conf`），文字估算带两种字体的实测宽度，每处读数按两种字体各读三遍。规则数值、存档、对局协议、服务端与网页模板未改。\n"
+    "- 已通过：工作区" + L('全套221项', 'rule-tests.tap') + "（比045多4项页面节点测试——" + L('页面26项', 'pages-tests.tap') + "、" + L('对局48项', 'battle-tests.tap') + "、" + L('规则35项', 'rules-tests.tap') + "）、"
+    + L('修复前对照', 'before-fix.tap') + "（新测试放到045的源码上，正好13项失败）、" + L('变异检查', 'mutations.txt') + "（40种缺陷全部被发现）、新工程" + L('strict', 'strict-check.json') + "、" + L('Creator构建', 'creator-build.json') + "（退出36/passed；导出与045相比只有游戏脚本包不同）；真实构建上的" + L('网页驱动7项', 'shell-receipt-262.json') + "、本地" + L('360×640', 'local-360-receipt-263.json') + "与" + L('默认尺寸', 'local-receipt-264.json') + "各53项、" + L('窗口驱动20项', 'window-receipt-265.json') + "；"
+    "主试玩上的" + L('网页驱动7项', 'shell-receipt-268.json') + "、本地" + L('360×640', 'main-local-360-receipt-269.json') + "与" + L('默认尺寸', 'main-local-receipt-270.json') + "各53项、" + L('窗口驱动20项', 'window-receipt-271.json') + "、" + L('小屏272的268项', 'touch-receipt-272.json') + "、" + L('桌面273的268项', 'desktop-receipt-273.json') + "；"
+    "在046构建上把引擎实际画的字号与断行" + L('读回', 'wrap-reading-noto.json') + "（192段文字、275行），与估算逐行相同。联机两次里有一处读数与045不同：出征配置页八个画面的最小字号是19（045的运行里是20）——那一行说明书写字号是19，在Arial里放得下20号，在真机字体里按真实对局的数字（第163日、基础战力1652）放不下；节点夹具的数字位数少，没遇到这一情形（" + L('在主试玩上读过', 'wrap-reading-loadout-line-noto.json') + "）。\n"
+    "- 修复前的对照（" + L('运行266', 'before-fix-receipt-266.json') + "，046的联机驱动在045构建上，主试玩切换之前）：运行按设计停在读兵力标注那一项，此前的147项与045的260逐条相同；回执里记着它在045构建上读到的纵坐标是894，046构建上是896。起先驱动在±4像素里找这一行，045与046的构建它都认；现在在±1像素里找。这是一次对照，不是验收失败。\n"
+    "- 字体这一条：不带 `lang` 的页面在这台机器的Chrome与Edge上画的是Noto Sans SC（拉丁与数字也是），页面声明哪种 `lang` 都一样，只有浏览器界面语言设成英文才画Arial（" + L('真机读数', 'device-font.json') + "）。到045为止的截图与读数里的折行，与玩家看到的不是同一种；从这一版起对齐。039的记录里“加 `lang` 会改变中文字体”是当时Linux测试环境里的现象，真机上不成立。\n"
+    "- 量不到的部分：字体只在这台Windows机器的无头Chrome与Edge上量过；有界面的窗口、手机、Mac与其他Linux没有量，浏览器改过字体设置时也可能不同。为什么Chrome选这个字体没有查源码，按实测处理。\n"
+    "- 上一版045：页面拿不到帧时仍向服务器报到，[heartbeat-045](evidence/online/heartbeat-045/)；044：对手断线时页面上写明，[presence-044](evidence/online/presence-044/)；043：多建的身份还给服务器，[identity-release-043](evidence/online/identity-release-043/)；042：对局里的文字按读的人来写，[words-042](evidence/online/words-042/)；041：部队按钮上的地点，[place-041](evidence/online/place-041/)；040：据点兵力标注每方一个数字，[strength-040](evidence/online/strength-040/)。\n"
+    "- 仍未改：启动时约4秒的引擎自带启动画面——自定义或移除要在 Cocos 开发者后台申请，属于账号与授权范围；页面语言声明——留给你决定（真机上它不改变字体）。\n\n"
+    "## 下一轮（047，未动手）\n\n"
+    "- 候选一，把引擎读回并成常规检查：`test/wrap-readback.py` 现在是一次性工具（这一版在046构建上读了192段文字）。并进本地驱动后，每次构建都把估算与引擎实际画的字号、断行对一遍，措辞一改就有人管。\n"
+    "- 候选二，还没被折行检查覆盖的文字：存档模块拼出来的长句与旧版存档的提示不在“不留孤字”的检查之内；胜利时如果提示条同时显示战报与统一句，估算会把统一句缩到20号（受检画面里没有这种组合，未实测）。\n"
+    "- 候选三，联机驱动里其余“按位置找文字”的读法要不要也收到1像素（这一版只收紧了兵力标注这一处）。\n"
+    "- 候选四，夹具里的数字位数：出征配置页那行说明在真实对局里（第163日、战力1652）被画成19号，在夹具里（第162日、战力72）是20号——受检画面的数字量级要比着真实对局再放一遍，尤其是单行框里带数字的文字。\n"
+    "- 需要你定的（定之前不动）：主试玩身份库已满的处理方式；小屏正文整体字号；页面是否声明 `lang`；启动画面；对手的宽限余额是否显示；045的后台报到是否合意。\n\n"
+)
+progress = head + section + '## 本机正在运行' + tail
+for old, new in (
+    ("更新：2026-12-05，Online-045 已完成双尺寸验收并写入记录。", "更新：2026-12-05，Online-046 已完成双尺寸验收并写入记录。"),
+    ("当前运行版本045已通过双尺寸实测。", "当前运行版本046已通过双尺寸实测。"),
+    ("受检画面里不再有文字被引擎自动缩小；窗口太小", "受检画面里不再有文字被引擎自动缩小，折行后也不再只剩一个字（046起测试环境画的是真机字体 Noto Sans SC）；窗口太小"),
+    ("页面拿不到帧时仍向服务器报到 | 进行中 |", "页面拿不到帧时仍向服务器报到、折行后不留孤字、测试环境改用真机字体 | 进行中 |"),
+    ("| 当前试玩（045构建；联机与同版本地练习） | `shanhe-online-dev-045`，数据 `/tmp/shanhe-online-data-001` |", "| 当前试玩（046构建；联机与同版本地练习） | `shanhe-online-dev-046`，数据 `/tmp/shanhe-online-data-001` |"),
+    ("| 同一045构建的第二个联机入口：身份库是全新的空库，给新浏览器试用；和43146上的玩家不在同一个服务器里 | `shanhe-online-fresh-045`，数据 `/tmp/shanhe-online-data-002` |",
+     "| 同一046构建的第二个联机入口：身份库是全新的空库，给新浏览器试用；和43146上的玩家不在同一个服务器里 | `shanhe-online-fresh-046`，数据 `/tmp/shanhe-online-data-002` |"),
+    ("不想要了就停掉容器 `shanhe-online-fresh-045`，数据目录留在磁盘。", "不想要了就停掉容器 `shanhe-online-fresh-046`，数据目录留在磁盘。"),
+    ("`-260`、`-261` 保留在磁盘，没有服务在读。", "`-260`、`-261`、`-266`、`-272`、`-273` 保留在磁盘，没有服务在读。"),
+    ("- Windows工程 `D:\\YXGames\\Shanhe-Online-045`，导出 `D:\\YXBuilds\\shanhe-online-web-045\\build\\web-mobile`；044及更早的工程与导出均保留。",
+     "- Windows工程 `D:\\YXGames\\Shanhe-Online-046`，导出 `D:\\YXBuilds\\shanhe-online-web-046\\build\\web-mobile`；045及更早的工程与导出均保留。"),
+    ("页面是否声明 `lang=\"zh-CN\"`；", "页面是否声明 `lang=\"zh-CN\"`（真机上它不改变字体）；"),
+    ("- 长期留存、2–4小时真人节奏与最终平衡；",
+     "- 字体：只在这台 Windows 机器的无头 Chrome 与 Edge 上量过（Noto Sans SC）；有界面的窗口、手机、Mac、其他 Linux 没有量，浏览器改过字体设置时也可能不同。测试环境对齐的是这台机器，不是所有真机。\n- 长期留存、2–4小时真人节奏与最终平衡；"),
+):
+    progress = once(progress, old, new, 'PROGRESS.md')
+
+workflow = Path('/home/lan/projects/yx-shanhe-pvp/docs/yx/new-game-workflow.zh-CN.md')
+workflow_text = once(workflow.read_text(encoding='utf-8'), "`cocos-touch-smoke.py` 是通用触控驱动，不包含任何游戏逻辑。",
+                     "字体：`wsl-windows-fonts.conf` 让浏览器把页面画成 Arial；游戏实际运行的那台 Windows 上，Chrome 与 Edge 画的是 Noto Sans SC（《山河起业》046 起实测，配置在 `tools/yx/playtest/wsl-device-fonts.conf`）。新游戏先在真机上量页面用的字体，再决定用哪一份配置，截图里的折行才与玩家看到的一致。\n\n`cocos-touch-smoke.py` 是通用触控驱动，不包含任何游戏逻辑。", 'workflow')
+
+(game / 'ONLINE-ACCEPTANCE.md').write_text(acceptance, encoding='utf-8')
+(game / 'README.md').write_text(readme, encoding='utf-8')
+(game / 'PROGRESS.md').write_text(progress, encoding='utf-8')
+workflow.write_text(workflow_text, encoding='utf-8')
+print('046 written into ONLINE-ACCEPTANCE.md, README.md, PROGRESS.md and the workflow document')
