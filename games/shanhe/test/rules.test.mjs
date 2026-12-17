@@ -6,6 +6,8 @@ import {
   newGame, income, capacity, armySize, armyCapacity, power, buildingCost,
   build, recruit, endDay, pacify, canAttack, forecast, attack, decodeSave, encodeSave,
   buildReason, recruitReason, attackReason, pacifyCost,
+  reserveSummary, reserveRows, budgetWarning, choosePolicy, policyReason, policyDescription,
+  checkpointInfo, restoreCheckpoint,
 } from '../assets/Rules.ts';
 
 const first = SITES[0].id;
@@ -22,7 +24,30 @@ function rejected(state, action) {
   assert.equal(state.resources, resources, 'failed action replaced resource reference');
   assert.equal(state.logs, logs, 'failed action replaced log reference');
 }
+// Constructed boundary fixtures always book inventory changes; campaign replays
+// below never use this helper, direct assignments, or injected resources.
+function fixtureStock(state, values) {
+  for (const [key, amount] of Object.entries(values)) {
+    const delta = amount - state.resources[key];
+    if (delta > 0) {
+      assert.ok(state.ledger.sources.home.remaining[key] >= delta);
+      state.ledger.sources.home.remaining[key] -= delta;
+    } else state.ledger.consumed[key] -= delta;
+    state.resources[key] = amount;
+  }
+}
+function conservation(state) {
+  for (const key of RESOURCE_KEYS) {
+    const budget = state.ledger.initial[key] + Object.values(state.ledger.sources).reduce((n, s) => n + s.budget[key], 0)
+      + Object.values(state.ledger.loot).reduce((n, loot) => n + loot[key], 0);
+    const accounted = state.resources[key] + state.ledger.consumed[key] + state.ledger.discarded[key]
+      + Object.values(state.ledger.sources).reduce((n, s) => n + s.remaining[key], 0);
+    assert.equal(accounted, budget, `${key} must be conserved`);
+  }
+}
 function assertState(state) {
+  conservation(state);
+  conservation(state.checkpoint.snapshot);
   assert.deepEqual(decodeSave(encodeSave(state)), state);
   for (const key of RESOURCE_KEYS) {
     assert.ok(Number.isSafeInteger(state.resources[key]));
@@ -34,7 +59,7 @@ function assertState(state) {
 function days(state, count) { for (let index = 0; index < count; index++) ok(endDay(state)); }
 function waitFor(state, predicate, limit = 2000) {
   for (let count = 0; !predicate(); count++) {
-    assert.ok(count < limit, `progress stalled at day ${state.day}: ${JSON.stringify(state)}`);
+    assert.ok(count < limit, `progress stalled at day ${state.day}: ${JSON.stringify({ resources: state.resources, reserves: reserveSummary(state), army: state.army })}`);
     ok(endDay(state));
   }
 }
@@ -58,73 +83,71 @@ function winFirst(state) {
   assert.equal(state.lastBattle.won, true);
 }
 
-// A normal-action campaign strategy, not a resource fixture or save injection:
-// 1. Farm/lumber 2 and quarry 1; grow the hall and warehouse before expensive
-//    upgrades. Never recruit a large force while waiting on home construction.
-// 2. Reach hall 4, farm 5, homes 4, market 3 and workshop 3. A small home guard
-//    keeps all five resource streams positive throughout the economic opening.
-// 3. Use a growing siege corps (12 + 10 per region) and 14 archers. Steady
-//    attacks at >= 1.3 projected ratio are cheap in casualties. Top up between
-//    fights; wait for training costs/food rather than borrowing resources.
-// 4. Pacify newly captured sites twice if affordable, otherwise let daily +3
-//    stability recover. Territories sustain the growing army and add army slots.
-// 5. Follow roads, capture each city to open the next state, then its fortress.
-//    Every one of the 42 sites is conquered exactly once; victory is not merely
-//    capturing the capital. No direct state assignment is used in this replay.
-function campaign() {
-  const state = newGame();
-  const checkpoint = () => assertState(state);
+// Three reproducible, same-seed NORMAL-ACTION routes. No resource/army/owned
+// fixtures: common farm/lumber opening, militia first region, then specialize.
+// Balanced invests in archery + homes, cavalry in stables, siege in workshops.
+// Steady >=1.18 forecasts, replenish between fights, never lose or borrow loot.
+function firstRegion(state) {
   upgrade(state, 'farm', 2);
   upgrade(state, 'lumber', 2);
-  upgrade(state, 'quarry', 1);
+  for (const site of SITES.filter(site => site.region === 0)) {
+    while (forecast(state, site.id, 'steady').ratio < 1.25) train(state, 'militia', 3);
+    waitFor(state, () => !attackReason(state, site.id));
+    ok(attack(state, site.id, 'steady'));
+    assert.equal(state.lastBattle.won, true);
+  }
+}
+function campaign(route, observe = () => {}, mineLast = false) {
+  const state = newGame();
+  firstRegion(state);
+  ok(choosePolicy(state, 0, route === 'siege' ? 'civil' : 'military'));
   upgrade(state, 'warehouse', 1);
   upgrade(state, 'hall', 2);
-  upgrade(state, 'farm', 3);
-  upgrade(state, 'lumber', 3);
-  upgrade(state, 'quarry', 3);
-  upgrade(state, 'mine', 2);
-  upgrade(state, 'market', 2);
-  upgrade(state, 'homes', 2);
-  upgrade(state, 'archery', 1);
-  upgrade(state, 'warehouse', 2);
-  upgrade(state, 'hall', 3);
-  upgrade(state, 'farm', 4);
-  upgrade(state, 'lumber', 4);
-  upgrade(state, 'quarry', 4);
-  upgrade(state, 'mine', 3);
-  upgrade(state, 'market', 3);
-  upgrade(state, 'homes', 4);
-  upgrade(state, 'stable', 1);
-  upgrade(state, 'warehouse', 3);
-  upgrade(state, 'hall', 4);
-  upgrade(state, 'farm', 5);
-  upgrade(state, 'workshop', 3);
-  upgrade(state, 'barracks', 2);
-  upgrade(state, 'archery', 2);
-  checkpoint();
-  for (const site of SITES) {
-    assert.equal(canAttack(state, site.id), true, `road to ${site.name}`);
-    const siegeTarget = 12 + site.region * 10;
-    if (state.army.siege < siegeTarget) train(state, 'siege', siegeTarget - state.army.siege);
-    if (state.army.archer < 14) train(state, 'archer', 14 - state.army.archer);
-    while (forecast(state, site.id, 'steady').ratio < 1.3) train(state, 'siege', 3);
-    waitFor(state, () => !attackReason(state, site.id, 'steady'));
-    ok(attack(state, site.id, 'steady'));
-    assert.equal(state.lastBattle.won, true, `${site.name} should be conquered`);
-    const after = clone(state);
-    rejected(state, () => attack(state, site.id, 'steady'));
-    assert.deepEqual(state, after);
-    for (let count = 0; count < 2; count++) {
-      if (state.resources.gold >= pacifyCost(state, site.id)) ok(pacify(state, site.id));
+  for (const [id, level] of [['farm', 3], ['lumber', 3], ['quarry', 3], ['mine', 2], ['market', 2], ['homes', 2], ['archery', 1], ['warehouse', 2], ['hall', 3], ['warehouse', 3], ['hall', 4], ['farm', 4], ['mine', 3], ['market', 3], ['homes', 4], ['workshop', route === 'siege' ? 4 : 1]]) upgrade(state, id, level);
+  if (route === 'balanced') {
+    for (const [id, level] of [['archery', 3], ['barracks', 3]]) upgrade(state, id, level);
+  } else if (route === 'cavalry') {
+    upgrade(state, 'stable', 5);
+    upgrade(state, 'archery', 2);
+  } else upgrade(state, 'archery', 2);
+  observe(state);
+  const order = SITES.filter(site => site.region > 0 && (!mineLast || site.id !== 'r6-mine'));
+  if (mineLast) order.push(SITES.find(site => site.id === 'r6-mine'));
+  for (const site of order) {
+    if (route === 'balanced' && site.id === 'r4-bandit') {
+      for (const [id, level] of [['hall', 5], ['homes', 6], ['archery', 6], ['barracks', 5]]) upgrade(state, id, level);
     }
-    checkpoint();
+    assert.equal(canAttack(state, site.id), true, `road to ${site.name}`);
+    const targets = route === 'balanced' ? { militia: 35 + site.region * 8, archer: 25 + site.region * 35, siege: 4 + site.region * 3 }
+      : route === 'cavalry' ? { archer: 20, cavalry: 25 + site.region * 20, siege: 5 + site.region * 2 }
+      : { archer: 18, siege: 15 + site.region * 14 };
+    for (const [id, target] of Object.entries(targets)) if (state.army[id] < target) train(state, id, target - state.army[id]);
+    while (forecast(state, site.id, 'steady').ratio < 1.18) train(state, route === 'balanced' ? 'archer' : route === 'cavalry' ? 'cavalry' : 'siege', 3);
+    waitFor(state, () => !attackReason(state, site.id));
+    observe(state, site);
+    const result = ok(attack(state, site.id, 'steady'));
+    if (state.won) assert.match(result.message, /四十二地已统一，经济已冻结；请到档案页查看成果与出征配置。/);
+    assert.equal(state.lastBattle.won, true, `${route}: ${site.name}`);
+    rejected(state, () => attack(state, site.id, 'steady'));
+    if (site.kind === 'city') {
+      assert.equal(policyReason(state, site.region, 'civil'), '');
+      assert.equal(policyReason(state, site.region, 'military'), '');
+      const beforePolicy = clone({ resources: state.resources, ledger: state.ledger });
+      const cap = [capacity(state), armyCapacity(state)];
+      ok(choosePolicy(state, site.region,
+        route === 'siege' || (route === 'cavalry' && site.region % 2 === 0) ? 'civil' : 'military'));
+      assert.deepEqual({ resources: state.resources, ledger: state.ledger }, beforePolicy);
+      assert.deepEqual([capacity(state), armyCapacity(state)], cap);
+      rejected(state, () => choosePolicy(state, site.region, 'civil'));
+      rejected(state, () => choosePolicy(state, site.region, 'military'));
+    }
+    assertState(state);
   }
   assert.equal(state.won, true);
   assert.equal(state.battles, 42);
   assert.equal(Object.keys(state.owned).length, 42);
-  assert.ok(state.day < 1500, `campaign too slow: ${state.day} days`);
-  days(state, 30);
-  checkpoint();
+  assert.equal(Object.keys(state.policies).length, 6);
+  assert.ok(state.day < 1500, `${route} campaign too slow: ${state.day}`);
   return state;
 }
 
@@ -162,7 +185,9 @@ test('public contract: original six regions, 42 connected normalized sites, all 
 test('newGame returns independent, fully valid modest states and the first bandit alone is open', () => {
   const state = newGame();
   const other = newGame();
-  assert.equal(state.version, 1);
+  assert.equal(state.version, 2);
+  assert.equal(state.rulesVersion, 'm1-finite-1');
+  assert.equal(state.seed, 4242);
   assert.equal(state.day, 1);
   assert.equal(state.army.militia, 12);
   assert.equal(armySize(state), 12);
@@ -170,7 +195,7 @@ test('newGame returns independent, fully valid modest states and the first bandi
   for (const id of ['farm', 'lumber', 'homes', 'barracks']) assert.equal(state.buildings[id], 1);
   for (const id of ['quarry', 'mine', 'archery', 'stable', 'workshop', 'market', 'warehouse']) assert.equal(state.buildings[id], 0);
   assert.deepEqual(SITES.filter(site => canAttack(state, site.id)).map(site => site.id), [first]);
-  state.resources.food--;
+  fixtureStock(state, { food: state.resources.food - 1 });
   state.logs.push('independent');
   assert.equal(other.resources.food, 220);
   assert.equal(other.logs.length, 1);
@@ -216,7 +241,7 @@ test('unknown IDs, unavailable facilities, insufficient resources, and invalid t
     rejected(state, () => attack(state, first, tactic));
     assert.throws(() => forecast(state, first, tactic));
   }
-  state.resources = { food: 0, wood: 0, stone: 0, iron: 0, gold: 0 };
+  fixtureStock(state, Object.fromEntries(RESOURCE_KEYS.map(key => [key, 0])));
   rejected(state, () => build(state, 'farm'));
   rejected(state, () => recruit(state, 'militia', 1));
   rejected(state, () => attack(state, first, 'steady'));
@@ -232,14 +257,14 @@ test('recruitment rejects nonpositive/fractional/nonfinite counts and enforces e
   assert.equal(armySize(state), 15);
   for (const key of RESOURCE_KEYS) assert.equal(state.resources[key], before[key] - (UNITS[0].cost[key] || 0) * 3);
   rejected(state, () => recruit(state, 'militia', armyCapacity(state)));
-  state.resources = Object.fromEntries(RESOURCE_KEYS.map(key => [key, capacity(state)]));
+  fixtureStock(state, Object.fromEntries(RESOURCE_KEYS.map(key => [key, capacity(state)])));
   ok(recruit(state, 'militia', armyCapacity(state) - armySize(state)));
   assert.equal(armySize(state), armyCapacity(state));
   rejected(state, () => recruit(state, 'militia', 1));
   assertState(state);
 });
 
-test('economy applies net upkeep and conscription; every resource is capped and logs are bounded', () => {
+test('finite economy has no idle upkeep or conscription penalty; caps preserve uncollected sources and bound logs', () => {
   const state = newGame();
   const before = clone(state.resources);
   const daily = income(state);
@@ -247,39 +272,53 @@ test('economy applies net upkeep and conscription; every resource is capped and 
   for (const key of RESOURCE_KEYS) assert.equal(state.resources[key], before[key] + daily[key]);
   const peaceful = income(state);
   ok(recruit(state, 'militia', 10));
-  assert.ok(income(state).food < peaceful.food - 9);
-  assert.ok(income(state).wood <= peaceful.wood);
-  days(state, 1000);
+  assert.deepEqual(income(state), peaceful, 'recruitment does not impose passive upkeep');
+  days(state, 800);
   for (const key of RESOURCE_KEYS) assert.equal(state.resources[key], capacity(state));
+  const reserves = clone(state.ledger.sources);
+  days(state, 30);
+  assert.deepEqual(state.ledger.sources, reserves, 'full storage must leave sources untouched');
+  assert.deepEqual(income(state), Object.fromEntries(RESOURCE_KEYS.map(key => [key, 0])));
   for (let i = 0; i < 110; i++) {
     ok(recruit(state, 'militia', 1));
-    state.army.militia--; // fixture isolates log trimming from population
+    state.army.militia--; // constructed casualty isolates log trimming from population
     ok(endDay(state));
   }
   assert.equal(state.logs.length, 80);
   assertState(state);
 });
 
-test('starvation loses troops, never resources below zero, and recovers from zero resources/army', () => {
+test('replaces v1 starvation: empty granaries never remove idle troops; finite recovery stops at exhaustion', () => {
   const state = newGame();
-  state.resources.food = 0;
-  state.army.militia = armyCapacity(state);
-  const original = armySize(state);
-  assert.ok(income(state).food < 0);
+  fixtureStock(state, { food: 0 });
+  const original = clone(state.army);
   ok(endDay(state));
-  assert.ok(armySize(state) < original);
-  assert.equal(state.resources.food, 0);
-  assert.match(state.logs.at(-1), /离队/);
-  for (let i = 0; i < 100; i++) { ok(endDay(state)); assertState(state); }
-  assert.ok(income(state).food >= 0);
+  assert.deepEqual(state.army, original);
+  assert.ok(state.resources.food > 0);
   const recovery = newGame();
-  recovery.resources = Object.fromEntries(RESOURCE_KEYS.map(key => [key, 0]));
+  fixtureStock(recovery, Object.fromEntries(RESOURCE_KEYS.map(key => [key, 0])));
   recovery.army.militia = 0;
   rejected(recovery, () => attack(recovery, first, 'steady'));
   days(recovery, 30);
   train(recovery, 'militia', 12);
   winFirst(recovery);
   assertState(recovery);
+  // Constructed fully spent source boundary, with every missing unit booked.
+  for (const key of RESOURCE_KEYS) {
+    state.ledger.consumed[key] += state.ledger.sources.home.remaining[key];
+    state.ledger.sources.home.remaining[key] = 0;
+  }
+  fixtureStock(state, { food: 0 });
+  const spent = clone(state.resources);
+  days(state, 1000);
+  assert.deepEqual(state.resources, spent);
+  assert.deepEqual(state.army, original);
+  assert.deepEqual(reserveSummary(state), Object.fromEntries(RESOURCE_KEYS.map(key => [key, 0])));
+  rejected(state, () => attack(state, first, 'steady'));
+  assertState(state);
+  ok(restoreCheckpoint(state));
+  assert.deepEqual(state.resources, newGame().resources);
+  assert.equal(state.rewinds, 1);
 });
 
 test('deterministic victory, forecast equality, clipping rewards and rejecting duplicate conquest', () => {
@@ -301,7 +340,7 @@ test('deterministic victory, forecast equality, clipping rewards and rejecting d
   for (const key of RESOURCE_KEYS) assert.equal(state.resources[key], newGame().resources[key] - (key === 'food' ? estimate.food : 0) + state.lastBattle.reward[key]);
   rejected(state, () => attack(state, first, 'steady'));
   const capped = newGame();
-  capped.resources = Object.fromEntries(RESOURCE_KEYS.map(key => [key, capacity(capped)]));
+  fixtureStock(capped, Object.fromEntries(RESOURCE_KEYS.map(key => [key, capacity(capped)])));
   const food = forecast(capped, first, 'steady').food;
   winFirst(capped);
   assert.equal(capped.lastBattle.reward.food, food);
@@ -383,7 +422,7 @@ test('pacification costs silver, increases real income, stops at 100 and daily r
   rejected(state, () => pacify(state, first));
   const natural = newGame();
   winFirst(natural);
-  natural.resources.gold = 0;
+  fixtureStock(natural, { gold: 0 });
   rejected(natural, () => pacify(natural, first));
   days(natural, 19);
   assert.equal(natural.owned[first], 100);
@@ -415,7 +454,7 @@ test('malformed, unsupported, missing, nonfinite, fractional, overcapacity and i
   for (const raw of ['', ' ', '{', 'null', '[]', 'false', '1', '"state"', ' '.repeat(100001)]) assert.throws(() => decodeSave(raw));
   for (const raw of [null, undefined, {}, 1]) assert.throws(() => decodeSave(raw));
   const mutations = [
-    s => { s.version = 2; }, s => { s.version = '1'; }, s => { delete s.day; },
+    s => { s.version = 1; }, s => { s.version = '1'; }, s => { delete s.day; },
     s => { s.day = 0; }, s => { s.day = -1; }, s => { s.day = 1.5; }, s => { s.day = Number.MAX_SAFE_INTEGER + 1; },
     s => { s.resources.food = -1; }, s => { s.resources.food = 0.5; }, s => { s.resources.food = '22'; },
     s => { s.resources.food = capacity(s) + 1; }, s => { delete s.resources.iron; },
@@ -501,23 +540,21 @@ test('invalid input states fail atomically instead of being repaired or partiall
   }
 });
 
-test('empty balanced granaries cannot permanently trap an army even at maximum farm level', () => {
+test('exhaustion includes food/gold: waiting cannot replenish any spent source or locked site', () => {
   const state = newGame();
-  state.buildings.hall = 6;
-  state.buildings.farm = 6;
-  state.resources.food = 0;
-  state.army.militia = 0;
-  let balanced = false;
-  for (let count = 1; count <= armyCapacity(state); count++) {
-    state.army.militia = count;
-    if (income(state).food === 0) { balanced = true; break; }
+  // Near-exhaustion fixture forces each resource to hit its precise finite edge.
+  for (const key of RESOURCE_KEYS) {
+    state.ledger.consumed[key] += state.ledger.sources.home.remaining[key] - 1;
+    state.ledger.sources.home.remaining[key] = 1;
   }
-  assert.ok(balanced, 'fixture must have exactly zero net food');
-  const before = armySize(state);
+  const before = clone(state.resources);
   ok(endDay(state));
-  assert.equal(armySize(state), before - 1);
-  ok(endDay(state));
-  assert.ok(state.resources.food > 0);
+  for (const key of RESOURCE_KEYS) assert.equal(state.resources[key], before[key] + 1);
+  const exhausted = clone(state.resources);
+  days(state, 200);
+  assert.deepEqual(state.resources, exhausted);
+  assert.ok(reserveRows(state).filter(row => !row.unlocked).some(row => row.remaining.food > 0));
+  assert.deepEqual(reserveSummary(state), Object.fromEntries(RESOURCE_KEYS.map(key => [key, 0])));
   assertState(state);
 });
 
@@ -556,15 +593,19 @@ test('mixed ordinary actions remain finite, deterministic and save-valid over a 
   let seed = 7919;
   const random = max => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % max; };
   for (let turn = 0; turn < 1500; turn++) {
-    const type = random(6);
+    const type = random(8);
     const id = type === 0 ? BUILDINGS[random(BUILDINGS.length)].id
       : type === 1 ? UNITS[random(UNITS.length)].id : SITES[random(SITES.length)].id;
     const count = random(7) - 1;
+    const region = random(7) - 1;
+    const policy = random(2) ? 'civil' : 'military';
     const tactic = ['steady', 'assault', 'ambush'][random(3)];
     const run = target => type === 0 ? build(target, id)
       : type === 1 ? recruit(target, id, count)
       : type === 2 ? attack(target, id, tactic)
-      : type === 3 ? pacify(target, id) : endDay(target);
+      : type === 3 ? pacify(target, id)
+      : type === 4 ? choosePolicy(target, region, policy)
+      : type === 5 ? restoreCheckpoint(target) : endDay(target);
     const replay = decodeSave(encodeSave(state));
     const before = clone(state);
     const result = run(state);
@@ -580,30 +621,299 @@ test('safe-integer guards never overflow dates or counters', () => {
   state.day = Number.MAX_SAFE_INTEGER;
   rejected(state, () => endDay(state));
   winFirst(state);
+  assertState(state);
   state.battles = Number.MAX_SAFE_INTEGER;
   rejected(state, () => attack(state, 'r1-village', 'steady'));
+  assert.throws(() => encodeSave(state), /粮食支出/);
+  const rewinds = newGame(); rewinds.rewinds = Number.MAX_SAFE_INTEGER;
+  rejected(rewinds, () => restoreCheckpoint(rewinds));
+  assertState(rewinds);
+});
+
+const completedRoutes = {};
+for (const route of ['balanced', 'cavalry', 'siege']) {
+  test(`all42 ${route} normal-action campaign: distinct finite result, 41 is not victory, 42 freezes`, t => {
+    let saw41 = false;
+    const state = campaign(route, current => {
+      if (Object.keys(current.owned).length === 41) { assert.equal(current.won, false); saw41 = true; }
+    });
+    assert.ok(saw41);
+    completedRoutes[route] = { resources: clone(state.resources), army: clone(state.army), day: state.day };
+    t.diagnostic(`${route}: ${JSON.stringify(completedRoutes[route])}; consumed=${JSON.stringify(state.ledger.consumed)}; remaining=${JSON.stringify(reserveSummary(state))}`);
+    assert.equal(SITES.filter(site => canAttack(state, site.id)).length, 0);
+    assert.match(state.logs.at(-1), /四十二地已统一，经济已冻结；请到档案页查看成果与出征配置。/);
+    const forged = clone(state); forged.won = false;
+    assert.throws(() => decodeSave(JSON.stringify(forged)));
+    const missing = clone(state); delete missing.owned['r6-capital'];
+    assert.throws(() => decodeSave(JSON.stringify(missing)));
+    // Old sealed history is data: loading must not rewrite its M1-era wording.
+    const legacy = clone(state);
+    legacy.logs[legacy.logs.length - 1] = `第${legacy.day}日 · 六州四十二地尽归一统！本地有限资源战役已完成；统一档案与PVP尚未实现，经济状态已冻结。`;
+    assert.deepEqual(decodeSave(encodeSave(legacy)), legacy);
+    const continued = decodeSave(encodeSave(state));
+    for (const action of [() => endDay(continued), () => build(continued, 'farm'), () => recruit(continued, 'militia', 1),
+      () => attack(continued, first, 'steady'), () => pacify(continued, first), () => choosePolicy(continued, 5, 'civil'),
+      () => restoreCheckpoint(continued)]) rejected(continued, action);
+    assert.deepEqual(income(continued), Object.fromEntries(RESOURCE_KEYS.map(key => [key, 0])));
+    assertState(continued);
+  });
+}
+test('three routes produce different final inventory and armies from the same seed', () => {
+  for (const [a, b] of [['balanced', 'cavalry'], ['balanced', 'siege'], ['cavalry', 'siege']]) {
+    assert.ok(completedRoutes[a] && completedRoutes[b]);
+    assert.notDeepEqual(completedRoutes[a].resources, completedRoutes[b].resources);
+    assert.notDeepEqual(completedRoutes[a].army, completedRoutes[b].army);
+  }
+});
+
+test('reserve APIs separate locked sources, detach rows, and warn about inventory/storage/source limits', () => {
+  const state = newGame();
+  const rows = reserveRows(state);
+  assert.equal(rows.length, 43);
+  assert.deepEqual(rows[0], { id: 'home', name: '家园储备', region: -1,
+    remaining: state.ledger.sources.home.remaining, unlocked: true });
+  assert.equal(rows.filter(row => row.unlocked).length, 1);
+  assert.deepEqual(reserveSummary(state), rows[0].remaining);
+  rows[0].remaining.food = 0;
+  assert.ok(reserveSummary(state).food > 0, 'UI rows cannot mutate reserves');
+  assert.equal(budgetWarning(state, { food: 1 }), '');
+  assert.match(budgetWarning(state, { food: 500 }), /库存不足/);
+  assert.match(budgetWarning(state, { food: capacity(state) + 1 }), /仓储上限/);
+  assert.match(budgetWarning(state, { food: 999999 }), /来源不足.*检查点/);
+  for (const value of [-1, 0.5, Infinity, NaN, '2', undefined]) assert.ok(budgetWarning(state, { food: value }));
+  for (const value of [null, [], { diamonds: 1 }, JSON.parse('{"__proto__":1}')]) assert.ok(budgetWarning(state, value));
+  const home = clone(reserveSummary(state));
+  winFirst(state);
+  for (const key of RESOURCE_KEYS) assert.equal(reserveSummary(state)[key], home[key] + state.ledger.sources[first].remaining[key]);
+  const spent = newGame();
+  for (const key of RESOURCE_KEYS) {
+    spent.ledger.consumed[key] += spent.ledger.sources.home.remaining[key];
+    spent.ledger.sources.home.remaining[key] = 0;
+  }
+  assert.match(budgetWarning(spent, { food: spent.resources.food }), /耗尽/);
+  assert.match(budgetWarning(spent, { food: spent.resources.food + 1 }), /来源不足/);
+});
+
+test('six immutable policies change actual throughput or training, never stocks, budgets or capacities', () => {
+  const locked = newGame();
+  for (const region of [-1, 0, 0.5, 6, NaN, '0', '__proto__', null]) {
+    rejected(locked, () => choosePolicy(locked, region, 'civil'));
+    assert.ok(policyReason(locked, region, 'civil'));
+  }
+  firstRegion(locked);
+  for (const policy of ['unknown', '__proto__', null, 1]) rejected(locked, () => choosePolicy(locked, 0, policy));
+  const civil = clone(locked);
+  const military = clone(locked);
+  const initialResources = clone(locked.resources);
+  const ledger = clone(locked.ledger);
+  ok(choosePolicy(civil, 0, 'civil'));
+  ok(choosePolicy(military, 0, 'military'));
+  assert.ok(income(civil).food > income(military).food);
+  assert.ok(income(civil).gold > income(military).gold);
+  assert.ok(income(civil).wood > income(military).wood);
+  assert.ok(power(military) > power(civil));
+  assert.ok(forecast(military, 'r2-bandit', 'steady').attack > forecast(civil, 'r2-bandit', 'steady').attack);
+  for (const state of [civil, military]) {
+    assert.equal(capacity(state), capacity(locked));
+    assert.equal(armyCapacity(state), armyCapacity(locked));
+    assert.deepEqual(state.resources, initialResources);
+    assert.deepEqual(state.ledger, ledger);
+    rejected(state, () => choosePolicy(state, 0, 'civil'));
+    rejected(state, () => choosePolicy(state, 0, 'military'));
+    assertState(state);
+  }
+  const civilHarvest = income(civil);
+  const militaryHarvest = income(military);
+  ok(endDay(civil)); ok(endDay(military));
+  for (const key of RESOURCE_KEYS) {
+    assert.equal(civil.resources[key] - initialResources[key], civilHarvest[key]);
+    assert.equal(military.resources[key] - initialResources[key], militaryHarvest[key]);
+  }
+  assert.match(policyDescription('civil'), /50%/);
+  assert.match(policyDescription('military'), /24%/);
+  assertState(civil); assertState(military);
+});
+
+test('regional production/combat modifiers give cavalry plains, siege mountains and archers marsh niches', () => {
+  const state = newGame();
+  state.army = { militia: 0, archer: 0, cavalry: 20, siege: 0 }; // forecast-only fixture
+  assert.ok(forecast(state, 'r3-bandit', 'steady').attack > forecast(state, 'r1-bandit', 'steady').attack);
+  assert.ok(forecast(state, 'r4-bandit', 'steady').attack < forecast(state, 'r1-bandit', 'steady').attack);
+  state.army = { militia: 0, archer: 20, cavalry: 0, siege: 0 };
+  assert.ok(forecast(state, 'r5-bandit', 'steady').attack > forecast(state, 'r1-bandit', 'steady').attack);
+  state.army = { militia: 0, archer: 0, cavalry: 0, siege: 20 };
+  assert.ok(forecast(state, 'r4-pass', 'steady').attack > forecast(state, 'r1-pass', 'steady').attack);
+  const budgets = reserveRows(newGame());
+  assert.ok(budgets.find(row => row.id === 'r2-village').remaining.food > budgets.find(row => row.id === 'r1-village').remaining.food);
+  assert.ok(budgets.find(row => row.id === 'r5-village').remaining.food > budgets.find(row => row.id === 'r4-village').remaining.food);
+  const baseline = newGame();
+  const developed = clone(baseline);
+  developed.buildings.farm = 2; // forecast-only construction fixture
+  assert.ok(income(developed).food > income(baseline).food);
+  assert.deepEqual(reserveRows(developed), reserveRows(baseline), 'buildings never increase source yields');
+});
+
+test('checkpoint restores complete pre-entry state, saves construction/history, and loops cannot retain loot', () => {
+  const state = newGame();
+  assert.deepEqual(checkpointInfo(state), { region: 0, day: 1, ownedCount: 0 });
+  firstRegion(state);
+  waitFor(state, () => !buildReason(state, 'quarry'));
+  ok(build(state, 'quarry'));
+  const preEntry = clone(state);
+  assert.ok(forecast(state, 'r2-bandit', 'steady').ratio >= 1);
+  ok(attack(state, 'r2-bandit', 'steady'));
+  assert.deepEqual(checkpointInfo(state), { region: 1, day: preEntry.day, ownedCount: 7 });
+  const { checkpoint: _old, rewinds: _count, ...expected } = preEntry;
+  assert.deepEqual(state.checkpoint.snapshot, expected, 'capture happens before food/casualties/loot');
+  assert.equal('checkpoint' in state.checkpoint.snapshot, false);
+  assert.equal('rewinds' in state.checkpoint.snapshot, false);
+  assert.equal('rewinds' in state.checkpoint.snapshot.ledger, false);
+  assert.notEqual(state.checkpoint.snapshot.resources, state.resources);
+  assert.notEqual(state.checkpoint.snapshot.ledger, state.ledger);
+  const saved = encodeSave(state);
+  Object.assign(state, decodeSave(saved));
+  for (let loop = 1; loop <= 12; loop++) {
+    ok(choosePolicy(state, 0, loop % 2 ? 'civil' : 'military'));
+    days(state, 3);
+    ok(recruit(state, 'militia', 1));
+    rejected(state, () => attack(state, 'r2-bandit', 'steady'));
+    ok(restoreCheckpoint(state));
+    const { checkpoint, rewinds, ...restored } = state;
+    assert.equal(rewinds, loop);
+    assert.deepEqual(restored, expected);
+    assert.deepEqual(checkpoint.snapshot, expected);
+    assert.equal(state.construction.id, 'quarry');
+    assert.equal(state.ledger.loot['r2-bandit'], undefined);
+    ok(attack(state, 'r2-bandit', 'steady'));
+    assert.equal(state.lastBattle.won, true);
+    assert.equal(encodeSave(state).length, saved.length + String(loop).length - 1, 'rewinds must not grow nested history');
+    assertState(state);
+  }
+  // Failed first entry must also have a coherent pre-loss safety point.
+  const weak = clone(preEntry); weak.army.militia = 1;
+  ok(attack(weak, 'r2-bandit', 'steady'));
+  assert.equal(weak.lastBattle.won, false);
+  assert.equal(checkpointInfo(weak).region, 1);
+  assert.equal(weak.checkpoint.snapshot.army.militia, 1);
+  ok(restoreCheckpoint(weak));
+  assert.equal(weak.army.militia, 1);
+  assertState(weak);
+});
+
+test('initial checkpoint loot loops, rejected entry and old-region backtracking cannot move a safety point', () => {
+  const state = newGame();
+  const initial = clone(state.checkpoint);
+  for (let loop = 1; loop <= 8; loop++) {
+    winFirst(state);
+    rejected(state, () => attack(state, first, 'steady'));
+    ok(restoreCheckpoint(state));
+    assert.equal(state.rewinds, loop);
+    assert.deepEqual(state.checkpoint, initial);
+    const { rewinds, ...actual } = state;
+    const { rewinds: _zero, ...expected } = newGame();
+    assert.deepEqual(actual, expected);
+  }
+  firstRegion(state);
+  // Leave an old branch mine unowned using a separate normal-action replay.
+  const branch = newGame();
+  upgrade(branch, 'farm', 2); upgrade(branch, 'lumber', 2);
+  for (const site of SITES.filter(site => site.region === 0 && site.kind !== 'mine')) {
+    while (forecast(branch, site.id, 'steady').ratio < 1.25) train(branch, 'militia', 3);
+    waitFor(branch, () => !attackReason(branch, site.id));
+    ok(attack(branch, site.id, 'steady'));
+  }
+  const oldCheckpoint = clone(branch.checkpoint);
+  rejected(branch, () => attack(branch, 'r2-bandit', 'invalid'));
+  assert.deepEqual(branch.checkpoint, oldCheckpoint, 'rejected entry is atomic');
+  ok(attack(branch, 'r2-bandit', 'steady'));
+  const entered = clone(branch.checkpoint);
+  ok(attack(branch, 'r1-mine', 'steady'));
+  assert.deepEqual(branch.checkpoint, entered, 'backtracking must not replace a later safety point');
+  assertState(branch);
+});
+
+test('v2 validates finite ledger, policies and nonrecursive checkpoint cross-fields; v1 is unchanged/rejected', () => {
+  const state = newGame(); firstRegion(state);
+  ok(choosePolicy(state, 0, 'military'));
+  ok(attack(state, 'r2-bandit', 'steady'));
+  const mutations = [
+    s => { s.rulesVersion = 'm1-other'; }, s => { delete s.rulesVersion; },
+    s => { s.seed = -1; }, s => { s.seed = 0.5; }, s => { s.seed = 0x100000000; },
+    s => { delete s.ledger; }, s => { s.ledger.initial.food++; },
+    s => { s.resources.food++; }, s => { s.ledger.consumed.wood--; }, s => { s.ledger.discarded.food++; },
+    s => { s.ledger.sources.home.budget.food++; }, s => { s.ledger.sources.home.remaining.food++; },
+    s => { s.ledger.sources.home.remaining.food = -1; }, s => { s.ledger.sources.home.remaining.food = 0.5; },
+    s => { s.ledger.sources['r6-city'].remaining.gold--; s.ledger.consumed.gold++; },
+    s => { delete s.ledger.sources['r6-city']; }, s => { s.ledger.sources.extra = clone(s.ledger.sources.home); },
+    s => { delete s.ledger.loot[first]; }, s => { s.ledger.loot[first].gold++; },
+    s => { s.ledger.loot['r3-city'] = clone(s.ledger.loot[first]); },
+    s => { s.policies['1'] = 'civil'; }, s => { s.policies['0'] = 'unknown'; },
+    s => { s.policies['00'] = 'military'; }, s => { s.policies['0'] = 'civil'; },
+    s => { s.rewinds = -1; }, s => { s.rewinds = 1.5; },
+    s => { delete s.checkpoint; }, s => { s.checkpoint.region = 6; }, s => { s.checkpoint.region = 0; },
+    s => { s.checkpoint.region = 1.5; }, s => { s.checkpoint.snapshot.seed++; },
+    s => { s.checkpoint.snapshot.resources.food++; }, s => { s.checkpoint.snapshot.ledger.sources.home.budget.food++; },
+    s => { s.checkpoint.snapshot.day = s.day + 1; }, s => { s.checkpoint.snapshot.rewinds = 0; },
+    s => { s.checkpoint.snapshot.checkpoint = clone(s.checkpoint); },
+    s => { s.checkpoint.snapshot.policies['0'] = 'civil'; },
+  ];
+  for (const mutation of mutations) {
+    const bad = clone(state); mutation(bad);
+    assert.throws(() => decodeSave(JSON.stringify(bad)), undefined, mutation.toString());
+    assert.throws(() => encodeSave(bad), undefined, mutation.toString());
+    for (const action of [() => endDay(bad), () => choosePolicy(bad, 1, 'civil'), () => restoreCheckpoint(bad)]) rejected(bad, action);
+  }
+  const initial = newGame(); initial.checkpoint.snapshot.day++;
+  assert.throws(() => encodeSave(initial));
+  const v1 = clone(newGame()); v1.version = 1;
+  const raw = JSON.stringify(v1);
+  assert.throws(() => decodeSave(raw), /旧版不迁移/);
+  assert.equal(JSON.stringify(v1), raw);
+  for (const seed of [-1, 0.1, Infinity, NaN, '1', null, 0x100000000]) assert.throws(() => newGame(seed));
+  for (const seed of [0, 4242, 0xffffffff]) {
+    assert.deepEqual(newGame(seed), newGame(seed));
+    assertState(newGame(seed));
+  }
+});
+
+test('owning capital and 41 sites is not victory; last skipped mine completes through normal actions', () => {
+  let sawCapitalAt41 = false;
+  const state = campaign('siege', (current, site) => {
+    if (site?.id === 'r6-mine') {
+      assert.equal(Object.keys(current.owned).length, 41);
+      assert.equal(current.won, false);
+      assert.ok(current.owned['r6-capital']);
+      sawCapitalAt41 = true;
+    }
+  }, true);
+  assert.equal(sawCapitalAt41, true);
+  assert.equal(state.won, true);
+  assert.equal(state.lastBattle.siteId, 'r6-mine');
   assertState(state);
 });
 
-test('full 42-conquest campaign succeeds using only documented normal actions and resumes after victory', t => {
-  const state = campaign();
-  t.diagnostic(`Unified all 42 sites on day ${state.day - 30}; ${state.battles} battles; ${armySize(state)} survivors; ${state.logs.length} retained logs.`);
-  assert.equal(SITES.filter(site => canAttack(state, site.id)).length, 0);
-  const forged = clone(state); forged.won = false;
-  assert.throws(() => decodeSave(JSON.stringify(forged)));
-  const missing = clone(state); delete missing.owned['r6-capital'];
-  assert.throws(() => decodeSave(JSON.stringify(missing)));
-  const continued = decodeSave(encodeSave(state));
-  ok(endDay(continued));
-  assert.equal(continued.day, state.day + 1);
-  assert.equal(continued.won, true);
-  for (const building of BUILDINGS) upgrade(continued, building.id, building.maxLevel);
+test('maximum building costs and gates remain bounded even in constructed late-game views', () => {
+  // Post-victory upgrading is intentionally unsupported in v2. Keep v1's
+  // maximum-level helper coverage without pretending every upgrade is free.
+  const state = newGame();
+  state.buildings.hall = 6;
+  state.buildings.warehouse = 6;
   for (const building of BUILDINGS) {
-    assert.equal(continued.buildings[building.id], building.maxLevel);
-    rejected(continued, () => build(continued, building.id));
-    assert.deepEqual(buildingCost(continued, building.id), {});
+    for (let level = 0; level < building.maxLevel; level++) {
+      const view = clone(state); view.buildings[building.id] = level;
+      for (const amount of Object.values(buildingCost(view, building.id))) {
+        assert.ok(amount <= capacity(state), `${building.id} L${level + 1} must fit maximum storage`);
+      }
+    }
+    state.buildings[building.id] = building.maxLevel;
+    assert.deepEqual(buildingCost(state, building.id), {});
+    assert.match(buildReason(state, building.id), /最高等级/);
   }
-  assertState(continued);
+  const military = clone(state);
+  military.policies = Object.fromEntries(REGIONS.map(region => [String(region.id), 'military']));
+  assert.equal(capacity(state), capacity(military));
+  assert.equal(armyCapacity(state), armyCapacity(military));
+  assert.equal(power(military), Math.floor(12 * 8 * 1.36 * 1.24));
 });
 
 test('rules have no engine/platform imports, clocks, randomness, or hidden pause behavior', async () => {
@@ -615,4 +925,38 @@ test('rules have no engine/platform imports, clocks, randomness, or hidden pause
   assert.equal(encodeSave(state), before, 'waiting is not a game action; UI owns pause/animation');
   assert.equal('paused' in state, false);
   assert.equal('pendingBattle' in state, false);
+});
+
+test('every sentence of a battle in a campaign played to its end writes its amounts with their thousands separator', () => {
+  // From 061: the sentence read “攻克玄京城，战力7128对5766，损失10。” under the title of the report while the line under that read
+  // “我军战力 7,128 / 敌军 5,766” (read on the 058 build's pictures). The sentence is kept — in the chronicle and in lastBattle —, so
+  // the rules write it with its separators. Read on a campaign played by rule actions to its end: every battle the helper shows.
+  const sentences = [];
+  const state = campaign('balanced', current => { if (current.lastBattle) sentences.push(current.lastBattle.text); });
+  assert.equal(state.won, true);
+  assert.equal(sentences.length, 36, 'the last battle of the first region, the battle before each of the 34 next, and the last');
+  const AMOUNT = String.raw`\d{1,3}(?:,\d{3})*`, TOLD = new RegExp(String.raw`^(攻克|未能攻克).+?，战力(${AMOUNT})对(${AMOUNT})，损失(${AMOUNT})。`);
+  for (const sentence of sentences) assert.match(sentence, TOLD, `“${sentence.slice(0, 24)}…”: every amount with its separator, by threes`);
+  const thousands = sentence => [/战力([\d,]+)对/, /对([\d,]+)，/].some(pick => pick.exec(sentence)[1].replaceAll(',', '').length > 3);   // a strength past 999
+  assert.ok(sentences.filter(thousands).length >= 20, `${sentences.filter(thousands).length} battles with a strength of a thousand or more`);
+  assert.match(state.lastBattle.text, /^攻克山河帝都，战力\d{1,3},\d{3}对\d{1,3},\d{3}，损失\d+。/, 'the last: the capital, both strengths with their separator');
+  // The chronicle keeps its latest eighty entries; those that tell of a battle are written so too.
+  const entries = state.logs.filter(entry => /^第\d+日 · (攻克|未能攻克)/.test(entry));
+  assert.ok(entries.length >= 5, `${entries.length} entries of the chronicle tell of a battle`);
+  for (const entry of entries) assert.match(entry.replace(/^第\d+日 · /, ''), TOLD, entry.slice(0, 24));
+});
+
+test('the sentences that say what is short write their amounts with their thousands separator, as the header and the ledger do', () => {
+  // From 062: “木材库存不足：需405，现有96，可采17944” stood under the button of the home card while the line over the button read
+  // “仓储上限 1,400” and the ledger “18,000” (read on the 058 build's pictures). The sentences of budgetWarning that carry an amount;
+  // the page reads them back with a regular expression that takes an amount with its separator for one (pages.test.mjs).
+  const grouped = amount => String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const state = newGame(), reserve = reserveSummary(state), room = capacity(state), stock = state.resources.food;
+  assert.ok(room >= 1000 && reserve.food >= 1000, `a storehouse of ${room} and a reserve of ${reserve.food} on the first day`);
+  const over = want => `粮食费用${grouped(want)}超过仓储上限${grouped(room)}，先扩仓`, short = want => `粮食来源不足：库存${grouped(stock)}、可采${grouped(reserve.food)}，缺${grouped(want - stock - reserve.food)}；未占领储备不计入，可回退检查点`;
+  assert.equal(budgetWarning(state, { food: 10 ** 6 }), `${over(10 ** 6)}；${short(10 ** 6)}。`, 'more than the storehouse holds and short of everything: both sentences, every amount with its separator');
+  assert.equal(budgetWarning(state, { food: room + 1 }), `${over(room + 1)}；粮食库存不足：需${grouped(room + 1)}，现有${grouped(stock)}，可采${grouped(reserve.food)}。`, 'more than the storehouse holds, to be made up from what can be collected');
+  fixtureStock(state, { food: 0 });
+  assert.equal(budgetWarning(state, { food: 1000 }), `粮食库存不足：需1,000，现有0，可采${grouped(reserve.food)}。`, 'short in stock alone: what can be collected makes it up');
+  assert.equal(budgetWarning(state, { food: 999 }), `粮食库存不足：需999，现有0，可采${grouped(reserve.food)}。`, 'an amount under a thousand is written as it is');
 });

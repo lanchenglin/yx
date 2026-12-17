@@ -41,8 +41,20 @@ export interface Battle {
   reward: Partial<Resources>;
   text: string;
 }
-export interface State {
-  version: 1;
+export type Policy = 'civil' | 'military';
+export interface Ledger {
+  initial: Resources;
+  sources: Record<string, { budget: Resources; remaining: Resources }>;
+  loot: Record<string, Resources>;
+  consumed: Resources;
+  discarded: Resources;
+}
+export interface CampaignSnapshot {
+  version: 2;
+  rulesVersion: string;
+  seed: number;
+  ledger: Ledger;
+  policies: Record<string, Policy>;
   day: number;
   resources: Resources;
   buildings: Record<string, number>;
@@ -54,35 +66,39 @@ export interface State {
   battles: number;
   lastBattle: Battle | null;
 }
+export interface State extends CampaignSnapshot {
+  checkpoint: { region: number; snapshot: CampaignSnapshot };
+  rewinds: number;
+}
 export interface ActionResult { ok: boolean; message: string }
 
 export const BUILDINGS: Building[] = [
   { id: 'hall', name: '议事厅', description: '开放高级设施；每级增加16军额，其他建筑最多高于议事厅一级。', maxLevel: 6, baseCost: { wood: 90, stone: 65, gold: 50 }, days: 3 },
-  { id: 'farm', name: '农田', description: '每级每日产粮24；先扩农田，再养大军。', maxLevel: 6, baseCost: { wood: 45, stone: 15, gold: 10 }, days: 1 },
-  { id: 'lumber', name: '伐木场', description: '每级每日产木18；征兵会占用部分生产劳力。', maxLevel: 6, baseCost: { wood: 35, stone: 10, gold: 10 }, days: 1 },
+  { id: 'farm', name: '农田', description: '每级提高每日收粮24；只提速，不增加有限收获额度。', maxLevel: 6, baseCost: { wood: 45, stone: 15, gold: 10 }, days: 1 },
+  { id: 'lumber', name: '伐木场', description: '每级提高每日采木18；林地耗尽后停产。', maxLevel: 6, baseCost: { wood: 35, stone: 10, gold: 10 }, days: 1 },
   { id: 'quarry', name: '采石场', description: '每级每日产石16，支撑城镇扩建。', maxLevel: 6, baseCost: { wood: 50, gold: 25 }, days: 2 },
   { id: 'mine', name: '铁矿', description: '议事厅二级开放；每级每日产铁10。', maxLevel: 6, baseCost: { wood: 70, stone: 35, gold: 35 }, days: 2 },
-  { id: 'homes', name: '民居', description: '每级增加30军额、每日银两4。所有兵种各占一军额。', maxLevel: 6, baseCost: { wood: 40, stone: 20, gold: 20 }, days: 2 },
+  { id: 'homes', name: '民居', description: '每级增加30军额、每日征税速度4；税额有限。', maxLevel: 6, baseCost: { wood: 40, stone: 20, gold: 20 }, days: 2 },
   { id: 'barracks', name: '兵营', description: '训练乡勇；每级提高乡勇战力6%。', maxLevel: 6, baseCost: { wood: 65, stone: 35, gold: 40 }, days: 2 },
   { id: 'archery', name: '弓坊', description: '议事厅二级开放弓手；每级提高弓手战力6%。', maxLevel: 6, baseCost: { wood: 85, stone: 40, iron: 20, gold: 55 }, days: 2 },
   { id: 'stable', name: '马厩', description: '议事厅三级开放骑兵；每级提高骑兵战力6%。', maxLevel: 6, baseCost: { wood: 110, stone: 65, iron: 45, gold: 75 }, days: 3 },
   { id: 'workshop', name: '攻城工坊', description: '议事厅四级开放攻城车；每级提高器械战力6%。', maxLevel: 6, baseCost: { wood: 150, stone: 120, iron: 80, gold: 100 }, days: 3 },
   { id: 'market', name: '市场', description: '议事厅二级开放；每级每日银两14。', maxLevel: 6, baseCost: { wood: 75, stone: 50, gold: 70 }, days: 2 },
-  { id: 'warehouse', name: '粮仓', description: '每级增加各项资源储量1500；溢出资源无法储存。', maxLevel: 6, baseCost: { wood: 55, stone: 35, gold: 20 }, days: 1 },
+  { id: 'warehouse', name: '粮仓', description: '每级增加各项库存上限1500；满仓停采，战利品溢出丢弃。', maxLevel: 6, baseCost: { wood: 55, stone: 35, gold: 20 }, days: 1 },
 ];
 export const UNITS: Unit[] = [
-  { id: 'militia', name: '乡勇', description: '廉价守备兵；每日耗粮1，占1军额。', power: 8, cost: { food: 15, wood: 5, gold: 8 }, hall: 1 },
-  { id: 'archer', name: '弓手', description: '需弓坊；每日耗粮1，占1军额，适合持久征战。', power: 13, cost: { food: 22, wood: 15, gold: 12 }, hall: 2 },
-  { id: 'cavalry', name: '骑兵', description: '需马厩；每日耗粮2，占1军额，对山寨村镇有机动优势。', power: 24, cost: { food: 35, iron: 15, gold: 25 }, hall: 3 },
-  { id: 'siege', name: '攻城车', description: '需攻城工坊；每日耗粮3，占1军额，攻关、城、要塞额外战力30。', power: 38, cost: { food: 45, wood: 35, iron: 25, gold: 40 }, hall: 4 },
+  { id: 'militia', name: '乡勇', description: '廉价守备兵；仅招募和出征耗粮，占1军额。', power: 8, cost: { food: 15, wood: 5, gold: 8 }, hall: 1 },
+  { id: 'archer', name: '弓手', description: '需弓坊；无驻军日耗，占1军额，适合持久征战。', power: 13, cost: { food: 22, wood: 15, gold: 12 }, hall: 2 },
+  { id: 'cavalry', name: '骑兵', description: '需马厩；无驻军日耗，占1军额，朔原旷野机动占优。', power: 24, cost: { food: 35, iron: 15, gold: 25 }, hall: 3 },
+  { id: 'siege', name: '攻城车', description: '需攻城工坊；无驻军日耗，占1军额，城防额外战力30。', power: 38, cost: { food: 45, wood: 35, iron: 25, gold: 40 }, hall: 4 },
 ];
 export const REGIONS = [
   { id: 0, name: '青岚州', description: '云谷开疆：先修农田，整军剿匪，拿下州城打开东路。' },
-  { id: 1, name: '赤川州', description: '赤水沃野：安抚村镇，用属地粮税养活远征军。' },
-  { id: 2, name: '朔原州', description: '北原驰马：发展铁矿与马厩，以骑兵突破旷野。' },
-  { id: 3, name: '苍岳州', description: '苍山重关：建造攻城工坊，以器械克制城防。' },
-  { id: 4, name: '云泽州', description: '泽国粮仓：治理各地，扩充民居与军备，积蓄统一之力。' },
-  { id: 5, name: '玄京州', description: '六州归一：攻破帝都并占领全部四十二处地点。' },
+  { id: 1, name: '赤川州', description: '赤水沃野：粮税收集更快，乡勇战力提高10%。' },
+  { id: 2, name: '朔原州', description: '北原驰马：铁矿丰富，骑兵在无城防地点提高25%战力。' },
+  { id: 3, name: '苍岳州', description: '苍山重关：石铁丰富；骑兵减20%，攻城车攻坚增15%。' },
+  { id: 4, name: '云泽州', description: '泽国粮仓：粮木采集更快；弓手提高20%，骑兵减弱10%。' },
+  { id: 5, name: '玄京州', description: '玄京重防：银税征收更快，城防增10%；须占全部42点。' },
 ];
 
 const SITE_NAMES = [
@@ -142,6 +158,11 @@ for (const region of REGIONS) Object.freeze(region);
 for (const site of SITES) { Object.freeze(site.neighbors); Object.freeze(site); }
 Object.freeze(BUILDINGS); Object.freeze(UNITS); Object.freeze(REGIONS); Object.freeze(SITES);
 
+const RULES_VERSION = 'm1-finite-1';
+const DEFAULT_SEED = 4242;
+const INITIAL: Resources = { food: 220, wood: 220, stone: 110, iron: 50, gold: 150 };
+const HOME_BUDGET: Resources = { food: 20000, wood: 18000, stone: 14000, iron: 9000, gold: 16000 };
+const COMPLETED = '四十二地已统一，经济已冻结；请到档案页查看成果与出征配置。';
 const LOG_LIMIT = 80;
 const TEXT_LIMIT = 400;
 const SAVE_LIMIT = 100_000;
@@ -165,7 +186,7 @@ const SITE_REWARD: Record<SiteKind, Resources> = {
   capital: { food: 300, wood: 250, stone: 250, iron: 200, gold: 400 },
 };
 function zeroResources(): Resources { return { food: 0, wood: 0, stone: 0, iron: 0, gold: 0 }; }
-function owns(state: State, id: string): boolean { return Object.prototype.hasOwnProperty.call(state.owned, id); }
+function owns(state: CampaignSnapshot, id: string): boolean { return Object.prototype.hasOwnProperty.call(state.owned, id); }
 function getSite(id: string): Site | undefined { return SITES.find(site => site.id === id); }
 function getBuilding(id: string): Building | undefined { return BUILDINGS.find(building => building.id === id); }
 function log(state: State, text: string): void {
@@ -173,55 +194,196 @@ function log(state: State, text: string): void {
   if (state.logs.length > LOG_LIMIT) state.logs.splice(0, state.logs.length - LOG_LIMIT);
 }
 function success(message: string): ActionResult { return { ok: true, message }; }
+// From 061: an amount in the sentence of a battle is written as the report's own line writes it — “我军战力 7,128” —, with its
+// thousands separator; until 060 the sentence under the title read “战力7128对5766” (read on the 058 build's pictures). By a rule
+// of the digits, not by the locale: the server and the tests read the same digits as the page does.
+const grouped = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 function failure(message: string): ActionResult { return { ok: false, message }; }
 function costReason(state: State, cost: Partial<Resources>): string {
   const missing = RESOURCE_KEYS.filter(key => state.resources[key] < (cost[key] || 0));
-  return missing.length ? `资源不足：${missing.map(key => `${RESOURCE_NAMES[key]}需${cost[key]}`).join('、')}。` : '';
+  return missing.length ? budgetWarning(state, cost) : '';
 }
 function pay(state: State, cost: Partial<Resources>): void {
-  for (const key of RESOURCE_KEYS) state.resources[key] -= cost[key] || 0;
+  for (const key of RESOURCE_KEYS) {
+    const amount = cost[key] || 0;
+    state.resources[key] -= amount;
+    state.ledger.consumed[key] += amount;
+  }
 }
 function requiredHall(id: string): number {
   return Object.prototype.hasOwnProperty.call(BUILDING_HALL, id) ? BUILDING_HALL[id] : 1;
 }
-function constructionDays(state: State, building: Building): number {
+function constructionDays(state: CampaignSnapshot, building: Building): number {
   return building.days + Math.floor(state.buildings[building.id] / 2);
 }
 
-export function newGame(): State {
+// The seed identifies a deterministic scenario. M1 deliberately uses one fixed map
+// and budget table for every accepted seed; no random or time-based resource rolls.
+function regionYield(region: number, key: ResourceKey): number {
+  const bonuses: Partial<Resources>[] = [
+    { wood: 1.25 }, { food: 1.4, gold: 1.15 }, { iron: 1.3 },
+    { stone: 1.4, iron: 1.2 }, { food: 1.5, wood: 1.2 }, { gold: 1.4 },
+  ];
+  return bonuses[region][key] || 1;
+}
+function sourceBudget(id: string): Resources {
+  if (id === 'home') return { ...HOME_BUDGET };
+  const site = getSite(id)!;
+  const result = zeroResources();
+  for (const key of RESOURCE_KEYS) result[key] = Math.floor((SITE_INCOME[site.kind][key] || 0) * (70 + site.region * 10) * regionYield(site.region, key));
+  return result;
+}
+function initialLedger(): Ledger {
+  const sources: Ledger['sources'] = {};
+  for (const id of ['home', ...SITES.map(site => site.id)]) {
+    const budget = sourceBudget(id);
+    sources[id] = { budget, remaining: { ...budget } };
+  }
+  return { initial: { ...INITIAL }, sources, loot: {}, consumed: zeroResources(), discarded: zeroResources() };
+}
+function snapshot(state: CampaignSnapshot): CampaignSnapshot {
+  // Explicit field selection prevents checkpoint recursion and detached branches
+  // sharing mutable source/army/history objects.
+  const { version, rulesVersion, seed, day, resources, buildings, army, owned,
+    construction, logs, won, battles, lastBattle, ledger, policies } = state;
+  return JSON.parse(JSON.stringify({ version, rulesVersion, seed, day, resources, buildings,
+    army, owned, construction, logs, won, battles, lastBattle, ledger, policies })) as CampaignSnapshot;
+}
+export function newGame(seed = DEFAULT_SEED): State {
+  integer(seed, 0, 0xffffffff, '种子');
   const buildings: Record<string, number> = {};
   const army: Record<string, number> = {};
   for (const building of BUILDINGS) buildings[building.id] = ['hall', 'farm', 'lumber', 'homes', 'barracks'].includes(building.id) ? 1 : 0;
   for (const unit of UNITS) army[unit.id] = unit.id === 'militia' ? 12 : 0;
-  return { version: 1, day: 1, resources: { food: 220, wood: 220, stone: 110, iron: 50, gold: 150 },
-    buildings, army, owned: {}, construction: null,
-    logs: ['第1日 · 山河起业：先扩农田与伐木场，留足粮草，稳进首寨。'],
+  const campaign: CampaignSnapshot = { version: 2, rulesVersion: RULES_VERSION, seed,
+    day: 1, resources: { ...INITIAL }, buildings, army, owned: {}, construction: null,
+    ledger: initialLedger(), policies: {},
+    logs: ['第1日 · 有限资源起家：建设只提速，驻军无日耗；留足征战物资，可回退州级检查点。'],
     won: false, battles: 0, lastBattle: null };
+  return { ...campaign, checkpoint: { region: 0, snapshot: snapshot(campaign) }, rewinds: 0 };
 }
-export function capacity(state: State): number { return 1200 + state.buildings.hall * 200 + state.buildings.warehouse * 1500; }
-export function armySize(state: State): number { return UNITS.reduce((total, unit) => total + state.army[unit.id], 0); }
-export function armyCapacity(state: State): number { return 40 + state.buildings.hall * 16 + state.buildings.homes * 30 + Object.keys(state.owned).length * 5; }
-function upkeep(state: State): number { return state.army.militia + state.army.archer + state.army.cavalry * 2 + state.army.siege * 3; }
-export function income(state: State): Resources {
-  // Home production loses at most 40% to conscription. Guaranteed subsistence
-  // remains even after a total defeat; stone/iron trickles prevent build deadlocks.
-  const labor = 1 - Math.min(0.4, armySize(state) * 0.003);
-  const result: Resources = {
-    food: 30 + Math.floor(state.buildings.farm * 24 * labor) - upkeep(state),
-    wood: 10 + Math.floor(state.buildings.lumber * 18 * labor),
-    stone: 3 + Math.floor(state.buildings.quarry * 16 * labor),
-    iron: 2 + Math.floor(state.buildings.mine * 10 * labor),
-    gold: 8 + Math.floor((state.buildings.homes * 4 + state.buildings.market * 14) * labor),
+function storageCapacity(state: CampaignSnapshot): number { return 1200 + state.buildings.hall * 200 + state.buildings.warehouse * 1500; }
+function troopCount(state: CampaignSnapshot): number { return UNITS.reduce((total, unit) => total + state.army[unit.id], 0); }
+function troopCapacity(state: CampaignSnapshot): number { return 40 + state.buildings.hall * 16 + state.buildings.homes * 30 + Object.keys(state.owned).length * 5; }
+export function capacity(state: State): number { return storageCapacity(state); }
+export function armySize(state: State): number { return troopCount(state); }
+export function armyCapacity(state: State): number { return troopCapacity(state); }
+export function reserveRows(state: State): Array<{ id: string; name: string; region: number; remaining: Resources; unlocked: boolean }> {
+  return ['home', ...SITES.map(site => site.id)].map(id => {
+    const site = getSite(id);
+    return { id, name: site ? site.name : '家园储备', region: site ? site.region : -1,
+      remaining: { ...state.ledger.sources[id].remaining }, unlocked: id === 'home' || owns(state, id) };
+  });
+}
+export function reserveSummary(state: State): Resources {
+  const total = zeroResources();
+  for (const row of reserveRows(state)) if (row.unlocked) {
+    for (const key of RESOURCE_KEYS) total[key] += row.remaining[key];
+  }
+  return total;
+}
+export function budgetWarning(state: State, cost: Partial<Resources>): string {
+  try {
+    safeTree(cost);
+    const input = record(cost, '费用');
+    for (const key of Object.keys(input)) {
+      if (!RESOURCE_KEYS.includes(key as ResourceKey)) return '费用含未知资源。';
+      integer(input[key], 0, Number.MAX_SAFE_INTEGER, '费用');
+    }
+  } catch { return '费用必须为非负整数资源。'; }
+  const reserves = reserveSummary(state);
+  const messages: string[] = [];
+  for (const key of RESOURCE_KEYS) {
+    const amount = cost[key] || 0;
+    if (!amount) continue;
+    const available = state.resources[key] + reserves[key];
+    // From 062: the amounts with their thousands separator, as the header writes the capacity and the ledger its reserves — “可采17944”
+    // stood under the button of the home card while the line over the button read “仓储上限 1,400” (read on the 058 build's picture).
+    if (amount > capacity(state)) messages.push(`${RESOURCE_NAMES[key]}费用${grouped(amount)}超过仓储上限${grouped(capacity(state))}，先扩仓`);
+    if (amount > available) messages.push(`${RESOURCE_NAMES[key]}来源不足：库存${grouped(state.resources[key])}、可采${grouped(reserves[key])}，缺${grouped(amount - available)}；未占领储备不计入，可回退检查点`);
+    else if (amount > state.resources[key]) messages.push(`${RESOURCE_NAMES[key]}库存不足：需${grouped(amount)}，现有${grouped(state.resources[key])}，可采${grouped(reserves[key])}`);
+    else if (amount === available) messages.push(`${RESOURCE_NAMES[key]}将耗尽当前可用预算`);
+  }
+  return messages.length ? `${messages.join('；')}。` : '';
+}
+function sourceRate(state: State, id: string): Resources {
+  const site = getSite(id);
+  const result: Resources = site ? zeroResources() : {
+    food: 30 + state.buildings.farm * 24, wood: 10 + state.buildings.lumber * 18,
+    stone: 3 + state.buildings.quarry * 16, iron: 2 + state.buildings.mine * 10,
+    gold: 8 + state.buildings.homes * 4 + state.buildings.market * 14,
   };
-  for (const site of SITES) {
-    if (!owns(state, site.id)) continue;
-    const scale = (1 + site.region * 0.25) * state.owned[site.id] / 100;
-    for (const key of RESOURCE_KEYS) result[key] += Math.floor((SITE_INCOME[site.kind][key] || 0) * scale);
+  const region = site ? site.region : 0;
+  for (const key of RESOURCE_KEYS) {
+    if (site) result[key] = (SITE_INCOME[site.kind][key] || 0) * (1 + site.region * 0.25) * state.owned[id] / 100 * regionYield(region, key);
+    if (state.policies[String(region)] === 'civil') result[key] *= key === 'food' || key === 'gold' ? 1.5 : 1.25;
+    result[key] = Math.floor(result[key]);
   }
   return result;
 }
+function harvestPlan(state: State): Record<string, Resources> {
+  const room = zeroResources();
+  for (const key of RESOURCE_KEYS) room[key] = capacity(state) - state.resources[key];
+  const plan: Record<string, Resources> = {};
+  if (state.won) return plan;
+  for (const row of reserveRows(state)) {
+    if (!row.unlocked) continue;
+    const rate = sourceRate(state, row.id);
+    plan[row.id] = zeroResources();
+    for (const key of RESOURCE_KEYS) {
+      const amount = Math.min(room[key], row.remaining[key], rate[key]);
+      plan[row.id][key] = amount;
+      room[key] -= amount;
+    }
+  }
+  return plan;
+}
+/** Actual next-day harvest: finite sources, capped storage, no idle army upkeep. */
+export function income(state: State): Resources {
+  const result = zeroResources();
+  for (const amounts of Object.values(harvestPlan(state))) {
+    for (const key of RESOURCE_KEYS) result[key] += amounts[key];
+  }
+  return result;
+}
+function militaryBonus(state: State): number {
+  return Object.values(state.policies).filter(policy => policy === 'military').length * 0.04;
+}
+export function policyDescription(policy: Policy): string {
+  return policy === 'civil' ? '民生：本州粮税+50%，其他采集也+25%；青岚政策亦影响家园。不增加储量或仓容。'
+    : policy === 'military' ? '军备：全军基础战力+4%，六州最多24%；不发放物资，不增加军额或仓容。' : '未知政策。';
+}
+export function policyReason(state: State, region: number, policy: Policy): string {
+  if (state.won) return COMPLETED;
+  if (!Number.isInteger(region) || region < 0 || region >= REGIONS.length || (policy !== 'civil' && policy !== 'military')) return '未知州或政策。';
+  if (!owns(state, siteId(region, 5))) return '占领本州州城后才能选择政策。';
+  if (Object.prototype.hasOwnProperty.call(state.policies, String(region))) return '本州政策已确定，不能更改；仅可整局回退检查点。';
+  return '';
+}
+export function choosePolicy(state: State, region: number, policy: Policy): ActionResult {
+  return atomic(state, draft => {
+    const reason = policyReason(draft, region, policy);
+    if (reason) return failure(reason);
+    draft.policies[String(region)] = policy;
+    const message = `${REGIONS[region].name}施行${policy === 'civil' ? '民生' : '军备'}政策。${policyDescription(policy)}`;
+    log(draft, message);
+    return success(message);
+  });
+}
+export function checkpointInfo(state: State): { region: number; day: number; ownedCount: number } {
+  return { region: state.checkpoint.region, day: state.checkpoint.snapshot.day, ownedCount: Object.keys(state.checkpoint.snapshot.owned).length };
+}
+export function restoreCheckpoint(state: State): ActionResult {
+  return atomic(state, draft => {
+    if (draft.rewinds === Number.MAX_SAFE_INTEGER) return failure('回退次数已达安全数值上限。');
+    const rewinds = draft.rewinds + 1;
+    Object.assign(draft, snapshot(draft.checkpoint.snapshot));
+    draft.rewinds = rewinds;
+    return success('已完整恢复州级检查点；后续军队、物资、战利品、政策与纪事均已撤销。');
+  });
+}
 export function power(state: State): number {
-  return Math.floor(UNITS.reduce((total, unit) => total + state.army[unit.id] * unit.power * (1 + state.buildings[UNIT_BUILDING[unit.id]] * 0.06), 0));
+  return Math.floor(UNITS.reduce((total, unit) => total + state.army[unit.id] * unit.power * (1 + state.buildings[UNIT_BUILDING[unit.id]] * 0.06), 0) * (1 + militaryBonus(state)));
 }
 export function buildingCost(state: State, id: string): Partial<Resources> {
   const building = getBuilding(id);
@@ -234,6 +396,7 @@ export function buildingCost(state: State, id: string): Partial<Resources> {
 }
 /** Reason helpers return an empty string when the action is available. */
 export function buildReason(state: State, id: string): string {
+  if (state.won) return COMPLETED;
   const building = getBuilding(id);
   if (!building) return '未知建筑。';
   if (state.construction) return '施工队忙碌，请先推进日期完成当前工程。';
@@ -243,6 +406,7 @@ export function buildReason(state: State, id: string): string {
   return costReason(state, buildingCost(state, id));
 }
 export function recruitReason(state: State, id: string, count: number): string {
+  if (state.won) return COMPLETED;
   const unit = UNITS.find(entry => entry.id === id);
   if (!unit) return '未知兵种。';
   if (!Number.isSafeInteger(count) || count <= 0) return '征兵数量必须为正整数。';
@@ -262,6 +426,7 @@ function atomic(state: State, action: (draft: State) => ActionResult): ActionRes
   for (const key of Object.keys(draft)) {
     if (!Object.getOwnPropertyDescriptor(state, key)?.writable) return failure('状态只读，无法执行操作。');
   }
+  if (draft.won) return failure(COMPLETED);
   const result = action(draft);
   if (result.ok) Object.assign(state, draft);
   return result;
@@ -287,7 +452,7 @@ export function recruit(state: State, id: string, count: number): ActionResult {
     for (const key of RESOURCE_KEYS) cost[key] = (unit.cost[key] || 0) * count;
     pay(draft, cost);
     draft.army[id] += count;
-    const message = `${count}名${unit.name}加入军队，请留意每日粮耗。`;
+    const message = `${count}名${unit.name}入列；驻军无日耗，出征另需粮草。`;
     log(draft, message);
     return success(message);
   });
@@ -310,20 +475,15 @@ function removeTroops(state: State, losses: number): void {
 export function endDay(state: State): ActionResult {
   return atomic(state, draft => {
     if (draft.day === Number.MAX_SAFE_INTEGER) return failure('日期已达安全数值上限。');
-    const daily = income(draft);
-    const shortage = Math.max(0, -(draft.resources.food + daily.food));
-    // Even an exactly balanced, empty granary releases one soldier. Without
-    // this reserve rule an army could consume every grain forever at farm cap,
-    // leaving no food to march or recruit and no economic way to recover.
-    const emptyReserve = draft.resources.food + daily.food <= 0 && daily.food <= 0 && armySize(draft) > 0;
-    draft.day++;
-    let message = '已推进一日，完成生产、军粮与属地治理结算。';
-    if (shortage > 0 || emptyReserve) {
-      const losses = Math.min(armySize(draft), Math.max(1, Math.ceil(armySize(draft) * shortage / Math.max(1, upkeep(draft)))));
-      removeTroops(draft, losses);
-      message = `粮草不足，${losses}名军士离队；保留家园与属地，可休养重建。`;
-      log(draft, message);
+    const plan = harvestPlan(draft);
+    for (const [id, amounts] of Object.entries(plan)) {
+      for (const key of RESOURCE_KEYS) {
+        draft.resources[key] += amounts[key];
+        draft.ledger.sources[id].remaining[key] -= amounts[key];
+      }
     }
+    draft.day++;
+    const message = '已推进一日，结算有限采集、工程与治理；驻军不耗粮。';
     if (draft.construction) {
       draft.construction.remaining--;
       if (draft.construction.remaining === 0) {
@@ -333,7 +493,6 @@ export function endDay(state: State): ActionResult {
         log(draft, `${getBuilding(id)!.name}升至${draft.buildings[id]}级。`);
       }
     }
-    for (const key of RESOURCE_KEYS) draft.resources[key] = Math.max(0, Math.min(capacity(draft), draft.resources[key] + daily[key]));
     for (const id of Object.keys(draft.owned)) draft.owned[id] = Math.min(100, draft.owned[id] + 3);
     return success(message);
   });
@@ -350,14 +509,14 @@ export function pacify(state: State, siteId: string): ActionResult {
     if (draft.owned[siteId] === 100) return failure('该属地已安定，无需再次安抚。');
     const cost = pacifyCost(draft, siteId);
     if (draft.resources.gold < cost) return failure(`安抚需要银两${cost}。`);
-    draft.resources.gold -= cost;
+    pay(draft, { gold: cost });
     draft.owned[siteId] = Math.min(100, draft.owned[siteId] + 25);
     const message = `${site.name}治安升至${draft.owned[siteId]}，属地收入增加。`;
     log(draft, message);
     return success(message);
   });
 }
-function routeReason(state: State, id: string): string {
+function routeReason(state: CampaignSnapshot, id: string): string {
   const site = getSite(id);
   if (!site) return '未知地点。';
   if (owns(state, id)) return '该地点已占领，不能重复获取战利品。';
@@ -371,7 +530,7 @@ export function canAttack(state: State, siteId: string): boolean { return routeR
 function fortified(site: Site): boolean { return ['pass', 'city', 'fort', 'capital'].includes(site.kind); }
 function defense(site: Site): number {
   const multiplier = site.kind === 'capital' ? 1.5 : site.kind === 'fort' ? 1.35 : site.kind === 'city' ? 1.25 : site.kind === 'pass' ? 1.2 : 1;
-  return Math.ceil(site.power * multiplier);
+  return Math.ceil(site.power * multiplier * (site.region === 5 && fortified(site) ? 1.1 : 1));
 }
 function isTactic(tactic: unknown): tactic is Tactic { return tactic === 'steady' || tactic === 'assault' || tactic === 'ambush'; }
 export function forecast(state: State, siteId: string, tactic: Tactic): { attack: number; defense: number; food: number; ratio: number } {
@@ -380,13 +539,18 @@ export function forecast(state: State, siteId: string, tactic: Tactic): { attack
   const walls = fortified(site);
   const bonus = walls ? state.army.siege * 30 : (site.kind === 'bandit' || site.kind === 'village') ? state.army.cavalry * 4 : 0;
   const factor = tactic === 'assault' ? 1.2 : tactic === 'ambush' ? (walls ? 0.78 : 1.16) : 1;
-  const attack = Math.floor((power(state) + bonus) * factor);
+  const terrain = site.region === 1 ? state.army.militia * 8 * 0.1
+    : site.region === 2 && !walls ? state.army.cavalry * 24 * 0.25
+    : site.region === 3 ? -state.army.cavalry * 24 * 0.2 + (walls ? state.army.siege * 68 * 0.15 : 0)
+    : site.region === 4 ? state.army.archer * 13 * 0.2 - state.army.cavalry * 24 * 0.1 : 0;
+  const attack = Math.max(0, Math.floor((power(state) + bonus + terrain) * factor));
   const guarded = defense(site);
   const foodFactor = tactic === 'assault' ? 1.35 : tactic === 'ambush' ? 0.8 : 1;
   const food = Math.ceil(Math.max(8, armySize(state) * 0.5 + site.region * 5) * foodFactor);
   return { attack, defense: guarded, food, ratio: attack / guarded };
 }
 export function attackReason(state: State, siteId: string, tactic: Tactic = 'steady'): string {
+  if (state.won) return COMPLETED;
   if (!isTactic(tactic)) return '未知战术。';
   const route = routeReason(state, siteId);
   if (route) return route;
@@ -407,28 +571,36 @@ export function attack(state: State, siteId: string, tactic: Tactic): ActionResu
     const reason = attackReason(draft, siteId, tactic);
     if (reason) return failure(reason);
     const site = getSite(siteId)!;
+    // Store before any marching, casualties or loot, even if entry is a defeat.
+    // A retry/backtrack never replaces the same region's safety point.
+    if (site.region > draft.checkpoint.region) draft.checkpoint = { region: site.region, snapshot: snapshot(draft) };
     const estimate = forecast(draft, siteId, tactic);
     const won = estimate.attack >= estimate.defense;
     const casualtyFactor = tactic === 'assault' ? 1.7 : tactic === 'ambush' ? (fortified(site) ? 1.35 : 0.85) : 1;
     const rate = won ? Math.min(0.24, 0.10 * casualtyFactor / estimate.ratio) : Math.min(0.65, (0.30 + (1 - estimate.ratio) * 0.25) * casualtyFactor);
     const losses = Math.min(armySize(draft), Math.max(1, Math.ceil(armySize(draft) * rate)));
-    draft.resources.food -= estimate.food;
+    pay(draft, { food: estimate.food });
     removeTroops(draft, losses);
     draft.battles++;
     const reward: Partial<Resources> = {};
     if (won) {
       draft.owned[siteId] = 45;
       const nominal = nominalReward(site);
+      draft.ledger.loot[siteId] = { ...nominal };
       for (const key of RESOURCE_KEYS) {
         reward[key] = Math.min(nominal[key], capacity(draft) - draft.resources[key]);
         draft.resources[key] += reward[key]!;
+        draft.ledger.discarded[key] += nominal[key] - reward[key]!;
       }
     }
-    const text = `${won ? '攻克' : '未能攻克'}${site.name}，战力${estimate.attack}对${estimate.defense}，损失${losses}。${won ? '战利品已入库，溢出不保留；请安抚属地。' : '未获得战利品，可休养征兵后再战。'}`;
+    const text = `${won ? '攻克' : '未能攻克'}${site.name}，战力${grouped(estimate.attack)}对${grouped(estimate.defense)}，损失${grouped(losses)}。${won ? '战利品已入库，溢出不保留；请安抚属地。' : '未获得战利品，可休养征兵后再战。'}`;
     draft.lastBattle = { siteId, won, attack: estimate.attack, defense: estimate.defense, losses, reward, text };
     log(draft, text);
     draft.won = Object.keys(draft.owned).length === SITES.length;
-    if (draft.won) log(draft, '六州四十二地尽归一统！仍可继续治理与建设。');
+    if (draft.won) {
+      log(draft, `六州四十二地尽归一统！${COMPLETED}`);
+      return success(`${text}${COMPLETED}`);
+    }
     return success(text);
   });
 }
@@ -459,7 +631,9 @@ function safeTree(value: unknown, depth = 0, budget = { count: 0 }, seen = new S
   if (typeof value !== 'object') invalid('存在非JSON字段');
   if (seen.has(value)) invalid('存在循环引用');
   seen.add(value);
-  if (!Array.isArray(value)) record(value, '字段');
+  if (Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Array.prototype) invalid('数组原型无效');
+  } else record(value, '字段');
   for (const key of Reflect.ownKeys(value)) {
     if (typeof key !== 'string' || key === '__proto__' || key === 'constructor' || key === 'prototype') invalid('存在危险字段');
     const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
@@ -468,10 +642,9 @@ function safeTree(value: unknown, depth = 0, budget = { count: 0 }, seen = new S
   }
   seen.delete(value);
 }
-function validatedState(value: unknown): State {
-  safeTree(value);
+function validatedSnapshot(value: unknown): CampaignSnapshot {
   const source = record(value, '状态');
-  if (source.version !== 1) throw new Error('不支持的存档版本。');
+  if (source.version !== 2 || source.rulesVersion !== RULES_VERSION) throw new Error('不支持的存档或规则版本；旧版不迁移。');
   const buildingsSource = record(source.buildings, '建筑');
   const armySource = record(source.army, '军队');
   const ownedSource = record(source.owned, '属地');
@@ -506,15 +679,15 @@ function validatedState(value: unknown): State {
     }
     if (reached.size !== Object.keys(owned).length) invalid('属地道路不连通');
   }
-  const state: State = { version: 1, day: integer(source.day, 1, Number.MAX_SAFE_INTEGER, '日期'),
+  const state: CampaignSnapshot = { version: 2, rulesVersion: RULES_VERSION, seed: integer(source.seed, 0, 0xffffffff, '种子'), ledger: initialLedger(), policies: {}, day: integer(source.day, 1, Number.MAX_SAFE_INTEGER, '日期'),
     resources: zeroResources(), buildings, army: {}, owned, construction: null, logs: [],
     won: boolean(source.won, '胜利'), battles: integer(source.battles, 0, Number.MAX_SAFE_INTEGER, '战役次数'), lastBattle: null };
-  for (const key of RESOURCE_KEYS) state.resources[key] = integer(resourcesSource[key], 0, capacity(state), key);
+  for (const key of RESOURCE_KEYS) state.resources[key] = integer(resourcesSource[key], 0, storageCapacity(state), key);
   for (const unit of UNITS) {
-    state.army[unit.id] = integer(armySource[unit.id], 0, armyCapacity(state), unit.id);
+    state.army[unit.id] = integer(armySource[unit.id], 0, troopCapacity(state), unit.id);
     if (state.army[unit.id] > 0 && (buildings.hall < unit.hall || buildings[UNIT_BUILDING[unit.id]] === 0)) invalid('军队含未解锁兵种');
   }
-  if (armySize(state) > armyCapacity(state)) invalid('军队超过军额');
+  if (troopCount(state) > troopCapacity(state)) invalid('军队超过军额');
   if (source.construction !== null) {
     const construction = record(source.construction, '工程');
     const building = typeof construction.id === 'string' ? getBuilding(construction.id) : undefined;
@@ -535,7 +708,7 @@ function validatedState(value: unknown): State {
     const guarded = integer(battle.defense, 1, 100000, '战报防御');
     if (guarded !== defense(site) || won !== (attack >= guarded) || won !== owns(state, site.id)) invalid('战报胜负与属地或攻防不一致');
     if (!won && state.battles <= Object.keys(owned).length) invalid('失败战役未计入历史');
-    if (!won && !canAttack(state, site.id)) invalid('战报地点道路不通');
+    if (!won && routeReason(state, site.id) !== '') invalid('战报地点道路不通');
     const rewardSource = record(battle.reward, '战利品');
     const reward: Partial<Resources> = {};
     const nominal = nominalReward(site);
@@ -543,9 +716,111 @@ function validatedState(value: unknown): State {
       if (Object.prototype.hasOwnProperty.call(rewardSource, key)) reward[key] = integer(rewardSource[key], 0, won ? nominal[key] : 0, '战利品');
     }
     state.lastBattle = { siteId: site.id, won, attack, defense: guarded,
-      losses: integer(battle.losses, 1, armyCapacity(state), '战报损失'), reward, text: text(battle.text, '战报') };
+      losses: integer(battle.losses, 1, troopCapacity(state), '战报损失'), reward, text: text(battle.text, '战报') };
+  }
+  const policies = record(source.policies, '政策');
+  for (const [region, policy] of Object.entries(policies)) {
+    if (!REGIONS.some(entry => String(entry.id) === region) || (policy !== 'civil' && policy !== 'military') || !owns(state, siteId(Number(region), 5))) invalid('政策未解锁或无效');
+    state.policies[region] = policy;
+  }
+  state.ledger = validatedLedger(source.ledger, state);
+  if (state.lastBattle?.won) {
+    const nominal = nominalReward(getSite(state.lastBattle.siteId)!);
+    for (const key of RESOURCE_KEYS) {
+      const received = state.lastBattle.reward[key];
+      if (received === undefined || state.ledger.discarded[key] < nominal[key] - received) invalid('战报入库与溢出账本不一致');
+    }
   }
   return state;
+}
+function resourceRecord(value: unknown, name: string, expected?: Resources): Resources {
+  const source = record(value, name);
+  const result = zeroResources();
+  if (Object.keys(source).length !== RESOURCE_KEYS.length) invalid(`${name}资源字段不完整`);
+  for (const key of RESOURCE_KEYS) {
+    result[key] = integer(source[key], 0, 10_000_000, name);
+    if (expected && result[key] !== expected[key]) invalid(`${name}与固定预算不符`);
+  }
+  return result;
+}
+function validatedLedger(value: unknown, state: CampaignSnapshot): Ledger {
+  const source = record(value, '账本');
+  const ledger: Ledger = { initial: resourceRecord(source.initial, '初始库存', INITIAL), sources: {}, loot: {},
+    consumed: resourceRecord(source.consumed, '累计消耗'), discarded: resourceRecord(source.discarded, '累计丢弃') };
+  const sources = record(source.sources, '资源来源');
+  const ids = ['home', ...SITES.map(site => site.id)];
+  if (Object.keys(sources).length !== ids.length) invalid('资源来源数量不符');
+  const harvested = zeroResources();
+  const rewards = zeroResources();
+  for (const id of ids) {
+    const entry = record(sources[id], '资源来源');
+    const budget = resourceRecord(entry.budget, '来源预算', sourceBudget(id));
+    const remaining = resourceRecord(entry.remaining, '剩余储备');
+    for (const key of RESOURCE_KEYS) {
+      if (remaining[key] > budget[key] || (id !== 'home' && !owns(state, id) && remaining[key] !== budget[key])) invalid('储备超预算或未占领来源已开采');
+      harvested[key] += budget[key] - remaining[key];
+    }
+    ledger.sources[id] = { budget, remaining };
+  }
+  const loot = record(source.loot, '已领取战利品');
+  if (Object.keys(loot).length !== Object.keys(state.owned).length) invalid('战利品与属地数量不符');
+  for (const id of Object.keys(loot)) {
+    const site = getSite(id);
+    if (!site || !owns(state, id)) invalid('未占领地点领取战利品');
+    ledger.loot[id] = resourceRecord(loot[id], '战利品预算', nominalReward(site));
+    for (const key of RESOURCE_KEYS) rewards[key] += ledger.loot[id][key];
+  }
+  for (const key of RESOURCE_KEYS) {
+    if (ledger.discarded[key] > rewards[key]) invalid('只能丢弃溢出战利品');
+    if (state.resources[key] + ledger.consumed[key] + ledger.discarded[key] !== INITIAL[key] + harvested[key] + rewards[key]) invalid('资源账本不守恒');
+  }
+  // A structural save check, not server proof: at least all extant construction
+  // and recruited survivors must have been paid for. Casualties may cost more.
+  const minimum = zeroResources();
+  for (const building of BUILDINGS) {
+    const initial = ['hall', 'farm', 'lumber', 'homes', 'barracks'].includes(building.id) ? 1 : 0;
+    const final = state.buildings[building.id] + (state.construction?.id === building.id ? 1 : 0);
+    for (let level = initial + 1; level <= final; level++) {
+      for (const key of RESOURCE_KEYS) minimum[key] += (building.baseCost[key] || 0) * level ** 2;
+    }
+  }
+  for (const unit of UNITS) {
+    const recruited = Math.max(0, state.army[unit.id] - (unit.id === 'militia' ? 12 : 0));
+    for (const key of RESOURCE_KEYS) minimum[key] += recruited * (unit.cost[key] || 0);
+  }
+  for (const key of RESOURCE_KEYS) if (ledger.consumed[key] < minimum[key]) invalid('建设或军队缺少支出');
+  if (state.battles > Math.floor((ledger.consumed.food - minimum.food) / 7)) invalid('出征缺少粮食支出');
+  return ledger;
+}
+function validatedState(value: unknown): State {
+  safeTree(value);
+  const source = record(value, '状态');
+  const campaign = validatedSnapshot(source);
+  const checkpoint = record(source.checkpoint, '检查点');
+  const region = integer(checkpoint.region, 0, REGIONS.length - 1, '检查点州');
+  const raw = record(checkpoint.snapshot, '检查点快照');
+  if (Object.prototype.hasOwnProperty.call(raw, 'checkpoint') || Object.prototype.hasOwnProperty.call(raw, 'rewinds')) invalid('检查点不得递归或回退计数');
+  const saved = validatedSnapshot(raw);
+  if (saved.seed !== campaign.seed || saved.won || saved.day > campaign.day || saved.battles > campaign.battles) invalid('检查点与当前分支不一致');
+  if (region === 0) {
+    if (JSON.stringify(saved) !== JSON.stringify(validatedSnapshot(newGame(campaign.seed)))) invalid('初始检查点被改写');
+  } else {
+    if (!owns(saved, siteId(region - 1, 5)) || Object.keys(saved.owned).some(id => getSite(id)!.region >= region)) invalid('检查点不是入州前状态');
+  }
+  if (Object.keys(campaign.owned).some(id => getSite(id)!.region > region)
+    || (campaign.lastBattle && getSite(campaign.lastBattle.siteId)!.region > region)) invalid('缺少入州检查点');
+  for (const id of Object.keys(saved.owned)) if (!owns(campaign, id) || campaign.owned[id] < saved.owned[id]) invalid('检查点属地与分支不一致');
+  for (const [id, policy] of Object.entries(saved.policies)) if (campaign.policies[id] !== policy) invalid('检查点政策被改变');
+  for (const building of BUILDINGS) if (campaign.buildings[building.id] < saved.buildings[building.id]) invalid('检查点建筑被撤销');
+  if (saved.construction && campaign.buildings[saved.construction.id] === saved.buildings[saved.construction.id]
+    && (campaign.construction?.id !== saved.construction.id || campaign.construction.remaining > saved.construction.remaining)) invalid('检查点工程丢失');
+  for (const key of RESOURCE_KEYS) {
+    if (campaign.ledger.consumed[key] < saved.ledger.consumed[key] || campaign.ledger.discarded[key] < saved.ledger.discarded[key]) invalid('检查点支出被撤销');
+    for (const id of Object.keys(saved.ledger.sources)) {
+      if (campaign.ledger.sources[id].remaining[key] > saved.ledger.sources[id].remaining[key]) invalid('检查点来源被补充');
+    }
+  }
+  return { ...campaign, checkpoint: { region, snapshot: saved }, rewinds: integer(source.rewinds, 0, Number.MAX_SAFE_INTEGER, '回退次数') };
 }
 export function decodeSave(raw: string): State {
   if (typeof raw !== 'string' || raw.length === 0 || raw.length > SAVE_LIMIT) invalid('存档文本长度无效');
