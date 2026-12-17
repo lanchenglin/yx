@@ -1,0 +1,51 @@
+#!/bin/bash
+# 056 — after the formal run <n> of the checks has said its verdict (read by the session first): that run is kept whole under
+# superseded/formal-run-<n>/ — every output checks.sh makes (the one list, src/outputs.txt) and the patched staged copy it ran on, as
+# stage-patched —; the staged copy is put back to 055's checked one; the list of mutations is made again (it must be the same file, by
+# its hash) and its anchors are met once more on a development copy; then the checks run again (the run after <n>).
+# The first rerun of 054 (run 1 to run 2) moved the outputs by a list of its own, shorter than the checks': the two folders of the
+# exit-status canary stayed, the drivers refused to write into them, and the second run's canary said exit 1 for another reason (a
+# traceback) — seen by the judge, which reads the raw output of every step. From now there is one list, read by both scripts.
+# Usage: rerun.sh --prepare <n>            keep the run <n>, put the staged copy back, make the list again and meet its anchors; stop there (from 055)
+#        rerun.sh <n>                      in the background: it ends when the run after <n> ends; checks.out is not overwritten
+#        rerun.sh --move-only <root> <n>   the moving alone, on that root — to try it first on a stand-in (the first general rerun
+#                                          stopped after one file: mv does not make the parent folders of the run kept)
+set -uC
+root=/tmp/shanhe-space-056
+move_outputs() {  # $1 the root, $2 the folder of the run kept: every output of the list that is there is moved (the parent folders are made), then none is left
+  local moved=0 there
+  while read -r there; do
+    case $there in ""|"#"*) continue ;; esac
+    if [ -e "$1/$there" ]; then mkdir -p "$2/$(dirname "$there")" && mv "$1/$there" "$2/$there" || return 3; moved=$((moved + 1)); else echo "not there (said, not stopped): $there"; fi
+  done < "$1/src/outputs.txt"
+  echo "outputs moved: $moved"
+  while read -r there; do case $there in ""|"#"*) continue ;; esac; test ! -e "$1/$there" || { echo "still there: $1/$there"; return 3; }; done < "$1/src/outputs.txt"
+}
+if [ "${1:-}" = "--move-only" ]; then
+  test $# = 3 && test ! -e "$2/superseded/formal-run-$3" || { echo "usage: rerun.sh --move-only <root> <n>, not kept already"; exit 2; }
+  move_outputs "$2" "$2/superseded/formal-run-$3"; exit $?
+fi
+prepare=0
+if [ "${1:-}" = "--prepare" ]; then prepare=1; shift; fi
+n=${1:?the number of the run to keep}
+keep="$root/superseded/formal-run-$n"
+test ! -e "$keep" || { echo "kept already: $keep"; exit 2; }
+tail -n 1 "$root/checks.out" | grep -qx 'checks.sh exit [0-9]*' || { echo "run $n has not ended as a run of the checks ends (the last line of checks.out: $(tail -n 1 "$root/checks.out" 2>&1 | cut -c1-200))"; exit 2; }
+tail -n 3 "$root/checks.out" | cut -c1-300
+grep -c 'NOT SEEN' "$root/mutations.txt" | sed "s/^/mutations not seen in run $n: /"
+mkdir -p "$keep" || exit 3
+move_outputs "$root" "$keep" || exit 3
+mv "$root/stage/game" "$keep/stage-patched" || exit 4
+cp -a /tmp/shanhe-space-055/stage/game "$root/stage/game" || exit 4
+cmp <(cd "$root/stage/game" && find . -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum) /tmp/shanhe-space-055/checked-stage.sha256 && echo "the staged copy is 055's checked one again, file for file" || { echo "the staged copy is not 055's checked one"; exit 5; }
+python3 -I "$root/src/make-mutate.py" || exit 6
+sha_now=$(sha256sum "$root/src/mutate.py" | cut -c1-64)
+echo "mutate.py $sha_now"
+test "$sha_now" = "d176b149ce319c5ffb1d79bc3587fb892c97fee30f5bfa8539a11b3e98c7b08d" || { echo "the list of mutations is not the file make-flow.py knew (d176b149…)"; exit 7; }
+python3 -I "$root/src/mutate.py" "$root/dev/game" "$root/scratch/mutate-anchors-after-rerun-$n" anchors 2>&1 | tail -n 2 | cut -c1-200
+if [ "$prepare" = 1 ]; then echo "kept run $n under $keep; the staged copy is 055's checked one again; the list is made again; the run is started by hand"; exit 0; fi
+date "+the run $((n + 1)) of the checks started %H:%M:%S"
+bash "$root/src/checks.sh" > "$root/checks.out" 2>&1
+echo "checks.sh exit $?" >> "$root/checks.out"
+date "+the run $((n + 1)) of the checks ended %H:%M:%S"
+tail -n 4 "$root/checks.out" | cut -c1-300

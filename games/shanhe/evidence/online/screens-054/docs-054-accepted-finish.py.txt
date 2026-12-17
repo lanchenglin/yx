@@ -1,0 +1,106 @@
+"""Finish what the writing of the records of 054 left (2026-12-10). docs-054-accepted.py --write was started once and stopped at its own keeping-check: the four
+records (the acceptance record, PROGRESS.md, README.md and the workflow document) were written and are byte for byte the drafts that were read before the writing;
+the fifth text, the STATUS.md of the evidence, was not written — its path was missing of the list of the texts kept before the writing (a KeyError, before anything of
+that file was touched), and the copy of the script into the evidence comes after that step, so it was not made either. The script that stopped is left as it ran; this
+one completes the writing:
+
+    it reads that the four records in the tree are the drafts read before the writing, and that the copies kept before the writing are the texts of the pause;
+    it keeps the output of the stopped writing in the evidence (superseded/), as it was shown when it stopped;
+    it writes the STATUS.md of the evidence with the two bullets the stopped script meant to add and one sentence more that tells of the stop (the copy of the
+        STATUS.md of before is kept with the other four);
+    it copies the two scripts into the evidence.
+
+    python3 -I docs-054-accepted-finish.py           reads everything and writes nothing in the tree: the STATUS.md as it would be is kept under
+                                                    /tmp/shanhe-space-054/records-accepted-finished/.
+    python3 -I docs-054-accepted-finish.py --write  as above, once (the STATUS.md kept before the writing is what stops a second run).
+"""
+import re
+import shutil
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EVdir = game / 'evidence/online/screens-054'
+WRITE = sys.argv[1:] == ['--write']
+assert WRITE or not sys.argv[1:], 'no argument, or --write'
+AFTER, KEPT, PAUSED = ROOT / 'records-accepted-after', ROOT / 'records-before-the-acceptance', ROOT / 'records-paused-after'
+FINISHED = ROOT / 'records-accepted-finished'
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')
+RECORDS = {'ONLINE-ACCEPTANCE.md': game / 'ONLINE-ACCEPTANCE.md', 'PROGRESS.md': game / 'PROGRESS.md', 'README.md': game / 'README.md', 'new-game-workflow.zh-CN.md': game.parents[1] / 'docs/yx/new-game-workflow.zh-CN.md'}
+
+# ------------------------------------------------------------------ what the stopped writing left
+for name, path in RECORDS.items():
+    assert path.read_bytes() == (AFTER / name).read_bytes(), f'{name} in the tree is not the draft that was read before the writing'
+    assert (KEPT / name).read_bytes() == (PAUSED / name).read_bytes(), f'the copy of {name} kept before the writing is not the text of the pause'
+    assert not (KEPT / name).samefile(PAUSED / name) and path.read_bytes() != (KEPT / name).read_bytes(), name
+print('read: the four records in the tree are the drafts read before the writing; the four copies kept are the texts of the pause')
+assert sorted(p.name for p in KEPT.iterdir()) == sorted(RECORDS) and not (EVdir / 'docs-054-accepted.py.txt').exists() and not (EVdir / 'docs-054-accepted-finish.py.txt').exists() and not (EVdir / 'superseded/records-write-accepted-stopped-1.out').exists()
+for path in RECORDS.values():
+    text = path.read_text(encoding='utf-8')
+    assert not SECRET.search(text) and text.endswith('\n') and '\r' not in text, path.name
+for path in RECORDS.values():
+    for target in re.findall(r'\]\(([^)]+)\)', path.read_text(encoding='utf-8')):
+        if not re.match(r'^(https?:|mailto:|#)', target):
+            where = EVdir / target[len('evidence/online/screens-054/'):] if target.startswith('evidence/online/screens-054/') else path.parent / target.split('#')[0]
+            assert where.exists(), (path.name, target)
+print('read: every local link of the four records resolves; no credential in them')
+
+# ------------------------------------------------------------------ the STATUS.md of the evidence
+status_path = EVdir / 'STATUS.md'
+status = status_path.read_text(encoding='utf-8')
+assert status.startswith('# 054 的证据：验收完（2026-12-10）'), 'the STATUS.md of the evidence is not the one written after the two online runs'
+DRAFT = (AFTER / 'STATUS.md').read_text(encoding='utf-8')  # what the stopped script meant to write: this file with two bullets more
+RECORD_LINE = '- 正式记录（2026-12-10' + DRAFT.split('\n- 正式记录（2026-12-10', 1)[1].split('\n', 1)[0]
+ERRORS_LINE = '- 写正式记录的脚本在草稿上空跑时停过十二次' + DRAFT.split('\n- 写正式记录的脚本在草稿上空跑时停过十二次', 1)[1].split('\n', 1)[0]
+assert DRAFT.count(RECORD_LINE) == 1 and DRAFT.count(ERRORS_LINE) == 1 and DRAFT.count('## 过程里出过的错（都留着）') == 1
+assert '正式记录（2026-12-10' not in status and '写正式记录的脚本在草稿上空跑时停过十二次' not in status
+
+
+def once(text, was_, now, where):
+    assert text.count(was_) == 1, (where, text.count(was_), was_[:70])
+    return text.replace(was_, now)
+
+
+# The two bullets taken out of the draft give the text of the tree again, but for one empty line: the stopped script put its second bullet where the empty line
+# before "## 本机现在的状态" was (that empty line was the end of what it replaced). Here the empty line stays.
+assert DRAFT.replace('\n' + RECORD_LINE, '').replace(ERRORS_LINE + '\n', '\n') == status, 'the STATUS.md in the tree is not the draft without its two bullets'
+STOPPED = ('正式写入那一次在第五份（这一个文件）之前停在脚本自己的检查上：前四份已写入、与通读过的草稿逐字节相同；'
+           '这一份和两份脚本的副本由 `docs-054-accepted-finish.py.txt` 补上，停下的输出在 `superseded/records-write-accepted-stopped-1.out`。')
+assert ERRORS_LINE.endswith('都在写入之前，树里没有动过。') and RECORD_LINE.endswith('（`/tmp/shanhe-space-054/`）。')
+# The sentence that said the tree was not touched by any of the stops is no longer whole of the truth: the writing itself stopped after four texts.
+ERRORS_FINAL = ERRORS_LINE[:-len('都在写入之前，树里没有动过。')] + '都在写入之前。' + STOPPED
+final = once(status, '\n\n## 过程里出过的错（都留着）\n', '\n' + RECORD_LINE + '\n\n## 过程里出过的错（都留着）\n', 'STATUS.md 正式记录')
+final = once(final, '改了再空跑通过才写进树。\n', '改了再空跑通过才写进树。\n' + ERRORS_FINAL + '\n', 'STATUS.md 出过的错')
+# What differs from the draft: the end of the second bullet (the stop of the writing is told), and the empty line before "## 本机现在的状态" that stays.
+assert final.replace(ERRORS_FINAL, ERRORS_LINE) == DRAFT.replace(ERRORS_LINE + '\n## 本机现在的状态', ERRORS_LINE + '\n\n## 本机现在的状态'), 'the text is not the draft with those two differences alone'
+assert final.count(STOPPED) == 1 and '树里没有动过' not in final and final.count(RECORD_LINE) == 1 and not SECRET.search(final) and final.endswith('\n') and '\r' not in final
+assert not [target for target in re.findall(r'\]\(([^)]+)\)', final)], 'the STATUS.md holds no link; none was looked for'
+assert len(final.split('\n')) == len(DRAFT.split('\n')) + 1 == len(status.split('\n')) + 2, 'two bullets are added and the empty line stays'
+OUT = ('# The output of `python3 -I src/docs-054-accepted.py --write` (the folder of this version, src/), as it was shown when it stopped (the last six lines), 2026-12-10 19:52.\n'
+       '# Four of the five texts were written by then; the fifth, this folder\'s STATUS.md, and the copy of the script were made by docs-054-accepted-finish.py.txt.\n'
+       "read: the switch, the six runs on the main preview, the two online runs, their readings against 053's and the crops are in the evidence; the workspace is as it was landed; 43146 and 43152 serve the 054 script\n"
+       '2091 local links resolve; no credential in the five texts\n'
+       'Traceback (most recent call last):\n'
+       '  File "/tmp/shanhe-space-054/src/docs-054-accepted.py", line 415, in <module>\n'
+       "    assert path.read_bytes() == ORIGINALS[path], f'{path.name} changed while this ran'\n"
+       "KeyError: PosixPath('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-054/STATUS.md')\n"
+       'exit 1\n')
+assert OUT.count('\n') == 9 and 'KeyError: PosixPath' in OUT and 'line 415' in OUT
+
+if not WRITE:
+    FINISHED.mkdir(exist_ok=True)
+    assert not (FINISHED / 'STATUS.md').exists(), 'the draft is there already (move it away first)'
+    (FINISHED / 'STATUS.md').write_text(final, encoding='utf-8')
+    print('read: nothing written in the tree; the STATUS.md as it would be is under', FINISHED)
+else:
+    shutil.copyfile(status_path, KEPT / 'STATUS.md')  # it is there after one run: that is what stops a second one
+    assert status_path.read_text(encoding='utf-8') == status
+    status_path.write_text(final, encoding='utf-8')
+    (EVdir / 'superseded/records-write-accepted-stopped-1.out').write_text(OUT, encoding='utf-8')
+    shutil.copyfile(HERE / 'docs-054-accepted.py', EVdir / 'docs-054-accepted.py.txt')
+    shutil.copyfile(HERE / 'docs-054-accepted-finish.py', EVdir / 'docs-054-accepted-finish.py.txt')
+    assert (EVdir / 'docs-054-accepted.py.txt').read_bytes() == (HERE / 'docs-054-accepted.py').read_bytes()
+    print('written: the STATUS.md of the evidence; the output of the stopped writing, and the two scripts are in the evidence;', len([p for p in EVdir.rglob('*') if p.is_file()]), 'files in the folder now')

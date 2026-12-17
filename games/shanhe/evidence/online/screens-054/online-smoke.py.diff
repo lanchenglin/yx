@@ -1,0 +1,161 @@
+--- /tmp/shanhe-space-053/stage/game/test/online-smoke.py	2026-12-06 04:35:25.759571658 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/online-smoke.py	2026-12-06 10:43:15.816732917 +0800
+@@ -6,6 +6,9 @@
+ focus, which must lie on the box (html_input_faults); and whether the page says it rights that input (htmlInputRighted
+ of the snapshot). Until 052 the code typed stood at the top of the input while the labels were read centred, and the
+ engine's input lay off the box. The pictures of the input alone are kept in room-input/ of the run's folder.
++From 054 the code is typed in small letters and is to be seen in capitals while it is typed, as it is after: what is drawn in
++the input is read for how wide and how high it is (ink_span_of) while the code is typed and after, with the text-transform of
++the engine's input, and judged (capitals_faults); the reading is kept in the receipt under `capitals`.
+ """
+ import argparse
+ import json
+@@ -139,6 +142,12 @@
+                 # 049 build drew the note of the home card ("… 可采0，缺" / "2000。…"). Asked of the drivers' self-check.
+                 elif re.search(r'(?:缺|库存|可采|战力|损失|上限|现有)$', lines[index]) and re.match(r'\d', lines[index + 1]):
+                     split.append([text[:40], lines[index][-12:], lines[index + 1][:12]])
++                # From 054: an amount left at the end of a line, the word that follows it on the next — the engine takes a run of
++                # digits for one word and the character after it for another, so the 053 build drew "…创建或加入6" / "位码房间，…",
++                # "…记录下完成42" / "点，…" and "…日耗，占1" / "军额，…". Read where a line ends with a digit and the next begins
++                # with an ideograph. Asked of the drivers' self-check.
++                elif re.search(r'\d$', lines[index]) and re.match(r'[一-鿿]', lines[index + 1]):
++                    split.append([text[:40], lines[index][-12:], lines[index + 1][:12]])
+     return alone, split, marks
+ 
+ 
+@@ -167,14 +176,13 @@
+ INK_OFF = 2  # CSS pixels either way that what is drawn in the input may stand from its middle
+ 
+ 
+-def ink_of(pixels, width, box, ratio, inset=3):
+-    """Where what is drawn in the room-code input stands, read from a picture of it: the middle of the smallest box around the
+-    pixels darker than the paper of the input, from the middle of the input, in CSS pixels (x to the right, y downwards).
+-    `pixels` are the pixels of the picture in a row, each (red, green, blue), and `width` its width in pixels; `box` is the
+-    input in the picture, in CSS pixels (x, y, w, h), and `ratio` the pixels of the picture to a CSS pixel; `inset` CSS pixels
+-    of the edge of the input are left out, for its border and its rounded corners are not ink. The paper is the colour most
+-    of what is left has; a pixel a fifth darker than the paper is ink — the colour of the code and that of the placeholder
+-    both are, the shade of the border is not. None when nothing is drawn there."""
++def ink_pixels_of(pixels, width, box, ratio, inset=3):
++    """The pixels of a picture of the room-code input that are ink, as ink_of and ink_span_of read them. `pixels` are the
++    pixels of the picture in a row, each (red, green, blue), and `width` its width in pixels; `box` is the input in the
++    picture, in CSS pixels (x, y, w, h), and `ratio` the pixels of the picture to a CSS pixel; `inset` CSS pixels of the edge
++    of the input are left out, for its border and its rounded corners are not ink. The paper is the colour most of what is
++    left has; a pixel a fifth darker than the paper is ink — the colour of the code and that of the placeholder both are,
++    the shade of the border is not. None when nothing is left to read; nothing drawn when the list is empty."""
+     x, y, w, h = box
+     left, top, right, bottom = (int((side + (inset if at < 2 else -inset)) * ratio)
+                                 for at, side in enumerate((x, y, x + w, y + h)))  # the first two edges move in, the last two back
+@@ -186,14 +194,63 @@
+     if not tones:
+         return None
+     paper = sum(max(tones, key=tones.get))
+-    dark = [(column, row) for row in range(top, bottom) for column in range(left, right)
++    return [(column, row) for row in range(top, bottom) for column in range(left, right)
+             if sum(pixels[row * width + column]) < paper * 0.8]
++
++
++def ink_of(pixels, width, box, ratio, inset=3):
++    """Where what is drawn in the room-code input stands, read from a picture of it: the middle of the smallest box around the
++    pixels darker than the paper of the input, from the middle of the input, in CSS pixels (x to the right, y downwards).
++    `pixels` are the pixels of the picture in a row, each (red, green, blue), and `width` its width in pixels; `box` is the
++    input in the picture, in CSS pixels (x, y, w, h), and `ratio` the pixels of the picture to a CSS pixel; `inset` CSS pixels
++    of the edge of the input are left out, for its border and its rounded corners are not ink. The paper is the colour most
++    of what is left has; a pixel a fifth darker than the paper is ink — the colour of the code and that of the placeholder
++    both are, the shade of the border is not. None when nothing is drawn there. From 054 the pixels are read by
++    ink_pixels_of, which ink_span_of reads the same way."""
++    x, y, w, h = box
++    dark = ink_pixels_of(pixels, width, box, ratio, inset)
+     if not dark:
+         return None
+     xs, ys = [column for column, _ in dark], [row for _, row in dark]
+     return [round((min(xs) + max(xs) + 1) / 2 / ratio - x - w / 2, 2), round((min(ys) + max(ys) + 1) / 2 / ratio - y - h / 2, 2)]
+ 
+ 
++def ink_span_of(pixels, width, box, ratio, inset=3):
++    """From 054: how wide and how high what is drawn in the room-code input is, read from a picture of it: the smallest box
++    around the pixels that are ink (ink_pixels_of), [width, height] in CSS pixels. What ink_of takes, it takes. None when
++    nothing is drawn there."""
++    dark = ink_pixels_of(pixels, width, box, ratio, inset)
++    if not dark:
++        return None
++    xs, ys = [column for column, _ in dark], [row for _, row in dark]
++    return [round((max(xs) - min(xs) + 1) / ratio, 2), round((max(ys) - min(ys) + 1) / ratio, 2)]
++
++
++# A code seen in capitals while it is typed may stand two CSS pixels from what is drawn after: what the engine's own input
++# draws and what the page's label draws are rounded not quite alike (read on the pictures of 053, the probe typing capitals:
++# one CSS pixel in width at 1280x900, one in height at 360x640, a third at 360x800 at 3). Small letters drawn for capitals are
++# seven CSS pixels narrower at 360x640 and nine at 1280x900.
++CAPITAL_OFF = 2
++
++
++def capitals_faults(shown, typed, transform):
++    """From 054: a code typed in small letters is to be seen in capitals while it is typed, as it is once the input has lost
++    the focus. `shown` and `typed` are what ink_span_of read — the width and the height of what is drawn in the input while
++    a code is typed and after —, and `transform` the text-transform of the input the engine shows meanwhile, as the browser
++    computes it. Found: that input not set to capitals; what is drawn while the code is typed wider or higher than what is
++    drawn after by more than CAPITAL_OFF CSS pixels, either way — [how much, width then height] —; nothing drawn in either.
++    "bjyelu" was 41.06 CSS pixels wide at 360x640 while it was typed on the 053 build, "BJYELU" 48.07 after."""
++    if transform != 'uppercase':
++        return ["the engine's input draws what is typed"]
++    if shown is None:
++        return ['nothing is drawn in the input while a code is typed']
++    if typed is None:
++        return ['nothing is drawn in the input after']
++    if abs(shown[0] - typed[0]) > CAPITAL_OFF or abs(shown[1] - typed[1]) > CAPITAL_OFF:
++        return [[round(shown[0] - typed[0], 2), round(shown[1] - typed[1], 2)]]
++    return []
++
++
+ def ink_faults(centre, drawn):
+     """What is drawn in the room-code input must stand in the middle of it: `centre` is what ink_of read — x and y from the
+     middle of the input, in CSS pixels — or None when nothing was; `drawn` says whether anything should be (the placeholder
+@@ -214,7 +271,7 @@
+     if(!shown)return {shown:false, focused:['INPUT','TEXTAREA'].includes(el && el.tagName), scroll:[window.scrollX,window.scrollY]};
+     const r=el.getBoundingClientRect(), s=getComputedStyle(el);
+     return {shown:true, focused:true, rect:[r.left,r.top,r.width,r.height], transform:s.transform, left:s.left, fontSize:s.fontSize,
+-        fontFamily:s.fontFamily, color:s.color, textAlign:s.textAlign, letters:el.value.length, scroll:[window.scrollX,window.scrollY]};
++        fontFamily:s.fontFamily, color:s.color, textAlign:s.textAlign, textTransform:s.textTransform, letters:el.value.length, scroll:[window.scrollX,window.scrollY]};
+ }"""
+ 
+ 
+@@ -392,19 +449,21 @@
+             (args.out/'room-input'/f'{stage}.png').write_bytes(png)
+             image=Image.open(BytesIO(png));image.load()
+             centre=ink_of(list(image.convert('RGB').getdata()),image.width,[0,0,box[2],box[3]],image.width/box[2])
+-            return box,centre
++            # From 054: how wide and how high what is drawn is, read from the same picture.
++            span=ink_span_of(list(image.convert('RGB').getdata()),image.width,[0,0,box[2],box[3]],image.width/box[2])
++            return box,centre,span
+         def room_input_ink(page,stage,drawn=True):
+             # From 053: what is drawn in the input — the placeholder while it is empty, the code after — must stand in its middle.
+-            box,centre=input_picture(page,stage)
++            box,centre,span=input_picture(page,stage)
+             found=ink_faults(centre,drawn)
+-            report.setdefault('roomInputInk',[]).append({'stage':stage,'box':[round(side,2) for side in box],'centre':centre,'faults':found})
++            report.setdefault('roomInputInk',[]).append({'stage':stage,'box':[round(side,2) for side in box],'centre':centre,'span':span,'faults':found})
+             check('what is drawn in the room-code input stands in its middle ('+stage+')',not found)
+         def html_input_on_the_box(page):
+             # From 053: while the input has the focus the engine shows an input of its own over the canvas; it must lie on the box.
+             shown=read_in_two_frames(page,HTML_INPUT)
+             box=input_on_window(page)
+             found=html_input_faults(shown,box)
+-            report.setdefault('htmlInput',[]).append({**{key:shown.get(key) for key in ('rect','transform','left','fontSize','fontFamily','color','textAlign','letters','scroll')},
++            report.setdefault('htmlInput',[]).append({**{key:shown.get(key) for key in ('rect','transform','left','fontSize','fontFamily','color','textAlign','textTransform','letters','scroll')},
+                 'box':[round(side,2) for side in box],'faults':found})
+             check("the engine's own input lies on the room-code input while it has the focus",not found)
+         def room_input_state(page):
+@@ -1636,6 +1695,13 @@
+                 check('room code survives redraw without ghost labels',len(labels)==2 and [l['text'] for l in labels if l['active']]==[code])
+                 room_input_centred(b,'typed')
+                 room_input_ink(b,'typed')
++                # From 054: the code was typed in small letters; it is to be seen in capitals while it is typed, as it is after — what is
++                # drawn in the input while it is typed against what is drawn after, and the text-transform of the input the engine shows
++                # meanwhile —, judged by capitals_faults and kept whatever it says.
++                inks={entry['stage']:entry for entry in report['roomInputInk']}
++                found=capitals_faults(inks['typing']['span'],inks['typed']['span'],report['htmlInput'][-1].get('textTransform'))
++                report['capitals']={'typing':inks['typing']['span'],'typed':inks['typed']['span'],'textTransform':report['htmlInput'][-1].get('textTransform'),'faults':found}
++                check('the code shows in capitals while it is typed',not found)
+                 shot(b,'room-input-filled')
+                 tap(b,'room-join');wait(b,"s.server.room?.phase==='waiting'")
+                 check('room joins correct code',snap(b)['server']['room']['code']==code)

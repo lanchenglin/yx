@@ -1,0 +1,92 @@
+#!/bin/bash
+# 055 — after the checks passed: the control of the readback tool on the export of 054; the build (Creator, by build.sh), the export
+# fingerprinted and set against 054's; a temporary static service of the 055 export on 43150 (127.0.0.1 alone; local practice only: no
+# identity, no server), on it the reading of the texts (wrap-readback.py) with the list the checks made and the pictures of eye-055.py (the
+# texts this version breaks, as the page draws them); the six local runs of the temporary static service (static-runs.sh); then the service
+# is stopped.
+#  1. The control of the tool: the tool of 055, with the list the checks made, on the 054 export — where the page has neither byClauses
+#     nor reminder. It must stop on its canary of the wrap by clauses, before any text of the list is read, and write no reading.
+# Stops at the first step that fails; every step's exit status is said. The landing, the switch and the runs on the main preview come
+# after, by hand, once these are read.
+# Usage: tail-a.sh
+set -u
+root=/tmp/shanhe-space-055
+G=$root/stage/game
+X=/mnt/d/YXBuilds/shanhe-online-web-055/build/web-mobile
+WAS=/mnt/d/YXBuilds/shanhe-online-web-054/build/web-mobile
+export FONTCONFIG_FILE="/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf"
+PY=/home/lan/projects/bhsp/.venv/bin/python
+say() { echo "$(date '+%H:%M:%S') $*" >> "$root/logs/tail-a.out"; }
+test -d "$G" && test -s "$root/checks.out" && test ! -e "$root/logs/build-055.out" && test ! -e "$root/logs/tail-a.out" || { echo "not now: the checks' output is not there, or this ran already"; exit 2; }
+[ "$(tail -n 1 "$root/checks.out")" = "checks.sh exit 0" ] && [ "$(tail -n 2 "$root/checks.out" | head -n 1)" = "verify exit 0" ] || { echo "the checks did not pass"; exit 2; }
+! ss -ltn | grep -q ':43150 ' || { echo "a port of the temporary service is taken: 43150"; exit 2; }
+: > "$root/logs/tail-a.out"
+mkdir -p "$root/build" "$root/readback-before"
+serve() {  # a static service of an export on 43150; its pid is kept, and the code is HTTP's answer once it listens
+  python3 -I -m http.server 43150 --bind 127.0.0.1 --directory "$1" > "$root/logs/static-43150.log" 2>&1 &
+  server=$!
+  echo "$server" > "$root/static-43150.pid"
+  code=000
+  for _ in $(seq 40); do code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:43150/ 2>/dev/null); [ "$code" = 200 ] && break; sleep 0.5; done
+}
+stop() { kill "$(cat "$root/static-43150.pid")" 2>/dev/null; sleep 1; ss -ltn | grep -q ':43150 ' && say "43150 still listens" || say "43150 stopped"; }
+trap stop EXIT
+
+# 1. The control of the readback tool on the 054 export.
+serve "$WAS"
+say "the static service of the 054 export up on 43150 (HTTP $code), pid $server"
+[ "$code" = 200 ] || { stop; exit 5; }
+"$PY" -I "$G/test/wrap-readback.py" --port 43150 "$root/readback/boxes-055.json" "$root/readback-before/wrap-reading-054-export.json" > "$root/readback-before/wrap-reading-054-export.log" 2>&1; code=$?
+echo "readback exit $code" >> "$root/readback-before/wrap-reading-054-export.log"
+stop
+say "wrap-readback.py, the tool of 055 with the list of 055, on the 054 export: exit $code"
+grep -c . "$root/readback-before/wrap-reading-054-export.log" > /dev/null
+tail -n 2 "$root/readback-before/wrap-reading-054-export.log" | cut -c1-1200 | tee -a "$root/logs/tail-a.out"
+test "$(tail -n 1 "$root/readback-before/wrap-reading-054-export.log")" = "readback exit 1" && grep -q "the page does not break them by its clauses" "$root/readback-before/wrap-reading-054-export.log" && test ! -e "$root/readback-before/wrap-reading-054-export.json" || { say "the control of the readback tool on the 054 export is not as expected: it was to stop on its canary of the wrap by clauses and write no reading"; exit 6; }
+say "the tool stopped on its canary of the wrap by clauses, as it was to: the page of 054 has neither byClauses nor reminder"
+
+# 2. The build, and the export against 054's.
+bash "$root/src/build.sh" > "$root/logs/build-055.out" 2>&1; code=$?
+say "build.sh exit $code"; tail -n 3 "$root/logs/build-055.out" | cut -c1-300 | tee -a "$root/logs/tail-a.out"
+[ $code -eq 0 ] || exit $code
+"$PY" -I -c "import json,sys; r=json.load(open(sys.argv[1], encoding='utf-8')); print('Creator', r['creatorExit'], r['status'], r['finishedAt']); sys.exit(0 if r['status']=='passed' and r['creatorExit']==36 else 1)" /mnt/d/YXBuilds/shanhe-online-web-055/result.json | tee -a "$root/logs/tail-a.out" || { say "the build did not pass"; exit 3; }
+
+(cd "$X" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$root/build/export-055.sha256"
+cp /tmp/shanhe-space-054/build/export-054.sha256 "$root/build/export-054.sha256"
+"$PY" -I - "$root/build" <<'PY' | tee -a "$root/logs/tail-a.out"
+import sys
+from pathlib import Path
+folder = Path(sys.argv[1])
+was, now = [(folder / f'export-{v}.sha256').read_text(encoding='utf-8').splitlines() for v in ('054', '055')]
+names_was, names_now = [[line.split()[1] for line in lines] for lines in (was, now)]
+assert len(names_was) == len(set(names_was)) == 32 and len(names_now) == len(set(names_now)) == 32 and sorted(names_now) == sorted(names_was), (len(names_was), len(names_now), sorted(set(names_was) ^ set(names_now)))
+line_of = [{line.split()[1]: line for line in lines} for lines in (was, now)]
+changed = [name for name in names_now if line_of[0][name].split()[0] != line_of[1][name].split()[0]]
+print(f'the 055 export against the 054 export: {len(names_now)} files then and now, the same names; different: {changed}')
+(folder / 'build-against-054.txt').write_text('# The 055 export against the 054 export: 32 files then, 32 now; the same names; the lines that differ.\n' + '\n'.join(f'- {line_of[0][name]}\n+ {line_of[1][name]}' for name in changed) + '\n', encoding='utf-8')
+sys.exit(0 if changed == ['./assets/main/index.js'] else 1)
+PY
+[ "${PIPESTATUS[0]}" -eq 0 ] || { say "the export is not as expected against 054's"; exit 4; }
+
+# 3. The temporary static service of the 055 export, and the reading of the texts on it.
+serve "$X"
+say "the static service of the 055 export up on 43150 (HTTP $code), pid $server"
+[ "$code" = 200 ] || { stop; exit 5; }
+"$PY" -I "$G/test/wrap-readback.py" --port 43150 "$root/readback/boxes-055.json" "$root/readback/wrap-reading-noto.json" > "$root/readback/wrap-reading-noto.log" 2>&1; code=$?
+echo "readback exit $code" >> "$root/readback/wrap-reading-noto.log"
+say "wrap-readback.py exit $code"; tail -n 1 "$root/readback/wrap-reading-noto.log" | head -c 1500 | tee -a "$root/logs/tail-a.out"; echo
+[ $code -eq 0 ] || exit $code
+
+# 3b. Pictures, with a player's eye, of the texts this version breaks: the page's own drawing of states it is given (the same states and texts as the
+# pictures taken on the 054 export before the build: runs/eye-054). Not a check: what is not read well is for the records to say.
+"$PY" -I "$root/src/eye-055.py" --port 43150 "$root/runs/eye-055" "$root/scratch/orders-055.json" > "$root/logs/eye-055.txt" 2>&1; code=$?
+say "eye-055.py exit $code"; tail -n 1 "$root/logs/eye-055.txt" | cut -c1-300 | tee -a "$root/logs/tail-a.out"
+[ $code -eq 0 ] || say "not every picture was taken (logs/eye-055.txt): read it"
+
+# 4. The six local runs of the temporary static service.
+bash "$root/src/static-runs.sh" > "$root/logs/static-runs-launcher.out" 2>&1; code=$?
+say "static-runs.sh exit $code"; cut -c1-200 "$root/logs/static-runs-launcher.out" | tee -a "$root/logs/tail-a.out"
+[ $code -eq 0 ] || exit $code
+stop
+say "tail-a done"
+exit 0

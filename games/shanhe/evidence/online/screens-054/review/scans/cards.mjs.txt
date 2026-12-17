@@ -1,0 +1,34 @@
+// Scan (read-only): on every checked screen, the text boxes that lie in a filled rectangle of their layer — horizontally inside it,
+// beginning inside it — and whose box comes within `clear` units of the rectangle's bottom edge or past it, or within it of its top.
+// usage: node cards.mjs <game dir> [clear]
+import { pathToFileURL } from 'node:url';
+const [game, clear = 2] = process.argv.slice(2);
+const load = name => import(pathToFileURL(`${game}/test/${name}`).href);
+const { overlaps, WIDTH, HEIGHT } = await load('screen-harness.mjs');
+const { textScreens } = await load('screen-scenarios.mjs');
+const found = new Map();
+let screens = 0, pairs = 0;
+for (const [name, view, dialog] of textScreens()) {
+  screens++;
+  for (const box of view.rectangles) {
+    if (box.w < 120 || box.h < 40) continue; // cards, not strokes or bars of icons
+    for (const text of view.texts) {
+      if (text.layer !== box.layer || !text.value) continue;
+      if (!(text.x >= box.x - 0.5 && text.x + text.w <= box.x + box.w + 0.5)) continue;
+      if (!(text.y >= box.y - 0.5 && text.y < box.y + box.h)) continue;
+      pairs++;
+      const below = box.y + box.h - (text.y + text.h), above = text.y - box.y;
+      if (below < clear || above < clear) {
+        const key = `${box.layer}|${text.x},${text.y},${text.w},${text.h}|${box.x},${box.y},${box.w},${box.h}|${below.toFixed(1)}|${above.toFixed(1)}`;
+        if (!found.has(key)) found.set(key, { below, above, text, box, where: [] });
+        const entry = found.get(key);
+        if (entry.where.length < 2 && !entry.where.includes(name + (dialog ? ' (dialog)' : ''))) entry.where.push(name + (dialog ? ' (dialog)' : ''));
+      }
+    }
+  }
+}
+console.log(`${screens} screens, ${pairs} text boxes read inside rectangles of their layer; ${found.size} distinct come within ${clear} of an edge:`);
+for (const entry of [...found.values()].sort((a, b) => a.below - b.below || a.box.y - b.box.y)) {
+  const { below, above, text, box, where } = entry;
+  console.log(`  ${String(below.toFixed(1)).padStart(6)} below ${String(above.toFixed(1)).padStart(6)} above  text ${text.x},${text.y} ${text.w}x${text.h} ${text.size} in rect ${box.x},${box.y} ${box.w}x${box.h} [${box.layer}] “${text.value.slice(0, 30).replaceAll('\n', '⏎')}” — ${where.join('; ')}`);
+}

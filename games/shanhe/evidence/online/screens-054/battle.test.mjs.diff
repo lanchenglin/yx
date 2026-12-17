@@ -1,0 +1,31 @@
+--- /tmp/shanhe-space-053/stage/game/test/battle.test.mjs	2026-12-05 21:18:45.034225377 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/battle.test.mjs	2026-12-06 10:43:15.712877768 +0800
+@@ -20,6 +20,7 @@
+   emptyLoadout,
+   assessLoadout,
+ } from "../assets/Archives.ts";
++import { lineWidth, FONTS } from "./font-widths.mjs"; // from 054: the page’s measure, for the plate under a strength
+ import { completeCampaign } from "./campaign-helper.mjs";
+ 
+ const clone = (value) => JSON.parse(JSON.stringify(value));
+@@ -152,7 +153,7 @@
+       online: scenario.online, serverView: { room: scenario.room }, state: { owned: {} },
+       profile: { loadouts: { [sealed.id]: loadout } }, roomCode: 'ABCDEF', netError: '',
+       selectedArchive: () => sealed, section: () => {}, rect: () => {}, castle: () => {},
+-      text: () => {}, battleMap: () => {}, battleReason: () => '',
++      text: () => {}, battleMap: () => {}, battleReason: () => '', networkReminder: () => false, // from 054: no reminder in these cases (no netError)
+       button: (id, label, x, y, w, h) => controls.push({ id, x, y, w, h }),
+       codeInput: (x, y, w, h) => controls.push({ id: 'room-code-input', x, y, w, h }),
+     });
+@@ -1513,8 +1514,10 @@
+   assert.ok(page.startsWith('  function networkPage() {') && map.startsWith('  function battleMap() {'));
+   // The page asks the real helper whether the network reminder leaves room for its orders.
+   const helper = source.match(/^  private networkReminder\(\) \{.*\}$/m)?.[0].replace('private networkReminder()', 'function networkReminder()') ?? '';
++  // From 054: the page measures the plate under the strength of a place with the canvas of a browser: here with the widths measured for
++  // the font the game is played in, as the harness gives it.
+   const dependencies = { BATTLE_NODES, BATTLE_RULES, squadLabel, assessLoadout, ...battleStatus, W: 780, H: 1688,
+-    C: new Proxy({}, { get: () => '' }) };
++    measureText: (text, size) => lineWidth(text, size, FONTS[0][1]), C: new Proxy({}, { get: () => '' }) };
+   return new Function(...Object.keys(dependencies),
+     `${stripTypeScriptTypes(helper)}\n${stripTypeScriptTypes(page)}\n${stripTypeScriptTypes(map)}\nreturn { networkPage, battleMap, networkReminder: typeof networkReminder === 'undefined' ? () => false : networkReminder };`)(...Object.values(dependencies));
+ }

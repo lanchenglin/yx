@@ -1,0 +1,18 @@
+// 056 — the state of three screens of the sweep that show the reminder in the panel of orders (the sentence of the full library, the longest other one and
+// one of a command that waits), as plain data: for the eye tool, which gives it to the page on the real build and lets the page draw.
+import { textScreens } from '/game/test/screen-scenarios.mjs';
+const out = {};
+for (const [name, view] of textScreens()) {
+  if (!name.startsWith('network reminder in the orders panel')) continue;
+  const box = view.texts.find(box => box.layer === 'NetworkError');
+  const text = String(box.value).replaceAll('\n', '');
+  const key = text.startsWith('本机联机身份容量已满') ? 'capacity' : text.startsWith('连接中断或服务器不可用') ? 'uncertain' : text.startsWith('无法安全恢复待确认指令') ? 'recover' : text.startsWith('上一条指令结果未知') ? 'pending' : '';
+  if (!key || out[key]) continue;
+  const fields = {};
+  for (const [field, value] of Object.entries(view.ctx)) {
+    if (typeof value === 'function' || ['node', 'layer', 'g', 'hits', 'storage'].includes(field)) continue;
+    try { fields[field] = JSON.parse(JSON.stringify(value)); } catch (error) { console.log('not kept', field, String(error)); }
+  }
+  out[key] = { name, fields, reminder: { x: box.x, y: box.y, w: box.w, h: box.h, value: box.value, size: box.size } };
+}
+console.log(JSON.stringify(out));

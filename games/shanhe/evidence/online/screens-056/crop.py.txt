@@ -1,0 +1,33 @@
+"""A crop of a picture of the runs, by a place in design units of the page (780 by 1688, set in the middle of the viewport), enlarged so
+that every pixel of the device is seen: to read a place of the 056 build as a player would.
+
+    <interpreter with Pillow> -I crop.py <picture> <output png> <x> <y> <w> <h> [times: 4] [more around: 6 design units]
+
+Says the size of the picture, the scale (CSS pixels a design unit; the device pixel ratio is not known of a picture), and the box cut.
+"""
+import sys
+from pathlib import Path
+from PIL import Image, ImageDraw
+
+picture, out = Path(sys.argv[1]), Path(sys.argv[2])
+x, y, w, h = (float(value) for value in sys.argv[3:7])
+times = int(sys.argv[7]) if len(sys.argv) > 7 else 4
+around = float(sys.argv[8]) if len(sys.argv) > 8 else 6
+assert len(sys.argv) in (7, 8, 9) and not out.exists(), sys.argv
+image = Image.open(picture).convert('RGB')
+width, height = image.size
+scale = min(width / 780, height / 1688)
+left, top = (width - 780 * scale) / 2, (height - 1688 * scale) / 2
+x0, y0 = int(left + (x - around) * scale), int(top + (y - around) * scale)
+x1, y1 = -(-int((left + (x + w + around) * scale) * 1000) // 1000), -(-int((top + (y + h + around) * scale) * 1000) // 1000)
+x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, width), min(y1, height)
+crop = image.crop((x0, y0, x1, y1))
+big = crop.resize((crop.width * times, crop.height * times), Image.NEAREST)
+# A hairline where the place's box is: its corners in the enlarged crop.
+draw = ImageDraw.Draw(big)
+for cx in ((left + x * scale - x0) * times, (left + (x + w) * scale - x0) * times):
+    for cy in ((top + y * scale - y0) * times, (top + (y + h) * scale - y0) * times):
+        if 0 <= cx < big.width and 0 <= cy < big.height:
+            draw.ellipse((cx - 5, cy - 5, cx + 5, cy + 5), outline=(255, 0, 255), width=2)
+big.save(out)
+print(f'{picture.name}: {width}x{height}, scale {scale:.4f} CSS pixels a design unit; cut ({x0}, {y0}, {x1}, {y1}); {big.size[0]}x{big.size[1]} as saved (x{times}); the corners of the place are ringed')

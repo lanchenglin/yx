@@ -1,0 +1,71 @@
+"""055 — where, on each online picture, are the pixels that differ from 054's picture of the same screen and lie outside every place the patch touched
+(as picture-differences.py counts them). Of every such picture: the differing pixels outside every place, in bands of rows (design units of the page, 780 by 1688,
+set in the middle of the viewport), each band with the columns it spans and how many pixels it holds. To tell the timing of a live match (the clock of the room,
+the code made anew, the numbers of the battle as it went) from a place the page draws otherwise than 054 and that the list of places does not hold.
+
+    <interpreter with Pillow> -I outside-where.py online|main <output file>
+"""
+import sys
+from pathlib import Path
+from PIL import Image, ImageChops, ImageDraw
+
+mode, out = sys.argv[1], sys.argv[2]
+assert mode in ('online', 'main') and not Path(out).exists()
+root = Path('/tmp/shanhe-space-055')
+was_054 = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-054')
+PLACES = (('the reminder in the orders panel', (84, 1096, 470, 112)), ('the notice', (48, 1326, 684, 84)), ('the reminder in the band', (36, 1324, 518, 112)),
+          ('the band of a failed save', (34, 1224, 712, 84)), ('the band of a failed save above the footer', (34, 1326, 712, 84)))
+RUNS = (('touch', 'online-touch-453', 'touch-'), ('desktop', 'online-desktop-454', 'desktop-')) if mode == 'online' else ()
+if mode == 'main':
+    RUNS = (('shell-447', 'shell-447', '417-main-'), ('local360-448', 'local360-448', '418-360-main-'), ('local390-449', 'local390-449', '419-390-main-'), ('window-450', 'window-450', '420-main-'),
+            ('campaign-451', 'campaign-451', '421-campaign-main-'), ('campaign-452', 'campaign-452', '422-campaign-again-main-'))
+
+
+
+def geometry(place, size):
+    width, height = size
+    scale = min(width / 780, height / 1688)
+    left, top = (width - 780 * scale) / 2, (height - 1688 * scale) / 2
+    x, y, w, h = place
+    return (int(left + x * scale), int(top + y * scale), -(-int((left + (x + w) * scale) * 1000) // 1000), -(-int((top + (y + h) * scale) * 1000) // 1000)), scale, left, top
+
+
+def count(mask, box):
+    many = mask.crop(box).histogram()[255]
+    ImageDraw.Draw(mask).rectangle((box[0], box[1], box[2] - 1, box[3] - 1), fill=0)
+    return many
+
+
+lines = []
+for kind, run, prefix in RUNS:
+    folder = root / 'runs' / run
+    before = {name[len(prefix):]: name for name in sorted(p.name for p in was_054.glob(prefix + '*.png'))}
+    for picture in sorted(p.name for p in folder.glob('*.png')):
+        if picture not in before or (folder / picture).read_bytes() == (was_054 / before[picture]).read_bytes():
+            continue
+        mask = ImageChops.difference(Image.open(folder / picture).convert('RGB'), Image.open(was_054 / before[picture]).convert('RGB')).convert('L').point(lambda value: 255 if value else 0)
+        assert mask.getbbox() is not None
+        size = mask.size
+        for _, place in PLACES:
+            count(mask, geometry(place, size)[0])
+        outside = mask.histogram()[255]
+        if not outside:
+            continue
+        # The differing pixels left: by bands of rows that hold any (a gap of two rows or more parts two bands).
+        pixels = mask.load()
+        rows = [y for y in range(size[1]) if any(pixels[x, y] for x in range(size[0]))]
+        bands = []
+        for y in rows:
+            if bands and y - bands[-1][1] <= 2:
+                bands[-1][1] = y
+            else:
+                bands.append([y, y])
+        _, scale, left, top = geometry((0, 0, 780, 1688), size)
+        said = []
+        for y0, y1 in bands:
+            xs = [x for x in range(size[0]) for y in range(y0, y1 + 1) if pixels[x, y]]
+            many = sum(1 for y in range(y0, y1 + 1) for x in range(size[0]) if pixels[x, y])
+            said.append(f"rows {int((y0 - top) / scale)}..{int((y1 - top) / scale)} cols {int((min(xs) - left) / scale)}..{int((max(xs) - left) / scale)} ({y1 - y0 + 1}x{max(xs) - min(xs) + 1} px, {many} px)")
+        lines.append(f'{kind} {picture[:-4]} {size[0]}x{size[1]}: {outside} px outside, in {len(bands)} band(s): ' + ' | '.join(said))
+Path(out).write_text('\n'.join(lines) + '\n', encoding='utf-8')
+print('\n'.join(lines))

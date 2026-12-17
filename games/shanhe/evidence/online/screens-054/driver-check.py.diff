@@ -1,0 +1,277 @@
+--- /tmp/shanhe-space-053/stage/game/test/driver-check.py	2026-12-06 04:35:25.761090484 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/driver-check.py	2026-12-06 10:43:15.819022131 +0800
+@@ -19,6 +19,9 @@
+ here on the readings it is known by. From 053 both read what is drawn in the input from a picture of it (ink_of) and judge it
+ (ink_faults), and read the input the engine itself shows over the canvas while the input has the focus and judge it against
+ the box (html_input_faults); the three are run here on the readings they are known by, among them the readings of the 052 export.
++From 054 both read how wide and how high what is drawn is (ink_span_of) and judge a code typed in small letters against what is
++shown after (capitals_faults), run here on the readings of 053; the rule of a wrapped text reads an amount off what follows, on the
++lines the 053 build drew; the self-check says a driver that is not there in one line.
+ 
+ Usage: python3 -I games/shanhe/test/driver-check.py [driver ...]
+ Exit status 1 when a driver has an undefined name or does not parse.
+@@ -112,6 +115,19 @@
+ MERGED_LINES = ['需要议事厅4级。木材来源不足，库存0、可采0，缺3750。石料来源不', '足，库存0、可采0，缺3000。铁锭来源不足，库存0、可采0，缺',
+                 '2000。银两来源不足，库存0、可采0，缺2500。', '未占领储备不计入，可回退检查点。']
+ LISTED = '需要议事厅4级。\n来源不足：木材缺3750、石料缺3000；\n铁锭缺2000、银两缺2500；\n库存加可采仍不够；未占领储备不计入，可回退检查点。'
++# From 054: an amount left at the end of a line and the word that follows it on the next — the engine takes a run of digits for one
++# word and the character after it for another —, as the 053 build drew three texts (in the reading of the readback tool on that build,
++# and on the pictures of 052) and as the page gives them from 054: the first tip of the battlefield help (six written in a digit, then
++# in a word), the card of the identity (two characters more before the amount), the note of the 攻城车 (broken by the page after its
++# mark). The width of each line without its closing marks, as the page measures it in Noto Sans SC on 2026-12-06.
++TIP = '服务器成长完成42点后，到档案选择兵员和补给并保存。创建或加入6位码房间，双方准备开战。'
++SIX = TIP.replace('加入6', '加入六')
++CARD = '联机成长与本地练习分开：必须在服务器记录下完成42点，再用自己的远征档案参战。'
++FIRST = CARD.replace('必须在服务器', '必须先在服务器')
++CART = '需攻城工坊；无驻军日耗，占1军额，城防额外战力30。'
++CUT_CART = CART.replace('日耗，占1', '日耗，\n占1')
++
++
+ RULE_CASES = [
+     ['the report of run 275: the last amount alone on the second line',
+      [LOOT, 23, 24, ['缴获：粮食 100 · 木材 70 · 石料 40 · 铁锭 10 · 银两', '65'], [592.39, 26.64]], found([lone(LOOT, '65')])],
+@@ -119,8 +135,10 @@
+      [LOOT, 23, 24, ['缴获：粮食 100 · 木材 70 · 石料 40 · 铁锭 10 · 银两 ', '65'], [597.77, 26.64]], found([lone(LOOT, '65')])],
+     ['the region note of run 278: the last line “15%。” is one word, and under two em once its closing marks are gone',
+      [NOTE, 20, 20, ['苍山重关：石铁采集更快；骑', '兵减弱20%，器械攻坚提高', '15%。'], [260, 240.62, 22.2]], found([lone(NOTE, '15%。')])],
++    # From 054: “42” at the end of the second line and “点。” on the next is read too (an amount off what follows).
+     ['the capital as it was to 045',
+-     [CAPITAL, 20, 20, ['玄京重防：银税征收更快，城', '防提高10%；须占全部42', '点。'], [260, 222.82, 20]], found([lone(CAPITAL, '点。')])],
++     [CAPITAL, 20, 20, ['玄京重防：银税征收更快，城', '防提高10%；须占全部42', '点。'], [260, 222.82, 20]],
++     found([lone(CAPITAL, '点。')], [cut(CAPITAL, '防提高10%；须占全部42', '点。')])],
+     ['two characters kept', ['一二三四五六七八九十乙', 20, 20, ['一二三四五六七八九', '十乙'], [180, 40]], found()],
+     ['a number and its unit kept', ['一二三四五六七八九45人', 20, 20, ['一二三四五六七八九', '45人'], [180, 42.2]], found()],
+     ['two words under two em', ['一二三四五六七八九第5', 20, 20, ['一二三四五六七八九', '第5'], [180, 31.1]], found([lone('一二三四五六七八九第5', '第5')])],
+@@ -158,6 +176,24 @@
+      [MERGED, 22, 22, MERGED_LINES, [679.47, 625.68, 452.1, 330]],
+      found(broken=[cut(MERGED, '足，库存0、可采0，缺3000。铁锭来源不足，库存0、可采0，缺', '2000。银两来源不足，库存0、可采0，缺2500。')])],
+     ['the same note as the page lists it from 050', [LISTED, 22, 22, LISTED.split('\n'), [144.21, 383.68, 273.68, 528]], found()],
++    # From 054: an amount off what follows.
++    ['the first tip of the battlefield help as the 053 build drew it: “创建或加入6” / “位码房间，…”',
++     [TIP, 38, 39, ['服务器成长完成42点后，到档案选', '择兵员和补给并保存。创建或加入6', '位码房间，双方准备开战。'], [589.29, 606.65, 429]],
++     found(broken=[cut(TIP, '择兵员和补给并保存。创建或加入6', '位码房间，双方准备开战。')])],
++    ['the same tip as the page words it from 054, “六位码”',
++     [SIX, 38, 39, ['服务器成长完成42点后，到档案选', '择兵员和补给并保存。创建或加入', '六位码房间，双方准备开战。'], [589.29, 585, 468]], found()],
++    ['the card of the identity as the 053 build drew it: “完成42” / “点，…”',
++     [CARD, 26, 27, ['联机成长与本地练习分开：必须在服务器记录下完成42', '点，再用自己的远征档案参战。'], [650.97, 351]],
++     found(broken=[cut(CARD, '联机成长与本地练习分开：必须在服务器记录下完成42', '点，再用自己的远征档案参战。')])],
++    ['the same card as the page words it from 054: the amount begins the second line with its word',
++     [FIRST, 26, 27, ['联机成长与本地练习分开：必须先在服务器记录下完成', '42点，再用自己的远征档案参战。'], [648, 380.97]], found()],
++    ['the note of the 攻城车 as the 053 build drew it: “占1” / “军额，…”',
++     [CART, 22, 22, ['需攻城工坊；无驻军日耗，占1', '军额，城防额外战力30。'], [298.21, 222.42]],
++     found(broken=[cut(CART, '需攻城工坊；无驻军日耗，占1', '军额，城防额外战力30。')])],
++    ['the same note as the page breaks it from 054, after its mark', [CUT_CART, 22, 22, CUT_CART.split('\n'), [242, 256.63]], found()],
++    ['an amount with its word on the last line is whole', ['一二三四五六七八九6位码', 20, 20, ['一二三四五六七八九', '6位码'], [180, 51.1]], found()],
++    ['a line ending with an amount and the next beginning with a separator is not read',
++     ['一二三四五六78·粮食', 20, 20, ['一二三四五六78', '·粮食'], [142.2, 60]], found()],
+ ]
+ 
+ 
+@@ -325,10 +361,17 @@
+                      picture(100, 40, blocks=[(0, 10, 2, 20, (38, 60, 53))]), 100, [0, 0, 100, 40], 1, 3, None])
+ 
+ 
++# From 054. The same pictures by ink_span_of: the smallest box around the ink, [width, height] in CSS pixels; None where ink_of
++# reads nothing. Asked with ink_of, that the two read one definition of the ink (ink_pixels_of): one reading nothing where the other
++# reads ink is found, and the other way about.
++INK_SPANS = [None, None, [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], [10.0, 10.0], [20.0, 10.0], [20.0, 10.0], [20.0, 10.0], None]
++
++
+ def ink_faults_of(source: str) -> list[str]:
+-    """ink_faults and ink_of of a driver on INK_CASES and INK_OF_CASES; nothing where it keeps neither."""
++    """ink_faults and ink_of of a driver on INK_CASES and INK_OF_CASES, and from 054 ink_span_of on the same pictures; nothing where
++    it keeps neither."""
+     tree = ast.parse(source)
+-    kept = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name in ('ink_faults', 'ink_of'))
++    kept = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name in ('ink_faults', 'ink_of', 'ink_pixels_of', 'ink_span_of'))
+             or (isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'INK_OFF' for target in node.targets))]
+     if not kept:
+         return []
+@@ -345,6 +388,14 @@
+         read = space['ink_of'](pixels, width, box, ratio, inset)
+         if read != expected:
+             faults.append(f'ink_of reads "{what}" as {read}, not as {expected}')
++    # From 054: the same pictures by ink_span_of, where the driver keeps it.
++    if 'ink_span_of' in space:
++        if len(INK_OF_CASES) != len(INK_SPANS):
++            return ['INK_SPANS has not a reading for each picture of INK_OF_CASES']
++        for (what, pixels, width, box, ratio, inset, _), span in zip(INK_OF_CASES, INK_SPANS):
++            read = space['ink_span_of'](pixels, width, box, ratio, inset)
++            if read != span:
++                faults.append(f'ink_span_of reads "{what}" as {read}, not as {span}')
+     return faults
+ 
+ 
+@@ -387,6 +438,58 @@
+     return faults
+ 
+ 
++# From 054. A code typed in small letters, judged (capitals_faults): what ink_span_of read while it was typed and after — the width
++# and the height of what is drawn, in CSS pixels —, and the text-transform of the input the engine shows meanwhile, as the browser
++# computes it; then what is found. The first two are the readings of the online driver on the 053 build (runs 406 and 407,
++# input-alone-*.png): the code typed in small letters was shown in small letters while it was typed, 7.01 CSS pixels narrower at
++# 360x640 and 9.03 at 1280x900, and in capitals after. The next three are the readings of the probe on the same build, which typed
++# capitals: they say how far the engine's input and the page's label stand apart when both show the same letters — a CSS pixel in
++# width at 1280x900, one in height at 360x640, a third at 360x800 at 3 —, and that the input was not set to capitals there.
++SMALL, LARGE = 'none', 'uppercase'
++DRAWN_AS_TYPED = "the engine's input draws what is typed"
++CAPITAL_CASES = [
++    ['the code typed in small letters on the 053 build at 360x640: 41.06 CSS pixels wide while it was typed, 48.07 after; the input not set to capitals',
++     [41.06, 10.01], [48.07, 10.01], SMALL, [DRAWN_AS_TYPED]],
++    ['the same at 1280x900: 55.14 wide and 14.04 high while it was typed, 64.17 and 13.03 after',
++     [55.14, 14.04], [64.17, 13.03], SMALL, [DRAWN_AS_TYPED]],
++    ['capitals typed on the 053 build at 360x640, read by the probe: the input was not set to capitals',
++     [47.07, 9.01], [47.07, 10.01], SMALL, [DRAWN_AS_TYPED]],
++    ['the same at 1280x900', [66.17, 13.03], [65.17, 13.03], SMALL, [DRAWN_AS_TYPED]],
++    ['the same at 360x800 at 3', [56.73, 11.35], [56.73, 11.68], SMALL, [DRAWN_AS_TYPED]],
++    ['the reading of the probe at 360x640 with the input set to capitals, as the page sets it from 054: nothing found',
++     [47.07, 9.01], [47.07, 10.01], LARGE, []],
++    ['at 1280x900: a CSS pixel wider while it is typed is not found', [66.17, 13.03], [65.17, 13.03], LARGE, []],
++    ['at 360x800 at 3', [56.73, 11.35], [56.73, 11.68], LARGE, []],
++    ['the input set to capitals and the small letters drawn all the same, 360x640: seven CSS pixels narrower',
++     [41.06, 10.01], [48.07, 10.01], LARGE, [[-7.01, 0.0]]],
++    ['the same at 1280x900', [55.14, 14.04], [64.17, 13.03], LARGE, [[-9.03, 1.01]]],
++    ['three CSS pixels higher while it is typed is found', [47.07, 13.01], [47.07, 10.01], LARGE, [[0.0, 3.0]]],
++    ['two CSS pixels either way is not found', [45.07, 8.01], [47.07, 10.01], LARGE, []],
++    ['nothing drawn while a code is typed', None, [47.07, 10.01], LARGE, ['nothing is drawn in the input while a code is typed']],
++    ['nothing drawn after', [47.07, 9.01], None, LARGE, ['nothing is drawn in the input after']],
++    ['the text-transform of the input not read', [47.07, 9.01], [47.07, 10.01], None, [DRAWN_AS_TYPED]],
++]
++
++
++
++
++def capitals_faults_of(source: str) -> list[str]:
++    """capitals_faults of a driver on CAPITAL_CASES; nothing where it keeps no such rule."""
++    tree = ast.parse(source)
++    kept = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name == 'capitals_faults')
++            or (isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'CAPITAL_OFF' for target in node.targets))]
++    if not kept:
++        return []
++    space = {}
++    exec(compile(ast.Module(body=kept, type_ignores=[]), '<capitals>', 'exec'), space)
++    faults = []
++    for what, shown, typed, transform, expected in CAPITAL_CASES:
++        read = list(space['capitals_faults'](shown, typed, transform))
++        if read != expected:
++            faults.append(f'capitals_faults reads "{what}" as {read}, not as {expected}')
++    return faults
++
++
+ # From 050, asked of the source of each tool, as no run shorter than a whole one tells: the entry of a screen keeps
+ # what the page gave each label and the size the engine drew it at (the three drivers that read labels; until 049 two
+ # versions could be compared label by label only by their pictures); the page of the tab icon is of the server's own
+@@ -395,8 +498,11 @@
+ # itself first and keeps the rule of an amount pushed off its measure. From 051, asked the same way: the local driver waits a
+ # notice out before a picture and keeps what it said; the shell driver fetches the web app manifest and decodes every home-screen
+ # picture before it reads it.
++AMOUNT_FOLLOWS = ("elif re.search(r'\\d$', lines[index]) and re.match(r'[一-鿿]', lines[index + 1]):", 'the driver keeps no rule of an amount off what follows')
+ KEPT = {
+-    'browser-smoke.py': [("'texts': [[s[0], s[2]] for s in sizes]", 'the entry of a screen does not keep what each label says and the size it was drawn at'),
++    # From 054: the three drivers that keep the rule of a wrapped text keep the rule of an amount off what follows.
++    'browser-smoke.py': [AMOUNT_FOLLOWS,
++                        ("'texts': [[s[0], s[2]] for s in sizes]", 'the entry of a screen does not keep what each label says and the size it was drawn at'),
+                         ("on.wait_for_function(f'() => {{const s = ({PROBE})(); return !!s && !s.toast;}}', timeout=20000)",
+                          'a notice still showing is not waited out before the picture is taken'),
+                         ("entry['notice'] = notice", 'what the notice said is not kept in the entry of its screen'),
+@@ -406,7 +512,10 @@
+                          'a notice still drawn when the labels of its screen are read is not refused'),
+                         ("'noticeWaitMs' in entry and entry['notice'].replace('\\n', '') not in [text.replace('\\n', '') for text, _ in entry['texts']]",
+                          'the run does not end with every screen that had a notice read without it')],
+-    'window-smoke.py': [("'texts': [[s[0], s[2]] for s in sizes]", 'the entry of a screen does not keep what each label says and the size it was drawn at')],
++    'window-smoke.py': [("'texts': [[s[0], s[2]] for s in sizes]", 'the entry of a screen does not keep what each label says and the size it was drawn at'),
++                        # From 054: the exit status of the run, and the rule of an amount off what follows.
++                        ("raise SystemExit(0 if receipt['status'] == 'passed' else 1)", 'a run that failed leaves the exit status 0'),
++                        AMOUNT_FOLLOWS],
+     # From 052: the labels of the room-code input are read for where they stand, and that is asked of the run; the reading of the
+     # probe is judged by the same rule.
+     'online-smoke.py': [("'texts':[[s[0],s[2]] for s in sizes]", 'the entry of a screen does not keep what each label says and the size it was drawn at'),
+@@ -425,7 +534,18 @@
+                         ("check(\"the engine's own input lies on the room-code input while it has the focus\",not found)",
+                          'whether the input the engine shows over the canvas lies on the box is not asked'),
+                         ("check('the page rights the input the engine shows over the room-code input',snap(b)['htmlInputRighted'] is True)",
+-                         'the snapshot is not asked whether the page rights the input the engine shows')],
++                         'the snapshot is not asked whether the page rights the input the engine shows'),
++                        # From 054: the code typed in small letters is to be seen in capitals while it is typed: the text-transform of the
++                        # engine's input is read, the span of the ink with it, both judged and asked; and an amount off what follows is read.
++                        ("textTransform:s.textTransform", 'the input the engine shows over the canvas is not read for its text-transform'),
++                        ("'fontSize','fontFamily','color','textAlign','textTransform','letters','scroll')},", 'the text-transform of the engine’s input is not kept with the reading'),
++                        ("span=ink_span_of(list(image.convert('RGB').getdata()),image.width,[0,0,box[2],box[3]],image.width/box[2])",
++                         'how wide and how high what is drawn in the room-code input is, is not read from a picture of it'),
++                        ("'span':span,'faults':found", 'how wide and how high what is drawn in the room-code input is, is not kept'),
++                        ("found=capitals_faults(inks['typing']['span'],inks['typed']['span'],report['htmlInput'][-1].get('textTransform'))",
++                         'whether the code shows in capitals while it is typed is not judged'),
++                        ("check('the code shows in capitals while it is typed',not found)", 'whether the code shows in capitals while it is typed is not asked'),
++                        AMOUNT_FOLLOWS],
+     # From 053: the probe reads what is drawn and the input of the engine, judges both, and keeps the alignment of the labels.
+     'room-input-probe.py': [("faults = centred_faults(reading['labels'], scale)", 'the reading of the probe is not judged by centred_faults'),
+                            ("centre = ink_of(list(image.convert('RGB').getdata()), image.width, [0, 0, box[2], box[3]], image.width / box[2])",
+@@ -435,14 +555,27 @@
+                            ("report['htmlInputRighted'] = page.evaluate(PROBE).get('htmlInputRighted')", 'the probe does not keep whether the page rights the input of the engine'),
+                            ('verticalAlign:l.verticalAlign,horizontalAlign:l.horizontalAlign,lineHeight:l.lineHeight,',
+                             'the labels of the input are not read for the alignment the engine left them'),
+-                           ("device_scale_factor=args.dpr", 'the window has no device pixel ratio of its own')],
++                           ("device_scale_factor=args.dpr", 'the window has no device pixel ratio of its own'),
++                           # From 054.
++                           ("textTransform:s.textTransform", 'the input the engine shows over the canvas is not read for its text-transform'),
++                           ("'color', 'textAlign', 'textTransform', 'letters', 'scroll')},", 'the text-transform of the engine’s input is not kept with the reading'),
++                           ("span = ink_span_of(list(image.convert('RGB').getdata()), image.width, [0, 0, box[2], box[3]], image.width / box[2])",
++                            'how wide and how high what is drawn in the room-code input is, is not read from a picture of it'),
++                           ("'span': span, 'faults': found", 'how wide and how high what is drawn in the room-code input is, is not kept'),
++                           ('page.keyboard.insert_text(SAMPLE.lower())', 'the sample is not typed in small letters: capitals are not told from what is typed'),
++                           ("report['capitals']['faults'] = capitals_faults(report['capitals']['typing'], report['capitals']['typed'], report['capitals']['textTransform'])",
++                            'whether the code shows in capitals while it is typed is not judged')],
+     'shell-smoke.py': [("icon_page.route('**/__icon-of-the-shell-driver'", "the page of the tab icon is not of the server's own origin"),
+                        ('await document.querySelector("img").decode()', 'the picture of the tab icon is not taken after the image is decoded'),
+                        ("const reply = await fetch(link('manifest').href);", 'the web app manifest is not fetched'),
+                        ('await image.decode();', 'a home-screen picture is not decoded before it is read'),
+-                       ('pictures.push({ kind: one.kind', 'what the home-screen pictures show is not kept')],
++                       ("pictures.push({ kind: one.kind", 'what the home-screen pictures show is not kept'),
++                       # From 054: the exit status of the run.
++                       ("raise SystemExit(0 if receipt['status'] == 'passed' else 1)", 'a run that failed leaves the exit status 0')],
+     'wrap-readback.py': [('canary = whole(', 'the readback tool does not ask itself first'),
+-                         ("result['amounts'].append({**record, 'line': line})", 'the readback tool keeps no rule of an amount pushed off its measure')],
++                         ("result['amounts'].append({**record, 'line': line})", 'the readback tool keeps no rule of an amount pushed off its measure'),
++                         # From 054.
++                         ("elif re.search(r'\\d$', lines[at - 1]) and re.match(r'[一-鿿]', line):", 'the readback tool keeps no rule of an amount off what follows')],
+ }
+ 
+ 
+@@ -450,6 +583,11 @@
+     drivers = [Path(argument) for argument in sys.argv[1:]] or [HERE / name for name in DEFAULTS]
+     failed = False
+     for driver in drivers:
++        # From 054: a driver that is not there is said in one line and fails the check, where it stopped on a traceback.
++        if not driver.is_file():
++            print(f'{driver.name}: there is no such file ({driver})')
++            failed = True
++            continue
+         try:
+             missing = undefined_names(driver.read_text(encoding='utf-8'))
+         except SyntaxError as error:
+@@ -487,16 +625,24 @@
+         for message in html:
+             print(f'{driver.name}: {message}')
+             failed = True
++        # From 054.
++        capitals = capitals_faults_of(driver.read_text(encoding='utf-8'))
++        for message in capitals:
++            print(f'{driver.name}: {message}')
++            failed = True
+         kept = [said for there, said in KEPT.get(driver.name, []) if there not in driver.read_text(encoding='utf-8')]
+         for message in kept:
+             print(f'{driver.name}: {message}')
+             failed = True
+-        if not missing and not misused and not rule and not marks and not centres and not ink and not html and not kept:
++        if not missing and not misused and not rule and not marks and not centres and not ink and not html and not capitals and not kept:
+             print(f'{driver.name}: every loaded name is defined and every call to a function of this file fits its definition'
+                   + (f'; wrapped_faults reads the {len(RULE_CASES)} lines it is known by as written' if 'wrapped_faults' in driver.read_text(encoding='utf-8') else '')
+                   + (f'; mark_faults reads the {len(MARK_CASES)} lines it is known by as written' if 'mark_faults' in driver.read_text(encoding='utf-8') else '')
+                   + (f'; centred_faults reads the {len(CENTRE_CASES)} lines it is known by as written' if 'centred_faults' in driver.read_text(encoding='utf-8') else '')
+                   + (f'; ink_faults reads the {len(INK_CASES)} lines and ink_of the {len(INK_OF_CASES)} pictures they are known by as written' if 'ink_of' in driver.read_text(encoding='utf-8') else '')
++                  # From 054.
++                  + (f'; ink_span_of reads the {len(INK_OF_CASES)} pictures ink_of is known by as written' if 'ink_span_of' in driver.read_text(encoding='utf-8') else '')
++                  + (f'; capitals_faults reads the {len(CAPITAL_CASES)} readings it is known by as written' if 'capitals_faults' in driver.read_text(encoding='utf-8') else '')
+                   + (f'; html_input_faults reads the {len(HTML_CASES)} lines it is known by as written' if 'html_input_faults' in driver.read_text(encoding='utf-8') else '')
+                   + (f'; keeps the {len(KEPT[driver.name])} thing{"s" if len(KEPT[driver.name]) > 1 else ""} asked of its source' if driver.name in KEPT else ''))
+     return 1 if failed else 0

@@ -1,0 +1,39 @@
+# Rows of a design rect on a picture, classified by colour: what is card, what is ink, what is page background.
+# usage: rows.py <picture> <x> <y> <w> <h> [scale x0 y0]   (design units; default: fit by height, centred)
+import sys
+from PIL import Image
+path = sys.argv[1]
+x, y, w, h = (float(v) for v in sys.argv[2:6])
+im = Image.open(path).convert('RGB')
+W, H = im.size
+if len(sys.argv) >= 9:
+    s, x0, y0 = (float(v) for v in sys.argv[6:9])
+else:
+    s = min(W / 780, H / 1688); x0 = (W - 780 * s) / 2; y0 = (H - 1688 * s) / 2
+px = im.load()
+print(path.split('/')[-1], im.size, 'scale', round(s, 6), 'origin', round(x0, 3), round(y0, 3))
+# the colour most often met inside the rect's middle: the card
+from collections import Counter
+inside = Counter()
+for r in range(int(y0 + (y + h * .3) * s), int(y0 + (y + h * .7) * s) + 1):
+    for c in range(int(x0 + (x + w * .3) * s), int(x0 + (x + w * .7) * s) + 1):
+        inside[px[c, r]] += 1
+card = inside.most_common(1)[0][0]
+outside = Counter()
+for r in range(max(0, int(y0 + (y + h) * s) + 6), min(H, int(y0 + (y + h) * s) + 12)):
+    for c in range(int(x0 + x * s), int(x0 + (x + w) * s) + 1):
+        outside[px[c, r]] += 1
+page = outside.most_common(1)[0][0]
+print('card colour', card, 'page colour', page)
+def cls(p):
+    d = lambda q: max(abs(p[i] - q[i]) for i in range(3))
+    if d(card) <= 3: return '.'
+    if d(page) <= 3: return ' '
+    return '#'
+first = max(0, int(y0 + (y - 6) * s)); last = min(H - 1, int(y0 + (y + h + 6) * s) + 1)
+for r in range(first, last + 1):
+    c0, c1 = int(x0 + x * s), int(x0 + (x + w) * s) - 1
+    row = ''.join(cls(px[c, r]) for c in range(c0, c1 + 1))
+    ink = row.count('#'); cardn = row.count('.')
+    d = (r + 0.5 - y0) / s
+    print(f'row {r:4d} design {d:7.2f}  card {cardn:3d} ink {ink:3d}  {row[:int(w*s)//3]}')

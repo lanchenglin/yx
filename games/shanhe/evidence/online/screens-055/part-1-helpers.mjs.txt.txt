@@ -1,0 +1,29 @@
+// From 055: a text as its sentence, whatever lines the page broke it into (the page breaks the reminder, the notices of the storage
+// and the band of a failed save itself; the box shows the sentence with a line break in it). And whether the clauses of a sentence fit a
+// box, read by itself — the rule of the wrap by clauses asks it of a sentence the page left whole though it wraps. A clause ends
+// after a mark of ‘。，；：、！？’ with the marks and the closers that follow it. The clauses,
+// next to each other in their order, make from `least` to `lines` lines, each four characters at least and within the box at `size`
+// with more than two units to spare. The page does the same in atClauses by trying every place to cut; this walks the clauses from
+// the start and stops at the first way that fits.
+const unbroken = value => String(value).replaceAll('\n', '');
+const MARK = '。，；：、！？';
+const byItsClauses = (text, size, width, lines, least) => {
+  const clauses = [];
+  let start = 0;
+  for (let at = 0; at < text.length; at++) {
+    if (!MARK.includes(text[at])) continue;
+    let end = at + 1;
+    while (end < text.length && (MARK + '”’）】》').includes(text[end])) end++;
+    clauses.push(text.slice(start, end)); start = end; at = end - 1;
+  }
+  if (clauses.length < least) return false;
+  clauses[clauses.length - 1] += text.slice(start);
+  const fits = pieces => pieces.length >= least && pieces.every(piece => [...piece].length >= 4 && lineWidth(piece, size) < width - 2);
+  const walk = (begin, pieces) => {
+    if (begin === clauses.length) return fits(pieces);
+    if (pieces.length === lines) return false;
+    for (let end = begin + 1; end <= clauses.length; end++) if (walk(end, [...pieces, clauses.slice(begin, end).join('')])) return true;
+    return false;
+  };
+  return walk(0, []);
+};

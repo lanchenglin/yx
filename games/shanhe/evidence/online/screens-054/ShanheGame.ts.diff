@@ -1,0 +1,199 @@
+--- /tmp/shanhe-space-053/stage/game/assets/ShanheGame.ts	2026-12-06 04:35:25.715092010 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/assets/ShanheGame.ts	2026-12-06 10:43:15.703478508 +0800
+@@ -475,7 +475,11 @@
+       // the sentence of a legacy save behind it was drawn at 18. Where the notice begins at 1320 it takes a third
+       // line for such a message.
+       const lines = this.toast.length > 58 && y === 1320 ? 3 : 2;
+-      this.makeLayer('Notice'); this.rect(32, y, 716, lines === 2 ? 68 : 96, C.deep, 12); this.text(this.toast, 48, y + 6, 23, C.paper, 684, 'center', lines * 28);
++      // From 054: on a battlefield the band stood on the row of orders above it and on the footer under it, with no pixel row of page
++      // between on either side (read on the 052 build's pictures). The room between them, from 1374 to 1442, is 68: the band takes
++      // 62 of it from 1377 — three units of page over it and under it —, and its text three inside it at the top and at the bottom.
++      const wedged = y === 1374, top = wedged ? y + 3 : y;
++      this.makeLayer('Notice'); this.rect(32, top, 716, lines === 2 ? (wedged ? 62 : 68) : 96, C.deep, 12); this.text(this.toast, 48, top + (wedged ? 3 : 6), 23, C.paper, 684, 'center', lines * 28);
+     }
+     if (this.busy && !this.paused) this.battleOverlay();
+     if (this.modal || this.paused) this.dialog();
+@@ -484,17 +488,23 @@
+       this.makeLayer('NetworkError');
+       if (this.modal === 'battle-orders') {
+         const y = (H - ORDER_PANEL_HEIGHT) / 2 + ORDER_FEEDBACK_Y;
+-        this.rect(72, y, 636, 120, C.paper, 10); this.text(reminderText, 84, y + 4, 25, C.ink, 406, 'left', 112);
+-        this.button('network-retry', '重试', 510, y + 2, 190, 120, () => void this.retryServer(), 'primary', true, 32);
++        // From 054: the reminder is broken after its marks at the size the engine draws it at, and its box is 470 wide where it was
++        // 406 — there the longest sentence of the network client, of fifty characters, took four lines and was shrunk to 23 —; the
++        // retry beside it is narrower, 44 CSS pixels wide still.
++        this.rect(72, y, 636, 120, C.paper, 10); this.text(this.atMarks(reminderText, 26, 470), 84, y + 4, 25, C.ink, 470, 'left', 112);
++        this.button('network-retry', '重试', 574, y + 2, 126, 120, () => void this.retryServer(), 'primary', true, 32);
+       } else if (archiveFeedback) {
+         // The archive views are full from navigation to their two actions, so the
+         // reminder is text only here; the page's second action becomes the retry.
+-        this.rect(20, 1218, 740, 68, C.paper, 10); this.text(reminderText, 36, 1222, 21, C.ink, 708, 'left', 60);
++        this.rect(20, 1218, 740, 68, C.paper, 10); this.text(this.atMarks(reminderText, 21, 708), 36, 1222, 21, C.ink, 708, 'left', 60);
+       } else {
+         // The text takes the one line its longest reminder needs at 26 — the engine draws a wrapped text one above the
+-        // written size when the box has lines to spare; the retry beside it is as wide as its words.
+-        this.rect(20, 1320, 740, 120, C.paper, 10); this.text(reminderText, 36, 1324, 25, C.ink, 508, 'left', 112);
+-        this.button('network-retry', '重试/同步', 556, 1320, 184, 120, () => void this.retryServer(), 'primary', true, 30);
++        // written size when the box has lines to spare. From 054: the reminder is broken after its marks at that size, where it has
++        // to break — the engine's filling cut “同一指令” and “原指令” in two —; and the retry takes the room the text box leaves
++        // it and closes the band: its top, its height and its right edge are the band's (it ended 20 short of the band's right
++        // edge and 16 short of the row of buttons under it), which is drawn with the retry's corners.
++        this.rect(20, 1320, 740, 120, C.paper, 12); this.text(this.atMarks(reminderText, 26, 508), 36, 1324, 25, C.ink, 508, 'left', 112);
++        this.button('network-retry', '重试/同步', 556, 1320, 204, 120, () => void this.retryServer(), 'primary', true, 30);
+       }
+     }
+     if (this.windowSmall && !this.windowDismissed) this.windowNotice();
+@@ -513,10 +523,13 @@
+     RESOURCE_KEYS.forEach((key, i) => {
+       const x = 20 + i * 150;
+       this.rect(x, 176, 140, 100, C.paper, 10);
+-      this.resourceIcon(key, x + 17, 195);
+-      this.text(RESOURCE_NAMES[key], x + 40, 187, 21, C.muted, 90);
+-      this.text(short(field ? field.resources[key] : this.state.resources[key]), x + 12, 217, 31, C.ink, 118, 'center', 40, true);
+-      this.text(field ? '战场库存' : `${daily[key] >= 0 ? '+' : ''}${f(daily[key])}/日`, x + 5, 255, 20, C.muted, 130, 'center', 26);
++      // From 054: the icon and the three boxes were set from the card's top, and the box of the rate ran from 255 to 281 — five past the
++      // card's bottom —, its foot drawn on the card's last pixel row, on every screen (read on the 052 build's pictures). The four are
++      // eight up: the boxes lie three inside the card at its top and at its bottom.
++      this.resourceIcon(key, x + 17, 187);
++      this.text(RESOURCE_NAMES[key], x + 40, 179, 21, C.muted, 90);
++      this.text(short(field ? field.resources[key] : this.state.resources[key]), x + 12, 209, 31, C.ink, 118, 'center', 40, true);
++      this.text(field ? '战场库存' : `${daily[key] >= 0 ? '+' : ''}${f(daily[key])}/日`, x + 5, 247, 20, C.muted, 130, 'center', 26);
+     });
+   }
+   private resourceIcon(key: string, x: number, y: number) {
+@@ -766,7 +779,7 @@
+       this.rect(x, y, 358, 356, C.paper, 14);
+       this.soldier(x + 44, y + 56, i);
+       this.text(`${unit.name}  ${this.state.army[unit.id]}`, x + 92, y + 16, 28, C.ink, 246, 'left', 40, true);
+-      this.text(unit.description, x + 20, y + 100, 22, C.muted, 318, 'left', 62);
++      this.text(this.atMarks(unit.description, 22, 318), x + 20, y + 100, 22, C.muted, 318, 'left', 62); // from 054: “占1” was left at the end of a line
+       // What five soldiers cost, on two lines cut after a separator, so no amount is
+       // wrapped away from its resource.
+       const five = this.costs(Object.fromEntries(RESOURCE_KEYS.map(k => [k, (unit.cost[k] || 0) * 5]))).split(' · '), half = Math.ceil(five.length / 2);
+@@ -909,7 +922,7 @@
+       const y = this.overlay('逐鹿战场 · 操作与规则', '', 1200);
+       this.text('共享战场不会因帮助、菜单或后台暂停。\n对局中请尽快返回。', 80, y + 105, 30, C.muted, 620, 'left', 90);
+       const tips = [
+-        ['壹 · 配置与开战', '服务器成长完成42点后，到档案选择兵员和补给并保存。创建或加入6位码房间，双方准备开战。'],
++        ['壹 · 配置与开战', '服务器成长完成42点后，到档案选择兵员和补给并保存。创建或加入六位码房间，双方准备开战。'],
+         ['贰 · 行军与撤回', '先点己方部队，再点相邻地点并行军。途中选择出发点可撤回；部队交会时会自动交战。'],
+         ['叁 · 分兵与补兵', `点「编队 / 补兵」：每方最多${BATTLE_RULES.squadSlots}队。可分兵5名、合并同地停驻队。补兵数量可切换1/5名；需己方连通营地、已解锁兵种和足额物资。`],
+         ['肆 · 补给与视野', '据点连到本营，并留有粮食。断供降低战力，持续30秒开始损耗；粮铁储量有限。灰色地点未侦察。'],
+@@ -960,7 +973,7 @@
+       this.rect(24, 414, 732, 580, C.paper, 18);
+       this.castle(390, 540, true, true);
+       this.text('连接权威服务器', 50, 620, 34, C.ink, 680, 'center', 56, true);
+-      this.text('联机成长与本地练习分开：必须在服务器记录下完成42点，再用自己的远征档案参战。\n\n已有本地档不会上传、扣除或覆盖。当前为本机演示身份，不是公开账号服务。', 58, 700, 26, C.muted, 664, 'left', 210);
++      this.text('联机成长与本地练习分开：必须先在服务器记录下完成42点，再用自己的远征档案参战。\n\n已有本地档不会上传、扣除或覆盖。当前为本机演示身份，不是公开账号服务。', 58, 700, 26, C.muted, 664, 'left', 210);
+       this.button('connect-online', '进入服务器战役', 48, 1060, 684, 120, () => void this.connectOnline(), 'primary', true, 32);
+       this.text(this.netError || '需要从同源联机预览地址打开，普通静态预览没有服务器。', 48, 1200, 24, C.muted, 684, 'left', 110);
+       return;
+@@ -981,7 +994,7 @@
+       const validCode = /^[A-Z]{6}$/.test(code);
+       this.button('room-join', !ready ? '先保存可用出征编队' : validCode ? '加入此房间' : '请输入6位英文字母房间码', 24, 984, 732, 120, () => { if (archive) void this.sendServer({ type: 'join-room', code, archiveId: archive.id }); }, 'primary', ready && validCode, 32);
+       this.button('room-configure', '去档案配置 / 查看成长', 24, 1118, 732, 120, () => this.switchTab(archive ? 'archives' : 'world'), 'secondary', true, 30);
+-      this.text('双方准备后锁定档案与配置。战损仅作用于远征副本，完成后可再次约战。', 40, 1246, 24, C.muted, 700, 'left', 70);
++      this.text('双方准备后锁定档案与配置。\n战损仅作用于远征副本，完成后可再次约战。', 40, 1246, 24, C.muted, 700, 'left', 70); // from 054: “可再” was left at the end of a line
+       return;
+     }
+     if (room.phase === 'waiting') {
+@@ -1014,10 +1027,13 @@
+     }
+     this.battleMap();
+     if (battle.status === 'ended') {
+-      this.rect(24, 1044, 732, 310, C.paper, 16);
+-      this.text(battle.winner === 'draw' ? '此战平局' : battle.winner === room.side ? '此战告捷' : '整军再来', 48, 1058, 36, C.ink, 684, 'center', 52, true);
+-      this.text(`${this.battleReason(battle.reason, battle.winner, room.side)}\n原统一档案与物资没有被消耗。`, 48, 1116, 24, C.muted, 684, 'center', 72);
+-      this.button('room-leave', '返回大厅 · 再次约战', 48, 1196, 684, 120, () => void this.sendServer({ type: 'leave-room' }), 'primary', true, 32); return;
++      // From 054: with the network reminder shown its band takes 1320 to 1440, and the card, drawn to 1354, lay under it for its
++      // last 34 units. The card is 42 shorter then, its three parts ten higher: it ends eight above the band.
++      const lift = this.networkReminder() ? 10 : 0;
++      this.rect(24, 1044, 732, lift ? 268 : 310, C.paper, 16);
++      this.text(battle.winner === 'draw' ? '此战平局' : battle.winner === room.side ? '此战告捷' : '整军再来', 48, 1058 - lift, 36, C.ink, 684, 'center', 52, true);
++      this.text(`${this.battleReason(battle.reason, battle.winner, room.side)}\n原统一档案与物资没有被消耗。`, 48, 1116 - lift, 24, C.muted, 684, 'center', 72);
++      this.button('room-leave', '返回大厅 · 再次约战', 48, 1196 - lift, 684, 120, () => void this.sendServer({ type: 'leave-room' }), 'primary', true, 32); return;
+     }
+     const squads = battle.squads.filter(s => s.side === room.side);
+     if (!squads.some(s => s.id === this.selectedSquad)) this.selectedSquad = squads[0]?.id || '';
+@@ -1088,7 +1104,11 @@
+     // default labels which remain visible after assigning replacement labels.
+     const node = new Node('RoomCodeInput'); node.active = false; node.layer = this.node.layer; this.layer.addChild(node);
+     node.setPosition(x - W / 2 + w / 2, H / 2 - y - h / 2); node.addComponent(UITransform).setContentSize(w, h);
+-    const edit = node.addComponent(EditBox); edit.maxLength = 6; edit.string = this.roomCode;
++    // From 054: the engine's own flag for capitals (InputFlag.INITIAL_CAPS_ALL_CHARACTERS). It keeps the label in capitals and, on
++      // the web, shows its own HTML input in capitals while the input has the focus (edit-box-impl.ts, _updateInputType: text-transform),
++      // so a code typed in small letters is seen in capitals as it is typed, not only once the focus leaves the input. What is typed
++      // is not changed by it; the page keeps uppercasing what it keeps.
++      const edit = node.addComponent(EditBox); edit.maxLength = 6; edit.string = this.roomCode; edit.inputFlag = EditBox.InputFlag.INITIAL_CAPS_ALL_CHARACTERS;
+     const labelNode = new Node('Value'); labelNode.layer = this.node.layer; node.addChild(labelNode);
+     const labelTransform = labelNode.addComponent(UITransform); labelTransform.setContentSize(w - 20, h); labelTransform.setAnchorPoint(0, 1);
+     const label = labelNode.addComponent(Label); label.string = ''; label.fontSize = 32; label.color = this.color(C.ink); label.horizontalAlign = Label.HorizontalAlign.CENTER; label.verticalAlign = Label.VerticalAlign.CENTER;
+@@ -1146,7 +1166,11 @@
+       const strength = (side: string) => battle.squads.filter(s => s.nodeId === n.id && s.side === side).reduce((sum, s) => sum + Object.values(s.units).reduce((a, b) => a + b, 0), 0);
+       const mine = strength(room.side), foe = strength(room.side === 'a' ? 'b' : 'a');
+       const line = [mine ? `我${mine}` : '', foe ? `敌${foe}` : ''].filter(Boolean).join('/');
+-      if (line) this.text(line, x - 66, y + 66, 22, C.ink, 132, 'center', 30, true);
++      // From 054: the roads are drawn first, and the upright roads of each side pass behind the figure of the place above; the
++      // name has a plate of its own and the figure had none, so the road showed between “我” and “45” and over and under them (read
++      // on the 052 build's pictures). The figure is drawn on a plate the colour of the panel, as wide as its text and six on either
++      // side, one under the name's plate and one above the next row: the road is seen to reach it and to leave it.
++      if (line) { const plate = Math.ceil(measureText(line, 22)) + 12; this.rect(x - plate / 2, y + 67, plate, 28, '#e0e3c9'); this.text(line, x - 66, y + 66, 22, C.ink, 132, 'center', 30, true); }
+       // 120 design pixels = ~45 CSS pixels on 360×640 SHOW_ALL. Rows are
+       // 124 apart, so the enlarged hit regions never overlap neighbouring nodes.
+       this.hit(`battle-node:${n.id}`, x - 60, y - 28, 120, 120, () => { this.battleNode = n.id; this.render(); });
+@@ -1188,7 +1212,7 @@
+       this.rect(24, 418, 732, 450, C.paper, 18);
+       this.castle(390, 555, true, true);
+       this.text('尚无已保存的统一档案', 52, 620, 31, C.ink, 676, 'center', 55, true);
+-      this.text(this.saveError ? '当前保存异常，档案不会被标为安全封存。\n请返回重试保存或保留原档后重新开局。' : `本次进度 ${Object.keys(this.state.owned).length}/42\n拿下最后一个据点后，自动保存本次资源、军队、建筑和政策。`, 60, 695, 25, C.muted, 660, 'center', 126);
++      this.text(this.saveError ? '当前保存异常，档案不会被标为安全封存。\n请返回重试保存或保留原档后重新开局。' : `本次进度 ${Object.keys(this.state.owned).length}/42\n拿下最后一个据点后，\n自动保存本次资源、军队、建筑和政策。`, 60, 695, 25, C.muted, 660, 'center', 126);
+       this.text(`没有统一期限，也没有统一后的额外发展期。\n${this.online ? '完成这场服务器成长后，即可配置编队参加本机约战。' : '本地练习档不能兑换联机战力；联机需独立成长。'}`, 48, 935, 25, C.muted, 684, 'center', 110);
+       this.button('archive-return', '返回天下 · 继续征程', 24, 1130, 732, 120, () => this.switchTab('world'), 'primary', true, 30);
+       return;
+@@ -1223,7 +1247,7 @@
+       this.text(`民生 ${civil} 州 / 军备 ${military} 州 · 议事厅 ${archive.buildings.hall} 级`, 48, 1056, 24, C.ink, 660, 'left', 44);
+       this.text(`场景 ${archive.seed} · ${archive.rulesVersion}\n仅当前库存可携带，未开采储量不兑换出征物资。`, 48, 1108, 22, C.muted, 660, 'left', 90);
+       this.button('archive-start-loadout', '选择本档案 · 配置远征', 24, 1292, 472, 120, () => { this.archiveView = 'loadout'; this.render(); }, 'primary', true, 30);
+-      if (reminder) this.button('network-retry', '重试/同步', 508, 1292, 248, 120, () => void this.retryServer(), 'danger', true, 30);
++      if (reminder) this.button('network-retry', '重试/同步', 508, 1292, 248, 120, () => void this.retryServer(), 'primary', true, 30); // from 054: the retry is green wherever it is, as in its other three places
+       else this.button('archive-new-campaign', '另开成长路线\n（保留已有档案）', 508, 1292, 248, 120, () => { this.modal = 'reset'; this.render(); }, 'secondary', true, 24);
+       return;
+     }
+@@ -1232,13 +1256,16 @@
+     const assessment = assessLoadout(archive, draft);
+     const lockReason = this.online ? loadoutLockReason(this.serverView?.room || null) : '';
+     this.rect(24, 542, 732, 96, C.deep, 14);
+-    this.text(`载重 ${assessment.weight} / ${assessment.weightLimit}`, 44, 548, 26, C.paper, 345, 'left', 40, true);
+-    this.text(`军力价值 ${assessment.value} / ${assessment.valueLimit}`, 390, 548, 26, C.paper, 345, 'left', 40, true);
++    // From 054: the two labels and the two lines under them were set from the banner's top, and the second line ended its box two units
++    // above the banner's bottom, its foot one pixel row above the edge (read on the 052 build's pictures). The four are four up: nine
++    // above the first and eight under the last.
++    this.text(`载重 ${assessment.weight} / ${assessment.weightLimit}`, 44, 544, 26, C.paper, 345, 'left', 40, true);
++    this.text(`军力价值 ${assessment.value} / ${assessment.valueLimit}`, 390, 544, 26, C.paper, 345, 'left', 40, true);
+     // Two lines, each its own sentence: the archive with the day and the strength, then the sentence that the limits
+     // are not a standard of matchmaking. On one line of 700 at 19 the sentence was within two digits of the edge of
+     // its box, and from the tenth archive on, or with a fourth digit in the day before a strength of five digits,
+     // the engine drew it at 18 (read on the 048 build).
+-    this.text(`${indexText} · 基础战力 ${assessment.power}\n上限为调试参数，非正式匹配标准`, 42, 588, 19, '#c5d2bd', 700, 'left', 48);
++    this.text(`${indexText} · 基础战力 ${assessment.power}\n上限为调试参数，非正式匹配标准`, 42, 584, 19, '#c5d2bd', 700, 'left', 48);
+     this.button('loadout:army', '兵种', 24, 646, 356, 120, () => { this.draftPage = 'army'; this.render(); }, this.draftPage === 'army' ? 'primary' : 'secondary');
+     this.button('loadout:resources', '补给', 400, 646, 356, 120, () => { this.draftPage = 'resources'; this.render(); }, this.draftPage === 'resources' ? 'primary' : 'secondary');
+     const kind = this.draftPage, step = kind === 'army' ? 5 : 50;
+@@ -1259,7 +1286,7 @@
+     // The remaining cell (or row) explains the step without touching any control.
+     if (rows.length % 2) {
+       this.rect(398, 1022, 358, 120, C.paper, 9);
+-      this.text('每点一次 ±50。\n所有携带的物资都计入载重与军力价值。', 412, 1032, 22, C.muted, 332, 'left', 100);
++      this.text('每点一次 ±50。\n所有携带的物资都\n计入载重与军力价值。', 412, 1032, 22, C.muted, 332, 'left', 100); // from 054: the term 军力价值 was cut in two
+     } else {
+       this.rect(24, 1022, 732, 120, C.paper, 9);
+       this.text('每点一次 ±5 名。兵员合计决定载重与军力价值；至少携带 1 名兵，粮食不少于兵数的一半。\n带不走的兵员与物资仍留在原档，不会损失。', 40, 1028, 22, C.muted, 704, 'left', 108);
+@@ -1277,7 +1304,7 @@
+       this.profile = result.profile; this.profileDurable = true;
+       this.notice('练习配置已保存，原档物资未扣除。联机需独立完成服务器成长。');
+     }, 'primary', assessment.ready && !lockReason, 30);
+-    if (reminder) this.button('network-retry', '重试/同步', 508, 1292, 248, 120, () => void this.retryServer(), 'danger', true, 30);
++    if (reminder) this.button('network-retry', '重试/同步', 508, 1292, 248, 120, () => void this.retryServer(), 'primary', true, 30); // from 054: the retry is green wherever it is, as in its other three places
+     else if (this.online) this.button('loadout-to-room', lockReason ? this.serverView?.room?.phase === 'waiting' ? '返回房间\n取消准备后可编辑' : '返回战场\n本场编队已锁定' : '前往逐鹿\n创建或加入房间', 508, 1292, 248, 120, () => this.switchTab('network'), 'secondary', true, 24);
+     else this.text(`规则 ${EXPEDITION_RULES.version}\n本地档案不能兑换联机战力`, 506, 1298, 20, C.muted, 252, 'center', 104);
+   }

@@ -1,0 +1,23 @@
+// Read-only: the lines the estimate draws for the texts of the rule's new cases, with the width of each line without its closing marks.
+import { pathToFileURL } from 'node:url';
+const [game] = process.argv.slice(2);
+const { drawnSize, wrappedLines, lineWidth, FONTS } = await import(pathToFileURL(`${game}/test/text-fit.mjs`).href);
+const CLOSING = /[!,.:;'}\]%\?>、‘“》？。，！]+$/;
+const TIP = '服务器成长完成42点后，到档案选择兵员和补给并保存。创建或加入6位码房间，双方准备开战。';
+const SIX = TIP.replace('加入6', '加入六');
+const CARD = '联机成长与本地练习分开：必须在服务器记录下完成42点，再用自己的远征档案参战。';
+const FIRST = CARD.replace('必须在服务器', '必须先在服务器');
+const CART = '需攻城工坊；无驻军日耗，占1军额，城防额外战力30。';
+const CUT_CART = '需攻城工坊；无驻军日耗，\n占1军额，城防额外战力30。';
+const CAPITAL = '玄京重防：银税征收更快，城防提高10%；须占全部42点。';
+const show = (name, text, size, drawn, width, height, lineHeight, lines) => {
+  const own = lines ?? String(text).split('\n').flatMap(paragraph => wrappedLines(paragraph, drawn, width, FONTS[0][1]));
+  console.log(`${name}: drawn ${drawnSize(text, width, height, size, lineHeight, FONTS[0][1])} ` + JSON.stringify([own, own.map(line => Math.round(lineWidth(line.replace(CLOSING, ''), drawn, FONTS[0][1]) * 100) / 100)]));
+};
+show('tip 053', TIP, 38, 39, 620, 280, 54);
+show('tip 054', SIX, 38, 39, 620, 280, 54);
+show('card 053', CARD, 26, 27, 664, 210, 35);
+show('card 054', FIRST, 26, 27, 664, 210, 35);
+show('cart 053', CART, 22, 22, 318, 62, 31);
+show('cart 054', CUT_CART, 22, 22, 318, 62, 31);
+console.log(JSON.stringify([CAPITAL.split('；')[0] + '；', lineWidth(CAPITAL.split('；')[0] + '；', 20, FONTS[0][1]), lineWidth(CAPITAL.split('；')[1], 20, FONTS[0][1])]));

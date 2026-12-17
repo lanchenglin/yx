@@ -1,0 +1,26 @@
+// The boxes, in design units, of what the page of 054 draws otherwise than 053 — read of the screens of the sweep (final patched copy).
+import { snapshots, online, screen } from '/tmp/shanhe-space-054/scratch/patch-out2/game/test/screen-harness.mjs';
+import { onlineScreens, textScreens, archived } from '/tmp/shanhe-space-054/scratch/patch-out2/game/test/screen-scenarios.mjs';
+const union = boxes => boxes.length ? [Math.min(...boxes.map(b => b.x)), Math.min(...boxes.map(b => b.y)), Math.max(...boxes.map(b => b.x + b.w)), Math.max(...boxes.map(b => b.y + b.h))] : null;
+const isPlate = r => r.kind === 'rect' && r.fill === '#e0e3c9' && r.h === 28;
+const starts = (view, text) => view.texts.filter(box => String(box.value).startsWith(text));
+const all = [...textScreens()];
+const plates = all.flatMap(([, view]) => view.rectangles.filter(isPlate));
+console.log('plates', union(plates), plates.length);
+for (const text of ['每点一次', '本次进度', '双方准备后', '创建或加入', '已有身份请保留']) {
+  const found = all.flatMap(([name, view]) => starts(view, text).map(box => [name, box.x, box.y, box.w, box.h, box.layer]));
+  console.log(text, JSON.stringify(found.slice(0, 4)), found.length);
+}
+const notes = all.filter(([, view]) => view.ctx.tab === 'army').slice(0, 1).flatMap(([, view]) => view.texts.filter(box => box.w === 318 && box.size === 22));
+console.log('unit notes', union(notes), notes.length);
+const { room, match, finished } = onlineScreens();
+const field = online(snapshots.won, { tab: 'network', room: match(), selectedSquad: 'a1', battleNode: 'center' });
+console.log('strength', union(field.texts.filter(box => box.layer === 'Page' && /^(我|敌)\d+(\/(我|敌)\d+)?$/.test(box.value))));
+const cards = screen(snapshots.start).rectangles.filter(r => r.layer === 'Page' && r.w === 140 && r.h === 100);
+console.log('cards', union(cards), cards.map(c => c.x));
+const panel = online(snapshots.won, { tab: 'network', room: match(), selectedSquad: 'a1', battleNode: 'center', modal: 'battle-orders', netError: '上一条指令结果未知，请重试原指令确认。' });
+console.log('orders panel reminder', union(panel.texts.filter(b => b.layer === 'NetworkError')), union(panel.rectangles.filter(r => r.layer === 'NetworkError')));
+const end = online(snapshots.won, { tab: 'network', room: match({ phase: 'ended', battle: finished }) });
+console.log('ended card rects', JSON.stringify(end.rectangles.filter(r => r.layer === 'Page' && r.w >= 500 && r.h >= 40 && r.y >= 700 && r.y < 1442)));
+const lobby = all.find(([name]) => name === 'network lobby')[1];
+console.log('lobby', JSON.stringify(lobby.engine.filter(n => n.name === 'RoomCodeInput').map(n => n.position)));

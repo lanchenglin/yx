@@ -1,0 +1,76 @@
+#!/bin/bash
+# 055 — the two preview containers changed to the 055 export; the data directories and the ports stay. The new containers are made
+# with the same settings as the old (image, user, read-only root, no capability, no new privileges, the source read-only at /game, the
+# export read-only at /web, the data at /data, 127.0.0.1 alone, the command word for word). Nothing of the data is touched or read.
+#  1. Everything is read first, and the two commands that will start the new containers are compared here with the two they must be
+#     (every option before the image, the program and its arguments after it; only the names and the export are 055's): in 054 the two of
+#     053 were stopped first, then the start stopped at a comparison, and the entrances were down for about a minute and a half.
+#  2. Then the two of 054 are stopped (they were made with --rm, so they go) and the two of 055 are started at once, with the same two
+#     commands; what the new containers were made with is read back from the containers themselves.
+# Between the stop and the two answers there are seconds. Local to this machine; nothing is published.
+# Usage: switch.sh                the switch
+#        switch.sh --read-only    the first part alone: what is read and compared, nothing stopped (a rehearsal before the landing)
+set -u
+X=/mnt/d/YXBuilds/shanhe-online-web-055/build/web-mobile
+WAS=/mnt/d/YXBuilds/shanhe-online-web-054/build/web-mobile
+image=node:22.19.0-bookworm-slim
+settings='{{.Config.Image}}|{{.Config.User}}|{{.HostConfig.ReadonlyRootfs}}|{{.HostConfig.CapDrop}}|{{.HostConfig.SecurityOpt}}|{{.Config.WorkingDir}}'
+mounts='{{range .Mounts}}{{.RW}} {{.Source}} {{.Destination}}
+{{end}}'
+if [ "${1:-}" = "--read-only" ]; then
+  echo "a rehearsal: nothing is stopped here; what would stop the switch is said below, if anything"
+else
+  test -s /tmp/shanhe-space-055/build/export-055.sha256 || { echo "the export was not fingerprinted"; exit 2; }
+  test -s /tmp/shanhe-space-055/logs/land.txt || { echo "not landed"; exit 2; }
+fi
+test -f "$X/index.html" && test -f "$X/assets/main/index.js"
+# The two commands, as they will be run and as they must be: one line each. The program and its arguments are the old containers', word for word.
+common="--rm --read-only --cap-drop ALL --security-opt no-new-privileges --user $(id -u):$(id -g) --mount type=bind,src=/home/lan/projects/yx-shanhe-pvp/games/shanhe,dst=/game,readonly --mount type=bind,src=$X,dst=/web,readonly"
+must_common="--rm --read-only --cap-drop ALL --security-opt no-new-privileges --user $(id -u):$(id -g) --mount type=bind,src=/home/lan/projects/yx-shanhe-pvp/games/shanhe,dst=/game,readonly --mount type=bind,src=/mnt/d/YXBuilds/shanhe-online-web-055/build/web-mobile,dst=/web,readonly"
+dev="docker run -d --name shanhe-online-dev-055 $common --mount type=bind,src=/tmp/shanhe-online-data-001,dst=/data -p 127.0.0.1:43146:43146 -w /game $image node server/main.mjs --host 0.0.0.0 --port 43146 --data /data/state.json --web-root /web"
+fresh="docker run -d --name shanhe-online-fresh-055 $common --mount type=bind,src=/tmp/shanhe-online-data-002,dst=/data -p 127.0.0.1:43152:43152 -w /game $image node server/main.mjs --host 0.0.0.0 --port 43152 --data /data/state.json --web-root /web"
+read -r -d '' must_dev <<'WANTED' || true
+docker run -d --name shanhe-online-dev-055 COMMON --mount type=bind,src=/tmp/shanhe-online-data-001,dst=/data -p 127.0.0.1:43146:43146 -w /game node:22.19.0-bookworm-slim node server/main.mjs --host 0.0.0.0 --port 43146 --data /data/state.json --web-root /web
+WANTED
+read -r -d '' must_fresh <<'WANTED' || true
+docker run -d --name shanhe-online-fresh-055 COMMON --mount type=bind,src=/tmp/shanhe-online-data-002,dst=/data -p 127.0.0.1:43152:43152 -w /game node:22.19.0-bookworm-slim node server/main.mjs --host 0.0.0.0 --port 43152 --data /data/state.json --web-root /web
+WANTED
+# `read -d ''` keeps the newline that ends its line.
+must_dev=${must_dev%$'\n'}; must_fresh=${must_fresh%$'\n'}
+test "${must_dev/COMMON/$must_common}" = "$dev" && test "${must_fresh/COMMON/$must_common}" = "$fresh" || { echo "the two commands are not the two they must be:"; printf '%s\n' "$dev" "$fresh" "${must_dev/COMMON/$must_common}" "${must_fresh/COMMON/$must_common}"; exit 2; }
+
+# 1. The two containers of 054, as they were made.
+for c in shanhe-online-dev-054 shanhe-online-fresh-054; do
+  docker inspect "$c" --format "$settings" | grep -Fx "$image|$(id -u):$(id -g)|true|[ALL]|[no-new-privileges]|/game" || { echo "$c is not as expected"; exit 2; }
+  docker inspect "$c" --format "$mounts" | grep -c -x "false /home/lan/projects/yx-shanhe-pvp/games/shanhe /game\|false $WAS /web\|true /tmp/shanhe-online-data-00[12] /data" | grep -x 3 || { echo "the mounts of $c are not as expected"; exit 2; }
+done
+docker inspect shanhe-online-dev-054 --format '{{.Config.Cmd}}' | grep -Fx "[node server/main.mjs --host 0.0.0.0 --port 43146 --data /data/state.json --web-root /web]" || { echo 'the command of the dev container is not as expected'; exit 2; }
+docker inspect shanhe-online-fresh-054 --format '{{.Config.Cmd}}' | grep -Fx "[node server/main.mjs --host 0.0.0.0 --port 43152 --data /data/state.json --web-root /web]" || { echo 'the command of the fresh container is not as expected'; exit 2; }
+docker inspect shanhe-online-dev-054 --format '{{json .HostConfig.PortBindings}}' | grep -Fx '{"43146/tcp":[{"HostIp":"127.0.0.1","HostPort":"43146"}]}' || { echo 'the port of the dev container is not as expected'; exit 2; }
+docker inspect shanhe-online-fresh-054 --format '{{json .HostConfig.PortBindings}}' | grep -Fx '{"43152/tcp":[{"HostIp":"127.0.0.1","HostPort":"43152"}]}' || { echo 'the port of the fresh container is not as expected'; exit 2; }
+docker ps -a --format '{{.Names}}' | grep -c 'shanhe-online-dev-055\|shanhe-online-fresh-055' | grep -x 0 || { echo 'a container of 055 is there already'; exit 2; }
+echo "read: the two containers of 054 are as they were made, and the two commands are the two they must be"
+if [ "${1:-}" = "--read-only" ]; then printf '%s\n' "$dev" "$fresh"; exit 0; fi
+
+# 2. The stop and the start.
+date '+the two containers of 054 stopped %H:%M:%S'
+docker stop shanhe-online-dev-054 shanhe-online-fresh-054 > /dev/null
+printf '%s\n' "$dev" "$fresh"
+bash -c "$dev" > /dev/null && bash -c "$fresh" > /dev/null || { echo "a container of 055 did not start"; docker ps -a --format '{{.Names}}\t{{.Status}}' | grep shanhe-online; exit 3; }
+for _ in $(seq 60); do
+  a=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:43146/ 2>/dev/null); b=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:43152/ 2>/dev/null)
+  test "$a" = 200 && test "$b" = 200 && break
+  sleep 0.5
+done
+date "+the two containers of 055 answer %H:%M:%S"
+echo "43146 → HTTP $a; 43152 → HTTP $b"
+test "$a" = 200 && test "$b" = 200 || exit 4
+# What the new containers were made with, read back from the containers themselves.
+for c in shanhe-online-dev-055 shanhe-online-fresh-055; do
+  docker inspect "$c" --format '{{.Name}}: {{.Config.Image}}|{{.Config.User}}|{{.HostConfig.ReadonlyRootfs}}|{{.HostConfig.CapDrop}}|{{.HostConfig.SecurityOpt}}|{{.Config.WorkingDir}}'
+  docker inspect "$c" --format '{{range .Mounts}}  {{.Type}} rw={{.RW}} {{.Source}} -> {{.Destination}}
+{{end}}'
+  docker inspect "$c" --format '  Cmd: {{.Config.Cmd}}'
+  docker inspect "$c" --format '  Ports: {{json .HostConfig.PortBindings}}  AutoRemove: {{.HostConfig.AutoRemove}}'
+done
+docker ps -a --format '{{.Names}}' | grep -c 'shanhe-online-dev-054\|shanhe-online-fresh-054' | grep -x 0 && echo "the two containers of 054 are gone (they were made with --rm)"

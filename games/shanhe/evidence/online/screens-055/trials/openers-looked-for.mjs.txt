@@ -1,0 +1,25 @@
+// 055 — which real texts have a mark that an opener follows, and which have a clause of fewer than four characters.
+import { storageMessages } from '/game/test/storage-messages.mjs';
+import { readFileSync } from 'node:fs';
+const NETWORK_SENTENCES = [...new Set([...readFileSync('/game/assets/NetworkClient.ts', 'utf8').matchAll(/'([^'\n]*[\u4e00-\u9fff][^'\n]*)'/g)].map(m => m[1]).filter(text => text.length >= 13))];
+const { notice, atOpening, ofASave } = storageMessages();
+const all = [['notice', notice], ['opening', atOpening], ['save', ofASave], ['reminder', NETWORK_SENTENCES]].flatMap(([kind, list]) => list.map(text => [kind, text]));
+const MARK = '。，；：、！？', OPEN = '“‘（【《';
+for (const [kind, text] of all) {
+  for (let at = 0; at < text.length; at++) {
+    if (MARK.includes(text[at]) && text[at + 1] && OPEN.includes(text[at + 1])) console.log('mark then opener:', kind, JSON.stringify(text), 'at', at);
+  }
+  // clauses, as the page cuts them
+  const AFTER = MARK + '”’）】》', clauses = []; let start = 0;
+  for (let at = 0; at < text.length; at++) {
+    const next = text[at + 1] ?? '';
+    if (!MARK.includes(text[at]) || next && OPEN.includes(next)) continue;
+    let end = at + 1;
+    while (text[end] !== undefined && AFTER.includes(text[end])) end++;
+    clauses.push(text.slice(start, end)); start = end; at = end - 1;
+  }
+  if (start < text.length) clauses[clauses.length - 1] += text.slice(start);
+  const short = clauses.filter(c => [...c].length < 4);
+  if (short.length) console.log('short clause:', kind, JSON.stringify(text), JSON.stringify(short));
+}
+console.log('texts', all.length, 'kinds', [...new Set(all.map(a => a[0]))]);

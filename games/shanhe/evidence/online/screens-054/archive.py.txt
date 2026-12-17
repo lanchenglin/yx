@@ -1,0 +1,534 @@
+"""Copy the 054 evidence into the workspace, under the names the records use. Never overwrites.
+
+Usage: archive.py local   — after the local drivers on the main preview: the review that led to the version (two readers' notes and crops, the scans, the
+                            reminders left to the engine, the working notes); the scripts of the version and the tools made for it alone; the readings of
+                            the room-code input (three on the 053 export before the build, three on the 054 export), the control run of the online driver
+                            on the 053 export; the sources, the diffs, the node tests, the mutations as they ran (the first formal run of the checks is kept
+                            whole under superseded/), the types, the build and its comparison with 053's, the reading of the texts on the 054 build, the
+                            landing, the switch read-back and the local runs (the six on the temporary static service of the 054 export, the six on the
+                            main preview after the switch).
+       archive.py checks <a draft folder> — after the build, the reading and the probes (the tail): the evidence of the checks alone, into a draft folder under
+                            the working folder, to be read and tried before the landing; the same files `local` archives into the tree.
+       archive.py paused  — a version stopped before its switch and its runs on the main preview: everything the modes above archive that there is, into the
+                            tree, with STATUS.md saying what is there, what is not, and how to go on.
+       archive.py online  — after the online runs: the two runs (touch and desktop) with what the launcher wrote of them and their pictures of the input
+                            alone; the sheet of the input as the 053 export and the 054 export draw it.
+       An optional argument after the mode is a draft evidence directory (under /tmp/shanhe-space-054/, not existing yet), for a dry run: the root is
+       read where it is and nothing is written into it.
+Every receipt is scanned for a credential before it is copied; nothing of the browsers' private contexts is read or copied.
+docs-054.py and memory-054.py are not copied here: each copies itself as it ran.
+"""
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-054')
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else game / 'evidence/online/screens-054'
+OLD = Path('/tmp/shanhe-space-053/stage/game')
+PREV = game / 'evidence/online/room-input-053'
+PLAYTEST = Path('/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest')
+EXPORT = Path('/mnt/d/YXBuilds/shanhe-online-web-054/build/web-mobile')
+EXPORT_053 = Path('/mnt/d/YXBuilds/shanhe-online-web-053/build/web-mobile')
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')  # a credential after "Bearer"; the read-back says "without a bearer → HTTP 401"
+NAMES = ': every loaded name is defined and every call to a function of this file fits its definition'
+WRAPPED = '; wrapped_faults reads the 31 lines it is known by as written'
+MARKS = '; mark_faults reads the 10 lines it is known by as written'
+CENTRED = '; centred_faults reads the 8 lines it is known by as written'
+INK = '; ink_faults reads the 10 lines and ink_of the 11 pictures they are known by as written'
+SPAN = '; ink_span_of reads the 11 pictures ink_of is known by as written'
+CAPITALS = '; capitals_faults reads the 15 readings it is known by as written'
+HTML = '; html_input_faults reads the 11 lines it is known by as written'
+KEPT = {name: f'; keeps the {count} things asked of its source' for name, count in (('browser-smoke.py', 7), ('online-smoke.py', 16), ('window-smoke.py', 3), ('room-input-probe.py', 13), ('shell-smoke.py', 6), ('wrap-readback.py', 3))}
+TOOLS = ('browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'room-input-probe.py', 'shell-smoke.py', 'wrap-readback.py', 'make-icons.py')
+PATHS = {'make-icons.py': 'web-template/make-icons.py'}  # the tools of the test folder, and the maker of the pictures beside the template
+TOOL = {name: PATHS.get(name, 'test/' + name) for name in TOOLS}
+CHANGED_TOOLS = ('online-smoke.py', 'room-input-probe.py', 'driver-check.py', 'browser-smoke.py', 'window-smoke.py', 'shell-smoke.py', 'wrap-readback.py')
+SAME_TOOLS = ('make-icons.py',)
+mode = sys.argv[1]
+assert mode in ('local', 'checks', 'paused', 'online') and len(sys.argv) in (2, 3), sys.argv
+assert mode != 'checks' or (len(sys.argv) == 3 and str(EV).startswith('/tmp/shanhe-space-054/')), 'the checks alone are archived into a draft folder under the working folder'
+assert str(EV).startswith(str(game)) or (len(sys.argv) == 3 and str(EV).startswith('/tmp/shanhe-space-054/') and not str(EV).startswith(str(root / 'runs')) and not str(EV).startswith(str(root / 'scratch/dev'))), EV
+# The files of the change as accepted: fourteen changed, none added.
+CHANGED = ('assets/ShanheGame.ts', 'assets/NetworkClient.ts', 'test/screen-harness.mjs', 'test/screen-scenarios.mjs', 'test/pages.test.mjs', 'test/battle.test.mjs', 'test/online-smoke.py',
+           'test/browser-smoke.py', 'test/window-smoke.py', 'test/room-input-probe.py', 'test/shell-smoke.py', 'test/driver-check.py', 'test/wrap-readback.py', 'test/wrap-readback.mjs')
+DIFFS = tuple((name, name.split('/')[-1] + '.diff') for name in CHANGED)
+# The runs: the six on the temporary static service of the 054 export with the staged drivers; the reading of the input on two exports at three windows; the control
+# run of the online driver on the 053 export; the six on the main preview after the switch.
+STATIC = (('shell-409', 'shell-receipt-409.json', '409-'), ('local360-410', 'local-360-receipt-410.json', '410-360-'), ('local390-411', 'local-receipt-411.json', '411-390-'),
+          ('window-412', 'window-receipt-412.json', '412-'), ('campaign-413', 'campaign-receipt-413.json', '413-campaign-'), ('campaign-414', 'campaign-again-receipt-414.json', '414-campaign-again-'))
+INPUT = tuple((f'input-probe-{build}-{window}', f'{build}-{window}-receipt.json', f'{build}-{window}-') for build in ('before-054', '054') for window in ('touch', 'desktop', 'phone'))
+CONTROL = (('online-control-415', 'control-receipt-415.json', '415-control-'),)
+MAIN = (('shell-417', 'main-shell-receipt-417.json', '417-main-'), ('local360-418', 'main-local-360-receipt-418.json', '418-360-main-'), ('local390-419', 'main-local-receipt-419.json', '419-390-main-'),
+        ('window-420', 'main-window-receipt-420.json', '420-main-'), ('campaign-421', 'main-campaign-receipt-421.json', '421-campaign-main-'),
+        ('campaign-422', 'main-campaign-again-receipt-422.json', '422-campaign-again-main-'))
+ONLINE = (('online-touch-423', 'touch-receipt-423.json', 'touch-'), ('online-desktop-424', 'desktop-receipt-424.json', 'desktop-'))
+PROBE = 416  # the run number of the one public session probe of the switch, before the runs on the main preview
+CHECKS_OF_054 = ['the code shows in capitals while it is typed']
+
+
+def put(source, name):
+    source, target = Path(source), EV / name
+    assert source.is_file() and not target.exists(), name
+    if source.suffix in ('.json', '.txt', '.out', '.tap', '.log', '.conf', '.html', '.ps1', '.py', '.sh', '.sha256', '.diff', '.mjs', '.err', '.md', '.ts', '.spliced'):
+        assert not SECRET.search(source.read_text(encoding='utf-8', errors='strict')), f'credential in {source}'
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+
+
+def run_of(run):
+    # The receipt and the picture names of one driver run; only the public files of the folder are looked at.
+    folder = root / 'runs' / run
+    names = sorted(p.name for p in folder.glob('*.png'))
+    assert names and (folder / 'receipt.json').is_file() and not SECRET.search((folder / 'receipt.json').read_text(encoding='utf-8')), run
+    return folder, names
+
+
+def runs(list_):
+    for run, receipt, prefix in list_:
+        folder, names = run_of(run)
+        put(folder / 'receipt.json', receipt)
+        for name in names:
+            put(folder / name, prefix + name)
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def files_of(folder, roots=None):
+    return sorted(p.relative_to(folder) for start in ([folder] if not roots else [folder / name for name in roots])
+                  for p in start.rglob('*') if p.is_file() and '__pycache__' not in p.parts)
+
+
+def fingerprint(folder):
+    return ''.join(f'{sha(folder / name)}  {name}\n' for name in files_of(folder))
+
+
+# The files of two moments. Those of the checks (the review, the scripts, the checks as they ran, the build and what it is against 053's, what the engine drew on the
+# 054 build, the launcher of the tail) can be archived alone, into a draft folder, to be read before the landing: `archive.py checks <a draft folder>`.
+# Those of the landing and of the runs come after it, by `archive.py local`.
+CHECKS_FILES = (
+        (root / 'verify/geometry/NOTES.md', 'review/geometry-reader-NOTES.md'), (root / 'verify/wording/NOTES.md', 'review/wording-reader-NOTES.md'),
+        (root / 'NOTES.md', 'working-notes.md'),
+        (root / 'review/reminders-left-to-the-engine.txt', 'review/reminders-left-to-the-engine.txt'),
+        (root / 'review/crops-053/cards-360.png', 'review/crops-of-053/cards-360.png'),
+        (root / 'verify/main/banner-2x.png', 'review/crops-of-053/banner-2x.png'), (root / 'verify/main/header-2x.png', 'review/crops-of-053/header-2x.png'),
+        (root / 'verify/main/result-b-2x.png', 'review/crops-of-053/result-b-2x.png'),
+        (root / 'verify/main/edge.py', 'review/scans/edge.py.txt'), (root / 'verify/main/rows.py', 'review/scans/rows.py.txt'),
+        (root / 'verify/f1-bottoms-x1.png', 'review/crops-of-053/f1-bottoms-x1.png'),
+        *((p, 'review/geometry-reader/' + p.name) for p in sorted((root / 'verify/geometry').glob('*.png'))),
+        *((p, 'review/wording-reader/' + p.name) for p in sorted((root / 'verify/wording').glob('*.png'))),
+        *((root / 'scratch/scans' / name, 'review/scans/' + name + '.txt') for name in (
+            'cards.mjs', 'lines.mjs', 'marks.mjs', 'marks2.mjs', 'roads.mjs', 'roads2.mjs', 'shrink.mjs', 'units.mjs', 'widths.mjs', 'wrap.mjs', 'f6.mjs', 'f6-lines.mjs',
+            'amounts.mjs', 'span.py', 'swept.mjs', 'places.mjs', 'places2.mjs', 'reminders.mjs')),
+        # The scripts of the version, in the order they were made.
+        (root / 'src/patch.py', 'patch.py.txt'), (root / 'src/patch-tools.py', 'patch-tools.py.txt'),
+        (root / 'src/make-mutate.py', 'make-mutate.py.txt'), (root / 'src/mutate.py', 'mutate.py.txt'), (root / 'src/verify-checks.py', 'verify-checks.py.txt'),
+        (root / 'src/checks.sh', 'checks.sh.txt'), (root / 'src/rerun.sh', 'rerun.sh.txt'), (root / 'src/tail-a.sh', 'tail-a.sh.txt'), (root / 'src/probe-input.sh', 'probe-input.sh.txt'),
+        (root / 'src/online-control.sh', 'online-control.sh.txt'), (root / 'src/make-flow.py', 'make-flow.py.txt'), (root / 'src/build.sh', 'build.sh.txt'), (root / 'src/land.sh', 'land.sh.txt'),
+        (root / 'src/static-runs.sh', 'static-runs.sh.txt'), (root / 'src/local.sh', 'local.sh.txt'), (root / 'src/campaign.sh', 'campaign.sh.txt'),
+        (root / 'src/online.sh', 'online.sh.txt'), (root / 'src/switch-readback.sh', 'switch-readback.sh.txt'), (root / 'src/switch.sh', 'switch.sh.txt'), (root / 'src/main-runs.sh', 'main-runs.sh.txt'),
+        (root / 'src/online-runs.sh', 'online-runs.sh.txt'), (root / 'src/picture-differences.py', 'picture-differences.py.txt'), (root / 'src/input-sheet.py', 'input-sheet.py.txt'),
+        (root / 'src/crop.py', 'crop.py.txt'), (root / 'src/archive.py', 'archive.py.txt'), (root / 'src/make-docs-054.py', 'make-docs-054.py.txt'),
+        # The tools made for this version alone: the helper that copies the last version's checked staged copy and patches it again (tried on copies under
+        # scratch/ by it); two campaigns of the driver against each other.
+        (root / 'scratch/fresh.sh', 'tools/fresh.sh.txt'), (root / 'src/campaign-repeat.py', 'tools/campaign-repeat.py.txt'),
+        # The checks of the staged copy as they ran: what every step said, and the verdict the verifier read from it.
+        (root / 'checks.out', 'checks.out'), (root / 'full-stage.tap', 'full-stage.tap'), (root / 'before-fix.tap', 'before-fix.tap'),
+        (root / 'control/pages-tests.tap', 'before/pages-tests.tap'), (root / 'control/server-tests.tap', 'before/server-tests.tap'),
+        (root / 'stage-pages-tests.tap', 'stage/pages-tests.tap'), (root / 'stage-archives-tests.tap', 'stage/archives-tests.tap'),
+        (root / 'stage-archive-storage-tests.tap', 'stage/archive-storage-tests.tap'), (root / 'stage-server-tests.tap', 'stage/server-tests.tap'),
+        (root / 'mutations.txt', 'mutations.txt'), (root / 'strict.out', 'strict.out'), (root / 'strict-control.out', 'strict-control.out'),
+        (root / 'text-fit-report.txt', 'text-fit-report.txt'), (root / 'logs/driver-check.txt', 'driver-check.txt'), (root / 'logs/driver-check-missing.txt', 'driver-check-missing.txt'),
+        (root / 'logs/exit-canary.txt', 'exit-canary.txt'), (root / 'logs/exit-canary-window.log', 'exit-canary-window.log'), (root / 'logs/exit-canary-shell.log', 'exit-canary-shell.log'),
+        (root / 'logs/patch.txt', 'patch.txt'), (root / 'logs/icons.txt', 'icons-check.txt'), (root / 'stage-before-the-patch.sha256', 'stage-before-the-patch.sha256'),
+        (root / 'readback/boxes-054.json', 'wrap-boxes.json'),
+        # The build of 054 and what it is against 053's.
+        (root / 'build/export-053.sha256', 'export-053.sha256'), (root / 'build/export-054.sha256', 'export-054.sha256'),
+        (Path('/mnt/d/YXBuilds/shanhe-online-web-054/result.json'), 'creator-build.json'), (root / 'build-054.log', 'build-054.log'), (root / 'logs/build-054.out', 'build-054.out'),
+        (root / 'project-assets.sha256', 'project-assets.sha256'), (root / 'stage-assets.sha256', 'stage-assets.sha256'),
+        (root / 'project-template.sha256', 'project-template.sha256'), (root / 'stage-template.sha256', 'stage-template.sha256'),
+        # What the engine drew, on the 054 build.
+        (root / 'readback/wrap-reading-noto.json', 'wrap-reading-noto.json'), (root / 'readback/wrap-reading-noto.log', 'wrap-reading-noto.log'),
+    # The launcher of the tail: the build, the export against 053's, the reading on the build, the three probes, the six local runs.
+        (root / 'probes-before.out', 'input-probes-before-the-build.log'), (root / 'logs/tail-a.out', 'tail-a.log'),
+)
+LOCAL_FILES = (
+        # The staged copy the checks ran on, staged once more apart at the landing; the workspace before the patch, against it after; the suite on the workspace.
+        (root / 'restage-difference.txt', 'restage-difference.txt'), (root / 'checked-stage.sha256', 'checked-stage.sha256'), (root / 'restaged.sha256', 'restaged.sha256'),
+        (root / 'workspace-before/not-053.txt', 'workspace-before-the-patch.txt'), (root / 'workspace-against-stage.txt', 'workspace-against-stage.txt'), (root / 'logs/land.txt', 'land.log'),
+        (root / 'workspace-full.tap', 'rule-tests.tap'), (root / 'workspace-pages.tap', 'pages-tests.tap'), (root / 'workspace-server.tap', 'server-tests.tap'),
+        (root / 'workspace-battle.tap', 'battle-tests.tap'), (root / 'workspace-rules.tap', 'rules-tests.tap'), (root / 'workspace-network-client.tap', 'network-client-tests.tap'),
+        (root / 'workspace-driver-check.txt', 'workspace-driver-check.txt'), (root / 'workspace-icons.txt', 'workspace-icons-check.txt'),
+        (root / 'logs/input-probe.txt', 'input-probe.log'),
+        *((root / f'logs/input-probe-{build}-{window}.log', f'input-{build}-{window}.log') for build in ('before-054', '054') for window in ('touch', 'desktop', 'phone')),
+        (root / 'logs/online-control.txt', 'online-control.log'),
+        (root / 'switch-readback.txt', 'switch-readback.txt'),
+        (root / 'logs/static-runs-launcher.out', 'static-runs.log'), (root / 'logs/main-runs.out', 'main-runs.log'), (root / 'logs/local-static.txt', 'local-static.log'),
+        (root / 'logs/campaign-static.txt', 'campaign-static.log'), (root / 'logs/campaign-static-again.txt', 'campaign-static-again.log'),
+        (root / 'static-picture-differences.txt', 'static-picture-differences.txt'), (root / 'main-picture-differences.txt', 'main-picture-differences.txt'),
+        (root / 'logs/campaign-repeat-static.txt', 'campaign-repeat-static.txt'), (root / 'logs/campaign-repeat-main.txt', 'campaign-repeat-main.txt'),
+        (root / 'logs/local-main.txt', 'local-main.log'), (root / 'logs/campaign-main.txt', 'campaign-main.log'), (root / 'logs/campaign-main-again.txt', 'campaign-main-again.log'),
+)
+# What a version paused before its switch and its runs on the main preview has not: the read-back of the switch and everything of the main preview's six runs.
+PAUSED_WITHOUT = {'switch-readback.txt', 'main-runs.log', 'main-picture-differences.txt', 'campaign-repeat-main.txt', 'local-main.log', 'campaign-main.log', 'campaign-main-again.log'}
+
+def paused_status():
+    # Of a version stopped before its switch and its runs on the main preview: what the folder holds, read of the receipts, and what it does not.
+    said = {run: json.loads((root / 'runs' / run / 'receipt.json').read_text(encoding='utf-8')) for run, *_ in STATIC + CONTROL}
+    assert all(said[run]['status'] == 'passed' for run, *_ in STATIC) and [len(said[run]['checks']) for run, *_ in STATIC] == [11, 62, 62, 21, 153, 153]
+    assert said['online-control-415']['status'] == 'failed' and len(said['online-control-415']['checks']) == 38
+    landed = (root / 'logs/land.txt').read_text(encoding='utf-8').rstrip().splitlines()
+    assert landed[-1] == 'land.sh exit 0' and (EV / 'workspace-against-stage.txt').read_text(encoding='utf-8').strip() == '' and (EV / 'restage-difference.txt').read_text(encoding='utf-8').strip() == ''
+    suite = (EV / 'rule-tests.tap').read_text(encoding='utf-8').splitlines()
+    assert '# tests 243' in suite and '# pass 243' in suite and '# fail 0' in suite and suite[-1] == 'workspace-full exit 0', suite[-3:]
+    assert sorted(name for name in PAUSED_WITHOUT) == sorted(set(PAUSED_WITHOUT) - {name for _, name in LOCAL_FILES if (EV / name).is_file()})
+    (EV / 'STATUS.md').write_text(
+        '# 054 的证据：验收做到一半时归档（2026-12-07）\n\n'
+        '这一版没有验收完，2026-12-06 落地之后停在那里。这个文件夹是从仓库外的工作目录（`/tmp/shanhe-space-054`）归档进来的、到暂停时为止拿到的证据；'
+        '缺的部分列在下面“还没有做的”里。文件名与归档脚本给一版验收完的证据起的名字相同，所以接着做完时可以补进同一个文件夹。\n\n'
+        '## 已经做到的\n\n'
+        '- 检查（仓库外的暂存副本上）。正式的一遍是第三遍（09:54 到 10:20），25 步都如预期（`checks.out`）；前两遍整份留在 `superseded/formal-run-1/`、`superseded/formal-run-2/`，'
+        '原因分别是一条旧清单的变异没被自检发现（自检清单里的一句话写错了）和退出码金丝雀读到了上一遍留下的文件夹（重跑脚本挪走的输出不全）。'
+        '读数：全套 243 项通过（页面 46 项，比 053 多 6 条规则）；修复前对照正好 11 项失败；变异 463 种全部被发现；strict 通过、它的对照照旧报两处；驱动自检、两个金丝雀、图标检查如预期。\n'
+        '- 构建：Creator 3.8.8，退出 36 / passed（`creator-build.json`）；导出 32 个文件，只有 `assets/main/index.js` 与 053 不同（`build-against-053.txt`）。\n'
+        '- 读回（真实 054 构建，Noto Sans SC，`wrap-reading-noto.json`）：1341 个文本盒，缩字 0、字号与估算不同 0、页面断过又被引擎重排 0。'
+        '提示句仍有 12 处（订单面板 7、提示带 5）被引擎从词里拆开，因为找不到一处标点两侧都放得进一行——留给下一版。\n'
+        '- 房间码输入的读数：053 导出上（落地之前）与 054 导出上各三种窗口（`*-receipt.json`）。054 导出上引擎的输入条是大写的，输入中的墨迹与输完的相差不超过 1 个 CSS 像素。\n'
+        '- 054 导出上的本地运行（临时静态服务 43150，已停）：网页驱动 409（11 项）、360×640 410（62 项）、默认尺寸 411（62 项）、窗口 412（21 项）、全程战役 413 与 414（各 153 项、83 屏）全部通过；'
+        '两遍全程战役的 35 张截图逐字节相同；与 053 的对应运行相比，检查项、屏数、每屏标签数与最小字号逐屏相同，文字只在四处不同（兵种说明、空档案卡片、补给说明——都是页面按标点断的行），'
+        '截图的差别全部落在这一版改过的位置里（`static-picture-differences.txt`）。\n'
+        '- 修复前对照 415（`control-receipt-415.json`）：054 的联机驱动在 053 构建上通过 38 项检查后，停在“输入时显示成大写”这一条上。这是对照，不是验收失败。\n'
+        '- 落地（2026-12-06 10:45，`land.log`）：工作区的 59 个代码文件与检查过的暂存副本逐文件相同；相对 053 改了 14 个文件，没有增删；工作区上的全套 243 项通过。\n'
+        '- 按玩家眼光看过并裁了图的（`review/crops-of-054/`，上 053 下 054）：资源卡片（360×640、390×844、1280×900）、配装横幅（390×844）、空档案卡片、兵种说明、补给说明。\n\n'
+        '## 还没有做的\n\n'
+        '- 两个预览（43146、43152）没有切换，仍运行 053 构建（容器 `shanhe-online-dev-053`、`shanhe-online-fresh-053`）。工作区的源码是 054 的，但容器只拿它当服务端代码用（服务端这一版没改）。\n'
+        '- 切换后的读回与那一次会话探测（运行号 416）、主预览上的六次运行（417 到 422）没有做。\n'
+        '- 联机验收的两次运行（小屏 423、桌面 424）没有做。所以联机画面上的改动——提示带与它的重试、战场提示条、结算卡片、兵力底板、档案画面上的重试、订单面板里的提示句、房间画面那一行、战场帮助与身份卡片——'
+        '在真实构建的截图上还没有按玩家眼光看过，联机驱动的新检查（输入时显示成大写）也还没有在 054 构建上跑过。\n'
+        '- 正式的验收条目没有写：四份记录（ONLINE-ACCEPTANCE.md、PROGRESS.md、README.md、工作流文档）里只有“做到哪、还差什么”的说明。\n\n'
+        '## 接着做的时候\n\n'
+        '1. 先确认工作区还是落地后的样子（与 `checked-stage.sha256` 逐文件相同），再照 `switch.sh` 切换两个预览（它打印两条起容器的命令，手工起）、`switch-readback.sh 416`、`main-runs.sh`（417 到 422）、'
+        '`online-runs.sh`（423、424，要带着修复前对照那次的浏览器上下文，在 `/tmp/shanhe-space-054/runs/online-control-415/private-contexts/`，不进仓库）。\n'
+        '2. 脚本都在 `/tmp/shanhe-space-054/src/`（也归档在这个文件夹里，`.txt` 结尾）。`/tmp` 不在了的话：暂存副本就是工作区的四个文件夹（assets、server、test、web-template）；054 的导出在 `D:\\YXBuilds\\shanhe-online-web-054`；'
+        '需要重做的只有切换之后的运行；归档用 `archive.py`（要先把 `local` 与 `online` 两种模式改成能往这个已有的文件夹里补文件）。\n'
+        '3. 下一版的候选（提示句那 12 处按子句折行、存档提示条的“24 / 份”、看过之后不改与留给以后的条目）在 PROGRESS.md 的“054 做到了哪、剩下什么”里。\n', encoding='utf-8')
+
+
+if mode in ('local', 'checks', 'paused'):
+    EV.mkdir(parents=True, exist_ok=False)
+    # The review that led to the version. The seventeen candidates of the report a reader made of 052's desktop pictures during 053 (in the tree since 053:
+    # evidence/online/room-input-053/review-of-052-desktop/) were read again, each by two readers that saw the pictures alone — one measuring the geometry,
+    # one reading the wording — and then by the session, in crops, by pixels and in the source. Their notes and every crop they made are kept; so are the
+    # session's own crops of 053's pictures, the scans it measured with (scripts as text, their outputs), the twelve places where the engine still breaks a
+    # reminder inside a word (left for 055) and the working notes of the version.
+    for source, name in CHECKS_FILES:
+        put(source, name)
+    # The first two formal runs of the checks, kept whole under superseded/formal-run-1/ and superseded/formal-run-2/ (the run archived above is the third).
+    # The first (08:19 to 09:24) found 22 of its 25 steps as expected: the three not as expected are of one mutation of 053's list, `the readback tool without
+    # the rule of the amount`, which the self-check did not see — in the tools patch the list of what a tool must keep asked, for the rule of 050, the line that
+    # asks and not the line the mutation takes out (written as if the rule of 050 and the rule of 054 kept one line; they do not). Mended in the tools patch;
+    # both mutations of the readback tool said by hand on a fresh copy; the 141 mutations asked of the self-check all seen there.
+    # The second (09:24 to 09:50) found 24 of its 25 steps as expected, the mutations among them. The one not as expected is the canary of the exit status: its
+    # two lines said exit 1 without "failed" — the two drivers had stopped on the folders the first run's canary left in place (the rerun of the first run moved
+    # the outputs by a list of its own, shorter than the checks'), refusing to write into a folder there already. From then the checks guard every output they
+    # make (src/outputs.txt, the list the rerun moves alone) and stop at once unless the canary says failed twice.
+    # Everything the two runs wrote is kept here but their working trees (the patched staged copy each ran on, the page as it was before the fix set in a copy,
+    # the copy with two deliberate type errors): each is told of by the hashes of its files.
+    staged = {str(p.relative_to(root / 'stage/game')): sha(p) for p in (root / 'stage/game').rglob('*') if p.is_file() and '__pycache__' not in p.parts}
+    assert len(staged) == 59
+    for number, verdict, not_as, count in (
+            (1, '22 of 25 steps as expected — NOT AS EXPECTED: [15, 16, 17]', ['mutations.txt: mutations exit 1', "mutations.txt: 462 of 463 mutations seen (463 in the list); not seen: ['the readback tool without the rule of the a", 'mutations.txt: asked one by one, 1 to 463; 1 not seen'], 22),
+            (2, '24 of 25 steps as expected — NOT AS EXPECTED: [5]', ['exit-canary.txt: the window driver and the shell driver, against a port nobody listens on, leave 1 and say failed; two lines'], 24)):
+        run_ = root / f'superseded/formal-run-{number}'
+        said_ = (run_ / 'checks.out').read_text(encoding='utf-8').rstrip().splitlines()
+        assert said_[-3:] == [verdict, 'verify exit 1', 'checks.sh exit 1'] and [line[len('NOT AS   '):] for line in said_ if line.startswith('NOT AS   ')] == not_as, (number, said_[-3:])
+        assert sum(line.startswith('ok       ') for line in said_) == count, (number, 'as its output tells it')
+        for p in sorted(run_.iterdir()):
+            if p.is_file():
+                put(p, f'superseded/formal-run-{number}/' + p.name)
+            elif p.name in ('mutations', 'logs'):
+                for q in sorted(p.rglob('*')):
+                    if q.is_file():
+                        put(q, f'superseded/formal-run-{number}/' + str(q.relative_to(run_)))
+        # What its trees were, against the staged copy of the third run: the first run's staged copy differs in one file (the self-check's list of what the
+        # readback tool keeps, mended after it); the second run's in none. Each copy of the page as it was before the fix differs in the page alone (the first
+        # also in that same file); each copy of the strict control in the page alone.
+        for folder, name, prefix, others in ((run_ / 'stage-patched', 'stage-patched', '', ('test/driver-check.py',) if number == 1 else ()),
+                                             (run_ / 'control/game', 'control', '', ('assets/ShanheGame.ts', 'test/driver-check.py') if number == 1 else ('assets/ShanheGame.ts',)),
+                                             (run_ / 'strict-control/assets', 'strict-control', 'assets/', ('ShanheGame.ts',))):  # the names of this tree are relative to assets/
+            tree = {str(p.relative_to(folder)): sha(p) for p in folder.rglob('*') if p.is_file() and '__pycache__' not in p.parts}
+            assert set(prefix + name_ for name_ in tree) <= set(staged), (number, name, sorted(set(prefix + name_ for name_ in tree) - set(staged))[:5])
+            differ = sorted(name_ for name_, digest in tree.items() if staged[prefix + name_] != digest)
+            assert differ == sorted(others), (number, name, differ)
+            (EV / f'superseded/formal-run-{number}/{name}.sha256').write_text(
+                f'# The files of the {name} tree of the {["first", "second"][number - 1]} formal run of the checks (sha256sum format; paths as land.sh\'s fingerprint writes them); the tree itself stays under /tmp/shanhe-space-054/superseded/formal-run-{number}/{folder.name}.\n'
+                '# Against the staged copy of the third run (checked-stage.sha256), the files that differ: ' + (', '.join(differ) or 'none') + '.\n'
+                + ''.join(f'{digest}  ./{name_}\n' for name_, digest in sorted(tree.items())), encoding='utf-8')
+        if number == 2:
+            # The canary of the second run said exit 1 twice without "failed": its logs end on the folders the first run's canary had left. Those folders, with the
+            # first run's receipts (08:20), were where the second run was kept: they are the first run's, and are kept with it.
+            assert [line.rstrip() for line in (run_ / 'logs/exit-canary.txt').read_text(encoding='utf-8').splitlines()] == ['window-smoke.py against a port nobody listens on: exit 1', 'shell-smoke.py against a port nobody listens on: exit 1']  # a space stands where the status was to be
+            for driver in ('window', 'shell'):
+                assert (run_ / f'logs/exit-canary-{driver}.log').read_text(encoding='utf-8').rstrip().endswith(f"FileExistsError: [Errno 17] File exists: '/tmp/shanhe-space-054/canary/{driver}'"), driver
+                put(run_ / 'canary' / driver / 'receipt.json', f'superseded/formal-run-1/canary/{driver}/receipt.json')
+            assert json.loads((run_ / 'canary/window/receipt.json').read_text(encoding='utf-8'))['status'] == 'failed' and json.loads((run_ / 'canary/shell/receipt.json').read_text(encoding='utf-8'))['status'] == 'failed'
+    # The same 463 mutations, by number and name, were asked in the three runs (the runner of the second and the third asked six at a time, the first two).
+    def listed(path):
+        return [line for line in Path(path).read_text(encoding='utf-8').rstrip().splitlines() if re.match(r'^\d+ .+: (?:NOT SEEN|seen) by ', line)]
+    lists = [listed(root / f'superseded/formal-run-{number}/mutations.txt') for number in (1, 2)] + [listed(root / 'mutations.txt')]
+    assert all(len(one) == 463 and [line.split(': ', 1)[0] for line in one] == [line.split(': ', 1)[0] for line in lists[2]] for one in lists), 'the three runs did not ask the same mutations'
+    assert sum('NOT SEEN' in line for line in lists[0]) == 1 and not any('NOT SEEN' in line for one in lists[1:] for line in one)
+    assert (root / 'superseded/formal-run-1/mutations.txt').read_text(encoding='utf-8').splitlines()[0] == 'mutate.py 8b9d76d188aa2ab35cbb852c6b4440f53d8d62f3040cff2b17f4f63f86fedb4b'
+    assert (root / 'superseded/formal-run-2/mutations.txt').read_text(encoding='utf-8').splitlines()[0] == (root / 'mutations.txt').read_text(encoding='utf-8').splitlines()[0] == f'mutate.py {sha(root / "src/mutate.py")}'
+    # The scripts of the first two runs as they ran (the checks with the shorter guard, the first rerun, the judge unchanged); the launcher outputs kept on the way
+    # to the third run: the rerun of run 1, the waiter that did not start the build, the first start of the general rerun (stopped after one file), its second
+    # start (the run kept, the checks refusing their own output file), and the guard tried on the state as it was then.
+    for source, name in (
+            (root / 'superseded/scripts-of-the-first-two-runs/checks.sh.txt', 'superseded/scripts-of-the-first-two-runs/checks.sh.txt'),
+            (root / 'superseded/scripts-of-the-first-two-runs/rerun.sh.txt', 'superseded/scripts-of-the-first-two-runs/rerun.sh.txt'),
+            (root / 'superseded/scripts-of-the-first-two-runs/verify-checks.py.txt', 'superseded/scripts-of-the-first-two-runs/verify-checks.py.txt'),
+            (root / 'superseded/rerun-launcher-of-run-2.out', 'superseded/rerun-launcher-of-run-2.out'), (root / 'superseded/tail-a-launcher-of-run-2.txt', 'superseded/tail-a-launcher-of-run-2.txt'),
+            (root / 'superseded/rerun-launcher-of-run-2-stopped-after-one-file.out', 'superseded/rerun-launcher-of-run-2-stopped-after-one-file.out'),
+            (root / 'superseded/rerun-launcher-of-run-2-kept.txt', 'superseded/rerun-launcher-of-run-2-kept.txt'),
+            (root / 'superseded/checks-out-of-the-stopped-start-of-run-3.txt', 'superseded/checks-out-of-the-stopped-start-of-run-3.txt'),
+            (root / 'superseded/guard-trial-before-run-3.txt', 'superseded/guard-trial-before-run-3.txt'),
+            # The first reading of the local pictures against 053's, kept: the place of the resource cards was taken to the card alone there, and the foot of the old third line,
+            # one pixel row under the card, was counted outside every place (241 pixels at 360x640, 640 at 390x844); the place is taken to where that line reached since.
+            (root / 'superseded/static-picture-differences-cards-100.txt', 'superseded/static-picture-differences-cards-100.txt')):
+        put(source, name)
+    put(root / 'src/outputs.txt', 'outputs.txt.txt')
+    # The two pre-runs of the mutations on development copies (the 120 new ones of the first development copy, before the sixth rule and the two pins; then the
+    # range that held the mutation found equal to no fault, taken out of the list), and the trial of the mended tools patch (the 141 asked of the self-check, on a fresh copy).
+    put(root / 'scratch/mutate-dev.out', 'superseded/mutations-pre-run-1/run.out')
+    put(root / 'scratch/mutate-dev2.out', 'superseded/mutations-pre-run-2/run.out')
+    put(root / 'scratch/mutate-dev3-drivers.out', 'superseded/self-check-with-the-mended-tool-patch/run.out')
+    put(root / 'scratch/mutate-drivers-only.py', 'superseded/self-check-with-the-mended-tool-patch/mutate-drivers-only.py.txt')
+    put(root / 'scratch/dev3-driver-check-mutant-128.out', 'superseded/self-check-with-the-mended-tool-patch/driver-check-with-mutation-128.out')
+    put(root / 'scratch/dev3-driver-check-mutant-054.out', 'superseded/self-check-with-the-mended-tool-patch/driver-check-with-mutation-454.out')
+    pre_run_1 = (root / 'scratch/mutate-dev.out').read_text(encoding='utf-8').rstrip().splitlines()
+    assert pre_run_1[-2:] == ["118 of 120 mutations seen (456 in the list); not seen: ['the reminder in its band left to the engine', 'a match with a notice left out of the screens']", 'mutate exit 1'], pre_run_1[-2:]
+    pre_run_2 = (root / 'scratch/mutate-dev2.out').read_text(encoding='utf-8')
+    assert pre_run_2.count('NOT SEEN') == 1 and 'the text of a battlefield’s notice two inside its band again: NOT SEEN by pages' in pre_run_2 and pre_run_2.rstrip().splitlines()[-1] == 'all ranges done', pre_run_2[-400:]
+    trial = (root / 'scratch/mutate-dev3-drivers.out').read_text(encoding='utf-8').rstrip().splitlines()
+    assert trial[-1] == '141 of 141 mutations seen (141 in the list); not seen: []', trial[-1]
+    # The one-off splice of the patch's parts (it wrote before the result compiled, and ran twice: a block was doubled and taken out again) and its parts.
+    for p in sorted((root / 'superseded/patch-parts').iterdir()):
+        put(p, 'superseded/patch-parts/' + p.name + '.txt')
+    put(root / 'superseded/splice-patch.py.txt', 'superseded/patch-parts/splice-patch.py.txt')
+    # The two rehearsals of the judge (verify-checks.py): on a stand-in root with one mutation alone (its first run stopped on a file the stand-in did not have); and on a
+    # stand-in made of the second development copy's real outputs with a list-shaped file — 22 of its 25 steps as expected, the three others being the stand-in's paths.
+    put(root / 'scratch/rehearsal/rehearsal-checks.out', 'superseded/rehearsals-of-the-judge/first-stand-in.out')
+    put(root / 'scratch/rehearsal2/strict-control.out', 'superseded/rehearsals-of-the-judge/second-stand-in-strict-control.out')
+    # The comparison of the two exports: 32 files then, 32 now, the same names, the one that differs.
+    was, now = (root / 'build/export-053.sha256').read_text(encoding='utf-8').splitlines(), (root / 'build/export-054.sha256').read_text(encoding='utf-8').splitlines()
+    names_was, names_now = [line.split()[1] for line in was], [line.split()[1] for line in now]
+    assert len(was) == len(now) == 32 and len(set(names_now)) == 32 and sorted(names_now) == sorted(names_was), 'the exports do not list the files expected'
+    line_of = [{line.split()[1]: line for line in lines} for lines in (was, now)]
+    changed = [name for name in names_now if line_of[0][name].split()[0] != line_of[1][name].split()[0]]
+    assert changed == ['./assets/main/index.js'], changed
+    # ...and each list is what is on disk now, file for file.
+    for lines, folder in ((was, EXPORT_053), (now, EXPORT)):
+        assert all(line.split()[0] == sha(folder / line.split()[1]) for line in lines), f'the export in {folder} is not the one that was fingerprinted'
+    said = (root / 'build/build-against-053.txt').read_text(encoding='utf-8')
+    assert said == ('# The 054 export against the 053 export: 32 files then, 32 now; the same names; the lines that differ.\n' + '\n'.join(f'- {line_of[0][name]}\n+ {line_of[1][name]}' for name in changed) + '\n'), said
+    put(root / 'build/build-against-053.txt', 'build-against-053.txt')
+    # The list of the readback against 053's, text by text, as the verifier counted it: what is more and what is gone, each under what it is. A text is written as the
+    # list writes it (where it is drawn, its text, its size and its box); the breaks the page makes in it are written ⏎.
+    SCREEN_OF = re.compile(r'^network reminder(?: in the orders panel| on the archive editor)? \d+$')
+
+    def counted(path):
+        return Counter(json.dumps(box, ensure_ascii=False, sort_keys=True) for box in json.loads(Path(path).read_text(encoding='utf-8'))['boxes'])
+    was_list, now_list = counted('/tmp/shanhe-space-053/readback/boxes-053.json'), counted(root / 'readback/boxes-054.json')
+    added, gone = [json.loads(box) for box in (now_list - was_list).elements()], [json.loads(box) for box in (was_list - now_list).elements()]
+    is_unit = lambda box: box['size'] == 22 and box['width'] == 318 and box['where'][0].startswith('army ')
+    with_marks = [box for box in added if 'marks' in box]
+    without = [box for box in added if 'marks' not in box]
+    by_band = [box for box in without if 'network reminder' in box['where'] and box['size'] == 25 and box['width'] == 508]
+    of_screens = [box for box in without if SCREEN_OF.match(box['where'][0]) and box['size'] in (21, 25) and 'network reminder' not in box['where'][1:]]
+    units_broken = [box for box in without if is_unit(box)]
+    worded = [box for box in without if not any(box is other for other in by_band + of_screens + units_broken)]
+    units_gone = [box for box in gone if is_unit(box)]
+    reminders_gone = [box for box in gone if re.fullmatch(r'network reminder \d+', box['where'][0])]
+    other_gone = [box for box in gone if not any(box is other for other in units_gone + reminders_gone)]
+    assert (len(with_marks), len(by_band), len(of_screens), len(units_broken), len(worded)) == (97, 11, 13, 3, 2) and (len(units_gone), len(reminders_gone), len(other_gone)) == (4, 11, 5), 'the list against 053\'s, as the verifier counted it'
+    assert sum(was_list.values()) == 1235 and sum(now_list.values()) == 1341 == len(added) + 1235 - len(gone)
+    the_line = lambda box: (f"- {box['size']} written, {box['width']}x{box['height']}" + (f", line height {box['lineHeight']}" if 'lineHeight' in box else '') + ' | '
+                            + ' / '.join(box['where']) + ' | ' + box['text'].replace('\n', ' ⏎ ') + '\n')
+    HEAD = ['# The list of the readback of 054 against 053\'s: 1341 texts now, 1235 then; 126 more, 20 fewer (counted as the verifier of the checks counts them, text by text).',
+            '# More: the thirty-one sentences of the network reminder as the page asks its atMarks of them in each of their three boxes (the panel of orders, the archive views,',
+            '# the band) and the four notes of the units broken after their marks, all with marks; eleven sentences whole by the band alone; thirteen as the page breaks them,',
+            '# read of the screens; three notes of the units as the page breaks them; two worded otherwise (the semicolon of the longest sentence is a full stop now; “6位” is “六位”).',
+            '# Fewer: the four notes of the units as they were; eleven sentences read whole of the screens; five texts the page words or breaks otherwise.',
+            '# Each text as the list writes it: its size, its box, where it is drawn, its text (⏎ where the page breaks it).']
+    GROUPS = (('More', added, (('With marks', with_marks), ('Whole by the band alone', by_band), ('As the page breaks them, read of the screens', of_screens), ('Notes of the units as the page breaks them', units_broken), ('Worded otherwise', worded))),
+              ('Fewer', gone, (('Notes of the units as they were', units_gone), ('Sentences read whole of the screens', reminders_gone), ('Worded or broken otherwise', other_gone))))
+    (EV / 'readback-against-053.txt').write_text('\n'.join(HEAD) + '\n' + ''.join(f'## {head} ({len(boxes)})\n' + ''.join(f'### {name} ({len(part)})\n' + ''.join(the_line(box) for box in part) for name, part in parts)
+                                                                   for head, boxes, parts in GROUPS), encoding='utf-8')
+    print('the evidence of the checks archived:'
+, len([p for p in EV.rglob('*') if p.is_file()]), 'files')
+if mode in ('local', 'paused'):
+    assert EV.is_dir()
+    for source, name in LOCAL_FILES:
+        if mode == 'paused' and not Path(source).is_file():
+            assert name in PAUSED_WITHOUT, f'not there, and not among what a paused version is known to lack: {name}'
+            continue
+        put(source, name)
+    if mode == 'paused':  # what was looked at as a player would, in crops of the local pictures (above 053's, under 054's); the helper that made them
+        for name in ('cards-360.png', 'cards-390.png', 'cards-desktop.png', 'cards-bottom-edge-360.png', 'banner-saved-390.png', 'banner-overbudget-390.png', 'empty-archive-360.png', 'unit-notes-360.png', 'supplies-note-390.png'):
+            put(root / 'review/crops-054' / name, 'review/crops-of-054/' + name)
+        put(root / 'src/pair.py', 'pair.py.txt')
+    # The sources as accepted, and what the fourteen changed from 053's.
+    for name in CHANGED:
+        put(game / name, name + '.txt')
+    for name, diff in DIFFS:
+        result = subprocess.run(['diff', '-u', str(OLD / name), str(game / name)], capture_output=True, text=True)
+        assert result.returncode == 1, name
+        (EV / diff).write_text(result.stdout, encoding='utf-8')
+    # What did not change since 053: every other file of 053's staged copy, and no file more and none fewer in the tree than in it
+    # (the staged copy holds the four folders of the game's code alone: assets, server, test, web-template).
+    old_files, now_files = [str(p) for p in files_of(OLD)], [str(p) for p in files_of(game, ('assets', 'server', 'test', 'web-template'))]
+    assert {p.parts[0] for p in files_of(OLD)} == {'assets', 'server', 'test', 'web-template'}
+    assert set(now_files) == set(old_files), (sorted(set(now_files) - set(old_files)), sorted(set(old_files) - set(now_files)))
+    same = [name for name in old_files if name not in CHANGED]
+    assert len(same) == 45 and all((game / name).read_bytes() == (OLD / name).read_bytes() for name in same), [name for name in same if (game / name).read_bytes() != (OLD / name).read_bytes()]
+    (EV / 'unchanged-since-053.txt').write_text('# The files of the workspace that are byte for byte what they were in 053\'s staged copy (the copy the patches of 053 made\n'
+                                               '# of 052\'s; it holds the four folders of the game\'s code: assets, server, test, web-template): every file of it but the fourteen\n'
+                                               '# of the change. No file was added in 054.\n'
+                                               + ''.join(f'{sha(game / name)}  {name}\n' for name in same), encoding='utf-8')
+    # The self-check on the workspace: every tool, then each alone.
+    check = subprocess.run([sys.executable, '-I', str(game / 'test/driver-check.py')], capture_output=True, text=True)
+    lines = check.stdout.splitlines()
+    assert check.returncode == 0 and len(lines) == len(TOOLS) and [line.split(':')[0] for line in lines] == list(TOOLS), check.stdout + check.stderr
+    # Every tool: its names and its calls. The three that read labels: their rule of a wrapped text on the 31 lines it is known by (the 23 of 053 and eight more of an
+    # amount off what follows, one of 053's cases read now too); the browser driver also its rule of the texts broken at a mark on the 10 lines it is known by; the
+    # online driver and the probe their rules of the input on the lines (and pictures) they are known by, and from 054 the span of the ink on the 11 pictures and the
+    # capitals while a code is typed on the 15 readings. What each must keep in its source: seven things for the browser driver, sixteen for the online driver, three
+    # for the window driver, thirteen for the probe, six for the shell driver, three for the readback tool, none for the maker of the pictures.
+    assert lines[0].endswith(NAMES + WRAPPED + MARKS + KEPT['browser-smoke.py']), lines[0]
+    assert lines[1].endswith(NAMES + WRAPPED + CENTRED + INK + SPAN + CAPITALS + HTML + KEPT['online-smoke.py']) and lines[2].endswith(NAMES + WRAPPED + KEPT['window-smoke.py']), lines[1:3]
+    assert lines[3].endswith(NAMES + CENTRED + INK + SPAN + CAPITALS + HTML + KEPT['room-input-probe.py']) and lines[4].endswith(NAMES + KEPT['shell-smoke.py']) and lines[5].endswith(NAMES + KEPT['wrap-readback.py']), lines[3:6]
+    assert lines[6] == 'make-icons.py' + NAMES, lines[6]
+    assert (EV / 'workspace-driver-check.txt').read_text(encoding='utf-8') == check.stdout + 'driver-check exit 0\n', (EV / 'workspace-driver-check.txt').read_text(encoding='utf-8')
+    for tool in TOOLS:
+        alone = subprocess.run([sys.executable, '-I', str(game / 'test/driver-check.py'), str(game / TOOL[tool])], capture_output=True, text=True)
+        # Said of one tool alone, what it keeps follows the colon: without the semicolon.
+        ending = KEPT[tool].split('; ', 1)[1] if tool in KEPT else NAMES
+        assert alone.returncode == 0 and len(alone.stdout.splitlines()) == 1 and alone.stdout.splitlines()[0].endswith(ending), alone.stdout + alone.stderr
+        said_alone = alone.stdout
+        assert ('wrapped_faults reads the 31 lines it is known by as written' in said_alone) == (tool in ('browser-smoke.py', 'online-smoke.py', 'window-smoke.py')), said_alone
+        assert ('mark_faults reads the 10 lines it is known by as written' in said_alone) == (tool == 'browser-smoke.py'), said_alone
+        assert ('centred_faults reads the 8 lines it is known by as written' in said_alone) == (tool in ('online-smoke.py', 'room-input-probe.py')), said_alone
+        assert ('ink_of the 11 pictures' in said_alone) == (tool in ('online-smoke.py', 'room-input-probe.py')), said_alone
+        assert ('ink_span_of reads the 11 pictures ink_of is known by as written' in said_alone) == (tool in ('online-smoke.py', 'room-input-probe.py')), said_alone
+        assert ('capitals_faults reads the 15 readings it is known by as written' in said_alone) == (tool in ('online-smoke.py', 'room-input-probe.py')), said_alone
+        assert ('html_input_faults reads the 11 lines it is known by as written' in said_alone) == (tool in ('online-smoke.py', 'room-input-probe.py')), said_alone
+    hashes = [(sha(game / TOOL.get(name, 'test/' + name)), TOOL.get(name, 'test/' + name)) for name in
+              ('shell-smoke.py', 'window-smoke.py', 'online-smoke.py', 'browser-smoke.py', 'driver-check.py', 'wrap-readback.py', 'make-icons.py', 'room-input-probe.py')]
+    old_hashes = (PREV / 'after-acceptance-driver-hashes.txt').read_text(encoding='utf-8')
+    # Seven tools changed in 054 (the three drivers that read labels, the probe, the self-check and the readback tool): their hashes are not in 053's list. The maker of the pictures is 053's, hash for hash.
+    for digest, name in hashes:
+        was_there = old_hashes.count(f'{digest}  {name}') == 1
+        assert was_there == (Path(name).name in SAME_TOOLS), (name, was_there)
+    (EV / 'after-acceptance-driver-hashes.txt').write_text(
+        '# Hashes after the 054 acceptance. The three drivers that read labels (the browser driver, the online driver, the window driver) read one fault more of a wrapped\n'
+        '# text: an amount at the end of a line with the word after it on the next (eight cases more; one of 053\'s cases is read now too); the shell driver and the\n'
+        '# window driver leave 1 when the run fails (0 until 053). The online driver and the probe read the ink of the room-code input once more, for how wide and\n'
+        '# how high it is (ink_span_of), and the text-transform of the input the engine shows (HTML_INPUT); the driver types the code in small letters and asks one\n'
+        '# check more (the code shows in capitals while it is typed: 276 to 277); the probe keeps its reading under `capitals`. The self-check changed with them:\n'
+        '# ink_span_of on the 11 pictures and capitals_faults on the 15 readings they are known by; what the tools must keep grew (the browser driver 6 to 7, the\n'
+        '# online driver 9 to 16, the window driver 1 to 3, the probe 7 to 13, the shell driver 5 to 6, the readback tool 2 to 3); it says in one line that a file is\n'
+        '# not there. The readback tool (wrap-readback.py and wrap-readback.mjs) reads the reminders as the page breaks them in their three boxes and the four notes\n'
+        '# of the units, and an amount off what follows. The maker of the pictures is 053\'s, hash for hash.\n'
+        '# Every driver runs with tools/yx/playtest/wsl-device-fonts.conf, so that the page is drawn in the font of the Windows machine the game is\n'
+        '# played on (Noto Sans SC):\n'
+        f'# {sha(PLAYTEST / "wsl-device-fonts.conf")}  tools/yx/playtest/wsl-device-fonts.conf\n'
+        + ''.join(f'{digest}  {name}\n' for digest, name in hashes), encoding='utf-8')
+    files = ['assets/ShanheGame.ts', 'assets/Rules.ts', 'assets/Archives.ts', 'assets/ArchiveStorage.ts', 'assets/CampaignStorage.ts', 'assets/NetworkClient.ts', 'assets/Battle.ts', 'assets/BattleStatus.ts', 'assets/SheetFit.ts',
+             'test/screen-harness.mjs', 'test/text-fit.mjs', 'test/screen-scenarios.mjs', 'test/pages.test.mjs', 'test/room-input-probe.py',
+             'test/online-smoke.py', 'test/shell-smoke.py', 'test/window-smoke.py', 'test/browser-smoke.py', 'test/driver-check.py', 'test/wrap-readback.py', 'test/wrap-readback.mjs', 'server/http.mjs',
+             'web-template/web-mobile/index.html', 'web-template/web-mobile/manifest.json', 'web-template/make-icons.py']
+    (EV / 'source-sha256.json').write_text('# SHA-256 of the workspace files of the 054 change, as accepted (sha256sum format)\n'
+                                           + ''.join(f'{sha(game / name)}  {name}\n' for name in files), encoding='utf-8')
+    windows = Path('/mnt/d/YXGames/Shanhe-Online-054/assets')
+    assert all(p.read_bytes() == (game / 'assets' / p.relative_to(windows)).read_bytes() for p in windows.rglob('*') if p.is_file())
+    template = Path('/mnt/d/YXGames/Shanhe-Online-054/build-templates/web-mobile')
+    assert files_of(template) == files_of(game / 'web-template/web-mobile') and all(p.read_bytes() == (game / 'web-template/web-mobile' / p.relative_to(template)).read_bytes() for p in template.rglob('*') if p.is_file())
+    assert all((game / 'assets' / name).read_bytes() == (root / 'stage/game/assets' / name).read_bytes() for name in ('ShanheGame.ts', 'NetworkClient.ts', 'Rules.ts', 'Archives.ts', 'ArchiveStorage.ts', 'CampaignStorage.ts', 'Battle.ts', 'BattleStatus.ts', 'SheetFit.ts'))
+    strict = (root / 'strict.out').read_text(encoding='utf-8')
+    control = (root / 'strict-control.out').read_text(encoding='utf-8')
+    assert strict == 'tsc exit 0\n' and control.rstrip().endswith('tsc exit 2') and control.count('error TS2322') == 1 and control.count('error TS2345') == 1 and control.count('error TS') == 2, control
+    assert sorted(re.findall(r'^\S+\((\d+,\d+)\): error (TS\d+): (.+)$', control, re.M)) == [('588,82', 'TS2322', "Type 'number' is not assignable to type 'string'."), ('595,115', 'TS2345', 'Argument of type \'number | ""\' is not assignable to parameter of type \'number\'.')], control
+    (EV / 'strict-check.json').write_text(json.dumps({
+        'typescript': '5.9.2',
+        'image': 'sha256:12e9cae9d69693260f8943377473c4a89d29ff0da412ac44a0b4e806a565f150',
+        'exit': 0, 'diagnostics': 0,
+        'flags': '--noEmit --strict --allowImportingTsExtensions --experimentalDecorators --skipLibCheck --target ES2020 --module ESNext --moduleResolution node',
+        'files': ['ShanheGame.ts', 'Rules.ts', 'Archives.ts', 'ArchiveStorage.ts', 'CampaignStorage.ts', 'NetworkClient.ts', 'Battle.ts', 'BattleStatus.ts', 'SheetFit.ts'],
+        'declarations': ['engine bin/.declarations/cc.d.ts', 'Shanhe-Online-039/temp/declarations/cc.env.d.ts', 'cc.custom-macro.d.ts', 'jsb.d.ts'],
+        'windowsAssetsIdentical': True, 'sourceIdenticalToWindows': True, 'pageIs054s': True, 'networkClientIs054s': True, 'otherAssetsAre053s': True,
+        'control': 'the same command on a copy of the staged assets with two deliberate type errors in two lines 054 touched (a number where a string is — the '
+                   'kind of a row of the list —, and a string where a number is — the size the list is measured at) exits 2 and reports TS2322 at (588,82) and TS2345 at (595,115)',
+        'note': 'the page (assets/ShanheGame.ts) is 054\'s: the patch changed it in seventeen places; the network client (assets/NetworkClient.ts) is 054\'s too: one sentence of it ends with a full stop instead of a semicolon; '
+                'the other seven assets are 053\'s, file for file. Run on the staged sources before they were copied into the workspace; the workspace files were then verified byte-identical to the staged copy, and the Windows project assets to the workspace',
+    }, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    # The six readings of the input: three on the 053 export, taken before the build and the landing with the probe of 054 (of the staged copy), and three on the 054
+    # export. Both draw the code typed in the middle of the box, by pixels (053); the engine's own input lies on the box (053). From 054 the code is typed in small
+    # letters, and is to be seen in capitals while it is typed, as the label shows it after: on the 053 export the input the engine shows is not set to capitals and
+    # what is drawn while the code is typed is small letters (9 CSS pixels narrower at 360x640, 13 at 1280x900, 11 at 360x800 at 3); on the 054 export the input is
+    # set to capitals and what is drawn while the code is typed stands within two CSS pixels of what is drawn after, in width and in height.
+    SMALL = {'touch': [38.05, 7.01], 'desktop': [52.14, 10.03], 'phone': [45.39, 8.68]}
+    CAPITAL = {'touch': [47.07, 10.01], 'desktop': [65.17, 13.03], 'phone': [56.73, 11.68]}
+    PICTURES = ['room-input-empty.png', 'room-input-empty-box.png', 'room-input-focused-box.png', 'room-input-typing-box.png', 'room-input-filled.png', 'room-input-typed-box.png']
+    for run, receipt, prefix in INPUT:
+        reading = json.loads((root / 'runs' / run / 'receipt.json').read_text(encoding='utf-8'))
+        after = run.startswith('input-probe-054-')
+        window = run.rsplit('-', 1)[-1]
+        assert reading['status'] == 'read' and reading['centred'] is True and reading['errors'] == [] and reading['offOrigin'] == [] and reading['htmlInputRighted'] is True, run
+        assert reading['typed'] == {'letters': 6, 'aRoomHasIt': False} and reading['input'] == ('real browser mouse/keyboard only' if window == 'desktop' else 'real browser touch/keyboard only'), run
+        assert reading['dpr'] == (3 if window == 'phone' else 1) and (reading['viewport']['width'], reading['viewport']['height']) == {'touch': (360, 640), 'desktop': (1280, 900), 'phone': (360, 800)}[window], run
+        assert [stage['stage'] for stage in reading['readings']] == ['empty', 'typed'] and [stage['faults'] for stage in reading['readings']] == [[], []] and reading['pictures'] == PICTURES, run
+        ink = {entry['stage']: entry for entry in reading['ink']}
+        assert list(ink) == ['empty', 'focused', 'typing', 'typed'] and ink['focused']['centre'] is None, run  # in the order the probe keeps them
+        # Small letters sit lower than capitals (no ascender above them): on the 053 export at 1280x900 the middle of what is typed stands 2.1 CSS pixels under the middle of
+        # the input, and the rule of 053 (within two) says it; on the 054 export nothing is said at any window.
+        assert ink['typing']['faults'] == ([] if after else [[1.0, 2.1]] if window == 'desktop' else []) and all(ink[stage]['faults'] == [] for stage in ('empty', 'focused', 'typed')), (run, ink['typing'])
+        assert all(ink[stage]['centre'] is not None and ink[stage]['span'] is not None for stage in ('empty', 'typing', 'typed')), run
+        html = {entry['stage']: entry for entry in reading['htmlInput']}
+        assert sorted(html) == ['focused', 'typing'] and html['focused']['letters'] == 0 and html['typing']['letters'] == 6 and all(entry['faults'] == [] and entry['scroll'] == [0, 0] for entry in html.values()), run
+        capitals = reading['capitals']
+        assert list(capitals) == ['typing', 'typed', 'textTransform', 'faults'] and capitals['typing'] == ink['typing']['span'] and capitals['typed'] == ink['typed']['span'], run
+        assert capitals['textTransform'] == html['focused']['textTransform'] == html['typing']['textTransform'] == ('uppercase' if after else 'none'), (run, capitals['textTransform'])
+        if after:
+            assert capitals['faults'] == [] and all(abs(capitals['typing'][side] - capitals['typed'][side]) <= 2 for side in (0, 1)), (run, capitals)
+        else:
+            # The readings of 053's export, as the notes of the version kept them the morning they were taken.
+            assert capitals['faults'] == ["the engine's input draws what is typed"] and capitals['typing'] == SMALL[window] and capitals['typed'] == CAPITAL[window], (run, capitals)
+    said_ = (root / 'logs/input-probe.txt').read_text(encoding='utf-8')
+    for tag in ('before-054-touch', 'before-054-desktop', 'before-054-phone', '054-touch', '054-desktop', '054-phone'):
+        # By the beginning of a line: “before-054-touch exit 0” holds “054-touch exit 0” in it.
+        assert sum(line.startswith(f'{tag} exit 0 ') for line in said_.splitlines()) == 1 and sum(line == f'shanhe-probe-{tag} stopped' for line in said_.splitlines()) == 1, tag
+    assert not re.search(r'(?i)bearer\s+\S{16,}', said_), 'a credential in a log'
+    # The control: the driver of the staged copy, with the reads of 054, on the 053 export (the main preview as it was before the switch; the contexts of 053's
+    # desktop run resumed). It fails on the first of the new reads it meets that does not hold there: a code of six small letters typed, the input the engine
+    # shows is read and is not set to capitals — what is drawn while the code is typed is small letters, narrower and lower than the capitals drawn after. A
+    # check that fails is not among the checks of the receipt: thirty-eight passed; the one it failed on is the failure of the receipt.
+    said_ = (root / 'logs/online-control.txt').read_text(encoding='utf-8')
+    control = json.loads((root / 'runs/online-control-415/receipt.json').read_text(encoding='utf-8'))
+    assert said_.count('online-control-415 exit 1 failed') == 1 and control['status'] == 'failed' and control['failure'] == CHECKS_OF_054[0], (said_[-300:], control.get('failure'))
+    assert len(control['checks']) == 38 and control['checks'][-1] == 'what is drawn in the room-code input stands in its middle (typed)' and not any(name in CHECKS_OF_054 for name in control['checks']), control['checks'][-3:]
+    assert [entry['faults'] for entry in control['roomInput']] == [[], []] and [(entry['stage'], entry['faults']) for entry in control['roomInputInk']] == [('empty', []), ('typing', []), ('typed', [])], (control['roomInput'], control['roomInputInk'])
+    assert len(control['htmlInput']) == 1 and control['htmlInput'][0]['faults'] == [] and control['htmlInput'][0]['scroll'] == [0, 0] and control['htmlInput'][0]['textTransform'] == 'none', control['htmlInput']
+    assert control['capitals'] == {'typing': [38.05, 11.02], 'typed': [48.07, 12.02], 'textTransform': 'none', 'faults': ["the engine's input draws what is typed"]}, control['capitals']
+    assert not re.search(r'(?i)bearer\s+\S{16,}', said_), 'a credential in a log'
+    # The local runs.
+    runs(INPUT + CONTROL + STATIC + (MAIN if mode == 'local' else ()))
+    if mode == 'paused':
+        paused_status()
+    print('local evidence archived:' if mode == 'local' else 'the evidence of the paused version archived:', len([p for p in EV.rglob('*') if p.is_file()]), 'files')

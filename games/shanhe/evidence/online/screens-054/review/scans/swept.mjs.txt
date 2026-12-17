@@ -1,0 +1,11 @@
+// What the sweep holds under the name of a battlefield with a notice, and whether the page leaves the room when a notice comes in a match.
+import { snapshots, online } from '/tmp/shanhe-space-054/scratch/dev2/game/test/screen-harness.mjs';
+import { onlineScreens, textScreens, feedbackMessages } from '/tmp/shanhe-space-054/scratch/dev2/game/test/screen-scenarios.mjs';
+const { room, match, field } = onlineScreens();
+const names = [...textScreens()].map(([name, view]) => [name, view.ctx.tab, Boolean(view.ctx.serverView?.room?.battle), view.ctx.toast]);
+console.log(JSON.stringify(names.filter(([name]) => /notice/.test(name))));
+console.log('field', JSON.stringify({ ...field, room: Boolean(field.room) }));
+const a = online(snapshots.won, { ...field, toast: 'A1拆分出A3。' });
+const b = online(snapshots.won, { tab: 'network', room: match(), selectedSquad: 'a1', battleNode: 'center', toast: 'A1拆分出A3。' });
+for (const [name, view] of [['spread of field', a], ['inline', b]]) console.log(name, JSON.stringify({ tab: view.ctx.tab, battle: Boolean(view.ctx.serverView?.room?.battle), phase: view.ctx.serverView?.room?.phase, notices: view.texts.filter(box => box.layer === 'Notice').map(box => [box.value, box.x, box.y, box.w, box.h]) }));
+console.log('same room', JSON.stringify(field.room) === JSON.stringify(match()));

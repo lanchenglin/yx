@@ -1,0 +1,233 @@
+--- a/test/pages.test.mjs	2026-12-11 00:18:58.500966044 +0800
++++ b/test/pages.test.mjs	2026-12-11 04:59:09.481057635 +0800
+@@ -5,6 +5,8 @@
+ import * as rules from '../assets/Rules.ts';
+ import { BATTLE_NODES } from '../assets/Battle.ts';
+ import { foeAwayNotice } from '../assets/BattleStatus.ts';
++// From 056: the client's one sentence of a command whose result is not known, which the page's poll shows.
++import { PENDING_REMINDER } from '../assets/NetworkClient.ts';
+ import { SHEET, SHORTEST_SHEET, sheetScale, sheetTooSmall } from '../assets/SheetFit.ts';
+ import {
+   SCALE, FEEDBACK_TOP, ARCHIVE_FEEDBACK_TOP, FOOTER_TOP, WIDTH, HEIGHT, overlaps, inside, overlapSize, clone, roomCodeInput,
+@@ -761,7 +763,8 @@
+   // From 055 one text is drawn under its size on purpose: the reminder of the full library in the panel of orders, 25 written and 23 drawn, in
+   // the three lines the page makes of its clauses — at 25 and 24 no three lines fit the box of 470, and at 26 the engine broke the sentence
+   // “本机联机身份容量已满，暂不能创建新身” / “份。已有身份请保留原浏览器数据后连” / “接。也可返回家园进行本地练习。” (read on the 054 build).
+-  const onPurpose = entry => [entry.declared, entry.rendered, entry.w, entry.h, entry.where.join()].join(' ') === '25 23 470 112 network reminder in the orders panel 16'
++      // From 056 its screen is not named by its number: the sentences are read from the sources of the page and of the client, and their order moves with them.
++  const onPurpose = entry => [entry.declared, entry.rendered, entry.w, entry.h, entry.where.length, entry.where[0]?.startsWith('network reminder in the orders panel ')].join(' ') === '25 23 470 112 1 true'
+     && unbroken(entry.value) === '本机联机身份容量已满，暂不能创建新身份。已有身份请保留原浏览器数据后连接。也可返回家园进行本地练习。';
+   assert.deepEqual(report.shrunk.filter(entry => !onPurpose(entry)).map(describe), [], 'text that the engine would shrink below its declared size');
+   assert.deepEqual(report.shrunk.map(entry => entry.font), FONTS.map(([font]) => font), 'and the one drawn under its size on purpose is read in each font');
+@@ -948,6 +951,8 @@
+   let clock = 0;
+   const timers = [];
+   const standIns = {
++      // From 056: the sentence of a pending command, a name of the client that the page's poll shows: a stand-in here, as the rule is run apart from the page.
++      PENDING_REMINDER,
+     Date: { now: () => clock }, sys: { isBrowser: true },
+     setInterval: (run, ms) => { const timer = { run, ms, cleared: false }; timers.push(timer); return timer; },
+     clearInterval: timer => { assert.equal(timers.filter(one => one === timer).length, 1, 'a timer this page made'); assert.equal(timer.cleared, false, 'cleared once'); timer.cleared = true; },
+@@ -985,6 +990,11 @@
+   assert.deepEqual([lost.drawn, lost.netError, lost.pollBusy], [1, '连接中断，正在重连；共享战场继续。', false]);
+   ask.call(lost, 1000); assert.equal(lost.asks, 2, 'asked again a second after a failed ask'); await settle();
+   lost.answer = n => Promise.resolve(n); ask.call(lost, 2000); await settle(); assert.deepEqual([lost.asks, lost.views, lost.netError], [3, [3], '']);
++      // From 056: a command whose result is not known stays pending: the page shows the client's one sentence of it — the sentence the client throws too, where a
++      // new command is asked for while one is pending (the tests of the client read that) —, and takes it away once nothing is pending. Until 055 they were two.
++      const pending = page(); pending.hasPending = true; ask.call(pending, 0); await settle();
++      assert.deepEqual([pending.netError, pending.drawn], [PENDING_REMINDER, 1], 'the sentence of a pending command is the client\'s, and the page is drawn with it');
++      pending.hasPending = false; ask.call(pending, 1000); await settle(); assert.equal(pending.netError, '', 'and it goes once nothing is pending');
+ 
+   // The timer: made once with the page in a browser, asking only once the page is ready.
+   clock = 0; timers.length = 0;
+@@ -1184,7 +1194,7 @@
+   // band as the page draws it: beside the retry, 25 written and 26 drawn, three lines at the most.
+   // From 054: the sentences in the band alone — the scenarios draw them in the orders panel and on the archive editor too.
+   const reminders = screens.filter(([name]) => /^network reminder \d+$/.test(name)).map(([, view]) => view.texts.find(box => box.layer === 'NetworkError'));
+-  assert.equal(reminders.length, 31, 'thirty-one sentences: six of the page, twenty-five of the network client');
++  assert.equal(reminders.length, 30, 'thirty sentences: five the page gives, twenty-four the network client throws, and the one sentence of a pending command that both share (from 056)');
+   const reminded = online(snapshots.firstRegion, { tab: 'home', netError: MESSAGES.netError });
+   const band = reminded.texts.find(box => box.layer === 'NetworkError');
+   assert.equal(band.w, 508); assert.equal(band.size, 25); assert.equal(band.lineHeight, 35);
+@@ -2073,7 +2083,7 @@
+   // the retry ends eight inside the panel's card and keeps 44 CSS pixels, and no sentence is shrunk, in either font — from 055 but the one of the
+   // full library, drawn at 23 in three lines the page makes of its clauses (the test of the reminder reads it).
+   const inPanel = [...textScreens()].filter(([name]) => name.startsWith('network reminder in the orders panel '));
+-  assert.equal(inPanel.length, 31, 'the thirty-one sentences in the orders panel');
++  assert.equal(inPanel.length, 30, 'the thirty sentences in the orders panel');
+   for (const [name, view] of inPanel) {
+     const text = view.texts.find(box => box.layer === 'NetworkError'), retry = view.controls.get('network-retry');
+     assert.ok(text && retry, `${name}: the reminder and its retry are drawn`);
+@@ -2250,7 +2260,7 @@
+     return { found, cut, wraps, three: cut && own.length === 3, size, made, sentence };
+   };
+   const screens = [...textScreens()].filter(([name]) => /^network reminder(?: in the orders panel| on the archive editor)? \d+$/.test(name));
+-  assert.equal(screens.length, 93, 'thirty-one sentences in three boxes');
++  assert.equal(screens.length, 90, 'thirty sentences in three boxes');
+   const boxOf = view => view.texts.find(box => box.layer === 'NetworkError');
+   // For each box, in the order the page comes to it: broken by the page, whole on one line, left to the engine's filling.
+   const tally = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], reads = [[], [], []];
+@@ -2265,13 +2275,14 @@
+     tally[where][what.cut ? 0 : what.wraps ? 2 : 1]++;
+     reads[where].push({ name, ...what });
+   }
+-  // What becomes of the sentences, read and pinned: in the panel of orders nineteen broken by the page, twelve whole, none left to the
+-  // engine; on the archive views five, twenty-six and none; in the band fifteen, sixteen and none.
+-  assert.deepEqual(tally, [[19, 12, 0], [5, 26, 0], [15, 16, 0]], 'what becomes of the thirty-one sentences in each box');
++  // What becomes of the sentences, read and pinned: in the panel of orders eighteen broken by the page, twelve whole, none left to the
++  // engine — from 056 thirty sentences, the two of a pending command being one, and the one gone was broken there —; on the archive views five,
++  // twenty-five and none; in the band fifteen, fifteen and none.
++  assert.deepEqual(tally, [[18, 12, 0], [5, 25, 0], [15, 15, 0]], 'what becomes of the thirty sentences in each box');
+   // The lines the page gives and the size the engine draws them at: [of the broken, those in three lines; the sizes of the broken, least first].
+   assert.deepEqual(reads.map(box => [box.filter(what => what.three).length, box.filter(what => what.cut).map(what => what.size).sort((a, b) => a - b)]),
+-    [[7, [23, ...Array(18).fill(26)]], [0, [...Array(5).fill(21)]], [5, [25, ...Array(14).fill(26)]]],
+-    'seven sentences in three lines in the panel of orders and five in the band; eighteen and fourteen drawn at 26, the sentence of the full library at 23 and at 25');
++    [[7, [23, ...Array(17).fill(26)]], [0, [...Array(5).fill(21)]], [5, [25, ...Array(14).fill(26)]]],
++    'seven sentences in three lines in the panel of orders and five in the band; seventeen and fourteen drawn at 26, the sentence of the full library at 23 and at 25');
+   // How the page breaks them, on sentences read among the screens in each box: [the panel of orders, the archive views, the band].
+   const madeOf = (sentence, where) => reads[where].find(what => what.sentence === sentence).made;
+   const full = '本机联机身份容量已满，暂不能创建新身份。已有身份请保留原浏览器数据后连接。也可返回家园进行本地练习。';
+@@ -2538,3 +2549,143 @@
+     byItsClauses('一二三四五六，' + '一'.repeat(40) + '。', 23, 684, 2, 2),
+   ], [true, false, false, true, false], 'the clauses read by itself: two clauses that fit two lines and not one; a sentence whose clauses want three lines, and do not fit two; a clause longer than a line');
+ });
++
++test('the reason under the button of the server campaign is broken by the page, in two or three lines at 25, and keeps its lines', () => {
++  // Until 055 the sentence under the button of the server campaign — why the client could not connect, or the page's own where nothing was tried — was
++  // given to the engine whole, in a box of 684 by 110 at 24, drawn at 25: the engine filled it, and on the 055 build the sentence of the full library
++  // stood “本机联机身份容量已满，暂不能创建新身份。已有身份请保留” / “原浏览器数据后连接。也可返回家园进行本地练习。” (the picture of the trial 438).
++  // From 056 the page gives it to connectNote(): where atMarks breaks it, so; else by its clauses in two or three lines at 25 — the size the engine
++  // draws a text at in this box where its lines fit at 25 —; where nothing has room at 25, in three lines at 24. Two lines are not made at 24: drawn
++  // at 25, a line of them that does not fit there is broken by the engine's filling, and as three lines they still fill the box. The rule, on every
++  // screen that stands before the connection: the text is what the page makes of its sentence; where the page broke it, its lines are the engine's in
++  // every reading, at 24 or 25, every line but the last ends after a mark, four characters at least, and nothing of the rule of wrapped text is found
++  // on them; where it is left whole, it is one line at the size it is drawn at; and its box keeps its place, under the button and above the band of a notice.
++  const source = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
++  assert.deepEqual([...source.matchAll(/this\.text\(this\.connectNote\((.*?)\), (\d+), (\d+), (\d+), C\.muted, (\d+), 'left', (\d+)\);/g)].map(([, what, x, y, size, width, height]) =>
++    [what, Number(x), Number(y), Number(size), Number(width), Number(height)]),
++  [["this.netError || '需要从同源联机预览地址打开，普通静态预览没有服务器。'", 48, 1200, 24, 684, 110]], 'the page asks connectNote of the sentence under the button of the server campaign, alone, in its box');
++  const page = screen(snapshots.firstRegion), MARKS = MARK;
++  const boxOf = view => view.texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 1200);
++  // What the rule reads of the text box under the button: what is found, and what became of the sentence. What the page makes is read of the page
++  // at the moment it is asked; a page without connectNote — the one before 056 — makes nothing of any sentence, and the rule then reads what the engine drew.
++  const read = box => {
++    assert.deepEqual([box.w, box.h, box.size, box.lineHeight], [684, 110, 24, 34], 'the box: 684 wide, 110 high, three lines of 34 at 24');
++    assert.ok(box.y >= 1060 + 120 && box.y + box.h <= 1320, `the box stands from ${box.y} to ${box.y + box.h}: under the button, above the band of a notice`);
++    const sentence = unbroken(box.value), made = String(page.ctx.connectNote ? page.ctx.connectNote(sentence) : sentence), own = made.split('\n'), found = [];
++    const show = text => text.replaceAll('\n', '⏎');
++    if (String(box.value) !== made) found.push(`drawn “${show(String(box.value))}”, where connectNote makes “${show(made)}” of it`);
++    const cut = own.length > 1;
++    if (cut) {
++      if (own.slice(0, -1).some(line => !MARKS.includes(line.at(-1)))) found.push(`a line that does not end after a mark: “${own.slice(0, -1).find(line => !MARKS.includes(line.at(-1)))}”`);
++      if (own.some(line => [...line].length < 4)) found.push(`a line under four characters: “${own.find(line => [...line].length < 4)}”`);
++      if (own.length > 3) found.push(`${own.length} lines, and the box holds three`);
++    }
++    for (const each of READINGS) {
++      const [, widths] = each, drawn = drawnSize(made, box.w, box.h, box.size, box.lineHeight, widths), lines = wrappedLines(made, drawn, box.w, widths);
++      if (cut && lines.join('\n') !== made) found.push(`a line of the page's broken by the engine's filling (in ${reading(each)}): “${lines.join(' ⏎ ')}”`);
++      if (drawn < 24) found.push(`drawn at ${drawn} (in ${reading(each)})`);
++      if (cut && faultsOf(lines, drawn, widths).length) found.push(`by the rule of wrapped text (in ${reading(each)}): ${faultsOf(lines, drawn, widths).join('; ')}`);
++      if (!cut && lines.length > 1) found.push(`left to the engine in ${lines.length} lines (in ${reading(each)})`);
++    }
++    return { found, cut, lines: own.length, made, sentence, size: drawnSize(made, box.w, box.h, box.size, box.lineHeight, FONTS[0][1]) };
++  };
++  const screens = [...textScreens()].filter(([name]) => /^network (?:before connecting|connect reason \d+)$/.test(name));
++  assert.equal(screens.length, 31, 'the page’s own sentence, and the thirty sentences the reminder can show');
++  const reads = [];
++  for (const [name, view] of screens) {
++    assert.deepEqual([view.ctx.tab, view.ctx.online, view.ctx.netBusy, view.ctx.modal], ['network', false, false, ''], `${name}: the page stands before the connection`);
++    assert.ok(view.controls.has('connect-online') && !view.texts.some(box => box.layer === 'NetworkError'), `${name}: the button of the server campaign is drawn, and no band of the reminder`);
++    const what = read(boxOf(view));
++    assert.deepEqual(what.found, [], `${name}: the reason under the button as the page breaks it`);
++    reads.push({ name, ...what });
++  }
++  // What becomes of the sentences, read and pinned: nine broken by the page — one in three lines, eight in two —, twenty-two whole on one line, none
++  // left to the engine; every text the page makes is drawn at 25, the size it was made at.
++  const tally = [0, 0], broken = reads.filter(what => what.cut);
++  for (const what of reads) tally[what.cut ? 0 : 1]++;
++  assert.deepEqual([...tally, broken.filter(what => what.lines === 3).length, broken.filter(what => what.lines === 2).length, new Set(broken.map(what => what.size))],
++    [9, 22, 1, 8, new Set([25])], 'nine sentences broken by the page — one in three lines, eight in two —, twenty-two whole on one line, none left to the engine; all drawn at 25');
++  const madeOf = sentence => { const what = reads.find(what => what.sentence === sentence); assert.ok(what, `the sentence is drawn: ${sentence}`); return what.made; };
++  const full = '本机联机身份容量已满，暂不能创建新身份。已有身份请保留原浏览器数据后连接。也可返回家园进行本地练习。';
++  const LINES = ['本机联机身份容量已满，暂不能创建新身份。', '已有身份请保留原浏览器数据后连接。', '也可返回家园进行本地练习。'];
++  assert.deepEqual([madeOf(full), madeOf('需要从同源联机预览地址打开，普通静态预览没有服务器。')], [LINES.join('\n'), '需要从同源联机预览地址打开，普通静态预览没有服务器。'],
++    'the sentence of the full library in three lines, as the page gives it in the band of the reminder; the page’s own sentence whole');
++  assert.deepEqual(wrappedLines(full, 25, 684), ['本机联机身份容量已满，暂不能创建新身份。已有身份请保留', '原浏览器数据后连接。也可返回家园进行本地练习。'],
++    'as the engine filled it at 25, as the 055 build drew it under the button');
++  const TWO = [
++    ['无法安全恢复待确认指令；原记录未覆盖，请保留本标签并检查浏览器存储。', '无法安全恢复待确认指令；原记录未覆盖，\n请保留本标签并检查浏览器存储。'],
++    ['连接中断或服务器不可用；不确定的指令已保留，请重试，勿重复开新局。', '连接中断或服务器不可用；\n不确定的指令已保留，请重试，勿重复开新局。'],
++    ['无法安全创建联机身份：请使用支持 Web Locks 的现代浏览器；本地练习不受影响。', '无法安全创建联机身份：\n请使用支持 Web Locks 的现代浏览器；本地练习不受影响。'],
++    ['服务器暂时无法创建联机身份，请稍后重连。不要清除原浏览器数据，本地练习不会受影响。', '服务器暂时无法创建联机身份，请稍后重连。\n不要清除原浏览器数据，本地练习不会受影响。'],
++    ['服务器身份已失效；原凭据未删除，请检查服务器数据是否恢复。', '服务器身份已失效；原凭据未删除，\n请检查服务器数据是否恢复。'],
++    ['服务器暂不可用，指令结果未知；已保留原指令，请稍后重试。', '服务器暂不可用，指令结果未知；\n已保留原指令，请稍后重试。'],
++  ];
++  assert.deepEqual(TWO.map(([sentence]) => [madeOf(sentence), madeOf(sentence).split('\n').length]), TWO.map(([, made]) => [made, 2]),
++    'six of the eight in two lines at 25: broken by atMarks, each where a line has the most room on its narrower side; the first after its mark though a later one has as much');
++  assert.deepEqual([byItsClauses(TWO[0][0], 25, 684, 2, 2), byItsClauses(full, 25, 684, 2, 2), byItsClauses(full, 25, 684, 3, 3)],
++    [true, false, true], 'the clauses read by itself: the first of them fits two lines at 25, and the sentence of the full library fits three and no two');
++  // Why the lines are made at 25, and why two are never made at 24: the engine's search for the size, as its source reads it (text-processing.ts,
++  // _calculateShrinkFont) — the largest size, one above the written at most, at which the lines fit the box with its line height. Asked of the page
++  // directly, on characters of one em: a clause of twenty-eight and two of five — twenty-seven characters and their marks.
++  const ONE = '一', LONG = ONE.repeat(27) + '，', FIVE = ONE.repeat(4) + '。', at24 = [LONG, FIVE, FIVE].join('\n'), two24 = [LONG, FIVE + FIVE].join('\n');
++  assert.deepEqual([byItsClauses(LONG + FIVE + FIVE, 25, 684, 2, 2), byItsClauses(LONG + FIVE + FIVE, 25, 684, 3, 3), byItsClauses(LONG + FIVE + FIVE, 24, 684, 2, 2), byItsClauses(LONG + FIVE + FIVE, 24, 684, 3, 3)],
++    [false, false, true, true], 'nothing has room at 25; at 24 two lines fit, and three');
++  assert.deepEqual([String(page.ctx.connectNote(LONG + FIVE + FIVE)), drawnSize(at24, 684, 110, 24, 34), wrappedLines(at24, 25, 684)],
++    [at24, 24, [ONE.repeat(26), ONE + '，', FIVE, FIVE]], 'so three lines are made at 24, and drawn at 24, as they were made: at 25 the engine would break the first and make four, and four do not fill the box');
++  assert.deepEqual([drawnSize(two24, 684, 110, 24, 34), wrappedLines(two24, 25, 684)], [25, [ONE.repeat(26), ONE + '，', FIVE + FIVE]],
++    'why two are not made at 24: they would be drawn at 25, where the first does not fit and is broken by the engine’s filling, and three lines fill the box');
++  assert.deepEqual(wrappedLines(LONG + FIVE + FIVE, 25, 684), [ONE.repeat(26), ONE + '，' + FIVE + FIVE], 'and left to the engine at 25, the whole sentence is so filled: one character and its mark carried to the next line');
++  assert.deepEqual([drawnSize(LINES.join('\n'), 684, 110, 24, 34), drawnSize(TWO[0][1], 684, 110, 24, 34), drawnSize(ONE.repeat(27), 684, 110, 24, 34)],
++    [25, 25, 25], 'lines made at 25 — three, two, one — are drawn at 25');
++  assert.equal(String(page.ctx.connectNote(ONE.repeat(28) + '，' + FIVE)), ONE.repeat(28) + '，' + FIVE, 'a clause longer than a line at 24 is left to the engine, as it came');
++  // Why three are asked at 25 before anything at 24, why 24 is the least size asked, and why never four lines: sentences no client and no page
++  // writes today, asked of the page directly, on characters of one em. Three lines that have room at 25 are made there — the way that ends the
++  // most lines at the end of a sentence among those —; at 24 one way more has room, and it ends one line more at a sentence. Clauses that have
++  // room at 23 and none at 24 are left to the engine whole, and four clauses that want four lines are left to the engine whole (made, they
++  // would be drawn at 19 to fit the box).
++  const C1 = ONE.repeat(9) + '。', C2 = '二'.repeat(9) + '。', C3 = '三'.repeat(16) + '，', C4 = '四'.repeat(10) + '。', WIDE = ONE.repeat(28) + '，', WIDE2 = '二'.repeat(28) + '。';
++  const LINES_OF_FOUR = [ONE.repeat(9) + '，', '二'.repeat(24) + '，', '三'.repeat(24) + '，', '四'.repeat(24) + '。'], WANTS_FOUR = LINES_OF_FOUR.join('');
++  assert.deepEqual([byItsClauses(C1 + C2 + C3 + C4, 25, 684, 2, 2), byItsClauses(C1 + C2 + C3 + C4, 25, 684, 3, 3), String(page.ctx.connectNote(C1 + C2 + C3 + C4))],
++    [false, true, [C1 + C2, C3, C4].join('\n')], 'a sentence that fits three lines at 25 and no two: made there, in the way that ends the most lines at the end of a sentence among those with room at 25');
++  assert.deepEqual([byItsClauses(C1 + C2 + C3 + C4, 24, 684, 3, 3), String(page.ctx.atClauses(C1 + C2 + C3 + C4, 24, 684, 3, 3)), drawnSize([C1, C2, C3 + C4].join('\n'), 684, 110, 24, 34)],
++    [true, [C1, C2, C3 + C4].join('\n'), 24], 'made at 24 it would be another text — a way that ends one line more at a sentence has room there —, drawn at 24: so three are asked at 25 first');
++  assert.deepEqual([byItsClauses(WIDE + WIDE2 + FIVE, 24, 684, 3, 3), byItsClauses(WIDE + WIDE2 + FIVE, 23, 684, 3, 3), String(page.ctx.atClauses(WIDE + WIDE2 + FIVE, 23, 684, 3, 3)), String(page.ctx.connectNote(WIDE + WIDE2 + FIVE))],
++    [false, true, [WIDE, WIDE2, FIVE].join('\n'), WIDE + WIDE2 + FIVE], 'three clauses of twenty-nine characters: room at 23 and none at 24, and left to the engine whole — 24 is the least size the page asks');
++  assert.deepEqual([byItsClauses(WANTS_FOUR, 24, 684, 3, 3), byItsClauses(WANTS_FOUR, 24, 684, 4, 4), String(page.ctx.atClauses(WANTS_FOUR, 24, 684, 4, 3)), drawnSize(LINES_OF_FOUR.join('\n'), 684, 110, 24, 34), String(page.ctx.connectNote(WANTS_FOUR))],
++    [false, true, LINES_OF_FOUR.join('\n'), 19, WANTS_FOUR], 'four clauses that want four lines: left to the engine whole — the page never makes four, which would be drawn at 19 to fit the box');
++  // The rule of itself: with the page making nothing of any sentence — as the page before 056 —, each sentence that wraps is found, left to the engine
++  // in every reading; what is drawn read apart from what connectNote makes is found first by it; and the page's lines altered, each is found by what is wrong with it.
++  const whole = text => text;
++  // What kind each finding is: without what it reads and the reading it was read in.
++  const kinds = found => found.map(finding => finding.split(' (in ')[0].split(' “')[0].replace(/:$/, '').replace(/^drawn at \d+/, 'drawn at'));
++  const NOTHING = `left to the engine in 2 lines`;
++  const withPage = (give, sentence) => {
++    const view = screens.find(([, view]) => unbroken(boxOf(view).value) === sentence)[1], kept = page.ctx.connectNote;
++    page.ctx.connectNote = give;
++    try { return read({ ...boxOf(view), value: give(sentence) }).found; } finally { page.ctx.connectNote = kept; }
++  };
++  assert.deepEqual([full, TWO[0][0]].map(sentence => withPage(whole, sentence)).map(found => [found.length, new Set(kinds(found))]),
++    [[READINGS.length, new Set([NOTHING])], [READINGS.length, new Set([NOTHING])]], 'with the page making nothing of any sentence, a sentence that wraps is found — left to the engine in two lines —, in every reading, and by nothing else');
++  assert.deepEqual([full, TWO[0][0], '需要从同源联机预览地址打开，普通静态预览没有服务器。'].map(sentence => withPage(whole, sentence).length > 0),
++    [true, true, false], 'and one that fits a line is not found');
++  const drawnApart = sentence => {
++    const view = screens.find(([, view]) => unbroken(boxOf(view).value) === sentence)[1], kept = page.ctx.connectNote;
++    page.ctx.connectNote = whole;
++    try { return read(boxOf(view)).found; } finally { page.ctx.connectNote = kept; }
++  };
++  assert.deepEqual([full, TWO[0][0]].map(sentence => { const found = drawnApart(sentence); return [found.length, kinds(found)[0], new Set(kinds(found).slice(1))]; }),
++    [[1 + READINGS.length, 'drawn', new Set([NOTHING])], [1 + READINGS.length, 'drawn', new Set([NOTHING])]],
++    'what is drawn read apart from what connectNote makes: found first by it alone, then as left to the engine in every reading');
++  const FILLING = "a line of the page's broken by the engine's filling", MARKLESS = 'a line that does not end after a mark', FOUR = '4 lines, and the box holds three', SMALL = 'drawn at', SHORT = 'a line under four characters', WRAPPED = 'by the rule of wrapped text';
++  // [what the page is made to give, the kinds of its findings, how many].
++  const ALTERED = [
++    [[LINES[0] + LINES[1], LINES[2]].join('\n'), [FILLING], READINGS.length],
++    [['本机联机身份容量已满，暂不能创建新身', '份。已有身份请保留原浏览器数据后连接。', LINES[2]].join('\n'), [MARKLESS], 1],
++    [[LINES[0], LINES[1], LINES[2].slice(0, 2), LINES[2].slice(2)].join('\n'), [FOUR, MARKLESS, SHORT, SMALL], 3 + READINGS.length],
++    // A last line of one word, of four characters and two em: by the rule of wrapped text alone, in every reading.
++    [[LINES[0], LINES[1], '1234'].join('\n'), [WRAPPED], READINGS.length],
++  ];
++  assert.deepEqual(ALTERED.map(([text]) => { const found = withPage(() => text, full); return [new Set(kinds(found)), found.length]; }),
++    ALTERED.map(([, kindsOf, many]) => [new Set(kindsOf), many]),
++    'the page’s lines altered: a line of thirty-seven characters, which the engine breaks at 25; one that ends inside a word, as the 054 build drew the reminder in the band; four lines, more than the box holds — two of them out of its last, one of two characters —, drawn at 19 to fit it; a last line of one word, by the rule of wrapped text in every reading');
++});

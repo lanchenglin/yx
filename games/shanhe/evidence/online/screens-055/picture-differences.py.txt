@@ -1,0 +1,124 @@
+"""Where the pictures of the runs of 055 differ from those of 054's runs of the same kind. Read after the runs; nothing of the browsers'
+private contexts is looked at.
+
+    static   the six runs on the temporary static service of the 055 export, against 054's six on the temporary static service of its export.
+    main     the six runs on the main preview after the switch, against 054's six on the main preview after its switch.
+    online   the two online runs (touch and desktop), against 054's.
+
+Of every picture that is not the same bytes as 054's of the same name: the box of the differing pixels (x0, y0, x1, y1 from the top-left),
+how many pixels differ, and how many of them lie in each place the page of 055 draws otherwise than 054 (PLACES: design units of the page,
+read of the screens of the sweep of the final patched copy; a pixel is counted of one place alone, the first in the order of PLACES that
+holds it). What is left differs outside every place the patch touched — timing: the clock of the room, the code made anew, the numbers of
+the battle as it went — and is counted apart. The sizes of the pictures are at the head of each run.
+
+The drivers take the same pictures as before (the local driver and the online driver are 055's in one reading each).
+
+    <interpreter with Pillow> -I picture-differences.py static|main|online <output file> [<the working folder, for a dry run>]
+"""
+import sys
+from pathlib import Path
+from PIL import Image, ImageChops, ImageDraw
+
+mode, out = sys.argv[1], sys.argv[2]
+assert mode in ('static', 'main', 'online') and not Path(out).exists() and len(sys.argv) in (3, 4), (mode, out)
+root = Path(sys.argv[3]).resolve() if len(sys.argv) == 4 else Path('/tmp/shanhe-space-055')
+was_054 = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-054')  # the tree's: where the pictures of 054's runs are
+# [run, where it ran, prefix of 054's pictures, how many pictures]
+STATIC = (('shell-440', 'the 055 export on the temporary static service', '409-', 6), ('local360-441', 'the 055 export on the temporary static service', '410-360-', 22),
+          ('local390-442', 'the 055 export on the temporary static service', '411-390-', 22), ('window-443', 'the 055 export on the temporary static service', '412-', 7),
+          ('campaign-444', 'the 055 export on the temporary static service', '413-campaign-', 35), ('campaign-445', 'the 055 export on the temporary static service, once more', '414-campaign-again-', 35))
+MAIN = (('shell-447', 'the main preview after the switch', '417-main-', 6), ('local360-448', 'the main preview after the switch', '418-360-main-', 22),
+        ('local390-449', 'the main preview after the switch', '419-390-main-', 22), ('window-450', 'the main preview after the switch', '420-main-', 7),
+        ('campaign-451', 'the main preview after the switch', '421-campaign-main-', 35), ('campaign-452', 'the main preview after the switch, once more', '422-campaign-again-main-', 35))
+# [kind, run, prefix of 054's pictures, how many pictures]
+ONLINE = (('touch', 'online-touch-453', 'touch-', 65), ('desktop', 'online-desktop-454', 'desktop-', 65))
+# The places the page of 055 draws otherwise than 054's, in design units of the page (x, y, w, h from the top-left), in the order a differing pixel is
+# asked of them: the union of the text boxes that differ between the two pages over the sweep of every screen (223 screens; 33 text boxes in three
+# layers — SaveWarning 14, Notice 7, NetworkError 12 —, each in the box and at the size it had; no rectangle differs), read with
+# scratch/places-055.mjs on the final patched copy and on the same with the page of 054 (make-review-tools.py says it).
+PLACES = (('the reminder in the orders panel', (84, 1096, 470, 112)), ('the notice', (48, 1326, 684, 84)), ('the reminder in the band', (36, 1324, 518, 112)),
+          ('the band of a failed save', (34, 1224, 712, 84)), ('the band of a failed save above the footer', (34, 1326, 712, 84)))
+HEADER = ["# Where the pictures of the runs of 055 differ from those of 054's runs of the same kind: of every picture that is not the same bytes, the box of",
+          "# the differing pixels (x0, y0, x1, y1 from the top-left), how many pixels differ, how many of them lie in each place the page draws otherwise",
+          "# from 054, and how many differ outside every such place (timing: the clock of the room, the code made anew, the numbers of the battle as it",
+          "# went). The sizes of the pictures are at the head of each run. The places are design units of the page, read of the screens of the sweep of the",
+          "# final patched copy; a pixel is counted of one place alone. Made with PIL after the runs: ImageChops.difference, a bit a pixel where any channel",
+          "# differs. The drivers take the same pictures as in 054; what each screen was read as is in the receipts."]
+lines = []
+
+
+def mask_of(a, b):
+    """One bit a pixel: where two pictures of the same size differ in any channel (None: not the same size)."""
+    if a.size != b.size:
+        return None
+    red, green, blue = ImageChops.difference(a, b).split()
+    return ImageChops.lighter(ImageChops.lighter(red, green), blue).point(lambda value: 255 if value else 0)
+
+
+def picture_pixels(place, size):
+    # A place of the design 780 by 1688, set in the middle of the viewport: its box in the pixels of the picture.
+    width, height = size
+    scale = min(width / 780, height / 1688)
+    left, top = (width - 780 * scale) / 2, (height - 1688 * scale) / 2
+    x, y, w, h = place
+    return (int(left + x * scale), int(top + y * scale), -(-int((left + (x + w) * scale) * 1000) // 1000), -(-int((top + (y + h) * scale) * 1000) // 1000))
+
+
+def count(mask, box):
+    """The differing pixels of the mask in a box; they are taken out of the mask, so that a pixel is counted of one place alone."""
+    many = mask.crop(box).histogram()[255]  # the mask is 0 or 255 a pixel; a box of PIL ends before its last edge
+    ImageDraw.Draw(mask).rectangle((box[0], box[1], box[2] - 1, box[3] - 1), fill=0)  # a rectangle of PIL ends on its last pixel: one less, or a column too many is taken out (found on a stand-in)
+    return many
+
+
+def said_sizes(sizes):
+    return ', '.join(f'{width}x{height}' for width, height in sorted(sizes))
+
+
+def opened(folder, name):
+    return Image.open(folder / name).convert('RGB')
+
+
+def read_run(run, now, before, headline):
+    """The line of a run, and a line for each of its pictures that is not the same bytes as 054's of the same name."""
+    assert sorted(now) == sorted(before), (run, len(now), len(before), sorted(set(now) ^ set(before)))
+    folder = root / 'runs' / run
+    changed = [screen for screen in sorted(now) if (folder / now[screen]).read_bytes() != (was_054 / before[screen]).read_bytes()]
+    lines.append(headline(f"{len(now)} pictures ({said_sizes({Image.open(folder / name).size for name in now.values()})}), {len(now) - len(changed)} the same bytes, {len(changed)} not"))
+    read = []
+    for screen in changed:
+        mask = mask_of(opened(folder, now[screen]), opened(was_054, before[screen]))
+        assert mask is not None, screen
+        found = mask.getbbox()
+        # [the screen, that box, the differing pixels in all, in each place in the order of PLACES, outside every place]: the whole picture is counted
+        # once, and each place is counted of what is left of the mask when its turn comes.
+        total = mask.histogram()[255]
+        inside = [count(mask, picture_pixels(place, mask.size)) for _, place in PLACES]
+        read.append((screen, found, total, inside, total - sum(inside)))
+    lines.append(f'  differing outside every place the patch touched: {sum(1 for entry in read if entry[4])} of {len(changed)} pictures ({sum(entry[4] for entry in read)} pixels in all)')
+    for screen, found, total, inside, outside in read:
+        said = ', '.join(f'{name} {many}' for (name, _), many in zip(PLACES, inside) if many)
+        lines.append(f'  {screen[:-4]}  055/054 {found}  {total} pixels: {said}' + (f'; outside every place {outside}' if outside else ''))
+
+
+def pictures_of(folder):
+    return {name: name for name in sorted(p.name for p in folder.glob('*.png'))}
+
+
+def pictures_before(prefix):
+    return {name[len(prefix):]: name for name in sorted(p.name for p in was_054.glob(prefix + '*.png'))}
+
+
+lines = list(HEADER)
+if mode == 'online':
+    for kind, run, prefix, many in ONLINE:
+        now, before = pictures_of(root / 'runs' / run), pictures_before(prefix)  # in the run's folder a picture has its screen's name alone
+        assert len(now) == many, (run, len(now), many)
+        read_run(run, now, before, lambda said: f"{kind} (055's run {run} against 054's pictures of the same names, its runs 423 and 424): {said}")
+else:
+    for run, where, prefix, many in (STATIC if mode == 'static' else MAIN):
+        now, before = pictures_of(root / 'runs' / run), pictures_before(prefix)
+        assert len(now) == many, (run, len(now), many)
+        read_run(run, now, before, lambda said: f"{run} ({where}; against 054's pictures {prefix}…): {said}")
+Path(out).write_text('\n'.join(lines) + '\n', encoding='utf-8')
+print('\n'.join(line for line in lines if not line.startswith('  ')))

@@ -1,0 +1,419 @@
+"""Write the records of 054 as a version accepted (2026-12-10). The records have said "paused" since 2026-12-07 (docs-054-paused.py wrote that); the switch of the two
+entrances, the six runs on the main preview and the two online runs were made after the pause, and their evidence is in screens-054/ (archive-after-pause.py). Here the
+entry of 054 in the acceptance record becomes one of a version accepted, PROGRESS.md and README.md say 054 is the running version, and the workflow document has one
+lesson more; the STATUS.md of the evidence says that the formal record is written and what went wrong on the way. Every number is read of the evidence in the tree and asserted before a word is written; the workspace is read against the finger-prints of the landing,
+and the two entrances are read over HTTP (127.0.0.1 alone) and must serve the script of the 054 export.
+
+    python3 -I docs-054-accepted.py           reads everything and writes nothing in the tree: the five texts as they would be are kept under
+                                             /tmp/shanhe-space-054/records-accepted-after/, to be read before the writing.
+    python3 -I docs-054-accepted.py --write   keeps the five records as they are under records-before-the-acceptance/, writes the five texts, then copies
+                                             this file into the evidence as docs-054-accepted.py.txt.
+
+To be run with --write exactly once (the keeping of the records before the writing is what stops a second run).
+"""
+import hashlib
+import json
+import re
+import shutil
+import sys
+import urllib.request
+from collections import Counter
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EVdir = game / 'evidence/online/screens-054'
+PREVdir = game / 'evidence/online/room-input-053'
+EV = 'evidence/online/screens-054/'
+E = EV
+C = E + 'review/crops-of-054/online/'
+AFTER = ROOT / 'records-accepted-after'
+BEFORE_DIR = ROOT / 'records-before-the-acceptance'
+WRITE = sys.argv[1:] == ['--write']
+assert WRITE or not sys.argv[1:], 'no argument, or --write'
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')  # a credential after "Bearer"; the read-back says "without a bearer → HTTP 401"
+
+
+def read(name):
+    return (EVdir / name).read_text(encoding='utf-8')
+
+
+def receipt(name):
+    return json.loads(read(name))
+
+
+def once(text, was_, now, where):
+    assert text.count(was_) == 1, (where, text.count(was_), was_[:70])
+    return text.replace(was_, now)
+
+
+def line_at(lines, begins, where):
+    found = [at for at, line in enumerate(lines) if line.startswith(begins)]
+    assert len(found) == 1, (where, begins, len(found))
+    return found[0]
+
+
+# ------------------------------------------------------------------ the evidence of what came after the pause
+NEW_CHECK = 'the code shows in capitals while it is typed'
+INTERRUPTED = '对局已中断：双方断线，对局中止\n没有可恢复的终局记录，不自动授予胜利。'
+FILES = ['index.html', 'favicon.svg', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'cocos-js/_virtual_cc-Bp5iGE8z.js', 'assets/main/index.js', 'application.js']
+# The switch: thirty-two lines; both entrances serve the ten files of the 054 export, hash for hash; the old previews answer; without a bearer 401 (the returning of the
+# identity on the main preview alone: the library of the second entrance is not probed); the one public session probe (416, the main preview alone) 503 and no identity.
+readback = read('switch-readback.txt').splitlines()
+assert len(readback) == 32 and [line.split('  ')[2] for line in readback if line.startswith('same  ')] == FILES * 2, readback[:3]
+assert not [line for line in readback if 'DIFFERENT' in line or line.lower().startswith('missing')] and all(f'historical preview {port} → HTTP 200' in readback for port in (43143, 43144, 43145))
+second = [at for at, line in enumerate(readback) if line.startswith('# The second entrance')]
+assert len(second) == 1 and readback.count('GET /api/state without a bearer → HTTP 401') == 2 and readback.count('DELETE /api/session without a bearer → HTTP 401') == 1 and readback.index('DELETE /api/session without a bearer → HTTP 401') < second[0]
+probed = [at for at, line in enumerate(readback) if line.startswith('POST ')]
+assert [readback[at] for at in probed] == ["POST /api/session (the one public session probe of this switch, run number 416) → HTTP 503; no identity was created and the answer's body was not read"] and len(probed) == 1 and probed[0] < second[0]
+assert read('switch-054.log').rstrip().splitlines()[-1] == 'switch.sh exit 0' and read('switch-start-054-by-hand.log').rstrip().splitlines()[-1] == '43146 → HTTP 200; 43152 → HTTP 200'
+assert all('the printed commands are not the two that were read before the switch' in read(f'superseded/switch-start-054-stopped-{number}.out') for number in (1, 2))
+# The six runs on the main preview.
+MAIN = (('main-shell-receipt-417.json', 11), ('main-local-360-receipt-418.json', 62), ('main-local-receipt-419.json', 62), ('main-window-receipt-420.json', 21), ('main-campaign-receipt-421.json', 153), ('main-campaign-again-receipt-422.json', 153))
+for name, many in MAIN:
+    assert receipt(name)['status'] == 'passed' and len(receipt(name)['checks']) == many and not receipt(name).get('errors'), name
+repeat = read('campaign-repeat-main.txt').splitlines()
+assert repeat[0] == 'A: passed 153 checks 83 entries | B: passed 153 checks 83 entries' and repeat[1] == 'pictures: 35 of 35 byte for byte the same; different: []' and repeat[2] == 'entries whose labels and sizes read the same: 83 of 83', repeat[:3]
+assert [e['texts'] for e in receipt('main-campaign-receipt-421.json')['text']] == [e['texts'] for e in receipt('main-campaign-again-receipt-422.json')['text']]
+differences = [line.strip() for line in read('main-picture-differences.txt').splitlines() if 'differing outside' in line]
+assert len(differences) == 6 and all(line.startswith('differing outside every place the patch touched: 0 of') and line.endswith('(0 pixels in all)') for line in differences), differences
+# The two online runs: the one check more, the same screens, the same labels; what the driver read of the input.
+ONLINE = (('touch', 'touch-receipt-423.json', 'touch-receipt-406.json', 360, 640, 4906, 423), ('desktop', 'desktop-receipt-424.json', 'desktop-receipt-407.json', 1280, 900, 4926, 424))
+CAPITALS, CENTRES = {}, {}
+for kind, name, was_name, width, height, labels, number in ONLINE:
+    run, was = receipt(name), json.loads((PREVdir / was_name).read_text(encoding='utf-8'))
+    assert run['status'] == was['status'] == 'passed' and not run.get('failure') and not run.get('errors') and run['viewport'] == was['viewport'] == {'width': width, 'height': height}, kind
+    assert len(run['checks']) == 277 and len(was['checks']) == 276 and run['checks'][75] == NEW_CHECK and run['checks'][:75] == was['checks'][:75] and run['checks'][76:] == was['checks'][75:], kind
+    assert run['checks'][74] == 'what is drawn in the room-code input stands in its middle (typed)' and run['checks'][76] == 'room joins correct code', kind
+    assert len(run['text']) == len(was['text']) == 65 and [e['screen'] for e in run['text']] == [e['screen'] for e in was['text']], kind
+    assert sum(e['labels'] for e in run['text']) == sum(e['labels'] for e in was['text']) == labels and min(e['smallest'] for e in run['text']) == min(e['smallest'] for e in was['text']) == 19, kind
+    assert all(e['labels'] == f['labels'] and e['smallest'] == f['smallest'] and e['shrunk'] == f['shrunk'] == [] for e, f in zip(run['text'], was['text'])), kind
+    assert not any(e.get(kind_) for e in run['text'] for kind_ in ('alone', 'split', 'marks', 'elsewhere')), kind
+    capitals = run['capitals']
+    html = run['htmlInput'][0]
+    assert capitals['textTransform'] == 'uppercase' and capitals['faults'] == [] and html['textTransform'] == 'uppercase' and html['faults'] == [] and html['scroll'] == [0, 0] and html['letters'] == 6, kind
+    ink = {e['stage']: e for e in run['roomInputInk']}
+    assert [e['stage'] for e in run['roomInputInk']] == ['empty', 'typing', 'typed'] and all(e['faults'] == [] for e in ink.values()) and all(abs(capitals['typing'][side] - capitals['typed'][side]) <= 1 for side in (0, 1)), kind
+    CAPITALS[kind] = (capitals['typing'], capitals['typed'])
+    CENTRES[kind] = {s: ink[s]['centre'] for s in ink}
+    connected, was_connected = {e['screen']: e for e in run['text']}['player-0-connected'], {e['screen']: e for e in was['text']}['player-0-connected']
+    assert [text for text, _ in connected['texts']] == [text for text, _ in was_connected['texts']] and (INTERRUPTED in {text for text, _ in connected['texts']}) == (kind == 'touch') and connected['labels'] == (41 if kind == 'touch' else 61), kind
+    assert not any(INTERRUPTED in text for e in run['text'] if e['screen'] != 'player-0-connected' for text, _ in e['texts']), kind  # the sentence of the interrupted room is on that screen alone, in the touch run alone, as in 053's runs
+    said = read(f'online-{kind}.log').splitlines()
+    assert len(said) == 3 and said[0] == f'fault container shanhe-fault-dev-{number} up (HTTP 200), serving the 054 export, data /tmp/shanhe-fault-authority-{number}' and said[1].rstrip() == f'online-{kind}-{number} exit 0 passed 277 checks' and said[2] == f'shanhe-fault-dev-{number} stopped', (kind, said)
+assert CAPITALS == {'touch': ([48.07, 9.01], [48.07, 10.01]), 'desktop': ([57.15, 13.03], [56.15, 13.03])}, CAPITALS
+assert CENTRES == {'touch': {'empty': [0.5, 0.28], 'typing': [0.0, 0.78], 'typed': [1.0, 0.28]}, 'desktop': {'empty': [0.5, 0.09], 'typing': [1.5, 0.59], 'typed': [1.0, 0.59]}}, CENTRES
+STILL = (max(abs(CENTRES[k][s][0]) for k in CENTRES for s in ('empty', 'typed')), max(abs(CENTRES[k][s][1]) for k in CENTRES for s in ('empty', 'typed')))  # the box empty and the code typed
+TYPING = (max(abs(CENTRES[k]['typing'][0]) for k in CENTRES), max(abs(CENTRES[k]['typing'][1]) for k in CENTRES))  # while it is typed
+assert STILL == (1.0, 0.59) and TYPING == (1.5, 0.78), (STILL, TYPING)
+control = receipt('control-receipt-415.json')  # the driver of 054 on the 053 build: it passes 38 checks and stops on the new one
+assert control['status'] == 'failed' and len(control['checks']) == 38 and control['failure'] == NEW_CHECK and not control['errors'] and control['checks'][-1] == 'what is drawn in the room-code input stands in its middle (typed)'
+against = read('online-against-053.txt')
+assert against.count("  texts not the same: 16 on 15 screens are the version's (worded or broken otherwise); ") == 2 and ' 58 on 36 screens are timing' in against and ' 98 on 40 screens are timing' in against, 'the reading of the online runs against 053\'s'
+timing_screens = {line.split()[1].rstrip(':') for line in against.splitlines() if line.startswith('    timing  ')}
+assert len(timing_screens) >= 40, len(timing_screens)
+outside = [line.strip() for line in read('online-picture-differences.txt').splitlines() if 'differing outside' in line]
+assert outside == ['differing outside every place the patch touched: 14 of 64 pictures (589 pixels in all)', 'differing outside every place the patch touched: 17 of 64 pictures (2438 pixels in all)'], outside
+where = read('online-outside-where.txt').splitlines()
+rows = [tuple(int(side) for side in re.search(r'rows (\d+)\.\.(\d+)', band).groups()) for line in where for band in line.split(' | ')]
+assert len(where) == 31 and sum(line.startswith('touch ') for line in where) == 14 and sum(line.startswith('desktop ') for line in where) == 17, len(where)
+assert {line.split()[1] for line in where} <= timing_screens and all(380 <= top_ and bottom <= 500 for top_, bottom in rows), 'every band outside the changed places lies in the lines of the score, on a screen where the numbers of the match read otherwise'
+CROPS = ('t-band-reminder', 'd-band-reminder', 't-orders-reminder', 'd-orders-reminder', 't-notice-in-battle', 'd-notice-in-battle', 't-result-with-notice', 'd-result-with-notice', 't-map-plates', 'd-map-plates', 't-archive-reminder', 'd-archive-reminder',
+         't-supplies-note', 't-identity', 't-capacity', 't-lobby', 'd-lobby', 'outside-clock-touch', 'outside-score-desktop', 'outside-map-numbers-desktop', 'outside-squad-desktop')
+assert all((EVdir / 'review/crops-of-054/online' / (name + '.png')).is_file() for name in CROPS), [name for name in CROPS if not (EVdir / 'review/crops-of-054/online' / (name + '.png')).is_file()]
+# The readings of the input on the two exports, as the record tells them.
+SMALL, CAPITAL, TYPING_054 = {'touch': [38.05, 7.01], 'desktop': [52.14, 10.03], 'phone': [45.39, 8.68]}, {'touch': [47.07, 10.01], 'desktop': [65.17, 13.03], 'phone': [56.73, 11.68]}, {'touch': [47.07, 9.01], 'desktop': [66.17, 13.03], 'phone': [56.73, 11.35]}
+PROBES, PROBE = {}, {}
+for window in ('touch', 'desktop', 'phone'):
+    before, after = receipt(f'before-054-{window}-receipt.json')['capitals'], receipt(f'054-{window}-receipt.json')['capitals']
+    assert after['typing'] == TYPING_054[window] and after['typed'] == CAPITAL[window] and after['textTransform'] == 'uppercase' and after['faults'] == [] and all(abs(a - b) <= 1 for a, b in zip(after['typing'], after['typed'])), window
+    assert before['typing'] == SMALL[window] and before['typed'] == CAPITAL[window] and before['textTransform'] == 'none' and before['faults'] == ["the engine's input draws what is typed"], window
+    PROBES[window] = {tag: receipt(name) for tag, name in (('before', f'before-054-{window}-receipt.json'), ('after', f'054-{window}-receipt.json'))}
+    ink = {tag: {e['stage']: e for e in probe['ink']} for tag, probe in PROBES[window].items()}
+    engine = {tag: {h['stage']: h for h in probe['htmlInput']} for tag, probe in PROBES[window].items()}
+    for tag, probe in PROBES[window].items():
+        assert probe['status'] == 'read' and not probe['errors'] and probe['centred'] and probe['htmlInputRighted'] and not probe['offOrigin'], (window, tag)
+        assert all(e['scroll'] == [0, 0] for e in probe['ink']) and all(h['scroll'] == [0, 0] and not h['faults'] and h['shown'] and h['focused'] and h['fontFamily'] == 'Arial' for h in probe['htmlInput']), (window, tag)  # the page does not scroll; the engine's input lies on the box, without a fault
+        assert all(abs(ink[tag][s]['centre'][0]) <= 1 and abs(ink[tag][s]['centre'][1]) <= 1 and not ink[tag][s]['faults'] for s in ('empty', 'typed')), (window, tag)  # the box empty and the code typed: within a CSS pixel of the middle
+        moved = engine[tag]['typing']['rect'][0] - ink[tag]['empty']['box'][0]
+        assert 0 < moved / probe['scale'] < 1 and abs(engine[tag]['typing']['rect'][1] - ink[tag]['empty']['box'][1]) < 0.05, (window, tag)  # the engine's input: to the right of the box by less than one design unit, at the same height
+    assert ink['before']['empty']['centre'] == ink['after']['empty']['centre'] and ink['before']['typed']['centre'] == ink['after']['typed']['centre'], window  # the same on both exports
+    assert ink['before']['typing']['centre'][1] > 1.5 and abs(ink['after']['typing']['centre'][0]) <= 1 and abs(ink['after']['typing']['centre'][1]) <= 1 and not ink['after']['typing']['faults'], window  # while it is typed: low on the 053 export, the middle on the 054 export
+    PROBE[window] = {'low': ink['before']['typing']['centre'][1], 'typing': ink['after']['typing']['centre'], 'shift': round(engine['after']['typing']['rect'][0] - ink['after']['empty']['box'][0], 2),
+                     'empty': ink['after']['empty']['centre'], 'typed': ink['after']['typed']['centre']}
+assert [PROBE[w]['low'] for w in PROBE] == [1.79, 2.1, 1.68] and [PROBE[w]['shift'] for w in PROBE] == [0.24, 0.47, 0.45], PROBE
+assert [PROBE[w]['typing'] for w in PROBE] == [[-0.5, 0.78], [1.0, 0.59], [0.17, 0.34]] and [PROBE[w]['typed'] for w in PROBE] == [[0.5, 0.28], [0.5, 0.59], [0.5, 0.17]] and [PROBE[w]['empty'] for w in PROBE] == [[0.5, 0.28], [0.5, 0.09], [0.5, 0.01]], PROBE
+LOW, SHIFT = '、'.join(str(PROBE[w]['low']) for w in PROBE), '、'.join(str(PROBE[w]['shift']) for w in PROBE)
+STILL_PROBE = (max(abs(PROBE[w][s][0]) for w in PROBE for s in ('empty', 'typed')), max(abs(PROBE[w][s][1]) for w in PROBE for s in ('empty', 'typed')))
+TYPING_PROBE = (max(abs(PROBE[w]['typing'][0]) for w in PROBE), max(abs(PROBE[w]['typing'][1]) for w in PROBE))
+assert STILL_PROBE == (0.5, 0.59) and TYPING_PROBE == (1.0, 0.78), (STILL_PROBE, TYPING_PROBE)
+# The workspace is still what was landed, and the two entrances serve the 054 export (read now, over 127.0.0.1 alone).
+stage = [line.split('  ', 1) for line in read('checked-stage.sha256').splitlines()]  # [the sum, the path]
+assert len(stage) == 59 and all(hashlib.sha256((game / name.lstrip('./')).read_bytes()).hexdigest() == digest for digest, name in stage), 'a file of the workspace is not as it was landed'
+script = Path('/mnt/d/YXBuilds/shanhe-online-web-054/build/web-mobile/assets/main/index.js').read_bytes()
+served = [line.split('  ')[1] for line in readback if line.endswith('  assets/main/index.js')]
+assert len(served) == 2 and {hashlib.sha256(script).hexdigest(), json.loads(read('wrap-reading-noto.json'))['scriptSha256'], *served} == {'11f616ee86de17bbda96f07ea20f76e838d7f63fa6027f8b5ff225fbaa73dded'}
+for port in (43146, 43152):
+    assert urllib.request.urlopen(f'http://127.0.0.1:{port}/assets/main/index.js', timeout=10).read() == script, port
+print('read: the switch, the six runs on the main preview, the two online runs, their readings against 053\'s and the crops are in the evidence; the workspace is as it was landed; 43146 and 43152 serve the 054 script')
+
+# ------------------------------------------------------------------ the paragraphs of the change, the tests, the tools and the mutations (docs-054-part5.py, as the paused record used them)
+FULL, PAGES, SERVER, MUTATIONS, OF_054 = 243, 46, 20, 463, 127
+BEFORE = [0] * 11
+mutations = read('mutations.txt')
+numbered = [line for line in mutations.rstrip().splitlines() if re.match(r'^\d+ .+: (?:NOT SEEN|seen) by ', line)]
+
+
+def saw(line):
+    found = []
+    for part in (line.split(' — ', 1)[1] if ' — ' in line else '').split(' | '):
+        if 'test(s): ' in part:
+            found += [name.strip() for name in part.split('test(s): ', 1)[1].split('; ')]
+    return found
+
+
+NEW_RULES = ['no text a card holds ends within three units of the card’s bottom edge', 'the retry of the network reminder closes its band, and the band’s text stays clear of it',
+             'no road runs through the strength under a map place', 'the retry of the network reminder is green wherever it is drawn',
+             'the note of the supplies, the card of an empty archive and the line of the lobby are broken by the page, each line whole',
+             'the network reminder is broken after its mark in each of its three boxes, wherever a mark has room']
+GROUPS = [('page', 331, 373), ('tests', 374, 403), ('recorder', 404, 410), ('scenarios', 411, 417)]
+SEERS = {group: Counter(name for line in numbered[first - 1:last] for name in set(saw(line))) for group, first, last in GROUPS}
+BY_A_NEW_RULE = {group: sum(1 for line in numbered[first - 1:last] if set(saw(line)) & set(NEW_RULES)) for group, first, last in GROUPS}
+NEW = json.loads(read('wrap-reading-noto.json'))
+MORE, LESS = (97, (11, 13, 3, 2)), (4, 11, 5)
+namespace = {'EV': EV, 'FULL': FULL, 'PAGES': PAGES, 'SERVER': SERVER, 'MUTATIONS': MUTATIONS, 'OF_054': OF_054, 'BEFORE': BEFORE, 'NEW': NEW, 'MORE': MORE, 'LESS': LESS, 'SEERS': SEERS, 'BY_A_NEW_RULE': BY_A_NEW_RULE}
+exec(compile((HERE / 'docs-054-part5.py').read_text(encoding='utf-8'), 'docs-054-part5.py', 'exec'), namespace)
+A, CAUSE, CHANGE, TESTS, TOOLS, MUT, CONTROL_T = (namespace[name] for name in ('A', 'CAUSE', 'CHANGE', 'TESTS', 'TOOLS', 'MUT', 'CONTROL_T'))
+assert A.startswith('最新054按玩家眼光修掉十三处版面与文字的问题：') and '多97条带标点的、少20条' in A and f'{MUTATIONS}种故意植入的缺陷' in MUT and '暂停' not in A + CAUSE + CHANGE + TESTS + TOOLS + MUT + CONTROL_T
+
+# ------------------------------------------------------------------ the records as they are
+acc_path, progress_path, readme_path = game / 'ONLINE-ACCEPTANCE.md', game / 'PROGRESS.md', game / 'README.md'
+workflow_path = game.parents[1] / 'docs/yx/new-game-workflow.zh-CN.md'
+ORIGINALS = {path: path.read_bytes() for path in (acc_path, progress_path, readme_path, workflow_path)}
+acc, progress, readme, workflow = (ORIGINALS[path].decode('utf-8') for path in (acc_path, progress_path, readme_path, workflow_path))
+assert all('\r' not in text for text in (acc, progress, readme, workflow)) and all(text.endswith('\n') for text in (acc, progress, readme, workflow))
+progress_lines = progress.split('\n')
+the_list_line = progress_lines[line_at(progress_lines, '- 改了什么：按玩家的眼光修掉十三处版面与文字的问题——', 'PROGRESS.md 改了什么')]
+THE_LIST = the_list_line.split('——', 1)[1].split('（[页面差异]', 1)[0]
+assert THE_LIST.endswith('网络客户端一句里的分号') and '改成绿是我做的判断，可逆' in THE_LIST, THE_LIST
+
+# ------------------------------------------------------------------ what came after the pause, as the evidence says it
+READ_BACK = "不带凭据读战况都是401，43146上不带凭据还回身份也是401"
+SWITCH = (f"切换与读回（2026-12-10）。两个入口的容器换成 `shanhe-online-dev-054` 与 `shanhe-online-fresh-054`：镜像、用户、只读的根文件系统、去掉全部能力、不提权、三处挂载（源码只读、054导出只读、各自原来的数据目录读写）、命令与端口都与053的容器相同，是从容器本身读回核对的（[读数]({E}switch-start-054-by-hand.log)）。"
+          f"读回（[读数]({E}switch-readback.txt)）：两个入口服务的页面、图标、引擎包与游戏脚本包都与导出逐字节相同，三个历史预览仍为HTTP200，{READ_BACK}，"
+          f"一次公开会话探测（运行号416，只探43146）仍为503、未创建身份，43152的库没有被探测。如实写一处经过：停掉旧容器之后，我写的启动脚本两次停在它自己的命令比对上"
+          f"（一次是读两行文本的写法错，一次是多读了一个换行；打印的两条命令本身没有错），两个入口因此停了约一分半（18:24:30到18:25:57），之后用这两条命令手工起来；"
+          f"两次停下的输出留在证据里（[切换的输出]({E}switch-054.log)、[第一次]({E}superseded/switch-start-054-stopped-1.out)、[第二次]({E}superseded/switch-start-054-stopped-2.out)）。")
+MAIN_RUNS = (f"主预览上的六次运行（43146，落地后的驱动）：[网页驱动11项]({E}main-shell-receipt-417.json)、360×640 [62项]({E}main-local-360-receipt-418.json)、默认尺寸 [62项]({E}main-local-receipt-419.json)、"
+             f"[窗口驱动21项]({E}main-window-receipt-420.json)、[全程战役153项]({E}main-campaign-receipt-421.json)（[又跑一遍]({E}main-campaign-again-receipt-422.json)）全部通过；"
+             f"两遍全程战役的35张截图逐字节相同、83屏的标签与文字相同（[读数]({E}campaign-repeat-main.txt)）；与053在主预览上的对应运行比截图，每一张的差别都落在这一版改过的位置里，位置之外0个像素（[读数]({E}main-picture-differences.txt)）。")
+ONLINE_RUNS = (f"联机验收：小屏423 [277项]({E}touch-receipt-423.json)、桌面424 [277项]({E}desktop-receipt-424.json)，各65屏，全部通过；每次运行一个自己的故障容器（43147）与全新的私有数据目录，跑完即停（[读数]({E}online-touch.log)、[读数]({E}online-desktop.log)）。"
+               f"与053的两次按回执对照（[读数]({E}online-against-053.txt)）：检查项只多“输入时显示成大写”一条（第76项，在“输完的字在输入框中间”之后），其余逐条相同；65屏次序相同，每屏的标签数（小屏4906、桌面4926）、最小字号（19）、缩字逐屏相同，没有文字缺陷。"
+               f"文字的差别：16处在15屏上是这一版改的措辞与断行（身份卡片那一句、容量已满那一句、空档案卡片、带里的提示句、订单面板里的提示句、补给说明、房间画面那一行、战场帮助里的“六位码房间”），"
+               f"其余（小屏58处36屏、桌面98处40屏）是对局走到的时间不同——房间时钟、纪事的秒数、比分、库存与兵力数，以及每次新造的房间码。"
+               f"房间码输入（两次运行里都读到）：引擎的输入条是大写的，输入中的墨迹与输完的相差不超过1个CSS像素（小屏宽{CAPITALS['touch'][0][0]}对{CAPITALS['touch'][1][0]}、高{CAPITALS['touch'][0][1]}对{CAPITALS['touch'][1][1]}；"
+               f"桌面宽{CAPITALS['desktop'][0][0]}对{CAPITALS['desktop'][1][0]}、高{CAPITALS['desktop'][0][1]}对{CAPITALS['desktop'][1][1]}），墨迹的中心离输入框中心，空框与输完时横不超过{STILL[0]}、纵不超过{STILL[1]}，输入中横不超过{TYPING[0]}、纵不超过{TYPING[1]}个CSS像素，引擎的输入条在框上、页面不滚动；单独截图在 `input-alone-*`。"
+               f"比截图（[读数]({E}online-picture-differences.txt)）：与053的对应截图相比，每张的差别都落在这一版改过的位置里，另有31张（小屏14、桌面17）在改过的位置之外还差一小块——全在比分横幅那两行（时钟、比分、兵力数）或一处倒数秒数上"
+               f"（[读数]({E}online-outside-where.txt)），放大核对过四处（[时钟]({C}outside-clock-touch.png)、[比分]({C}outside-score-desktop.png)、[兵力数]({C}outside-map-numbers-desktop.png)、[倒数]({C}outside-squad-desktop.png)）。"
+               f"小屏那次连上后的那一屏（player-0-connected，第11屏，41个标签）与053一样回到联机页、写着“对局已中断：双方断线，对局中止”，桌面那次没有这一句——两次的屏、位置、标签数与文字都与053的对应运行相同；053的记录查过原因（接的是修复前对照留下的浏览器会话），这一版是同样的现象，原因没有重新查。")
+LOOKED = (f"联机画面按玩家的眼光看。改过的位置都裁图看过（上053下054，放大；小屏与桌面各一组，在 `review/crops-of-054/online/`）：提示带与它的重试（[小屏]({C}t-band-reminder.png)、[桌面]({C}d-band-reminder.png)）、"
+          f"订单面板里的提示句与重试（[小屏]({C}t-orders-reminder.png)、[桌面]({C}d-orders-reminder.png)）、对局中的提示条（[小屏]({C}t-notice-in-battle.png)、[桌面]({C}d-notice-in-battle.png)）、"
+          f"带提示的结算卡片（[小屏]({C}t-result-with-notice.png)、[桌面]({C}d-result-with-notice.png)）、地图上的兵力数字（[小屏]({C}t-map-plates.png)、[桌面]({C}d-map-plates.png)）、"
+          f"档案画面上的重试（[小屏]({C}t-archive-reminder.png)、[桌面]({C}d-archive-reminder.png)）、[补给说明]({C}t-supplies-note.png)、[身份卡片那一句]({C}t-identity.png)、[容量已满那一句]({C}t-capacity.png)、"
+          f"房间画面那一行（[小屏]({C}t-lobby.png)、[桌面]({C}d-lobby.png)）。053上看到的：重试按钮伸出带的右沿、提示句“请重试原指”换行“令确认。”、结算卡片被提示带盖住下沿、提示条上下贴着按钮、"
+          f"兵力数字后面有连线穿过、档案里的重试是红的、补给说明“载重与军”换行“力价值。”、身份卡片“完成42”换行“点，”、房间画面“完成后可再”换行“次约战。”；054上这些都不再出现。"
+          f"看的是改过的位置，不是逐张通读；其余位置靠与053截图的像素差对照。没有看到这一版新带进来的毛病。")
+READINGS = (f"房间码输入的读数（探针在053导出与054导出上各读三种窗口——360×640触控、1280×900鼠标、360×800像素比3触控；[对照图]({E}input-053-against-054.png)；053导出上的三次在落地之前，用的是054的探针、输的是小写）："
+            f"053导出上引擎的输入条不是大写的，输入中的字照原样画成小写，墨迹宽38.05、52.14、45.39个CSS像素，输完变成大写后宽47.07、65.17、56.73，三次的 `capitals.faults` 都是“the engine's input draws what is typed”"
+            f"（[读数]({E}before-054-touch-receipt.json)、[读数]({E}before-054-desktop-receipt.json)、[读数]({E}before-054-phone-receipt.json)）；"
+            f"054导出上输入条是大写的，输入中的墨迹宽47.07、66.17、56.73、高9.01、13.03、11.35，输完宽47.07、65.17、56.73、高10.01、13.03、11.68——相差都在1个CSS像素以内，`faults` 是空的"
+            f"（[读数]({E}054-touch-receipt.json)、[读数]({E}054-desktop-receipt.json)、[读数]({E}054-phone-receipt.json)）。空框与输完的读数两版相同：墨迹的中心离输入框中心横不超过{STILL_PROBE[0]}、纵不超过{STILL_PROBE[1]}个CSS像素。输入中不同：053导出上墨迹偏低，中心在中线下方{LOW}个CSS像素（桌面那一次探针自己记了一条毛病），054导出上输入中的中心横不超过{TYPING_PROBE[0]}、纵不超过{TYPING_PROBE[1]}个CSS像素。两版上引擎的输入条都落在输入框上（右移{SHIFT}个CSS像素，不到一个设计单位），页面不滚动。真机上的样子这里量不了。")
+UNMEASURED = '  - 量不到的部分，如实写：这一版十三处修复在真机上的样子——没有手机，量不了；量到的只有无头Chrome里的截图与读数。真机浏览器聚焦时弹出键盘、视口被顶上去之后输入条在哪里，量不了；Android与OpenHarmony上引擎会调 `scrollIntoView`，无头Chrome里量不到这一步；像素比只量了1与3（引擎在3时取2），2没有量。联机截图按玩家的眼光只看了改过的位置，没有逐张通读；其余位置靠与053截图的像素差对照。开发副本上三次失败的页面测试输出被后一次运行覆盖，没有单独留存。'
+TITLE = (f"- **已完成：054 按玩家眼光修掉十三处版面与文字的问题。** 问题：053验收之后，把052构建的截图按玩家的眼光看一遍（17条候选，F1到F17），逐条在放大图、像素与源码里核，核下来是缺陷的十三处：{THE_LIST}；这一版把它们修掉，各带一条规则。"
+         f"**{FULL} tests passed, 0 failed**（[完整TAP]({E}rule-tests.tap)）。这一版中间停过一段：2026-12-06落地，2026-12-07起按用户的要求暂停，2026-12-10用户说“继续”之后做完切换与联机验收。证据在 [screens-054]({E})，先看它的 [STATUS.md]({E}STATUS.md)。")
+COPY = (f"- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-054`；导出：`D:\\YXBuilds\\shanhe-online-web-054\\build\\web-mobile`。{FULL}项测试、变异检查{MUTATIONS}条全部被发现、strict（同一命令对故意写错的类型会报错）、Creator退出36/passed；导出与053相比只有游戏脚本包不同（[对照]({E}build-against-053.txt)）。"
+        f"切换前在临时静态服务通过[网页驱动11项]({E}shell-receipt-409.json)、本地[360×640]({E}local-360-receipt-410.json)与[默认尺寸]({E}local-receipt-411.json)各62项、[窗口驱动21项]({E}window-receipt-412.json)、[全程战役153项]({E}campaign-receipt-413.json)；"
+        f"主预览上[网页驱动11项]({E}main-shell-receipt-417.json)、本地[360×640]({E}main-local-360-receipt-418.json)与[默认尺寸]({E}main-local-receipt-419.json)各62项、[窗口驱动21项]({E}main-window-receipt-420.json)、[全程战役153项]({E}main-campaign-receipt-421.json)（[又跑一遍]({E}main-campaign-again-receipt-422.json)）；"
+        f"切换后[读回]({E}switch-readback.txt)；联机[423小屏277项]({E}touch-receipt-423.json)与[424桌面277项]({E}desktop-receipt-424.json)。每屏最小字号、标签数、缩字都与053的对应运行逐屏相同，检查项只多“输入时显示成大写”一条，文字只在15屏上不同（这一版改的措辞与断行），其余的差别是对局走到的时间；"
+        f"静止下来的画面在每一次运行里都一样（35张全程战役截图两遍逐字节相同）。逐版证据见 [screens-054]({E})。")
+
+# ------------------------------------------------------------------ the acceptance record
+assert acc.count('- **暂停中（没有验收完）：054 ') == 1 and acc.count('**2026-12-07 起暂停开发**') == 1 and acc.count('没有验收完：源码已经落地到工作区') == 1, 'the record is not as the pause left it'
+acc = once(acc, '更新时间：2026-12-07。', '更新时间：2026-12-10。', 'ONLINE-ACCEPTANCE.md 更新时间')
+acc = once(acc, '**2026-12-07 起暂停开发**：054（按玩家眼光修掉十三处版面与文字的问题）的源码已经落地到工作区、检查与构建通过，但联机验收与预览切换没有做，两个预览仍运行053构建——见下面“暂停中”的一条。用户此前要求阶段完成后继续推进与打磨',
+           '用户要求阶段完成后继续推进与打磨', 'ONLINE-ACCEPTANCE.md 状态')
+lines_ = acc.split('\n')
+at = line_at(lines_, '054（按玩家眼光修掉十三处版面与文字的问题）没有验收完：', 'ONLINE-ACCEPTANCE.md 暂停的那一段')
+assert lines_[at + 1] == '' and lines_[at - 1] == ''
+del lines_[at:at + 2]
+at = line_at(lines_, '最新053房间码输入框的另一半：', 'ONLINE-ACCEPTANCE.md 最新')
+lines_[at:at + 1] = [A, '', once(lines_[at], '最新053房间码输入框的另一半：', '上一版053房间码输入框的另一半：', 'ONLINE-ACCEPTANCE.md 上一版')]
+at = line_at(lines_, '- 另一个联机入口（053构建、全新的空身份库', 'ONLINE-ACCEPTANCE.md 第二个入口')
+assert lines_[at].count('053构建') == 1 and lines_[at].count('shanhe-online-fresh-053') == 1
+lines_[at] = lines_[at].replace('053构建', '054构建').replace('shanhe-online-fresh-053', 'shanhe-online-fresh-054')
+at = line_at(lines_, '- 工作区里的源码是054的（已落地，没有做联机验收）', 'ONLINE-ACCEPTANCE.md 暂停的那一行')
+del lines_[at]
+at = line_at(lines_, '- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-053`', 'ONLINE-ACCEPTANCE.md 当前副本')
+lines_[at:at + 1] = [COPY, once(lines_[at], '- 当前运行、已完成双尺寸验收的Windows副本：', '- 上一已完成双尺寸验收的Windows副本：', 'ONLINE-ACCEPTANCE.md 上一副本')]
+at = line_at(lines_, '- **暂停中（没有验收完）：054 ', 'ONLINE-ACCEPTANCE.md 054')
+at_measured = line_at(lines_, '  - 已经验证到的，都在真实054构建上。', 'ONLINE-ACCEPTANCE.md 读到的那一条')
+at_not = line_at(lines_, '  - 还没有做的，如实写。', 'ONLINE-ACCEPTANCE.md 还没有做的那一条')
+at_un = line_at(lines_, '  - 没解决的。', 'ONLINE-ACCEPTANCE.md 没解决的那一条')
+assert at < at_measured and at_not == at_measured + 1 and at_un == at_not + 1 and lines_[at + 1].startswith('  - 起因。') and lines_[at_un + 1].startswith('- **已完成：053 ')  # the entries of 054 and 053 are next to each other, no empty line between
+assert all(line.startswith('  - ') for line in lines_[at + 1:at_measured]), 'a line of the entry that is not a bullet'
+measured = once(lines_[at_measured], '  - 已经验证到的，都在真实054构建上。', '  - 切换之前，在真实054构建上读到的。', 'ONLINE-ACCEPTANCE.md 读到的那一条')
+begin, end = measured.index('房间码输入（探针在053导出与054导出上各读三种窗口）：'), measured.index('054导出上的本地运行（临时静态服务43150，已停）：')
+measured = measured[:begin] + measured[end:]
+lines_[at:at + 1] = [TITLE]
+lines_[at_measured:at_not] = [measured, f'  - {READINGS}', f'  - {SWITCH}', f'  - {MAIN_RUNS}', f'  - {ONLINE_RUNS}', f'  - {LOOKED}']
+lines_.insert(at_un + 5, UNMEASURED)  # after the bullet of what is not solved (two bullets took the place of six: four lines more)
+acc = '\n'.join(lines_)
+assert acc.count('- **已完成：054 ') == 1 and acc.count('- **已完成：053 ') == 1 and '暂停开发' not in acc and '暂停中' not in acc and '没有验收完' not in acc and '工作区里的源码是054的' not in acc, 'something of the pause is left'
+
+# ------------------------------------------------------------------ PROGRESS.md
+assert progress.count('## 暂停中的一版：Online-054') == 1 and progress.count('## 054 做到了哪、下一版剩什么（暂停中）') == 1 and progress.count('## 当前运行 Online-053（已验收）') == 1, 'PROGRESS.md is not as the pause left it'
+progress = once(progress, '更新：2026-12-07，开发暂停。最近验收完的是 Online-053；054（按玩家眼光修掉十三处版面与文字的问题）的源码已经落地到工作区、检查与构建通过，但联机验收与预览切换没有做，两个入口仍运行053构建。',
+                '更新：2026-12-10，Online-054 已完成双尺寸验收并写入记录。', 'PROGRESS.md 更新')
+progress = once(progress, '当前运行版本053已通过双尺寸实测；工作区里是054的源码（已落地，没有做联机验收，暂停中）。', '当前运行版本054已通过双尺寸实测。', 'PROGRESS.md 一句话')
+progress = once(progress, '落在输入框上（053）；窗口太小', '落在输入框上（053），按玩家眼光修掉十三处版面与文字的问题、输入时显示成大写（054）；窗口太小', 'PROGRESS.md 一句话里的054')
+progress = once(progress, '、按玩家眼光修掉十三处版面与文字的问题（054，已落地未验收） | 进行中 |', '、按玩家眼光修掉十三处版面与文字的问题 | 进行中 |', 'PROGRESS.md M5')
+lines_ = progress.split('\n')
+at53, atpaused, atnext, atrun = (lines_.index(name) for name in ('## 当前运行 Online-053（已验收）', '## 暂停中的一版：Online-054（源码已落地，没有验收完）', '## 054 做到了哪、下一版剩什么（暂停中）', '## 本机正在运行'))
+assert at53 < atpaused < atnext < atrun
+old53, oldpaused, oldnext = lines_[at53 + 1:atpaused], lines_[atpaused + 1:atnext], lines_[atnext + 1:atrun]
+kept53 = {name: [line for line in old53 if line.startswith(name)] for name in ('- 字体这一条：', '- 量不到的部分：', '- 上一版052：', '- 仍未改：')}
+assert all(len(v) == 1 for v in kept53.values()), {k: len(v) for k, v in kept53.items()}
+assert kept53['- 上一版052：'][0].startswith('- 上一版052：按玩家眼光看截图修掉三处看得见的缺陷、房间码输入框修了一半，[players-eye-052](evidence/online/players-eye-052/)；051：')
+old_unmeasured = kept53['- 量不到的部分：'][0]
+UNMEASURED_P = '- 量不到的部分：这一版十三处修复在真机上的样子——没有手机，量不了；量到的只有无头Chrome里的截图与读数。' + old_unmeasured[old_unmeasured.index('真机浏览器聚焦时弹出键盘'):]
+previous = '- 上一版053：房间码输入框的另一半——输入的房间码上下居中，输入时引擎自己的HTML输入条落在输入框上，[room-input-053](evidence/online/room-input-053/)；' + kept53['- 上一版052：'][0].split('- 上一版', 1)[1]
+change_lines = [line for line in oldpaused if line.startswith('- 改了什么：')]
+assert len(change_lines) == 1 and change_lines[0] == the_list_line
+change = once(change_lines[0], '- 改了什么：', '- 改动：', 'PROGRESS.md 改了什么')
+verified_lines = [line for line in oldpaused if line.startswith('- 已经验证到的：')]
+assert len(verified_lines) == 1
+verified = once(verified_lines[0], '- 已经验证到的：', '- 已通过：', 'PROGRESS.md 已经验证到的')
+verified = once(verified, '细节与读数见 [验收记录](ONLINE-ACCEPTANCE.md) 里“暂停中”的一条。',
+                f"主预览上[网页驱动11项]({E}main-shell-receipt-417.json)、本地[360×640]({E}main-local-360-receipt-418.json)与[默认尺寸]({E}main-local-receipt-419.json)各62项、[窗口驱动21项]({E}main-window-receipt-420.json)、[全程战役153项]({E}main-campaign-receipt-421.json)（[又跑一遍]({E}main-campaign-again-receipt-422.json)）；"
+                f"切换后[读回]({E}switch-readback.txt)两个入口服务的文件都与导出逐字节相同；联机小屏[277项]({E}touch-receipt-423.json)、桌面[277项]({E}desktop-receipt-424.json)，各比053多1项（输入时显示成大写），其余检查项与每屏的标签数、最小字号逐条相同。"
+                "细节与读数见 [验收记录](ONLINE-ACCEPTANCE.md) 里054的一条。", 'PROGRESS.md 已经验证到的的结尾')
+nxt = list(oldnext)
+at = line_at(nxt, '053记录的候选各自的去向（细节见 [验收记录](ONLINE-ACCEPTANCE.md) 里“暂停中”的一条）：', 'PROGRESS.md 去向')
+nxt[at] = '053记录的候选各自的去向（细节见 [验收记录](ONLINE-ACCEPTANCE.md) 里054的一条）：'
+at = line_at(nxt, '- 候选二（结算画面同时有重试带时，带盖住卡片下沿）：', 'PROGRESS.md 候选二')
+nxt[at] = once(nxt[at], '真实构建上的截图还没有看过。', f'真实构建上的截图已按玩家的眼光看过（[裁图]({C}t-result-with-notice.png)）。', 'PROGRESS.md 候选二')
+at = line_at(nxt, '恢复开发时先把054的验收做完（见上面“暂停中的一版”），再开下一版。下一版的候选：', 'PROGRESS.md 下一版的候选')
+nxt[at] = '下一版的候选：'
+at = line_at(nxt, '- 候选六，窗口驱动与联机驱动截图前等提示消失', 'PROGRESS.md 候选六')
+nxt[at] = once(nxt[at], '（上面“053的候选四”的原文）', '（下面“053的候选四”的原文）', 'PROGRESS.md 候选六')
+at = line_at(nxt, '- 需要你定的（定之前不动）：', 'PROGRESS.md 需要你定的')
+nxt[at] = once(nxt[at], '054要不要接着验收完再往下做，还是不要这一版（预览本来就没有切换；不要的话把工作区的四个文件夹改回053的那一份即可）；054里两个档案画面的', '054里两个档案画面的', 'PROGRESS.md 需要你定的')
+assert nxt[0] == '' and nxt[-2:] == ['', ''] and len([line for line in nxt if line.startswith('- 候选')]) == 14 and len([line for line in nxt if line.startswith('- 053的候选')]) == 6 and not any('暂停' in line for line in nxt), nxt[-3:]
+CURRENT = [
+    '## 当前运行 Online-054（已验收）', '',
+    change,
+    verified,
+    f"- 修复前的对照：联机驱动带着新检查在053构建上通过38项后停在“输入时显示成大写”上（[读数]({E}control-receipt-415.json)）；探针在053导出上读到引擎的输入条不是大写的、输入中的字是小写，054导出上输入中就是大写（[对照图]({E}input-053-against-054.png)）。",
+    f"- 按玩家的眼光看过：本地画面与联机画面上改过的位置都裁图看过（[本地]({E}review/crops-of-054/)、[联机]({E}review/crops-of-054/online/)），都读得过去；联机截图看的是改过的位置，其余位置靠与053截图的像素差对照（差别都在改过的位置里，或是对局走到的时间差）。",
+    f"- 这一版中间停过一段：2026-12-06落地，2026-12-07起按用户的要求暂停，2026-12-10用户说“继续”后做完切换与联机验收。切换时两个入口停了约一分半（我写的启动脚本停在自己的命令比对上，命令本身没有错；见 [STATUS.md]({E}STATUS.md)）。",
+    f"- 没解决的：提示句仍有12处（订单面板7、提示带5）被引擎从词里拆开（[清单]({E}review/reminders-left-to-the-engine.txt)）；存档提示条“…上限为24”换行“份，…”；看过之后不改的（F3、F14、F15、F16、F17）；留给以后的（F8千分位、F13窗口提示的正文行偏左、战场帮助其余的拆行、页面第965行附近的报错句）；窗口驱动与联机驱动截图前仍不等提示；输入时引擎的输入条用的是它自己的Arial，中文输入法选字时的样子没有量过。候选见下面“下一轮”。",
+    kept53['- 字体这一条：'][0],
+    UNMEASURED_P,
+    previous,
+    kept53['- 仍未改：'][0], '',
+    '## 下一轮（055，未动手）',
+    *nxt,
+]
+lines_[at53:atrun] = CURRENT
+progress = '\n'.join(lines_)
+table = [line for line in progress.split('\n') if line.startswith(('| `http://127.0.0.1:43146/?mode=online` |', '| `http://127.0.0.1:43152/?mode=online` |'))]
+assert len(table) == 2 and all(line.count('053') == 2 for line in table), table
+progress = once(progress, table[0], table[0].replace('053构建', '054构建').replace('shanhe-online-dev-053', 'shanhe-online-dev-054'), 'PROGRESS.md 表 43146')
+progress = once(progress, table[1], table[1].replace('053构建', '054构建').replace('shanhe-online-fresh-053', 'shanhe-online-fresh-054'), 'PROGRESS.md 表 43152')
+progress = once(progress, '不想要了就停掉容器 `shanhe-online-fresh-052`', '不想要了就停掉容器 `shanhe-online-fresh-054`', 'PROGRESS.md 43152 的容器名')
+progress = once(progress, '、`-054-phone` 保留。', '、`-054-phone` 保留；联机验收的两个故障容器（43147，运行号423、424）也已停止，数据目录 `/tmp/shanhe-fault-authority-423`、`-424` 保留。', 'PROGRESS.md 临时服务')
+progress = once(progress, '- Windows工程 `D:\\YXGames\\Shanhe-Online-053`，导出 `D:\\YXBuilds\\shanhe-online-web-053\\build\\web-mobile`；052及更早的工程与导出均保留。054的工程与导出也在（`D:\\YXGames\\Shanhe-Online-054`、`D:\\YXBuilds\\shanhe-online-web-054\\build\\web-mobile`），预览没有拿它切换过。',
+                '- Windows工程 `D:\\YXGames\\Shanhe-Online-054`，导出 `D:\\YXBuilds\\shanhe-online-web-054\\build\\web-mobile`；053及更早的工程与导出均保留。', 'PROGRESS.md Windows工程')
+progress = once(progress, '→ 切主试玩（43146与43152都换）→ 联机小屏与桌面 → 写记录。', '→ 切主试玩（43146与43152都换）→ 联机小屏与桌面 → 写记录。下一版（055）从上面“下一轮”的候选一开始，最多2个子任务并发。', 'PROGRESS.md 下一步')
+lines_ = progress.split('\n')
+at = line_at(lines_, '暂停中。恢复开发时先把054的验收做完', 'PROGRESS.md 暂停的那一段')
+assert lines_[at + 1] == '' and lines_[at + 2] == '' and lines_[at - 1] == '## 下一步' and lines_[at + 3].startswith('1. ')
+del lines_[at:at + 2]  # the paragraph and one of the two empty lines under it: the heading keeps one
+at = line_at(lines_, '- 054没有验收完：源码已在工作区', 'PROGRESS.md 尚未完成的那一条')
+lines_[at] = '- 054的联机截图按玩家的眼光只看了改过的位置，没有逐张通读；其余位置靠与053截图的像素差对照（差别都在改过的位置里，或是对局走到的时间差）。'
+progress = '\n'.join(lines_)
+for gone in ('暂停中', '开发暂停', '已落地未验收', '下一版剩什么', '暂停中的一版', '当前运行 Online-053', 'shanhe-online-dev-053', 'shanhe-online-fresh-053', 'fresh-052'):
+    assert gone not in progress, gone
+assert progress.count('## 当前运行 Online-054（已验收）') == 1 and progress.count('## 下一轮（055，未动手）') == 1 and progress.count('上一版053：') == 1 and progress.count('- 改动：') == 1 and '\n## 下一步\n\n1. ' in progress
+
+# ------------------------------------------------------------------ README.md
+lines_ = readme.split('\n')
+assert readme.count('## 公共战场操作（Online-053）') == 1 and readme.count('当前运行053房间码输入框的另一半：') == 1
+at = line_at(lines_, '工作区里的源码是054（按玩家眼光修掉十三处版面与文字的问题）：', 'README 暂停的那一段')
+assert lines_[at + 1] == ''
+lines_[at:at + 2] = [f"当前运行054按玩家眼光看截图：修掉十三处版面与文字的问题——{THE_LIST}；各带一条规则：**{FULL} tests passed，0 failed**（[完整TAP]({E}rule-tests.tap)）。规则数值、对局协议、服务端代码未改。"
+                     f"两次全程战役的35张截图逐字节相同；联机画面的截图上改过的位置按玩家的眼光看过。真机上的样子这里量不了。逐版证据见 [screens-054]({E})。", '']
+at = line_at(lines_, '## 公共战场操作（Online-053）', 'README 标题')
+lines_[at] = '## 公共战场操作（Online-054）'
+at = line_at(lines_, '当前运行053房间码输入框的另一半：', 'README 上一版')
+lines_[at] = once(lines_[at], '当前运行053房间码输入框的另一半：', '上一版053房间码输入框的另一半：', 'README 上一版')
+readme = '\n'.join(lines_)
+assert readme.count('当前运行054按玩家眼光看截图：') == 1 and '工作区里的源码是054' not in readme and not [line for line in lines_ if '暂停' in line and ('054' in line or '开发' in line)]
+
+# ------------------------------------------------------------------ the workflow document: one lesson more
+LESSON = ('比对用的文本与被比的文本要用同一种方式读出来；会停掉正在服务的东西的脚本，要连同之后启动的那一步一起先试（《山河起业》054）：切换两个预览入口的脚本先停掉旧容器、再打印两条起新容器的命令，'
+          '由另一个脚本读进来、与事先读过的两条逐字比对后执行。那个启动脚本从没有在不动容器的时候试过：它两次停在自己的比对上（一次用一次 `read` 读两个变量，按空格切开了；'
+          '一次 `read -d \'\'` 把行尾的换行留在了变量里），打印的命令本身没有错，两个入口却停了约一分半，最后是手工用那两条命令起来的。'
+          '做法：会停掉正在服务的东西的那一步放在最后，它之前先把之后要用的命令打印、比对一遍；比对与检查的脚本先在不停任何东西的时候对着预期的输出试一遍；读多行文本一行一次 `read`，并去掉行尾的换行。'
+          '停过一段再接着做的版本，先确认现场（工作区与落地时的指纹、入口在服务哪个构建、/tmp 里的工作目录还在不在），再照暂停时留下的“接着做的时候”做。')
+assert workflow.count('《山河起业》054') == 4 and '会停掉正在服务的东西的脚本' not in workflow, 'the workflow document is not as the pause left it'
+lines_ = workflow.split('\n')
+at = line_at(lines_, '迭代器的辅助方法返回的还是迭代器；失败的测试输出各存一份（《山河起业》054）', 'workflow 054 的第四条')
+assert lines_[at + 1] == ''
+lines_[at + 1:at + 1] = ['', LESSON]
+workflow = '\n'.join(lines_)
+
+# ------------------------------------------------------------------ the STATUS.md of the evidence: the formal record is written, and what went wrong while its script was written
+status_path = EVdir / 'STATUS.md'
+status = status_path.read_text(encoding='utf-8')
+STATUS_RECORD = ('- 正式记录（2026-12-10，`docs-054-accepted.py.txt`）：验收记录里054的一条由“暂停中”改成“已完成”，进度文件、README 与工作流文档各改一处（工作流多一条教训）；'
+                 '每一个数字都从这一个文件夹里的读数读出、对过才写，链接逐个查过。写入前的五份记录留在仓库外的 `records-before-the-acceptance/`（`/tmp/shanhe-space-054/`）。')
+STATUS_ERRORS = ('- 写正式记录的脚本在草稿上空跑时停过十二次（另有两处出在给它打补丁的脚本上），都是脚本自己的错：按整行去找只有前缀相同的行、行号数错、把“暂停”这个词也当成残留；'
+                 '通读草稿时又读出两处写错的，对着回执改正了——那句“对局已中断”在第11屏而不是第一屏；探针的读数不是“两版相同”，输入中那一格在053导出上偏低、在054导出上居中。都在写入之前，树里没有动过。')
+status = once(status, '\n\n## 过程里出过的错（都留着）\n', '\n' + STATUS_RECORD + '\n\n## 过程里出过的错（都留着）\n', 'STATUS.md 正式记录')
+status = once(status, '改了再空跑通过才写进树。\n', '改了再空跑通过才写进树。\n' + STATUS_ERRORS, 'STATUS.md 出过的错')
+assert status.startswith('# 054 的证据：验收完（2026-12-10）') and status.count(STATUS_RECORD) == 1 and status.count(STATUS_ERRORS) == 1 and status.endswith('\n')
+
+# ------------------------------------------------------------------ every link resolves, no credential in the texts, then the writing
+NEW_TEXTS = ((acc_path, acc), (progress_path, progress), (readme_path, readme), (workflow_path, workflow), (status_path, status))
+links = 0
+for path, text in NEW_TEXTS:
+    assert not SECRET.search(text), path.name
+    assert text.endswith('\n') and '\r' not in text
+    for target in re.findall(r'\]\(([^)]+)\)', text):
+        if re.match(r'^(https?:|mailto:|#)', target):
+            continue
+        links += 1
+        where = EVdir / target[len(EV):].split('#')[0] if target.startswith(EV) else path.parent / target.split('#')[0]
+        assert where.exists(), (path.name, target)
+print(f'{links} local links resolve; no credential in the five texts')
+if not WRITE:
+    AFTER.mkdir(exist_ok=True)
+    for path, text in NEW_TEXTS:
+        assert not (AFTER / path.name).exists(), f'{AFTER / path.name} is there already (move it away first)'
+    for path, text in NEW_TEXTS:
+        (AFTER / path.name).write_text(text, encoding='utf-8')
+    print('read: nothing written in the tree; the five texts as they would be are under', AFTER)
+else:
+    BEFORE_DIR.mkdir()  # it is there already after one run: that is what stops a second one
+    for path in ORIGINALS:
+        shutil.copyfile(path, BEFORE_DIR / path.name)
+    assert (HERE / 'docs-054-part5.py').read_bytes() == (EVdir / 'docs-054-part5.py.txt').read_bytes(), 'the paragraph script in the tree is not the one that ran now'
+    for path, text in NEW_TEXTS:
+        assert path.read_bytes() == ORIGINALS[path], f'{path.name} changed while this ran'
+        path.write_text(text, encoding='utf-8')
+    assert not (EVdir / 'docs-054-accepted.py.txt').exists()
+    shutil.copyfile(HERE / 'docs-054-accepted.py', EVdir / 'docs-054-accepted.py.txt')
+    print('written: 054 is the version accepted in ONLINE-ACCEPTANCE.md, PROGRESS.md, README.md and the workflow document; STATUS.md of the evidence says so;', links, 'links; the records as they were are under', BEFORE_DIR)

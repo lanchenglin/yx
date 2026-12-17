@@ -1,0 +1,39 @@
+"""A place of two pictures of the same size, as a player would see it: the one of 055's run above, the one of 056's run under it, both enlarged.
+
+    <interpreter with Pillow> -I pair.py <the picture before> <the picture after> <the picture written> <x> <y> <w> <h> [times=4]
+
+x, y, w, h are design units of the page (780 by 1688), read of the top-left corner; every picture is taken to be the page set in the middle of the
+viewport (the scale is the smaller of width / 780 and height / 1688), as picture-differences.py reckons. A row of the colour of the page is put
+between the two; the sizes of the two pictures are written at the foot. Nothing else is drawn on them.
+"""
+import sys
+from pathlib import Path
+from PIL import Image, ImageDraw
+
+before, after, out = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+x, y, w, h = (float(value) for value in sys.argv[4:8])
+times = int(sys.argv[8]) if len(sys.argv) > 8 else 4
+assert not out.exists() and times >= 1, out
+page = (225, 227, 201)
+
+
+def crop(picture):
+    image = Image.open(picture).convert('RGB')
+    width, height = image.size
+    scale = min(width / 780, height / 1688)
+    left, top = (width - 780 * scale) / 2, (height - 1688 * scale) / 2
+    box = (int(left + x * scale), int(top + y * scale), -(-int((left + (x + w) * scale) * 1000) // 1000), -(-int((top + (y + h) * scale) * 1000) // 1000))
+    part = image.crop(box)
+    return part.resize((part.width * times, part.height * times), Image.NEAREST), (image.width, image.height), box
+
+
+upper, size_before, box_before = crop(before)
+under, size_after, box_after = crop(after)
+assert upper.size == under.size, (upper.size, under.size)
+sheet = Image.new('RGB', (upper.width, upper.height * 2 + 8 + 14), page)
+sheet.paste(upper, (0, 0))
+sheet.paste(under, (0, upper.height + 8))
+draw = ImageDraw.Draw(sheet)
+draw.text((2, upper.height * 2 + 10), f'above: {before.name} {size_before[0]}x{size_before[1]} {box_before}   under: {after.name} {size_after[0]}x{size_after[1]} {box_after}   x{times}', fill=(40, 40, 40))
+sheet.save(out)
+print(out.name, sheet.size)

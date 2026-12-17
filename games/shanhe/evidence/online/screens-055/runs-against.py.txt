@@ -1,0 +1,104 @@
+"""055 — the six local runs of 055 against 054's runs of the same kind, read of the receipts: the checks one by one; what the drivers read
+apart from the texts (the shell of the page, the window, the last state of a campaign with the ids of its campaigns put under one name);
+the screens and their order; on every screen the number of labels, the smallest size, the shrunk texts and all else the driver wrote of
+it but the time it waited; and the texts that are not the same, each told for what it is — a message of the storage the page of 055
+breaks where it left it to the engine before (the version's), or nothing else. The drivers' checks are named as 054's — from 055 the local driver reads the band of a failed save as its sentence —.
+
+The version's is not guessed: what-the-page-makes.mjs has asked the page's own functions (byClauses()) what the page makes of each
+message of 054's runs in each box it has for it, and a text of 055 is the version's only if it is one of those, at that size, and has
+the characters of the text of 054.
+
+    python3 -I runs-against.py static|main <what what-the-page-makes.mjs wrote> <output file> [<the folder of the runs: that of the working folder>]
+
+static: the six runs on the temporary static service of the 055 export, against 054's six on the temporary static service of its export.
+main:   the six runs on the main preview after the switch, against 054's six on the main preview after its switch.
+"""
+import json
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+mode, made_file, out = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+assert mode in ('static', 'main') and made_file.is_file() and not out.exists() and len(sys.argv) in (4, 5), (mode, made_file, out)
+here = Path(sys.argv[4]) if len(sys.argv) == 5 else Path('/tmp/shanhe-space-055/runs')      # another folder: a rehearsal on receipts made to look like 055's
+was = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-054')
+if mode == 'static':
+    RUNS = (('shell-440', 'shell-receipt-409.json'), ('local360-441', 'local-360-receipt-410.json'), ('local390-442', 'local-receipt-411.json'), ('window-443', 'window-receipt-412.json'),
+            ('campaign-444', 'campaign-receipt-413.json'), ('campaign-445', 'campaign-again-receipt-414.json'))
+else:
+    RUNS = (('shell-447', 'main-shell-receipt-417.json'), ('local360-448', 'main-local-360-receipt-418.json'), ('local390-449', 'main-local-receipt-419.json'),
+            ('window-450', 'main-window-receipt-420.json'), ('campaign-451', 'main-campaign-receipt-421.json'), ('campaign-452', 'main-campaign-again-receipt-422.json'))
+MADE = json.loads(made_file.read_text(encoding='utf-8'))
+assert sorted(MADE) == ['made', 'messages', 'readings', 'sentences'] and MADE['made'], sorted(MADE)
+CAMPAIGN = re.compile(r'campaign-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+TIMING = ('noticeWaitMs', 'ms', 'firstPlayingMs')
+plain = lambda text: text.replace('\n', '')
+show = lambda text: text.replace('\n', ' ⏎ ')
+named = lambda value: CAMPAIGN.sub('campaign-<made anew>', json.dumps(value, ensure_ascii=False, sort_keys=True))
+# A text of 055 is the version's only if it is what the page makes of the sentence of the text of 054, at the size it is read at.
+the_versions = lambda one, was_: list(one) in [pair for each in MADE['made'].get(plain(was_[0]), {}).values() for pair in each]
+waited = lambda entry: {key: value for key, value in entry.items() if key not in ('texts',) + TIMING}
+
+
+lines = ['# The six local runs of 055 (' + ('on the temporary static service of the 055 export' if mode == 'static' else 'on the main preview after the switch') + ") against 054's runs of the same kind, read of the",
+         '# receipts by runs-against.py: the checks one by one; what the drivers wrote apart from the texts (the shell of the page, the window, the last state of a',
+         '# campaign with the ids of its campaigns put under one name); the screens and their order; on every screen the number of labels, the smallest size, the shrunk',
+         '# texts and all else the driver wrote of it but the time it waited; and the texts that are not the same. The version\'s: a message of the storage the page',
+         '# breaks where 054 left it to the engine — what the page\'s own byClauses() makes of it (what-the-page-makes.mjs), at the size it is read at; ⏎ where the page',
+         '# breaks the line, the characters the same.']
+TOTALS = {}
+for run, was_name in RUNS:
+    now = json.loads((here / run / 'receipt.json').read_text(encoding='utf-8'))
+    old = json.loads((was / was_name).read_text(encoding='utf-8'))
+    assert now['status'] == old['status'] == 'passed' and not now.get('failure') and not now.get('errors') and not old.get('failure'), run
+    assert now['runtimeErrors'] == old['runtimeErrors'] == [] and now['offOrigin'] == old['offOrigin'] == [], run
+    assert now['checks'] == old['checks'], (run, [check for check in now['checks'] if check not in old['checks']][:5], [check for check in old['checks'] if check not in now['checks']][:5])
+    # Apart from the checks and the texts: the moments of the shell (the times apart) are read here; all else is compared whole.
+    moments = [(moment['at'], moment['gameRunning']) for moment in now.pop('moments', [])], [(moment['at'], moment['gameRunning']) for moment in old.pop('moments', [])]
+    assert moments[0] == moments[1], (run, moments)
+    left = {key: value for key, value in now.items() if key not in ('checks', 'text') and key not in TIMING}
+    right = {key: value for key, value in old.items() if key not in ('checks', 'text') and key not in TIMING}
+    assert named(left) == named(right), (run, [key for key in sorted(set(left) | set(right)) if named(left.get(key)) != named(right.get(key))])
+    if 'text' not in now:
+        assert 'text' not in old, run
+        TOTALS[run] = (len(now['checks']), 0, 0, 0, 0, 0, 0, 0)
+        lines.append(f"{run} against 054's {was_name[:-5]}: passed and passed; the {len(now['checks'])} checks the same one by one; no runtime error, no request off the origin; the shell of the page "
+                     f"({now['shell']['title']}; the icon, the manifest and its pictures read as in 054's run), the device and the platform, the icon and the home-screen icon drawn "
+                     f"({now['iconDrawn']} and {now['homeScreenIconDrawn']}): the same; the page playing first after {now['firstPlayingMs']} ms (054: {old['firstPlayingMs']}); "
+                     f"{len(moments[0])} moments of the load, the game running at the same ones")
+        continue
+    a, b = now['text'], old['text']
+    assert [e['screen'] for e in a] == [e['screen'] for e in b] and a and now.get('viewport') == old.get('viewport'), run
+    same = [e for e, f in zip(a, b) if waited(e) == waited(f)]
+    left, right = Counter(tuple(t) for e, f in zip(a, b) for t in [t for t in e['texts'] if t not in f['texts']]), Counter(tuple(t) for e, f in zip(a, b) for t in [t for t in f['texts'] if t not in e['texts']])
+    version, other = [], []
+    for e, f in zip(a, b):
+        for one in [t for t in e['texts'] if t not in f['texts']]:
+            if not left[tuple(one)]:
+                continue
+            match = [t for t in f['texts'] if right[tuple(t)] and plain(t[0]) == plain(one[0]) and the_versions(one, t)]
+            if match:
+                left[tuple(one)] -= 1
+                right[tuple(match[0])] -= 1
+                version.append((e['screen'], one, match[0]))
+            else:
+                other.append((e['screen'], one, next((t for t in f['texts'] if plain(t[0]) == plain(one[0])), None)))
+    other += [(e['screen'], None, t) for e, f in zip(a, b) for t in f['texts'] if right[tuple(t)]]
+    screens = sorted({screen for screen, _, _ in version})
+    TOTALS[run] = (len(now['checks']), len(a), len(same), sum(e['labels'] == f['labels'] for e, f in zip(a, b)), sum(e.get('shrunk') == f.get('shrunk') for e, f in zip(a, b)), len(version), len(screens), len(other))
+    viewport = 'the window resized as in 054\'s run' if 'window' in now else f"viewport {now['viewport']['width']}x{now['viewport']['height']}"
+    lines.append(f"{run} against 054's {was_name[:-5]}: passed and passed; the {len(now['checks'])} checks the same one by one; no runtime error, no request off the origin; {len(a)} and {len(b)} screens, in the same order; "
+                 f"on {len(same)} of {len(a)} all the driver wrote of the screen is the same but the time it waited; the labels the same on {TOTALS[run][3]}, the shrunk texts on {TOTALS[run][4]} "
+                 f"(none on either side: {all(not e.get('shrunk') for e in a)}, {all(not e.get('shrunk') for e in b)}); {viewport}; "
+                 f"what the driver wrote apart from the texts the same ({'the window and its lines of the notice; ' if 'window' in now else ''}the last state of the campaign, the ids of its campaigns apart"
+                 f"{'; the campaign completed as in 054' if 'completedCampaign' in now else ''})")
+    lines.append(f"  texts not the same: {len(version)} on {len(screens)} screens are the version's (a message of the storage, the same characters, broken by the page where 054 left it to the engine); {len(other)} differ otherwise")
+    for screen, one, theirs in version:
+        lines.append(f"    the version's  {screen}: 055 {show(one[0])} [{one[1]}]   054 {show(theirs[0])} [{theirs[1]}]")
+    for screen, one, theirs in other:
+        lines.append(f"    otherwise     {screen}: 055 {str(one)[:140]!r}   054 {str(theirs)[:140]!r}")
+out.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+print('\n'.join(line for line in lines if not line.startswith('    ')))
+print({run: value[5:] for run, value in TOTALS.items()})
+assert all(value[7] == 0 for value in TOTALS.values()), {run: value[7] for run, value in TOTALS.items()}

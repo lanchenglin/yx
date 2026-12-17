@@ -1,0 +1,62 @@
+"""056 — the pictures of the room-code input read row by row. Written for the desktop run 477, which stopped on the driver's reading of its middle:
+its room code had a Q, whose tail in Arial hangs below the line.
+
+For every picture of runs/<run>/room-input/<stage>.png of five runs (055's 453 and 454, 056's 476, 477 and 478) it writes: what the driver read
+and wrote in its receipt (the middle of the smallest box around the ink and how wide and high it is, in CSS pixels from the middle of the input);
+that the three functions of the landed driver, taken from its source by their lines and given the picture and the input's box as the driver gave
+them, read the same from the picture again (the span within a hundredth: the box of a receipt is rounded); the ink of every row of the picture that has any (row: pixels); and where the letters begin and end —
+the middle value, among the columns that have ink, of their highest and of their lowest ink — and the middle of that band. Nothing of the driver
+is changed.
+
+    <interpreter with Pillow> -I room-input-rows.py <output file>
+"""
+import json
+import sys
+from pathlib import Path
+from PIL import Image
+
+here = Path(__file__).resolve().parent
+source = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/test/online-smoke.py').read_text(encoding='utf-8')
+space = {'Image': Image}
+exec(source[source.index('def ink_pixels_of('):source.index('def ink_faults(')], space)  # ink_pixels_of, ink_of, ink_span_of
+WAS = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-055')   # the receipts of 055's runs, in the tree
+RUNS = (('055', 'online-touch-453', WAS / 'touch-receipt-453.json'), ('055', 'online-desktop-454', WAS / 'desktop-receipt-454.json'),
+        ('056', 'online-touch-476', here.parent / 'runs/online-touch-476/receipt.json'), ('056', 'online-desktop-477', here.parent / 'runs/online-desktop-477/receipt.json'),
+        ('056', 'online-desktop-478', here.parent / 'runs/online-desktop-478/receipt.json'))
+out = ['# The pictures of the room-code input (runs/<run>/room-input/<stage>.png), read row by row with the three functions of the online driver as landed',
+       '# (ink_pixels_of, ink_of, ink_span_of), given each picture and the box of the input as the driver gave them: the middle of the smallest box around the ink, in CSS',
+       '# pixels from the middle of the input (x, y), and how wide and how high the ink is — read again from the picture, and the same as the driver wrote in its receipt —;',
+       '# the ink of every row of the picture that has any (row: pixels); and where the letters begin and end — the middle value, among the columns that have ink, of their',
+       '# highest and of their lowest ink —, and the middle of that band in CSS pixels. A code is six letters out of twenty-six; a Q has a tail below the line.', '']
+read = 0
+for version, run, receipt in RUNS:
+    folder = (Path('/tmp/shanhe-space-055') if version == '055' else here.parent) / 'runs' / run / 'room-input'
+    inks = {entry['stage']: entry for entry in json.loads(receipt.read_text(encoding='utf-8'))['roomInputInk']}
+    for stage in ('empty', 'typing', 'typed'):
+        path = folder / f'{stage}.png'
+        if not path.is_file():
+            out.append(f'{version} {run} {stage}: no picture (the run stopped before it)')
+            continue
+        image = Image.open(path); image.load()
+        width, height = image.size
+        x, y, w, h = inks[stage]['box']
+        pixels = list(image.convert('RGB').getdata())
+        box, ratio = [0, 0, w, h], image.width / w
+        centre, span = space['ink_of'](pixels, width, box, ratio), space['ink_span_of'](pixels, width, box, ratio)
+    # The box in a receipt is rounded to two decimals, so the span read again may differ from the driver's by a hundredth.
+        assert centre == inks[stage]['centre'] and all(abs(a - b) <= 0.011 for a, b in zip(span, inks[stage]['span'])), (run, stage, centre, span, inks[stage])
+        dark = space['ink_pixels_of'](pixels, width, box, ratio, 3)
+        rows, tops, bottoms = {}, {}, {}
+        for column, row in dark:
+            rows[row] = rows.get(row, 0) + 1
+            tops[column] = min(tops.get(column, height), row)
+            bottoms[column] = max(bottoms.get(column, -1), row)
+        middle = lambda values: (lambda ordered: (ordered[(len(ordered) - 1) // 2] + ordered[len(ordered) // 2] + 1) / 2)(sorted(values))
+        band = round((middle(tops.values()) + middle(bottoms.values())) / 2 / ratio - h / 2, 2)
+        out.append(f'{version} {run} {stage}: {width}x{height} pixels for an input of {w:g}x{h:g} CSS pixels; the middle of the smallest box around the ink {centre}, '
+                   f'how wide and how high {span}, as the driver read them; the letters from row {min(tops.values())} to {max(bottoms.values())} of the picture; '
+                   f'the band most columns share: its middle {band} CSS pixels from the middle of the input; '
+                   f'{" ".join(f"{row}:{rows[row]}" for row in sorted(rows))}')
+        read += 1
+Path(sys.argv[1]).write_text('\n'.join(out) + '\n', encoding='utf-8')
+print(f'{read} pictures read; written {sys.argv[1]}')

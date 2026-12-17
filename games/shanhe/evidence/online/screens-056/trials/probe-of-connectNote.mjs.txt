@@ -1,0 +1,34 @@
+// 056 — asked of the page directly (the development copy, in a container): sentences made to tell apart the ways of connectNote() that the thirty
+// sentences of the client and of the page do not reach — three lines asked at 25 before 24; 24 the least size asked; never four lines — and the
+// widest line the page makes at 25 under the button. For the tests of 056 alone; prints, asserts nothing.
+import { screen, snapshots } from '/game/test/screen-harness.mjs';
+import { lineWidth, FONTS, drawnSize, wrappedLines } from '/game/test/text-fit.mjs';
+
+const page = screen(snapshots.firstRegion), ctx = page.ctx;
+const note = text => String(ctx.connectNote(text));
+const ways = text => ({
+  marks25: String(ctx.atMarks(text, 25, 684)) !== text, clauses25_2: String(ctx.atClauses(text, 25, 684, 2, 2)), clauses25_3: String(ctx.atClauses(text, 25, 684, 3, 2)), clauses24_3: String(ctx.atClauses(text, 24, 684, 3, 3)),
+  clauses24_4: String(ctx.atClauses(text, 24, 684, 4, 3)), clauses23_3: String(ctx.atClauses(text, 23, 684, 3, 3)), note: note(text),
+});
+const show = text => JSON.stringify(text);
+const ONE = '一', FIVE = '三'.repeat(4) + '。';
+const C1 = ONE.repeat(9) + '。', C2 = '二'.repeat(9) + '。', C3 = '三'.repeat(16) + '，', C4 = '四'.repeat(10) + '。';
+const FOUR = [C1.slice(0, -1) + '，', '二'.repeat(24) + '，', '三'.repeat(24) + '，', '四'.repeat(24) + '。'].join('');
+const WIDE = ONE.repeat(28) + '，', WIDE2 = '二'.repeat(28) + '。';
+for (const [name, text] of [['three at 25, the most lines ended at a sentence', C1 + C2 + C3 + C4], ['three clauses of twenty-nine', WIDE + WIDE2 + FIVE], ['four clauses that want four lines', FOUR]]) {
+  console.log('==', name, text.length, 'characters;', lineWidth(text, 25, FONTS[0][1]), 'wide at 25');
+  for (const [way, made] of Object.entries(ways(text))) console.log('   ', way.padEnd(12), typeof made === 'boolean' ? (made ? '(broken at a mark)' : '(no mark)') : made === text ? '(whole)' : show(made), typeof made === 'string' && made.includes('\n') ? `drawn at ${drawnSize(made, 684, 110, 24, 34)}` : '');
+}
+// The widest line the page makes at 25 under the button, of the sentences the reminder can show and of the page's own.
+const source = (await import('node:fs')).readFileSync('/game/assets/ShanheGame.ts', 'utf8');
+const literal = argument => [...argument.matchAll(/'([^']*)'/g)].map(([, text]) => text);
+const exported = [...(await import('node:fs')).readFileSync('/game/assets/NetworkClient.ts', 'utf8').matchAll(/^export const \w+ = '([^']*)';$/gm)].map(([, text]) => text);
+const all = [...new Set([...exported, ...[...source.matchAll(/this\.netError = ([^;]*?);/g)].flatMap(([, assignment]) => literal(assignment)), ...[...(await import('node:fs')).readFileSync('/game/assets/NetworkClient.ts', 'utf8').matchAll(/new Error\(([^;]*?)\);/g)].flatMap(([, argument]) => literal(argument))].filter(text => /[一-鿿]/.test(text)))];
+let widest = [0, '', ''];
+for (const sentence of all) for (const line of note(sentence).split('\n')) { const width = lineWidth(line, 25, FONTS[0][1]); if (width > widest[0]) widest = [width, line, sentence]; }
+console.log('sentences:', all.length, '; the widest line the page makes at 25 under the button:', widest[0], show(widest[1]));
+const near = all.flatMap(sentence => note(sentence).split('\n').map(line => [lineWidth(line, 25, FONTS[0][1]), line, lineWidth(line, 24, FONTS[0][1])])).filter(([width]) => width > 650).sort((a, b) => a[0] - b[0]);
+console.log('lines wider than 650 at 25:', near.map(([width, line, at24]) => `${width.toFixed(1)}/${at24.toFixed(1)} ${line}`).join(' | '));
+// The smallest advance of a Latin character at 25, and a line that would lie within a unit of the edge of the box.
+const narrow = [...'!"\'(),-.:;ijkltIf|'].map(char => [char, lineWidth(char, 25, FONTS[0][1])]).sort((a, b) => a[1] - b[1]);
+console.log('narrow characters at 25:', narrow.map(([char, width]) => `${char} ${width.toFixed(2)}`).join(' | '));

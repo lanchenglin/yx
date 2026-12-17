@@ -1,0 +1,34 @@
+
+test('the sentence of a command whose result is not known is one: the client throws it, and the page shows the same from its poll', async () => {
+  // From 056. Until 055 the client threw “上一条指令结果未知，请先重试同一指令。” where a new command was asked for while one was pending, and the page
+  // showed “上一条指令结果未知，请重试原指令确认。” from its poll for as long as the command stayed pending: within a second the page replaced the first by
+  // the second. Read in the receipts of the online runs: of four runs of 054 and 055 one read the first sentence on the screen of a refused command, the
+  // other three the second. The sentence is kept in one name of the client now, and the client and the page both read it there.
+  const code = name => readFileSync(new URL(name, import.meta.url), 'utf8').split('\n').filter(line => !line.trim().startsWith('//')).join('\n');
+  const client = code('../assets/NetworkClient.ts'), page = code('../assets/ShanheGame.ts');
+  assert.equal(PENDING_REMINDER, '上一条指令结果未知，请重试原指令确认。');
+  assert.deepEqual([(client.match(/上一条指令结果未知/g) ?? []).length, client.match(/^export const PENDING_REMINDER = ('[^']*');$/m)?.[1]],
+    [1, `'${PENDING_REMINDER}'`], 'the client keeps the sentence once, in the name PENDING_REMINDER');
+  assert.deepEqual([client.includes('请先重试同一指令'), page.includes('请先重试同一指令'), page.includes('上一条指令结果未知')],
+    [false, false, false], 'the sentence thrown until 055 is gone, and the page keeps no copy of the other');
+  assert.match(client, /if \(this\.pending\) throw new Error\(PENDING_REMINDER\);/, 'thrown where a new command is asked for while one is pending');
+  assert.match(page, /this\.netError = this\.network!\.hasPending \? PENDING_REMINDER : '';/, 'shown from the poll while a command stays pending, and then not');
+  assert.match(page, /import \{ NetworkClient, NETWORK_TOKEN_KEY, loadoutLockReason, PENDING_REMINDER \} from '\.\/NetworkClient';/, 'which the page has from the client');
+  // As it behaves: a command whose answer is lost stays pending; a new one is refused with that sentence and nothing is sent for it; the retry sends the
+  // first again, body for body.
+  const storage = store(), bodies = []; let count = 0;
+  storage.setItem(NETWORK_TOKEN_KEY, 'a'.repeat(64));
+  const clientAtWork = new NetworkClient(async (path, options) => {
+    if (path === '/api/state') return response(player());
+    bodies.push(options.body);
+    if (count++ === 0) throw new Error('network lost after commit');
+    return response({ ok: true, message: '已结算', state: player(1) });
+  }, storage, () => 'unique');
+  await clientAtWork.connect();
+  await assert.rejects(clientAtWork.action({ type: 'campaign', action: 'day' }), error => error.message !== PENDING_REMINDER);
+  assert.equal(clientAtWork.hasPending, true);
+  await assert.rejects(clientAtWork.action({ type: 'campaign', action: 'new' }), { message: PENDING_REMINDER });
+  assert.equal(bodies.length, 1, 'nothing is sent for the new command');
+  const reply = await clientAtWork.retry();
+  assert.deepEqual([reply.ok, bodies[0] === bodies[1], clientAtWork.hasPending, clientAtWork.snapshot.revision], [true, true, false, 1]);
+});

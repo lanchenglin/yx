@@ -1,0 +1,37 @@
+#!/bin/bash
+# 054 — the Windows project of 054 is made from 053's (its configuration: settings, profiles, package.json and
+# tsconfig.json; Creator makes library and temp itself), gets the assets of the staged copy and its web template
+# (build-templates/web-mobile: the page of the shell, the tab icon, the manifest and the four pictures — taken from the
+# staged copy: 051's files, which 054 does not touch), and Creator 3.8.8 exports the web-mobile build. The assets and the template of
+# the project are read back against the staged copy first. The build is made before the landing, to be read on; it is
+# switched to no entrance until the staged copy is the tree, file for file.
+# Usage: build.sh
+set -eu
+root=/tmp/shanhe-space-054
+was=/mnt/d/YXGames/Shanhe-Online-053
+project=/mnt/d/YXGames/Shanhe-Online-054
+test -d "$was/settings" && test ! -e "$project" && test ! -e /mnt/d/YXBuilds/shanhe-online-web-054
+mkdir "$project"
+for item in settings profiles package.json tsconfig.json; do cp -r "$was/$item" "$project/$item"; done
+mkdir "$project/build-templates"
+cp -r "$root/stage/game/web-template/web-mobile" "$project/build-templates/web-mobile"
+cp -r "$root/stage/game/assets" "$project/assets"
+fingerprint() { (cd "$1" && find . -type f -print0 | sort -z | xargs -0 sha256sum); }
+fingerprint "$project/assets" > "$root/project-assets.sha256"
+fingerprint "$root/stage/game/assets" > "$root/stage-assets.sha256"
+diff "$root/project-assets.sha256" "$root/stage-assets.sha256"
+echo "the project's assets are the staged copy's, file for file: $(wc -l < "$root/project-assets.sha256") files"
+fingerprint "$project/build-templates/web-mobile" > "$root/project-template.sha256"
+fingerprint "$root/stage/game/web-template/web-mobile" > "$root/stage-template.sha256"
+diff "$root/project-template.sha256" "$root/stage-template.sha256"
+echo "the project's web template is the staged copy's, file for file: $(wc -l < "$root/project-template.sha256") files"
+cut -c67- "$root/project-template.sha256"
+ls "$project/build-templates"
+for item in settings profiles package.json tsconfig.json; do diff -rq "$was/$item" "$project/$item" > /dev/null && echo "its $item is 053's"; done
+cd /home/lan/projects/yx-shanhe-pvp
+export YX_BUILD_SCRIPT="$(wslpath -w "$PWD/tools/yx/cocos/build-web-mobile.cjs")"
+export WSLENV="${WSLENV:+$WSLENV:}YX_BUILD_SCRIPT"
+date '+build started %H:%M:%S' | tee -a "$root/build-054.log"
+powershell.exe -NoProfile -NonInteractive -Command 'Set-Location $env:SystemRoot; & node.exe $env:YX_BUILD_SCRIPT --project "D:\YXGames\Shanhe-Online-054" --creator "D:\CocosEditors\Creator-3.8.8\CocosCreator.exe" --out "D:\YXBuilds\shanhe-online-web-054"; exit $LASTEXITCODE' > "$root/build-054.log" 2>&1 || echo "build exit $?" >> "$root/build-054.log"
+date '+build finished %H:%M:%S' >> "$root/build-054.log"
+cut -c1-400 "$root/build-054.log"

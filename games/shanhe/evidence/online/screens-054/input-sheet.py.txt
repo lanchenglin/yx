@@ -1,0 +1,39 @@
+"""The room-code input as a player sees it, on the 053 export and on the 054 export: while a code is being typed (the input has
+the focus) and after. From 054 the probe types the sample in small letters: on the 053 export the label shows them as typed, on the 054 export in capitals. One picture of the box alone for each, as the probe took them (every pixel of the device), at the three
+windows; enlarged to one width, the box drawn where the page puts it.
+
+    <interpreter with Pillow> -I input-sheet.py <output png> <six run folders: 053 touch, 053 desktop, 053 phone, 054 touch, 054 desktop, 054 phone>
+"""
+import sys
+from pathlib import Path
+from PIL import Image, ImageDraw
+
+out, folders = Path(sys.argv[1]), [Path(name) for name in sys.argv[2:]]
+assert len(folders) == 6 and not out.exists()
+SAID = ['053 export, 360x640, touch', '053 export, 1280x900, mouse', '053 export, 360x800, touch, at 3',
+        '054 export, 360x640, touch', '054 export, 1280x900, mouse', '054 export, 360x800, touch, at 3']
+WIDE, K = 300, 4  # each box is drawn this wide; the lines are drawn K times (nearest), so every pixel of the device is seen as it is
+cells = []
+for folder in folders:
+    row = []
+    for stage in ('typing', 'typed'):
+        image = Image.open(folder / f'room-input-{stage}-box.png').convert('RGB')
+        height = round(image.height * WIDE / image.width)
+        row.append((image.size, image.resize((WIDE * K, height * K), Image.NEAREST).resize((WIDE, height), Image.LANCZOS)))
+    cells.append(row)
+head, title, between, caption = 44, 34, 18, 26
+heights = [max(cells[at][0][1].height, cells[at][1][1].height) for at in range(6)]
+sheet = Image.new('RGB', (16 + 6 * (WIDE + 16), head + title + heights[0] + caption + between + title + heights[1] + caption + 16), (30, 34, 32))
+draw = ImageDraw.Draw(sheet)
+draw.text((16, 12), 'The room-code input on the 053 export (three on the left) and on the 054 export (three on the right), a picture of the box alone:', fill=(240, 230, 200))
+draw.text((16, 26), 'above while a code is being typed - the input has the focus and the engine shows an input of its own -; below after, from the label of the code.', fill=(240, 230, 200))
+y = head
+for row, said in ((0, 'typing'), (1, 'typed')):
+    for at in range(6):
+        x = 16 + at * (WIDE + 16)
+        draw.text((x, y), SAID[at], fill=(240, 210, 120))
+        sheet.paste(cells[at][row][1], (x, y + title))
+        draw.text((x, y + title + heights[at] + 4), f'{said}: {cells[at][row][0][0]}x{cells[at][row][0][1]} pixels', fill=(200, 200, 190))
+    y += title + heights[0] + caption + between
+sheet.save(out)
+print(sheet.size)

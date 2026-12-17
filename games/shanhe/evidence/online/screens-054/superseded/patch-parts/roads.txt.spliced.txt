@@ -1,0 +1,32 @@
+test('no road runs through the strength under a map place', () => {
+  // The roads of the map are drawn first, and the upright roads of each side pass behind the figure of the place above it; the name
+  // has a plate of its own and the figure had none, so the road showed between “我” and “45” and over and under them (read on the 052
+  // build's pictures). The figure is drawn on a plate the colour of the panel now, as wide as its text and six on either side. What
+  // the figure covers is read as the em box of its line — its size, set in the middle of the height of its line: the ink of the bold 22
+  // lies in it, four under the top of the line's box and four above its bottom (measured on the same pictures).
+  const ROAD = '#b5b59d', PANEL = '#e0e3c9';
+  const strength = box => box.layer === 'Page' && /^(我|敌)\d+(\/(我|敌)\d+)?$/.test(box.value);
+  const emOf = line => { const drawn = drawnWidth(line); return { x: drawn.x, y: line.y + (line.h - line.size) / 2, w: drawn.w, h: line.size }; };
+  // The roads of the map that reach a figure.
+  const reaches = (view, line) => view.lines.filter(road => road.layer === 'Page' && road.color === ROAD && road.width === 4 && overlaps(road, emOf(line)));
+  // Those of them that no plate covers: a plate is a rectangle of the colour of the panel, drawn after the road and before the figure,
+  // holding what the road and the figure share.
+  const isPlate = plate => plate.layer === 'Page' && plate.fill === PANEL;
+  const through = (view, line) => { const em = emOf(line); return reaches(view, line).filter(road => !view.rectangles.some(plate => isPlate(plate) && plate.order > road.order && plate.order < line.order && inside(overlapSize(road, em), plate))); };
+  let screens = 0, figures = 0, reaching = 0;
+  for (const [name, view] of textScreens()) {
+    if (!view.controls.has('battle-node:center')) continue;
+    screens++;
+    for (const line of view.texts.filter(strength)) {
+      figures++; reaching += reaches(view, line).length;
+      assert.deepEqual(through(view, line).map(road => road.points), [], `${name}: a road shows through “${line.value}”`);
+    }
+  }
+  assert.ok(screens > 8 && figures > 10 && reaching >= 8, `${screens} battlefields, ${figures} figures, ${reaching} roads reaching a figure`);
+  // The rule of itself, on a field in progress: without the plates under the figures every road that reaches them is found, with
+  // them none; and a plate counts only as it is: drawn after the road, and of the colour of the panel.
+  const field = online(snapshots.won, { tab: 'network', room: matchFixture()('a'), selectedSquad: 'a1', battleNode: 'center' }), lines = field.texts.filter(strength);
+  const under = view => view.rectangles.filter(plate => isPlate(plate) && plate.h === 28);
+  const bare = { ...field, rectangles: field.rectangles.filter(plate => !(isPlate(plate) && plate.h === 28)) };
+  const early = { ...field, rectangles: field.rectangles.map(plate => isPlate(plate) && plate.h === 28 ? { ...plate, order: 0 } : plate) };
+  const paper = { ...field, rectangles: field.rectangles.map(plate => isPlate(plate) && plate.h === 28 ? { ...plate, fill: '#paper' } : plate) };

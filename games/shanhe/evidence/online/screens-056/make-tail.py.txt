@@ -1,0 +1,72 @@
+"""056 — writes tail-a.sh and switch.sh of 056 from those of 055: the versions as 056 reads them (what 055's scripts call 054 is 055, and what they
+call 055 is 056), and a few sentences of tail-a.sh — its control of the readback tool now stops on the canary of the reason under the button.
+Every replacement must find its anchor as many times as said; nothing is written if one does not.
+
+    python3 -I make-tail.py
+"""
+from pathlib import Path
+
+WAS, NOW = Path('/tmp/shanhe-space-055/src'), Path('/tmp/shanhe-space-056/src')
+
+
+def shifted(text):
+    assert 'WASHERE' not in text and 'NOWHERE' not in text
+    return text.replace('054', 'WASHERE').replace('055', 'NOWHERE').replace('WASHERE', '055').replace('NOWHERE', '056')
+
+
+def write(name, text, swaps):
+    for old, new, count in swaps:
+        assert text.count(old) == count, (name, text.count(old), count, old[:80])
+        text = text.replace(old, new)
+    (NOW / name).write_text(text, encoding='utf-8')
+    (NOW / name).chmod(0o755)
+    print('written', name, len(swaps), 'replacements')
+
+
+write('switch.sh', shifted((WAS / 'switch.sh').read_text(encoding='utf-8')), [])
+write('tail-a.sh', shifted((WAS / 'tail-a.sh').read_text(encoding='utf-8')), [
+    ('''#  1. The control of the tool: the tool of 056, with the list the checks made, on the 055 export — where the page has neither byClauses
+#     nor reminder. It must stop on its canary of the wrap by clauses, before any text of the list is read, and write no reading.
+''', '''#  1. The control of the tool: the tool of 056, with the list the checks made, on the 055 export — where the page has no connectNote.
+#     It must stop on its canary of the reason under the button, before any text of the list is read, and write no reading (as it did on
+#     the trial build's list: trial-readback.sh, before the formal checks).
+''', 1),
+    ('grep -q "the page does not break them by its clauses"', 'grep -q "the page does not break the reason under its button"', 1),
+    ('it was to stop on its canary of the wrap by clauses and write no reading', 'it was to stop on its canary of the reason under its button and write no reading', 1),
+    ('say "the tool stopped on its canary of the wrap by clauses, as it was to: the page of 055 has neither byClauses nor reminder"',
+     'say "the tool stopped on its canary of the reason under the button, as it was to: the page of 055 has no connectNote"', 1),
+    ('''# 3b. Pictures, with a player's eye, of the texts this version breaks: the page's own drawing of states it is given (the same states and texts as the
+# pictures taken on the 055 export before the build: runs/eye-055). Not a check: what is not read well is for the records to say.
+''', '''# 3b. Pictures, with a player's eye, of the texts this version breaks: the page's own drawing of states it is given — the reason under the button
+# of the server campaign, in each of its sentences, and the reminder of a command whose result is not known — beside the same states on the
+# 055 export, taken in the first step. Not a check: what is not read well is for the records to say.
+''', 1),
+    ('''PY=/home/lan/projects/bhsp/.venv/bin/python
+''', '''PY=/home/lan/projects/bhsp/.venv/bin/python
+image=node:22.19.0-bookworm-slim
+run='docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges'
+''', 1),
+    ('''echo "readback exit $code" >> "$root/readback-before/wrap-reading-055-export.log"
+stop
+''', '''echo "readback exit $code" >> "$root/readback-before/wrap-reading-055-export.log"
+read=$code
+
+# 1b. While the 055 export is served: the same states as the pictures after the build, for the eye — what its page drew of them. The panel of
+# orders is given the states the sweep of the staged copy makes (scratch/dump-orders.mjs, kept with the evidence), read here once.
+mkdir -p "$root/scratch"
+$run --mount "type=bind,src=$root/stage/game,dst=/game,readonly" --mount "type=bind,src=$root/scratch,dst=/scratch,readonly" -w /game $image node --no-warnings /scratch/dump-orders.mjs > "$root/scratch/orders-056.json" 2> "$root/logs/orders-056.err"
+say "the states of the orders panel of the sweep dumped (exit $?): $(python3 -I -c "import json,sys; print(sorted(json.load(open(sys.argv[1], encoding='utf-8'))))" "$root/scratch/orders-056.json" 2>&1 | tail -n 1)"
+"$PY" -I "$root/src/eye-056.py" --port 43150 "$root/runs/eye-056/before" "$root/scratch/orders-056.json" --before > "$root/logs/eye-056-before.txt" 2>&1; code=$?
+say "eye-056.py --before exit $code"; tail -n 1 "$root/logs/eye-056-before.txt" | cut -c1-300 | tee -a "$root/logs/tail-a.out"
+stop
+code=$read
+''', 1),
+    ('''"$PY" -I "$root/src/eye-056.py" --port 43150 "$root/runs/eye-056" "$root/scratch/orders-056.json" > "$root/logs/eye-056.txt" 2>&1; code=$?
+''', '''"$PY" -I "$root/src/eye-056.py" --port 43150 "$root/runs/eye-056/after" "$root/scratch/orders-056.json" > "$root/logs/eye-056-after.txt" 2>&1; code=$?
+''', 1),
+    ('''say "eye-056.py exit $code"; tail -n 1 "$root/logs/eye-056.txt" | cut -c1-300 | tee -a "$root/logs/tail-a.out"
+[ $code -eq 0 ] || say "not every picture was taken (logs/eye-056.txt): read it"
+''', '''say "eye-056.py exit $code"; tail -n 1 "$root/logs/eye-056-after.txt" | cut -c1-300 | tee -a "$root/logs/tail-a.out"
+[ $code -eq 0 ] || say "not every picture was taken (logs/eye-056-after.txt): read it"
+''', 1),
+])

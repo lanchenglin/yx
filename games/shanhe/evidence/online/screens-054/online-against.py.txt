@@ -1,0 +1,125 @@
+"""054 — the two online runs of the acceptance against 053's runs of the same kind, read of the receipts: the checks one by one, the screens and their order, on every
+screen the number of labels, the smallest size and the shrunk texts and the text faults the driver's rules read; and the texts that are not the same, each told for what it
+is — the room's clock, the seconds of the log, the score, the stocks and the strengths of the battle as it went, and the room code made anew (timing), or a text 054
+words or breaks otherwise (the version's). The reading is kept in the evidence as online-against-053.txt.
+
+    python3 -I online-against.py <output file>
+"""
+import json
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+out = Path(sys.argv[1])
+assert len(sys.argv) == 2 and not out.exists()
+here = Path('/tmp/shanhe-space-054/runs')
+was = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/room-input-053')
+RUNS = (('touch', 'online-touch-423', 'touch-receipt-406.json', 406), ('desktop', 'online-desktop-424', 'desktop-receipt-407.json', 407))
+NEW_CHECK = 'the code shows in capitals while it is typed'
+# What 054 words or breaks otherwise, as the runs read it (⏎ where the page breaks the line).
+IDENTITY = '联机成长与本地练习分开：必须先在服务器记录下完成42点，再用自己的远征档案参战。\n\n已有本地档不会上传、扣除或覆盖。当前为本机演示身份，不是公开账号服务。'
+CAPACITY = '本机联机身份容量已满，暂不能创建新身份。已有身份请保留原浏览器数据后连接。也可返回家园进行本地练习。'
+EMPTY = '本次进度 0/42\n拿下最后一个据点后，\n自动保存本次资源、军队、建筑和政策。'
+BAND_503 = '服务器暂不可用，指令结果未知；\n已保留原指令，请稍后重试。'
+SUPPLIES = '每点一次 ±50。\n所有携带的物资都\n计入载重与军力价值。'
+LOBBY = '双方准备后锁定档案与配置。\n战损仅作用于远征副本，完成后可再次约战。'
+HELP = '服务器成长完成42点后，到档案选择兵员和补给并保存。创建或加入六位码房间，双方准备开战。'
+ORDERS_UNKNOWN = '上一条指令结果未知，\n请重试原指令确认。'
+ORDERS_PENDING = '上一条指令结果未知，\n请先重试同一指令。'
+# [the screen, the texts of 054 on it that are not 053's]
+VERSIONS = {'session-capacity-rejected': [IDENTITY, CAPACITY], 'identity-write-rejected': [IDENTITY], 'online-empty-archive': [EMPTY], 'uncertain-action-after-503': [BAND_503],
+            'archive-supplies-large-targets': [SUPPLIES], 'archive-save-unknown': [SUPPLIES], 'archive-save-confirmed': [SUPPLIES], 'prepared-loadout-locked': [SUPPLIES],
+            'unready-loadout-editable': [SUPPLIES], 'playing-loadout-locked': [SUPPLIES], 'room-input-empty': [LOBBY], 'room-input-filled': [LOBBY], 'battle-help-1': [HELP],
+            'recruitment-unknown-panel': [ORDERS_UNKNOWN], 'pending-quantity-blocked': [ORDERS_UNKNOWN, ORDERS_PENDING]}
+# On pending-quantity-blocked the reminder the band shows when the screen is taken is one of two sentences: “请先重试同一指令。” in the touch run of 054,
+# “请重试原指令确认。” in its desktop run and in both runs of 053 — a matter of the moment, not of the version: both are allowed there.
+
+
+def timing(one, other):
+    # Two readings of one text that differ by the numbers of the match as it went alone, or by the room code made anew. The lines are kept as they stand:
+    # a text the page breaks elsewhere than 053 is the version's, though its characters be the same (the first reading of this tool took the breaks out, and
+    # counted twelve of the version's texts as timing).
+    if re.fullmatch(r'[A-Z]{6}', one) and re.fullmatch(r'[A-Z]{6}', other):
+        return True
+    if re.fullmatch(r'(我|敌)?\d+(/(我|敌)\d+)?', one) and re.fullmatch(r'(我|敌)?\d+(/(我|敌)\d+)?', other):  # a strength under a map place
+        return True
+    return re.sub(r'\d+', '#', one) == re.sub(r'\d+', '#', other)
+
+
+lines = ['# The two online runs of the acceptance of 054 (the driver of the tree, the 054 export on the main preview and on a container of its own) against the runs of 053 of the',
+         '# same kind (the receipts under evidence/online/room-input-053/), read of the receipts by online-against.py: the checks one by one; the screens and their order; on every',
+         '# screen the number of labels, the smallest size, the shrunk texts and the faults of the text the driver\'s rules read (a word alone on the last line, a number broken, a',
+         '# line begun with a closing mark, a text broken elsewhere than the page measured); and the texts that are not the same, each told for what it is. Timing: the clock of',
+         '# the room, the seconds of the log, the score, the stocks and the strengths of the battle as it went, and the room code made anew (six capital letters). The version\'s:',
+         '# a text 054 words or breaks otherwise (⏎ where the page breaks the line).']
+TOTALS = {}
+for kind, run, was_name, was_number in RUNS:
+    now, old = json.loads((here / run / 'receipt.json').read_text(encoding='utf-8')), json.loads((was / was_name).read_text(encoding='utf-8'))
+    assert now['status'] == old['status'] == 'passed' and not now.get('failure') and not now.get('errors') and now['viewport'] == old['viewport'], run
+    new = [check for check in now['checks'] if check not in old['checks']]
+    gone = [check for check in old['checks'] if check not in now['checks']]
+    assert new == [NEW_CHECK] and not gone and [check for check in now['checks'] if check != NEW_CHECK] == old['checks'], (new, gone)
+    at = now['checks'].index(NEW_CHECK)
+    assert now['checks'][at - 1] == 'what is drawn in the room-code input stands in its middle (typed)' and now['checks'][at + 1] == 'room joins correct code', now['checks'][at - 1:at + 2]
+    a, b = now['text'], old['text']
+    assert [e['screen'] for e in a] == [e['screen'] for e in b] and len(a) == 65, run
+    assert all(e['labels'] == f['labels'] and e['smallest'] == f['smallest'] and e.get('shrunk') == f.get('shrunk') == [] for e, f in zip(a, b)), run
+    assert not any(e.get(kind_) for e in a for kind_ in ('alone', 'split', 'marks', 'elsewhere')), run
+    entries = {e['screen']: e for e in a}
+    was_entries = {e['screen']: e for e in b}
+    theirs, clocks = Counter(), Counter()
+    screens_of_the_version = set()
+    for screen, entry in entries.items():
+        for text, size in entry['texts']:
+            if [text, size] not in was_entries[screen]['texts']:
+                theirs[(screen, text)] += 1
+        for text, size in was_entries[screen]['texts']:
+            if [text, size] not in entry['texts']:
+                clocks[(screen, text)] += 1
+    of_timing = {key for key in theirs if key[0] in {k[0] for k in clocks} and any(key[0] == k[0] and timing(key[1], k[1]) for k in clocks)}
+    of_timing |= {key for key in clocks if key[0] in {k[0] for k in theirs} and any(key[0] == k[0] and timing(key[1], k[1]) for k in theirs)}
+    mine = sorted(key for key in theirs if key not in of_timing)
+    theirs_ = sorted(key for key in clocks if key not in of_timing)
+    # The version's texts, screen by screen, on both sides: the list written above. (A comprehension holding a call of a comprehension and then another clause
+    # does not parse under Python 3.10: plain loops.)
+    by_screen, was_by_screen = {}, {}
+    for screen, text in mine:
+        by_screen.setdefault(screen, []).append(text)
+    for screen, text in theirs_:
+        was_by_screen.setdefault(screen, []).append(text)
+    # What 053 had on those screens: the same sentences before 054 worded or broke them otherwise (the change of 054, told by what it did to each: “6位” is “六位”;
+    # “必须在服务器记录下” has “先”; the semicolon of the longest sentence is a full stop; six texts are broken by the page now).
+    # The supplies note and the card of an empty archive were in two lines already in 053 (the first sentence apart): 054 breaks their second line once more.
+    WAS = {screen: [text.replace('\n', '') if text in (BAND_503, LOBBY, ORDERS_UNKNOWN, ORDERS_PENDING) else text for text in texts] for screen, texts in VERSIONS.items()}
+    WAS = {screen: [SUPPLIES.replace('都\n计入', '都计入') if text == SUPPLIES else EMPTY.replace('后，\n自动', '后，自动') if text == EMPTY else text for text in texts] for screen, texts in WAS.items()}
+    WAS['session-capacity-rejected'] = [IDENTITY.replace('必须先在', '必须在'), CAPACITY.replace('后连接。也可', '后连接；也可')]
+    WAS['identity-write-rejected'] = [IDENTITY.replace('必须先在', '必须在')]
+    WAS['battle-help-1'] = [HELP.replace('六位码', '6位码')]
+    assert set(by_screen) == set(was_by_screen) == set(VERSIONS) and all(text in VERSIONS[s] for s, v in by_screen.items() for text in v) and all(text in WAS[s] for s, v in was_by_screen.items() for text in v), \
+        (by_screen, was_by_screen)
+    screens_mine, screens_timing = sorted({s for s, _ in mine}), sorted({s for s, _ in of_timing})
+    timing_many = sum(1 for key in of_timing if key in theirs)  # a pair counted once: by its reading of 054
+    labels, smallest = sum(e['labels'] for e in a), min(e['smallest'] for e in a)
+    assert labels == sum(e['labels'] for e in b) and smallest == min(e['smallest'] for e in b)
+    TOTALS[kind] = (len(now['checks']), len(a), labels, smallest, len(mine), len(screens_mine), timing_many, len(screens_timing))
+    lines.append(f"{kind}: 054's run {run} against 053's {was_name[:-5]}: passed and passed; checks {len(now['checks'])} and {len(old['checks'])}; the one more is “{NEW_CHECK}”, "
+                 f"the {at + 1}th, after “what is drawn in the room-code input stands in its middle (typed)”; the others the same one by one; viewport {now['viewport']['width']}x{now['viewport']['height']}")
+    lines.append(f"  screens {len(a)} and {len(b)}, in the same order; on every screen the labels ({labels} in all), the smallest size ({smallest}) and the shrunk texts (none): the same; no fault of the text read on any screen")
+    lines.append(f"  texts not the same: {len(mine)} on {len(screens_mine)} screens are the version's (worded or broken otherwise); {timing_many} on {len(screens_timing)} screens are timing (the same shape, other numbers; or the room code made anew)")
+    for screen, text in mine:
+        lines.append(f"    the version's  {screen}: 054 {text.replace(chr(10), ' ⏎ ')}")
+    for screen, text in theirs_:
+        lines.append(f"                  {screen}: 053 {text.replace(chr(10), ' ⏎ ')}")
+    for screen in screens_timing:
+        mine_, theirs__ = sorted(t for s, t in of_timing if s == screen), sorted(t for s, t in of_timing if s == screen)
+        lines.append(f"    timing  {screen}: 054 {' | '.join(t.replace(chr(10), ' ⏎ ') for t in mine_)}   053 {' | '.join(t.replace(chr(10), ' ⏎ ') for t in theirs__)}")
+    capitals = now['capitals']
+    assert capitals['textTransform'] == 'uppercase' and capitals['faults'] == [] and now['htmlInput'][0]['textTransform'] == 'uppercase' and now['htmlInput'][0]['faults'] == [] and now['htmlInput'][0]['letters'] == 6
+    assert [(e['stage'], e['faults']) for e in now['roomInputInk']] == [('empty', []), ('typing', []), ('typed', [])] and all(abs(side) <= 2 for e in now['roomInputInk'] for side in e['centre'])
+    lines.append(f"  the input of the room code: typed in small letters, drawn in capitals while it is typed (the input the engine shows is set to capitals): the ink {capitals['typing']} wide and high while typed, "
+                 f"{capitals['typed']} after; the middle of the ink from the middle of the input: " + ', '.join(f"{e['stage']} {[round(side, 2) for side in e['centre']]}" for e in now['roomInputInk']))
+assert [TOTALS[kind][4:6] for kind in ('touch', 'desktop')] == [(16, 15)] * 2 and all(TOTALS[kind][6] > 0 for kind in TOTALS), TOTALS
+out.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+print('\n'.join(line for line in lines if not line.startswith('    ')))
+print({kind: TOTALS[kind][4:] for kind in TOTALS})

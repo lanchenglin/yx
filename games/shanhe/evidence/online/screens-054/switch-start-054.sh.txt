@@ -1,0 +1,45 @@
+#!/bin/bash
+# 054 — start the two preview containers of 054 with the two commands switch.sh printed (it stopped the two of 053 and printed them).
+# The commands are taken from the output of the switch, not typed again: there must be exactly two, and each must be the one that was read
+# before the switch and found to make a container with the settings of the old ones (every option before the image; the program and its
+# arguments after it). What the new containers were made with is read back from the containers themselves.
+# Usage: switch-start-054.sh <the output of switch.sh>
+set -u
+out=$1
+common="--rm --read-only --cap-drop ALL --security-opt no-new-privileges --user $(id -u):$(id -g) --mount type=bind,src=/home/lan/projects/yx-shanhe-pvp/games/shanhe,dst=/game,readonly --mount type=bind,src=/mnt/d/YXBuilds/shanhe-online-web-054/build/web-mobile,dst=/web,readonly"
+# The two commands as they were read before the switch, one line each. (As first written, both lines were read with one `read` of two names, which
+# cuts at spaces: the first name got the word "docker" alone, the comparison failed — after the two containers of 053 had been stopped —, and the
+# entrances stayed down until the two commands were started with the mended script, a few minutes later.)
+IFS= read -r -d '' want_dev <<'WANTED' || true
+docker run -d --name shanhe-online-dev-054 COMMON --mount type=bind,src=/tmp/shanhe-online-data-001,dst=/data -p 127.0.0.1:43146:43146 -w /game node:22.19.0-bookworm-slim node server/main.mjs --host 0.0.0.0 --port 43146 --data /data/state.json --web-root /web
+WANTED
+IFS= read -r -d '' want_fresh <<'WANTED' || true
+docker run -d --name shanhe-online-fresh-054 COMMON --mount type=bind,src=/tmp/shanhe-online-data-002,dst=/data -p 127.0.0.1:43152:43152 -w /game node:22.19.0-bookworm-slim node server/main.mjs --host 0.0.0.0 --port 43152 --data /data/state.json --web-root /web
+WANTED
+# `read -d ''` keeps the newline that ends the line: the second launch of this script stopped at the comparison for that one character (the first
+# for the reason told above). The two containers were then started by hand with the two commands as the switch printed them (18:25:57, about
+# a minute and a half after the two of 053 were stopped); what they were made with is in logs/switch-start-054-by-hand.out.
+want_dev=${want_dev%$'\n'}; want_fresh=${want_fresh%$'\n'}
+mapfile -t printed < <(grep '^docker run ' "$out")
+test "${#printed[@]}" -eq 2 || { echo "not two commands in $out: ${#printed[@]}"; exit 2; }
+test "${printed[0]}" = "${want_dev/COMMON/$common}" && test "${printed[1]}" = "${want_fresh/COMMON/$common}" || { echo "the printed commands are not the two that were read before the switch:"; printf '%s\n' "${printed[@]}"; exit 3; }
+docker ps -a --format '{{.Names}}' | grep -c 'shanhe-online-dev-053\|shanhe-online-fresh-053\|shanhe-online-dev-054\|shanhe-online-fresh-054' | grep -x 0 || { echo 'a container of 053 is still there, or one of 054 is there already'; exit 4; }
+for c in shanhe-online-dev-053 shanhe-online-fresh-053; do docker container inspect "$c" > /dev/null 2>&1 && { echo "$c is still there"; exit 4; }; done
+date '+the two containers of 054 started by hand %H:%M:%S'
+printf '%s\n' "${printed[0]}"
+bash -c "${printed[0]}"
+printf '%s\n' "${printed[1]}"
+bash -c "${printed[1]}"
+for _ in $(seq 60); do
+  a=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:43146/ 2>/dev/null); b=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:43152/ 2>/dev/null)
+  test "$a" = 200 && test "$b" = 200 && break
+  sleep 0.5
+done
+echo "43146 → HTTP $a; 43152 → HTTP $b"
+for c in shanhe-online-dev-054 shanhe-online-fresh-054; do
+  docker inspect "$c" --format '{{.Name}}: {{.Config.Image}}|{{.Config.User}}|{{.HostConfig.ReadonlyRootfs}}|{{.HostConfig.CapDrop}}|{{.HostConfig.SecurityOpt}}|{{.Config.WorkingDir}}'
+  docker inspect "$c" --format '{{range .Mounts}}  {{.Type}} rw={{.RW}} {{.Source}} -> {{.Destination}}
+{{end}}'
+  docker inspect "$c" --format '  Cmd: {{.Config.Cmd}}'
+  docker inspect "$c" --format '  Ports: {{json .HostConfig.PortBindings}}  AutoRemove: {{.HostConfig.AutoRemove}}'
+done

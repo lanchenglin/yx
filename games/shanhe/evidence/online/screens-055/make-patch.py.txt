@@ -1,0 +1,258 @@
+"""055 — writes the patch of 055 (patch.py) from what the development copy has that the staged copy does not: nine files. Every
+hunk of every file is one replacement with an anchor — what was there, and what is there from 055 — and the anchor is made long
+enough, with whole lines taken from the equal lines about it, to be found once in the file as it is before the patch. The patch
+is tried on the staged copy here: every anchor once, in their order, on the text as the replacements before it left it, and what
+it makes is the development copy, file for file. Nothing is written if one of these is not so.
+
+The name of each replacement is written here, by its file and by the first words of its first line, so that a label can never
+sit beside the wrong hunk.
+
+    python3 -I make-patch.py
+"""
+import difflib
+import hashlib
+import sys
+from pathlib import Path
+
+ROOT = Path('/tmp/shanhe-space-055')
+# The staged copy the patch is made against is 054's checked one, where it is kept: ROOT/stage/game is that copy only before a formal run
+# (the first patch was made there, when it was); after the second run it is the patched one, and the generator read the words of the patch in it.
+STAGE, DEV, OUT = Path('/tmp/shanhe-space-054/stage/game'), ROOT / 'dev/game', ROOT / 'src/patch.py'
+
+# The files, what they are called in the patch, the words that say the patch was already written to them, and the name of every
+# replacement in the order of the file: (the first words of the first line the hunk changes — of the line above it, where
+# nothing was there —, the name).
+FILES = [
+    ('assets/ShanheGame.ts', 'the page', 'From 055', [
+        ('}', 'the methods atClauses, byClauses and reminder, after atMarks'),
+        ('this.text(this.saveError, 34', 'the band of a failed save is given to byClauses'),
+        ("this.makeLayer('Notice'); this.rect", 'the notice is given to byClauses'),
+        ('this.rect(72, y, 636, 120', 'the reminder in the panel of orders is given to reminder()'),
+        ('this.rect(20, 1320, 740, 120', 'the reminder in the band is given to reminder()'),
+    ]),
+    ('test/screen-harness.mjs', 'the harness', 'from 055', [
+        ('// cost list next to it', 'its note says what else it keeps of the page'),
+        ("+ (source.match(/  private atMarks", 'the page it makes from the source has atClauses, byClauses and reminder'),
+    ]),
+    ('test/archives.test.mjs', 'the tests of the archives', 'from 055', [
+        ('const clone = value => structuredClone(value);', 'unbroken: a text as its sentence, whatever lines the page broke it into'),
+        ('// test/screen-harness.mjs gives the page its measure.', 'the page of their own is made with what it has not: atMarks, atClauses and byClauses'),
+        ('section: () => {}, atMarks,', 'and is given them where it is asked of'),
+        ('assert.ok(panel.labels.includes(message)', 'a message of a load is looked for as its sentence'),
+        ('assert.ok(panel.labels.includes(message)', 'a message of a save is looked for as its sentence'),
+        ('const text = panel.textBoxes.find(b => b.value === message);', 'and its box is looked for so'),
+    ]),
+    ('test/pages.test.mjs', 'the tests of the pages', 'From 055', [
+        ('const ids = view => [...view.controls.keys()].sort();', 'the helpers: a text as its sentence, and a reading of the clauses beside the page\'s'),
+        ('const text = view.texts.find(box => box.value === message);', 'the helper of the feedback: a box looked for as its sentence'),
+        ("assert.equal(view.texts.some(box => box.layer === 'Notice' && box.value === MESSAGES.toast)", 'the band above the footer: the day notice as its sentence'),
+        ('assert.ok(view.texts.some(box => box.value === view.ctx.saveError)', 'where progress is saved: the error of a save as its sentence'),
+        ('assert.deepEqual(report.shrunk.map(describe), []', 'no text shrunk: one drawn at 23 on purpose, the reminder of the full library'),
+        ('// them from the page\'s source, so that no copy of a sentence could differ from the page\'s.', 'no character alone: the note says the page breaks the notice'),
+        ("assert.deepEqual(own.filter(text => !drawn.some(box => box.value === text)), []", 'no character alone: the notices read as their sentences'),
+        ('assert.deepEqual([box.value, box.size, box.w], [message, 22, 712]', 'the band of a failed save: what it says, as its sentence'),
+        ('const drawnIn = (message, layer, y) =>', 'the band of a failed save: where it is drawn'),
+        ('assert.deepEqual([box.value, box.size, box.w], [message, 23, 684]);', 'the notice: what it says, as its sentence'),
+        ('for (const message of met.notice) assert.ok(screens.some', 'the notice: where it is drawn'),
+        ("assert.equal(dialogs[names[2]].texts.find(box => box.layer === 'SaveWarning').value, MESSAGES.saveError);", 'the report of a unified land: its warning in two lines, the engine\'s lines pinned'),
+        ('// the retry ends eight inside the panel\'s card and keeps 44 CSS pixels', 'the retry and its band: the note of the one text drawn at 23'),
+        ('for (const [font, widths] of FONTS) assert.ok(renderedSize(text.value, text.w, text.h, text.size, text.lineHeight, widths) >= text.size',
+         'the retry and its band: the one text drawn at 23 is let through, and only it'),
+        ("const longest = inPanel.map(([, view]) => view.texts.find(box => box.layer === 'NetworkError')).find(box => box.value.startsWith(",
+         'the retry and its band: the longest sentence as its sentence, the lines before the fix pinned'),
+        ("test('the network reminder is broken after its mark in each of its three boxes, wherever a mark has room'",
+         'the rule of the reminder: its name'),
+        ('// pictures the reminder in its band ended a line inside “同一指令” and “原指令”', 'the rule of the reminder: what was read on the builds'),
+        ("const asked = [...source.matchAll(/this\\.atMarks\\(reminderText, (\\d+), (\\d+)\\)/g)]", 'the rule of the reminder: what the page asks, and of what'),
+        ('// What the rule reads of the text box of the reminder in a box the page asks of atMarks', 'the rule of the reminder: its three boxes, and what it reads'),
+        ('// For each box, in the order the page comes to it: cut by the page, whole on one line, left to the engine\'s filling.',
+         'the rule of the reminder: the tally of each box'),
+        ("const box = view.texts.find(box => box.layer === 'NetworkError'), at = asked.findIndex", 'the rule of the reminder: each screen in its box'),
+        ("assert.deepEqual([view.ctx.tab, Boolean(room?.battle), view.ctx.modal], [['network', true, 'battle-orders']", 'the rule of the reminder: what is found on each screen'),
+        ('tally[at][what.cut ? 0 : what.wraps ? 2 : 1]++;', 'the rule of the reminder: what the page made kept, with the size it is drawn at'),
+        ('// What becomes of the sentences, read and pinned: in the panel of orders twelve cut, twelve whole, seven left to the engine;',
+         'the rule of the reminder: what becomes of the sentences; ten nails asked of atClauses; the rule of the messages of the storage; their rule of itself'),
+    ]),
+    ('test/wrap-readback.mjs', 'the list of the readback', 'From 055', [
+        ('// home card as the page lists it is taken whatever the width of its lines.', 'its note says what changes from 055'),
+        ('const key = `${value}|${size}|${lineHeight}|${width}|${height}', 'a text taken three ways more: by clauses, by reminder'),
+        ('// From 054. The page breaks the reminder after its marks in each of its three boxes', 'the note of the reminder'),
+        ('const askedAt = (pattern, width) =>', 'askedOf: the width the page asks its reminder() of'),
+        ('const marks = askedAt(/this\\.atMarks\\(reminderText, (\\d+), (\\d+)\\)/g, box.w);', 'the reminder taken with reminder() in its band and in the panel of orders'),
+        ('// the notice.', 'the note of the messages of the storage'),
+        ('for (const message of [...atOpening, ...ofASave]) {', 'the messages taken whole, with the size, the width and the lines of their box'),
+    ]),
+    ('test/wrap-readback.py', 'the tool of the readback', '055', [
+        ('(before 049) does not pass it.', 'its note says what changes from 055'),
+        ('# the page gave the engine is kept in window.__given and read with the lines.', 'the note of the script the page is asked with'),
+        ('window.__given = items.map(([text, , , , marks]) =>', 'the script: by the page\'s own byClauses, else its own reminder'),
+        ("CANARY_LINES = ['一二三四五六，', '一二三四五六七八九十。']", 'two canaries of the wrap by clauses and of reminder()'),
+        ('# height, marks].', 'each text handed with every way it is broken'),
+        ("print(f\"the tool's canary: {CANARY} with the marks [10, 150]", 'the canaries read before the texts'),
+        ('estimate = item[font]', 'the ways a text is broken by the page'),
+        ("'drawn': drawn, 'estimatedDrawn': None if item.get('marks') else estimate['drawn'],", 'the estimate left out for every text the page breaks'),
+        ("if item.get('marks'):", 'what became of a text the page breaks itself'),
+        ("record['given'] = given", 'and by what'),
+        ("f\"of the {sum('given' in record for record in result['detail'])} texts the page breaks at a mark, \"", 'the last line says by what'),
+    ]),
+    ('test/driver-check.py', 'the self-check of the drivers', '055', [
+        ('lines the 053 build drew; the self-check says a driver that is not there in one line.', 'its note says what it keeps of the tool from 055'),
+        ('("elif re.search', 'five lines more of the tool kept in its source'),
+    ]),
+    # From the first six local runs of 055 (four stopped at the fourteenth check) and a reading of the online driver before the switch:
+    # the drivers read the text of the band and of the reminder as they were until 054 — whole in the label —, and the page now breaks
+    # them itself, so the label carries the lines the page made.
+    ('test/browser-smoke.py', 'the local driver', 'From 055', [
+        ('# Read on the 047 build, in the one line the band had: 15.', 'its note says what the band says from 055'),
+        ("check('a save the browser refuses is said in the band'", 'the band of a refused save: the message as its sentence, in the lines the page made'),
+        ('# The band says it at its written size, on two lines (read on the 047 build: 15, on the one line of 44).', 'its note says where the lines come from'),
+        ("check('an unreadable save is said in the band at its written size'", 'the band of an unreadable save: in the lines the page made'),
+        ("and len(with_legacy[0][3]) == 3 and with_legacy[0][0].endswith(", 'the band with the sentence of a legacy save: in the lines the page made'),
+    ]),
+    ('test/online-smoke.py', 'the online driver', 'From 055', [
+        ("check('capacity guidance is actually rendered'", 'the guidance of a full library is read as its sentence, whatever lines the page broke it into'),
+    ]),
+]
+
+
+def literal(text):
+    """A Python literal for a passage of a file, as it is: raw and between three quotes where that is exact, repr() otherwise."""
+    if text and '\r' not in text and "'''" not in text and not text.startswith('\n') and not text.endswith(("'", '\\')) and not text.endswith('\\\n'):
+        return "r'''" + text + "'''"
+    return repr(text)
+
+
+def hunks(was, now):
+    """The hunks between two files: for each, (the lines it takes away, the lines it puts there, the room of equal lines above and below)."""
+    a, b = was.splitlines(keepends=True), now.splitlines(keepends=True)
+    blocks = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+    found = []
+    for at, (tag, i1, i2, j1, j2) in enumerate(blocks):
+        if tag == 'equal':
+            continue
+        above = blocks[at - 1] if at > 0 else ('equal', i1, i1, j1, j1)
+        below = blocks[at + 1] if at + 1 < len(blocks) else ('equal', i2, i2, j2, j2)
+        found.append((i1, i2, j1, j2, i1 - above[1], below[1] - i2))
+    return a, b, found
+
+
+def anchor(a, b, whole, i1, i2, j1, j2, up_room, down_room):
+    """The anchor of a hunk: the lines it changes, with as many equal lines about it as it takes to be found once."""
+    up, down = (1, 0) if i1 == i2 else (0, 0)
+    assert up <= up_room, 'nothing above an insertion'
+    while True:
+        was, now = ''.join(a[i1 - up:i2 + down]), ''.join(b[j1 - up:j2 + down])
+        if was and whole.count(was) == 1:
+            return was, now, up, down
+        if up < up_room:
+            up += 1
+        elif down < down_room:
+            down += 1
+        else:
+            raise SystemExit(f'the hunk at line {i1 + 1} cannot be made to stand alone: {was[:80]!r}')
+
+
+only = sys.argv[1:]
+out = ['"""055 — the patch of the page, of the harness, of the tests of the archives and of the pages, of the list of the readback, of its tool, of\n'
+       'the self-check of the drivers and of the two drivers that read the band: the texts the engine\'s filling broke, read on the 054 build\n'
+       '(games/shanhe/evidence/online/screens-054/wrap-reading-noto.json). It is written by make-patch.py from the development copy,\n'
+       'and what it writes is checked to be that copy, file for file.\n\n'
+       'The page.\n'
+       ' 1. atClauses breaks a text that wraps by its clauses — a clause ends after one of the marks atMarks breaks after, with the marks\n'
+       '    and the closers that follow it — where no mark has both its sides within a line: the clauses are joined, in their order, into\n'
+       '    as few lines as fit the box at the size asked, not fewer than the least asked, each line four characters at least; among ways\n'
+       '    with one number of lines, the one that ends the most lines at the end of a sentence, then the one whose narrowest line has\n'
+       '    the most room. A clause longer than a line, or no such lines: the text as it came.\n'
+       ' 2. byClauses gives a text to atMarks, and where atMarks leaves it whole though it wraps, to atClauses in as many lines as its\n'
+       '    box holds.\n'
+       ' 3. reminder is the reminder in its band and in the panel of orders: broken at 26 — the size two lines are drawn at in a box 112\n'
+       '    high written at 25 —, and where nothing has room at 26, by its clauses in three lines at 25, 24 and 23.\n'
+       ' 4. The band of a failed save and the notice are given to byClauses: the filling drew “档案存在非有限数” / “字。” and began a\n'
+       '    line with “：” in twenty-five notices and with “）” in one.\n'
+       ' 5. The reminder in the panel of orders and in the band is given to reminder(): there the filling drew “暂不能创建新身” / “份。…”, “原记录未覆” /\n'
+       '    “盖，…” and “未发送新” / “指令。…” — twelve sentences, seven in the panel of orders and five in the band, that had no mark with both\n'
+       '    its sides within a line. On the archive views the reminder is as in 054. One sentence is drawn under its written size, on\n'
+       '    purpose: the reminder of the full library in the panel of orders, 25 written and 23 drawn, in three lines of its clauses — two\n'
+       '    lines do not fit its box of 470 at any size from 23 up —; the tests let that one through.\n\n'
+       'The harness makes its page with the three methods beside atMarks. The tests of the archives make theirs with them too, and\n'
+       'look for a message as its sentence, whatever lines the page broke it into. The tests of the pages have two rules — the reminder\n'
+       'in its three boxes, the messages of the storage in their three — each asking itself first, a reading of its own beside the\n'
+       'page\'s, and fourteen nails asked of atClauses directly; six rules that were there read a text as its sentence. The list of the\n'
+       'readback takes the reminder with the width of its box for reminder() and the messages of the storage whole, each with the\n'
+       'size, the width and the lines of its box, for byClauses on the build; its tool hands them to the page\'s own methods there and\n'
+       'stops on a build that has them not; the self-check of the drivers keeps five things more of the tool\'s source (eight).\n'
+       'The local driver and the online driver read the band of a failed save and the reminder of a full library as their sentences,\n'
+       'whatever lines the page broke them into, and the local driver counts the lines the page made: until 054 the label held the\n'
+       'whole text and the engine broke it.\n\n'
+       'Every replacement must find its anchor exactly once in the file as it is when it comes to it; nothing is written if one does\n'
+       'not, or if what the patch made of a file is not what it was checked on (the digest of the development copy).\n\n'
+       '    python3 -I patch.py <game directory>        (a copy of 054\'s checked staged copy, file for file)\n'
+       '"""\n'
+       'import hashlib\nimport sys\nfrom pathlib import Path\n\n'
+       'game = Path(sys.argv[1])\n\n'
+       '# [the file, what it is called here, [the name of the change, the lines as they are, the lines from 055]]\n'
+       'CHANGES = [\n']
+if only:
+    # "list": the hunks with their first lines, to name them.
+    for name, called, already, names in FILES:
+        a, b, found = hunks((STAGE / name).read_bytes().decode('utf-8'), (DEV / name).read_bytes().decode('utf-8'))
+        print(f'== {name}: {len(found)} hunks')
+        for i1, i2, j1, j2, up_room, down_room in found:
+            head = a[i1] if i1 < i2 else a[i1 - 1]
+            print(f'   {i1 + 1}-{i2} (+{j2 - j1}, room {up_room}/{down_room}): {head.strip()[:110]!r}')
+    sys.exit(0)
+made, count = {}, {}
+for name, called, already, names in FILES:
+    was, now = (STAGE / name).read_bytes(), (DEV / name).read_bytes()
+    assert already.encode() not in was, (name, 'the staged copy has the words of the patch already')
+    assert already.encode() in now, (name, 'the development copy does not say it is from 055')
+    a, b, found = hunks(was.decode('utf-8'), now.decode('utf-8'))
+    assert len(found) == len(names) or only, (name, len(found), 'hunks', len(names), 'names')
+    out.append(f'    [\'{name}\', \'{called}\', [\n')
+    text, kept = was.decode('utf-8'), []
+    for (i1, i2, j1, j2, up_room, down_room), (first, label) in zip(found, names):
+        old, new, up, down = anchor(a, b, text, i1, i2, j1, j2, up_room, down_room)
+        # The hunk is named by the first words of the first line it changes — or of the line above it, where it puts lines where none were.
+        head = a[i1] if i1 < i2 else a[i1 - 1]
+        assert head.lstrip().startswith(first), (name, i1 + 1, first, head[:90])
+        assert text.count(old) == 1, (name, label, text.count(old))
+        text = text.replace(old, new)
+        kept.append(label)
+        where_ = f'lines {i1 + 1} to {i2} of the staged copy' if i1 < i2 else f'after line {i1} of the staged copy'
+        out.append(f'        [{(label + " (" + where_ + ")")!r},  # {head.strip()[:100]!r}\n')
+        out.append(f'         {literal(old)},\n         {literal(new)}],\n')
+    assert text.encode('utf-8') == now, (name, 'what the replacements make is not the development copy')
+    made[name] = hashlib.sha256(now).hexdigest()
+    count[name] = len(found)
+    out.append('    ]],\n')
+out.append(']\n\n'
+           '# What every file must be once it is patched: the development copy the checks were made on.\n'
+           'AFTER = {\n')
+for name in made:
+    out.append(f"    '{name}': '{made[name]}',\n")
+out.append('}\n\n'
+           'if len(sys.argv) != 2 or not (game / \'assets/ShanheGame.ts\').is_file():\n'
+           '    raise SystemExit(\'usage: patch.py <game directory>\')\n\n'
+           '# Everything is made first and nothing is written until every file is made as it was checked to be.\n'
+           'made = {}\n'
+           'for name, called, changes in CHANGES:\n'
+           '    path = game / name\n'
+           '    data = path.read_bytes()\n'
+           '    if hashlib.sha256(data).hexdigest() == AFTER[name]:\n'
+           '        raise SystemExit(f\'{called} is patched already ({path})\')\n'
+           '    text = data.decode(\'utf-8\')\n'
+           '    for label, was, now in changes:\n'
+           '        found = text.count(was)\n'
+           '        if found != 1:\n'
+           '            raise SystemExit(f\'{called}: "{label}" is found {found} times, not once ({path})\')\n'
+           '        text = text.replace(was, now)\n'
+           '    if hashlib.sha256(text.encode(\'utf-8\')).hexdigest() != AFTER[name]:\n'
+           '        raise SystemExit(f\'{called}: what the patch made is not what it was checked on ({path})\')\n'
+           '    made[path] = text.encode(\'utf-8\')\n'
+           'for path, data in made.items():\n'
+           '    path.write_bytes(data)\n'
+           '    print(f\'055 patch: {path.name} written\')\n'
+           'print("055 patch: " + "; ".join(f\'{len(changes)} in {called}\' for _, called, changes in CHANGES))\n')
+
+OUT.write_text(''.join(out), encoding='utf-8')
+print('written', OUT, len(OUT.read_text(encoding='utf-8').splitlines()), 'lines;', ', '.join(f'{n} in {c}' for n, c, _, _ in FILES for n in [count[n]]))

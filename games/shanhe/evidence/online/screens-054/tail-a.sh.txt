@@ -1,0 +1,72 @@
+#!/bin/bash
+# 054 — after the checks passed: the build (Creator, by build.sh), the export fingerprinted and set against 053's, a temporary
+# static service of the 054 export on 43150 (127.0.0.1 alone; local practice only: no identity, no server), on it the reading of the
+# texts (wrap-readback.py) with the list the checks made; the three readings of the room-code input on the 054 export (probe-input.sh:
+# containers of their own on 43154); the six local runs of the temporary static service (static-runs.sh); then the service is stopped.
+# Stops at the first step that fails; every step's exit status is said. The landing, the switch and the runs on the main preview come
+# after, by hand, once these are read.
+# Usage: tail-a.sh
+set -u
+root=/tmp/shanhe-space-054
+G=$root/stage/game
+X=/mnt/d/YXBuilds/shanhe-online-web-054/build/web-mobile
+export FONTCONFIG_FILE="/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf"
+PY=/home/lan/projects/bhsp/.venv/bin/python
+step() { echo "$(date '+%H:%M:%S') $*"; }
+say() { echo "$(date '+%H:%M:%S') $*" >> "$root/logs/tail-a.out"; }
+test -d "$G" && test -s "$root/checks.out" && test ! -e "$root/logs/build-054.out" && test ! -e "$root/logs/tail-a.out" || { echo "not now: the checks' output is not there, or this ran already"; exit 2; }
+[ "$(tail -n 1 "$root/checks.out")" = "checks.sh exit 0" ] && [ "$(tail -n 2 "$root/checks.out" | head -n 1)" = "verify exit 0" ] || { echo "the checks did not pass"; exit 2; }
+! ss -ltn | grep -q ':43150 ' || { echo "a port of the temporary service is taken: 43150"; exit 2; }
+: > "$root/logs/tail-a.out"
+
+bash "$root/src/build.sh" > "$root/logs/build-054.out" 2>&1; code=$?
+say "build.sh exit $code"; tail -n 3 "$root/logs/build-054.out" | cut -c1-300 | tee -a "$root/logs/tail-a.out"
+[ $code -eq 0 ] || exit $code
+"$PY" -I -c "import json,sys; r=json.load(open(sys.argv[1], encoding='utf-8')); print('Creator', r['creatorExit'], r['status'], r['finishedAt']); sys.exit(0 if r['status']=='passed' and r['creatorExit']==36 else 1)" /mnt/d/YXBuilds/shanhe-online-web-054/result.json | tee -a "$root/logs/tail-a.out" || { say "the build did not pass"; exit 3; }
+
+# The export, file for file, against 053's.
+(cd "$X" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$root/build/export-054.sha256"
+cp /tmp/shanhe-space-053/build/export-053.sha256 "$root/build/export-053.sha256"
+"$PY" -I - "$root/build" <<'PY' | tee -a "$root/logs/tail-a.out"
+import sys
+from pathlib import Path
+folder = Path(sys.argv[1])
+was, now = [(folder / f'export-{v}.sha256').read_text(encoding='utf-8').splitlines() for v in ('053', '054')]
+names_was, names_now = [[line.split()[1] for line in lines] for lines in (was, now)]
+assert len(names_was) == len(set(names_was)) == 32 and len(names_now) == len(set(names_now)) == 32 and sorted(names_now) == sorted(names_was), (len(names_was), len(names_now), sorted(set(names_was) ^ set(names_now)))
+line_of = [{line.split()[1]: line for line in lines} for lines in (was, now)]
+changed = [name for name in names_now if line_of[0][name].split()[0] != line_of[1][name].split()[0]]
+print(f'the 054 export against the 053 export: {len(names_now)} files then and now, the same names; different: {changed}')
+(folder / 'build-against-053.txt').write_text('# The 054 export against the 053 export: 32 files then, 32 now; the same names; the lines that differ.\n' + '\n'.join(f'- {line_of[0][name]}\n+ {line_of[1][name]}' for name in changed) + '\n', encoding='utf-8')
+sys.exit(0 if changed == ['./assets/main/index.js'] else 1)
+PY
+[ "${PIPESTATUS[0]}" -eq 0 ] || { say "the export is not as expected against 053's"; exit 4; }
+
+# The temporary static service of the 054 export.
+python3 -I -m http.server 43150 --bind 127.0.0.1 --directory "$X" > "$root/logs/static-43150.log" 2>&1 &
+server=$!
+echo "$server" > "$root/static-43150.pid"
+for _ in $(seq 40); do code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:43150/); [ "$code" = 200 ] && break; sleep 0.5; done
+say "the static service of the 054 export up on 43150 (HTTP $code), pid $server"
+[ "$code" = 200 ] || { kill "$server"; exit 5; }
+stop() { kill "$(cat "$root/static-43150.pid")" 2>/dev/null; sleep 1; ss -ltn | grep -q ':43150 ' && say "43150 still listens" || say "43150 stopped"; }
+trap stop EXIT
+
+"$PY" -I "$G/test/wrap-readback.py" --port 43150 "$root/readback/boxes-054.json" "$root/readback/wrap-reading-noto.json" > "$root/readback/wrap-reading-noto.log" 2>&1; code=$?
+echo "readback exit $code" >> "$root/readback/wrap-reading-noto.log"
+say "wrap-readback.py exit $code"; tail -n 1 "$root/readback/wrap-reading-noto.log" | head -c 1500 | tee -a "$root/logs/tail-a.out"; echo
+[ $code -eq 0 ] || exit $code
+
+for args in "054 054-touch 360x640 touch 1" "054 054-desktop 1280x900 mouse 1" "054 054-phone 360x800 touch 3"; do
+  # shellcheck disable=SC2086  (the arguments are five words of their own)
+  set -- $args
+  bash "$root/src/probe-input.sh" "$@" > "$root/logs/probe-$2-launcher.out" 2>&1; code=$?
+  say "probe-input.sh $args exit $code"; tail -n 2 "$root/logs/input-probe.txt" | head -n 1 | cut -c1-1200 | tee -a "$root/logs/tail-a.out"
+  [ $code -eq 0 ] || exit $code
+done
+
+bash "$root/src/static-runs.sh" > "$root/logs/static-runs-launcher.out" 2>&1; code=$?
+say "static-runs.sh exit $code"; cut -c1-200 "$root/logs/static-runs-launcher.out" | tee -a "$root/logs/tail-a.out"
+[ $code -eq 0 ] || exit $code
+say "tail-a done"
+exit 0

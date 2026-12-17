@@ -1,0 +1,13 @@
+import { pathToFileURL } from 'node:url';
+const [game] = process.argv.slice(2);
+const { screen, snapshots } = await import(pathToFileURL(`${game}/test/screen-harness.mjs`).href);
+const { wrappedLines, drawnSize, lineWidth } = await import(pathToFileURL(`${game}/test/text-fit.mjs`).href);
+const rules = await import(pathToFileURL(`${game}/assets/Rules.ts`).href);
+const view = screen(snapshots.start, { online: true });
+for (const unit of rules.UNITS) {
+  const plain = unit.description, cut = view.ctx.atMarks(plain, 22, 318);
+  for (const [label, text] of [['as it was', plain], ['now      ', cut]]) {
+    const size = drawnSize(text, 318, 62, 22);
+    console.log(`${unit.name} ${label} drawn ${size}: ` + wrappedLines(text, size, 318).map(l => `${l} [${lineWidth(l, size).toFixed(0)}]`).join(' / '));
+  }
+}

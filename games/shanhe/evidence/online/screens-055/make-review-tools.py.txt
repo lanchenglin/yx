@@ -1,0 +1,106 @@
+"""055 — writes the tools that read the pictures of the runs from those of 054: picture-differences.py, outside-where.py, pair.py and crop.py.
+The runs and their numbers are 055's, the pictures they are set against are 054's runs of the same kind, and the places are those where the
+page of 055 draws otherwise than 054's — read of the sweep of every screen (223), not written from memory: 33 text boxes differ, in three
+layers, every one in the same box and at the same size as before, and no rectangle differs (scratch/sweep-054.json, scratch/sweep-055.json).
+Every replacement must find its anchor as many times as said; nothing is written if one does not.
+The prefixes of 054's pictures are whole, as its archive named its files (410-360-army.png): the first version of this generator had them cut short (410-…, 417-…),
+and picture-differences.py stopped on its first real use; a stand-in for a tool is to be made of the real names of what it will read.
+
+    python3 -I make-review-tools.py
+"""
+from pathlib import Path
+
+WAS, NOW = Path('/tmp/shanhe-space-054/src'), Path('/tmp/shanhe-space-055/src')
+
+
+def carry(name, swaps):
+    text = (WAS / name).read_text(encoding='utf-8')
+    for old, new, count in swaps:
+        assert text.count(old) == count, (name, text.count(old), count, old[:70])
+        text = text.replace(old, new)
+    (NOW / name).write_text(text, encoding='utf-8')
+    print('written', name, len(swaps), 'replacements')
+
+
+def between(text, start, end):
+    """What stands from the line that starts with `start` up to (not including) the line that starts with `end`."""
+    a, b = text.index(start), text.index(end)
+    assert a < b, (start, end)
+    return text[a:b]
+
+
+# The places the page of 055 draws otherwise than 054's, in design units of the page (x, y, w, h from the top-left): the union of the text
+# boxes that differ, by layer and by where the layer stands. In the order a differing pixel is asked of them.
+PLACES = """PLACES = (('the reminder in the orders panel', (84, 1096, 470, 112)), ('the notice', (48, 1326, 684, 84)), ('the reminder in the band', (36, 1324, 518, 112)),
+          ('the band of a failed save', (34, 1224, 712, 84)), ('the band of a failed save above the footer', (34, 1326, 712, 84)))
+"""
+PLACES_NOTE = """# The places the page of 055 draws otherwise than 054's, in design units of the page (x, y, w, h from the top-left), in the order a differing pixel is
+# asked of them: the union of the text boxes that differ between the two pages over the sweep of every screen (223 screens; 33 text boxes in three
+# layers — SaveWarning 14, Notice 7, NetworkError 12 —, each in the box and at the size it had; no rectangle differs), read with
+# scratch/places-055.mjs on the final patched copy and on the same with the page of 054 (make-review-tools.py says it).
+"""
+RUNS = {
+    'picture-differences.py': ("""STATIC = (('shell-440', 'the 055 export on the temporary static service', '409-', 6), ('local360-441', 'the 055 export on the temporary static service', '410-360-', 22),
+          ('local390-442', 'the 055 export on the temporary static service', '411-390-', 22), ('window-443', 'the 055 export on the temporary static service', '412-', 7),
+          ('campaign-444', 'the 055 export on the temporary static service', '413-campaign-', 35), ('campaign-445', 'the 055 export on the temporary static service, once more', '414-campaign-again-', 35))
+MAIN = (('shell-447', 'the main preview after the switch', '417-main-', 6), ('local360-448', 'the main preview after the switch', '418-360-main-', 22),
+        ('local390-449', 'the main preview after the switch', '419-390-main-', 22), ('window-450', 'the main preview after the switch', '420-main-', 7),
+        ('campaign-451', 'the main preview after the switch', '421-campaign-main-', 35), ('campaign-452', 'the main preview after the switch, once more', '422-campaign-again-main-', 35))
+# [kind, run, prefix of 054's pictures, how many pictures]
+ONLINE = (('touch', 'online-touch-453', 'touch-', 65), ('desktop', 'online-desktop-454', 'desktop-', 65))
+""", """# [kind, run, prefix of 054's pictures, how many pictures]
+ONLINE = (('touch', 'online-touch-453', 'touch-', 65), ('desktop', 'online-desktop-454', 'desktop-', 65))
+"""),
+    'outside-where.py': ("ONLINE", """RUNS = (('touch', 'online-touch-453', 'touch-'), ('desktop', 'online-desktop-454', 'desktop-')) if mode == 'online' else ()"""),
+}
+
+def shifted(text):
+    """The versions as 055 reads them: what the file of 054 calls 053 (the pictures set against) is 054, and what it calls 054 (the runs) is 055."""
+    assert 'WASHERE' not in text and 'NOWHERE' not in text
+    return text.replace('053', 'WASHERE').replace('054', 'NOWHERE').replace('WASHERE', '054').replace('NOWHERE', '055')
+
+
+text = shifted((WAS / 'picture-differences.py').read_text(encoding='utf-8'))
+old_runs = between(text, 'STATIC = (', "# [kind, run, prefix of 054's pictures, how many pictures]")
+assert text.count(old_runs) == 1
+text = text.replace(old_runs, between(RUNS['picture-differences.py'][0], 'STATIC = (', '# [kind, run, prefix of 054'))
+old_places = between(text, "# The places the page of 055 draws otherwise than 054", 'HEADER = [')
+assert text.count(old_places) == 1
+text = text.replace(old_places, PLACES_NOTE + PLACES)
+for old, new in [("was_054 = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/room-input-054')  # the tree's: where the pictures of 054's runs are",
+                  "was_054 = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-054')  # the tree's: where the pictures of 054's runs are"),
+                 ("its runs 406 and 407", "its runs 423 and 424"),
+                 # the online runs of the tool are the version's: 054's numbers stay in its own tool when the versions are shifted, and must be moved by hand
+                 ("ONLINE = (('touch', 'online-touch-423', 'touch-', 65), ('desktop', 'online-desktop-424', 'desktop-', 65))\n",
+                  "ONLINE = (('touch', 'online-touch-453', 'touch-', 65), ('desktop', 'online-desktop-454', 'desktop-', 65))\n"),
+                 ]:
+    assert text.count(old) == 1, (text.count(old), old[:70])
+    text = text.replace(old, new)
+lines = text.split('\n')
+at = [index for index, line in enumerate(lines) if line.startswith("The shell driver, the game driver and the window driver changed from 054's")]
+assert len(at) == 1 and lines[at[0] + 1].startswith('they take the same pictures as before.'), (at, lines[at[0] + 1][:50])
+lines[at[0]:at[0] + 2] = ["The drivers take the same pictures as before (the local driver and the online driver are 055's in one reading each)."]
+text = '\n'.join(lines)
+left = [line for line in text.splitlines() if "055's runs" in line or 'than 055' in line or '055 (' in line]
+assert not left, left
+(NOW / 'picture-differences.py').write_text(text, encoding='utf-8')
+print('written picture-differences.py')
+
+text = shifted((WAS / 'outside-where.py').read_text(encoding='utf-8'))
+old_places = between(text, "PLACES = (('the room-code input'", "RUNS = (('touch'")
+text = text.replace(old_places, PLACES)
+old_online = between(text, "RUNS = (('touch'", "if mode == 'main':")
+text = text.replace(old_online, "RUNS = (('touch', 'online-touch-453', 'touch-'), ('desktop', 'online-desktop-454', 'desktop-')) if mode == 'online' else ()\n")
+old_main = between(text, "if mode == 'main':", "\n\n\ndef geometry")
+text = text.replace(old_main, """if mode == 'main':
+    RUNS = (('shell-447', 'shell-447', '417-main-'), ('local360-448', 'local360-448', '418-360-main-'), ('local390-449', 'local390-449', '419-390-main-'), ('window-450', 'window-450', '420-main-'),
+            ('campaign-451', 'campaign-451', '421-campaign-main-'), ('campaign-452', 'campaign-452', '422-campaign-again-main-'))
+""")
+for old, new in [("was_054 = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/room-input-054')", "was_054 = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-054')")]:
+    assert text.count(old) == 1, (text.count(old), old[:70])
+    text = text.replace(old, new)
+(NOW / 'outside-where.py').write_text(text, encoding='utf-8')
+print('written outside-where.py')
+
+carry('pair.py', [("the one of 053's run above, the one of 054's run under it", "the one of 054's run above, the one of 055's run under it", 1)])
+carry('crop.py', [('to read a place of the 054 build as a player would', 'to read a place of the 055 build as a player would', 1)])

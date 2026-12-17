@@ -1,0 +1,26 @@
+"""One-off, 054: put the parts of the tests patch (src/parts/*.txt, written apart for their quotes) into src/patch.py where they belong.
+The first writing of patch.py stopped in the middle of its fourth rule; this finishes it. Run once; afterwards patch.py stands on its own.
+    python3 -I splice-patch.py
+"""
+from pathlib import Path
+
+src = Path('/tmp/shanhe-space-054/src')
+patch = src / 'patch.py'
+text = patch.read_text(encoding='utf-8')
+capitals = (src / 'parts/capitals.txt').read_text(encoding='utf-8')
+roads = (src / 'parts/roads.txt').read_text(encoding='utf-8')
+tail = (src / 'parts/tail.txt').read_text(encoding='utf-8')
+
+a = text.index('# From 054: the input shows what is typed in capitals.\n')
+b = text.index("suite = suite.rstrip('\\n') + '\\n' + r'''\n")
+assert a < b, (a, b)
+text = text[:a] + capitals + text[b:]
+c = text.index("test('no road runs through the strength under a map place', () => {")
+head = text[:c]
+assert head.count("test('no text a card holds") == 1 and head.count("test('the retry of the network reminder closes its band") == 1, 'the first two rules are there'
+text = head + roads + tail + "'''\ntests.write_text(suite, encoding='utf-8')\nprint(COUNT)\n"
+patch.write_text(text, encoding='utf-8')
+compile(text, 'patch.py', 'exec')
+print(len(text.splitlines()), 'lines; the tests of the page in the file:', text.count("\ntest('"))
+for part in ('capitals', 'roads', 'tail'):
+    (src / 'parts' / f'{part}.txt').rename(src / 'parts' / f'{part}.txt.spliced')

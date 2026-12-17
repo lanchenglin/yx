@@ -1,0 +1,121 @@
+--- a/assets/ShanheGame.ts	2026-12-06 09:54:38.758761057 +0800
++++ b/assets/ShanheGame.ts	2026-12-11 00:18:58.500389635 +0800
+@@ -439,6 +439,78 @@
+     }
+     return cut ? text.slice(0, cut) + '\n' + text.slice(cut) : text;
+   }
++  // From 055: the clauses of a text that atMarks leaves whole though it wraps — no mark has both its sides within a line —. A
++  // clause ends after one of the marks above, together with the marks and the closers that follow it; an opener that follows
++  // begins the next clause, as a line may begin with one. The clauses are joined, in their order, into lines that fit `width` at
++  // `size` with more than two units to spare: in as few lines as may be, not fewer than `least` and not more than `lines`, each
++  // line four characters at least; among equals, the one that ends the most lines at the end of a sentence, then the one whose
++  // narrowest line has the most room. A clause longer than a line, or no such lines: the text as it came, left to the engine.
++  // Read on the 054 build: the reminder of the full library was filled “暂不能创建新身” / “份。…”, and the notice of the
++  // storage “统一档案上限为24” / “份，不会自动删除。”.
++  private atClauses(text: string, size: number, width: number, lines: number, least: number): string {
++    if (text.length < 13 || text.includes('\n') || measureText(text, size) <= width) return text;
++    const MARKS = '。，；：、！？', AFTER = MARKS + '”’）】》';
++    const clauses: string[] = [];
++    let start = 0;
++    for (let at = 0; at < text.length; at++) {
++      if (!MARKS.includes(text[at])) continue;
++      let end = at + 1;
++      while (text[end] !== undefined && AFTER.includes(text[end])) end++;
++      clauses.push(text.slice(start, end));
++      start = end;
++      at = end - 1;
++    }
++    if (clauses.length < least) return text;
++    if (start < text.length) clauses[clauses.length - 1] += text.slice(start);
++    // Every way to cut the clauses, in their order, into a given number of lines: where the cuts fall, one after another. Of the ways
++    // with one number of lines, those are taken that end the most lines — the last aside, which ends the text as it is — at the end of
++    // a sentence, as atMarks takes the end of a sentence over the end of a clause; among equals, the one whose narrowest line has the
++    // most room. By room alone the warning of a legacy save was broken “请重试读取，未保存任何数据。检测到旧版v1单机存档，” /
++    // “已原样保留，不导入、不兑换档案。”. A semicolon is not counted, as in atMarks: taken, the notice of a full library was broken
++    // “新建战役已取消，” / “原档案与当前进度未更改：…”, its prefix in two.
++    const cuts: number[] = [], best: string[][] = [];
++    let bestRoom = 0, bestEnds = 0;
++    const taken = () => {
++      const pieces: string[] = [];
++      let begin = 0, room = width;
++      for (let at = 0; at <= cuts.length; at++) {
++        const end = at < cuts.length ? cuts[at] : clauses.length, piece = clauses.slice(begin, end).join('');
++        if (Array.from(piece).length < 4) return;
++        room = Math.min(room, width - measureText(piece, size));
++        pieces.push(piece);
++        begin = end;
++      }
++      const ends = pieces.slice(0, -1).filter(piece => '。！？'.includes(piece.replace(/[”’）】》]+$/, '').slice(-1))).length;
++      if (room > 2 && (!best.length || pieces.length < best[0].length || pieces.length === best[0].length && (ends > bestEnds || ends === bestEnds && room > bestRoom))) { best[0] = pieces; bestRoom = room; bestEnds = ends; }
++    };
++    const place = (count: number, from: number) => {
++      if (cuts.length === count - 1) { taken(); return; }
++      for (let cut = from; cut <= clauses.length - (count - 1 - cuts.length); cut++) { cuts.push(cut); place(count, cut + 1); cuts.pop(); }
++    };
++    for (let count = least; count <= lines && count <= clauses.length; count++) place(count, 1);
++    return best.length ? best[0].join('\n') : text;
++  }
++  // A text that wraps is broken where atMarks breaks it; where atMarks leaves it whole though it wraps, by its clauses, in as
++  // many lines as its box holds (from 055).
++  private byClauses(text: string, size: number, width: number, lines: number): string {
++    const one = this.atMarks(text, size, width);
++    return one !== text ? one : this.atClauses(text, size, width, lines, 2);
++  }
++  // The reminder in its band and in the panel of orders, where its box is 112 high: three lines of 35 at 25. It is broken at 26,
++  // the size two lines are drawn at there — where atMarks breaks it, else by its clauses in two or three —; where nothing has room
++  // at 26, by its clauses in three lines at 25, 24 and 23. The engine draws the largest size at which the lines fit, one above the
++  // written size at most, and a line that does not fit at that size is broken by its filling there. Three lines made below 26 are
++  // drawn at the size they were made at: one larger, a line of them does not fit, and the four lines do not fill the box. Two made
++  // below 26 are not given: one larger they may still fill the box, as three lines, and a line is broken by the filling there.
++  private reminder(text: string, width: number): string {
++    const broken = this.byClauses(text, 26, width, 3);
++    if (broken !== text) return broken;
++    for (let size = 25; size >= 23; size--) {
++      const three = this.atClauses(text, size, width, 3, 3);
++      if (three !== text) return three;
++    }
++    return text;
++  }
+   private render() {
+     if (!this.ready) return;
+     if (this.root) { this.root.active = false; this.root.destroy(); }
+@@ -465,7 +537,9 @@
+       const y = archiveFeedback ? 1218 : 1320, length = this.saveError.length;
+       const lines = Math.min(length <= 32 ? 1 : length <= 60 ? 2 : 3, archiveFeedback ? 2 : 3);
+       this.makeLayer('SaveWarning'); this.rect(20, y, 740, lines === 1 ? 58 : lines * 28 + 12, '#f4dfc7', 10);
+-      this.text(this.saveError, 34, y + 6, 22, C.ink, 712, 'left', lines === 1 ? 44 : lines * 28);
++      // From 055: a message that wraps is broken after a mark or by its clauses — the engine's filling drew “档案存在非有限数” / “字。” and began a
++      // line with “：” (read on the 054 build). A message of one line is left as it is.
++      this.text(lines === 1 ? this.saveError : this.byClauses(this.saveError, 22, 712, lines), 34, y + 6, 22, C.ink, 712, 'left', lines === 1 ? 44 : lines * 28);
+     }
+     if (this.toast && !this.saveError && !this.modal && !this.paused && !reminder) {
+       // From 052: a finished match too. Its card ends at 1354, and the notice drawn here at 1320 lay over the bottom of it and hung
+@@ -479,7 +553,9 @@
+       // between on either side (read on the 052 build's pictures). The room between them, from 1374 to 1442, is 68: the band takes
+       // 62 of it from 1377 — three units of page over it and under it —, and its text three inside it at the top and at the bottom.
+       const wedged = y === 1374, top = wedged ? y + 3 : y;
+-      this.makeLayer('Notice'); this.rect(32, top, 716, lines === 2 ? (wedged ? 62 : 68) : 96, C.deep, 12); this.text(this.toast, 48, top + (wedged ? 3 : 6), 23, C.paper, 684, 'center', lines * 28);
++      this.makeLayer('Notice'); this.rect(32, top, 716, lines === 2 ? (wedged ? 62 : 68) : 96, C.deep, 12);
++      // From 055: broken after a mark or by its clauses — the engine's filling drew “统一档案上限为24” / “份，不会自动删除。” (read on the 054 build).
++      this.text(this.byClauses(this.toast, 23, 684, lines), 48, top + (wedged ? 3 : 6), 23, C.paper, 684, 'center', lines * 28);
+     }
+     if (this.busy && !this.paused) this.battleOverlay();
+     if (this.modal || this.paused) this.dialog();
+@@ -491,7 +567,7 @@
+         // From 054: the reminder is broken after its marks at the size the engine draws it at, and its box is 470 wide where it was
+         // 406 — there the longest sentence of the network client, of fifty characters, took four lines and was shrunk to 23 —; the
+         // retry beside it is narrower, 44 CSS pixels wide still.
+-        this.rect(72, y, 636, 120, C.paper, 10); this.text(this.atMarks(reminderText, 26, 470), 84, y + 4, 25, C.ink, 470, 'left', 112);
++        this.rect(72, y, 636, 120, C.paper, 10); this.text(this.reminder(reminderText, 470), 84, y + 4, 25, C.ink, 470, 'left', 112);
+         this.button('network-retry', '重试', 574, y + 2, 126, 120, () => void this.retryServer(), 'primary', true, 32);
+       } else if (archiveFeedback) {
+         // The archive views are full from navigation to their two actions, so the
+@@ -503,7 +579,7 @@
+         // to break — the engine's filling cut “同一指令” and “原指令” in two —; and the retry takes the room the text box leaves
+         // it and closes the band: its top, its height and its right edge are the band's (it ended 20 short of the band's right
+         // edge and 16 short of the row of buttons under it), which is drawn with the retry's corners.
+-        this.rect(20, 1320, 740, 120, C.paper, 12); this.text(this.atMarks(reminderText, 26, 508), 36, 1324, 25, C.ink, 508, 'left', 112);
++        this.rect(20, 1320, 740, 120, C.paper, 12); this.text(this.reminder(reminderText, 508), 36, 1324, 25, C.ink, 508, 'left', 112);
+         this.button('network-retry', '重试/同步', 556, 1320, 204, 120, () => void this.retryServer(), 'primary', true, 30);
+       }
+     }

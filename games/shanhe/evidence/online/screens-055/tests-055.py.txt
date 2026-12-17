@@ -1,0 +1,105 @@
+"""055 — the page tests, from the copy of 054 to the development copy. Every change is an exchange of one passage that is read to be in the file exactly
+once (or, for the equality of a text with its sentence, of a pattern in as many places as counted); the test of the reminder is written again and a test
+of the messages of the storage is added, both kept as text next to this file.
+
+    python3 -I tests-055.py            writes the development copy from the staged copy
+    python3 -I tests-055.py --check    says whether the development copy is what this file would write
+"""
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SPACE = Path('/tmp/shanhe-space-055')
+STAGED = Path('/tmp/shanhe-space-054/stage/game/test/pages.test.mjs')   # 054's checked staged copy: what the staged copy of 055 is before the patch and after a run is kept under
+                                                                        # superseded/ (after the first formal run of 055 the staged copy was the patched one, and this read it)
+DEVELOPED = SPACE / 'dev/game/test/pages.test.mjs'
+CHECK = sys.argv[1:] == ['--check']
+assert CHECK or not sys.argv[1:], 'no argument, or --check'
+
+
+def once(text, old, new, what):
+    assert text.count(old) == 1, (what, text.count(old))
+    return text.replace(old, new, 1)
+
+
+def every(text, old, new, count, what):
+    assert text.count(old) == count, (what, text.count(old), count)
+    return text.replace(old, new)
+
+
+staged = STAGED.read_text(encoding='utf-8')
+assert len(staged.split('\n')) == 2223 and staged.endswith("assert.deepEqual([room('一二三四五，六七八九十。', 10, 100).length, room('一二三四五，六七八九十。', 10, 61).length], [1, 0], 'a mark has room while its narrower side has more than two units to spare');\n});\n"), 'the staged copy is the one of 054'
+text = staged
+
+# 1. The two helpers of 055, after the first helper of the file.
+text = once(text, "const ids = view => [...view.controls.keys()].sort();\n", "const ids = view => [...view.controls.keys()].sort();\n" + (HERE / 'part-1-helpers.mjs.txt').read_text(encoding='utf-8'), 'the helpers')
+
+# 2. A text drawn with the page's line breaks in it is read as its sentence.
+EQUAL = [
+    ("view.texts.find(box => box.value === message);", "view.texts.find(box => unbroken(box.value) === message);"),
+    ("box.layer === 'Notice' && box.value === MESSAGES.toast", "box.layer === 'Notice' && unbroken(box.value) === MESSAGES.toast"),
+    ("view.texts.some(box => box.value === view.ctx.saveError)", "view.texts.some(box => unbroken(box.value) === view.ctx.saveError)"),
+    ("own.filter(text => !drawn.some(box => box.value === text))", "own.filter(text => !drawn.some(box => unbroken(box.value) === text))"),
+    ("drawn.some(box => box.value === '已连接本机权威服务器；这是独立成长战役，本地档案不兑换。')", "drawn.some(box => unbroken(box.value) === '已连接本机权威服务器；这是独立成长战役，本地档案不兑换。')"),
+    ("assert.deepEqual([box.value, box.size, box.w], [message, 22, 712], `${place}: the band says what the storage said`);", "assert.deepEqual([unbroken(box.value), box.size, box.w], [message, 22, 712], `${place}: the band says what the storage said`);"),
+    ("box.layer === layer && box.value === message && box.y === y", "box.layer === layer && unbroken(box.value) === message && box.y === y"),
+    ("assert.deepEqual([box.value, box.size, box.w], [message, 23, 684]);", "assert.deepEqual([unbroken(box.value), box.size, box.w], [message, 23, 684]);"),
+    ("box.layer === 'Notice' && box.value === message)), `“${message}” is drawn in the notice among the screens`", "box.layer === 'Notice' && unbroken(box.value) === message)), `“${message}” is drawn in the notice among the screens`"),
+    ("assert.equal(dialogs[names[2]].texts.find(box => box.layer === 'SaveWarning').value, MESSAGES.saveError);",
+     "const under = dialogs[names[2]].texts.find(box => box.layer === 'SaveWarning');\n"
+     "  assert.equal(unbroken(under.value), MESSAGES.saveError);\n"
+     "  assert.equal(String(under.value), '本机存储写入失败；战役、统一档案与草案均未提交。\\n请勿关闭页面，可重试保存；旧存档未更改，已有备份会保留。', 'from 055 broken by the page after the end of its first sentence');\n"
+     "  assert.deepEqual(wrappedLines(MESSAGES.saveError, 22, 712), ['本机存储写入失败；战役、统一档案与草案均未提交。请勿关闭页面，可', '重试保存；旧存档未更改，已有备份会保留。'], 'as the engine filled it: “可” / “重试保存” cut in two');"),
+]
+for old, new in EQUAL:
+    text = every(text, old, new, 1, old[:70])
+assert 'box.value === message' not in text and '.value === MESSAGES.toast' not in text, 'no equality of a text with its sentence is left'
+
+# 2b. The one text drawn under its size on purpose, and the sentence it is.
+UNDER = [
+    ("  assert.deepEqual(report.shrunk.map(describe), [], 'text that the engine would shrink below its declared size');\n",
+     "  // From 055 one text is drawn under its size on purpose: the reminder of the full library in the panel of orders, 25 written and 23 drawn, in\n"
+     "  // the three lines the page makes of its clauses — at 25 and 24 no three lines fit the box of 470, and at 26 the engine broke the sentence\n"
+     "  // “本机联机身份容量已满，暂不能创建新身” / “份。已有身份请保留原浏览器数据后连” / “接。也可返回家园进行本地练习。” (read on the 054 build).\n"
+     "  const onPurpose = entry => [entry.declared, entry.rendered, entry.w, entry.h, entry.where.join()].join(' ') === '25 23 470 112 network reminder in the orders panel 16'\n"
+     "    && unbroken(entry.value) === '本机联机身份容量已满，暂不能创建新身份。已有身份请保留原浏览器数据后连接。也可返回家园进行本地练习。';\n"
+     "  assert.deepEqual(report.shrunk.filter(entry => !onPurpose(entry)).map(describe), [], 'text that the engine would shrink below its declared size');\n"
+     "  assert.deepEqual(report.shrunk.map(entry => entry.font), FONTS.map(([font]) => font), 'and the one drawn under its size on purpose is read in each font');\n"),
+    ("  // the retry ends eight inside the panel's card and keeps 44 CSS pixels, and no sentence is shrunk, in either font.\n",
+     "  // the retry ends eight inside the panel's card and keeps 44 CSS pixels, and no sentence is shrunk, in either font — from 055 but the one of the\n"
+     "  // full library, drawn at 23 in three lines the page makes of its clauses (the test of the reminder reads it).\n"),
+    ("    for (const [font, widths] of FONTS) assert.ok(renderedSize(text.value, text.w, text.h, text.size, text.lineHeight, widths) >= text.size, `${name}: “${text.value.slice(0, 20)}” shrunk in ${font}`);\n",
+     "    for (const [font, widths] of FONTS) assert.ok(renderedSize(text.value, text.w, text.h, text.size, text.lineHeight, widths) >= (String(text.value).startsWith('本机联机身份容量已满') ? 23 : text.size), `${name}: “${text.value.slice(0, 20)}” shrunk in ${font}`);\n"),
+    ("  const longest = inPanel.map(([, view]) => view.texts.find(box => box.layer === 'NetworkError')).find(box => box.value.startsWith('本机联机身份容量已满'));\n"
+     "  assert.equal(longest.value.replace(/\\n/g, '').length, 50, 'the longest sentence of the network client, fifty characters');\n"
+     "  assert.deepEqual([renderedSize(longest.value, 406, 112, 25, 35), renderedSize(longest.value, 470, 112, 25, 35), wrappedLines(longest.value, 26, 470).length], [23, 25, 3], 'shrunk to 23 in 406; three lines at 26 in 470');\n",
+     "  const longest = inPanel.map(([, view]) => view.texts.find(box => box.layer === 'NetworkError')).find(box => box.value.startsWith('本机联机身份容量已满')), sentence = unbroken(longest.value);\n"
+     "  assert.equal(sentence.length, 50, 'the longest sentence of the network client, fifty characters');\n"
+     "  assert.deepEqual([renderedSize(sentence, 406, 112, 25, 35), renderedSize(sentence, 470, 112, 25, 35), wrappedLines(sentence, 26, 470).length], [23, 25, 3], 'shrunk to 23 in 406; three lines at 26 in 470');\n"),
+]
+for old, new in UNDER:
+    text = once(text, old, new, old[:70])
+
+# 3. The comment above the assertions of the notice's five sentences: from 055 they are drawn with the page's breaks.
+text = once(text, "  // Every sentence the page writes in a notice of its own is drawn among the long notices: the scenarios read\n"
+                   "  // them from the page's source, so that no copy of a sentence could differ from the page's.\n",
+                   "  // Every sentence the page writes in a notice of its own is drawn among the long notices: the scenarios read\n"
+                   "  // them from the page's source, so that no copy of a sentence could differ from the page's. From 055 the notice is\n"
+                   "  // broken by the page, so the text is read as its sentence.\n", 'the comment of the notice')
+
+# 4. The test of the reminder is written again; a test of the messages of the storage follows it.
+HEAD = "test('the network reminder is broken after its mark in each of its three boxes, wherever a mark has room', () => {\n"
+assert text.count(HEAD) == 1, 'the test of the reminder'
+kept, away = text.split(HEAD)
+assert away.startswith('  // The engine fills a line') and away.endswith("more than two units to spare');\n});\n") and away.count("\ntest(") == 0, 'the old test of the reminder runs to the end of the file'
+added = (HERE / 'part-2-reminder.mjs.txt').read_text(encoding='utf-8') + (HERE / 'part-3-storage.mjs.txt').read_text(encoding='utf-8')
+text = kept + added
+assert text.count("\ntest('") == staged.count("\ntest('") + 1 and text.count("\ntest(") + (1 if text.startswith('test(') else 0) == len([line for line in text.split('\n') if line.startswith('test(')])
+assert added.count('\n') == len(added.split('\n')) - 1 and added.endswith('\n') and 'console.log' not in added and '\r' not in text
+
+if CHECK:
+    same = DEVELOPED.read_text(encoding='utf-8') == text
+    print('the development copy is what this file would write' if same else 'THE DEVELOPMENT COPY DIFFERS from what this file would write')
+    sys.exit(0 if same else 1)
+DEVELOPED.write_text(text, encoding='utf-8')
+print('written:', DEVELOPED, '-', len(text.split('\n')) - 1, 'lines (the staged copy has', len(staged.split('\n')) - 1, ');', len([line for line in text.split('\n') if line.startswith('test(')]), 'tests')

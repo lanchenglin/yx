@@ -1,0 +1,26 @@
+"""Two campaigns of the driver (at rest) against each other: pictures, labels, what notices were waited for. The tool of 051, with the
+working folder of 054.
+Usage: campaign-repeat.py <run a> <run b>"""
+import json, sys
+from pathlib import Path
+runs = Path('/tmp/shanhe-space-054/runs')
+a, b = runs / f'campaign-{sys.argv[1]}', runs / f'campaign-{sys.argv[2]}'
+ra, rb = [json.loads((p / 'receipt.json').read_text(encoding='utf-8')) for p in (a, b)]
+print('A:', ra['status'], len(ra['checks']), 'checks', len(ra['text']), 'entries |', 'B:', rb['status'], len(rb['checks']), 'checks', len(rb['text']), 'entries')
+assert [e['screen'] for e in ra['text']] == [e['screen'] for e in rb['text']], 'the screens are not the same list in the same order'
+pictures = sorted(p.name for p in a.glob('*.png'))
+assert pictures == sorted(p.name for p in b.glob('*.png'))
+same = [n for n in pictures if (a / n).read_bytes() == (b / n).read_bytes()]
+print(f'pictures: {len(same)} of {len(pictures)} byte for byte the same; different: {[n for n in pictures if n not in same]}')
+labels_same = sum(ea.get('texts') == eb.get('texts') and ea.get('labels') == eb.get('labels') for ea, eb in zip(ra['text'], rb['text']))
+print(f'entries whose labels and sizes read the same: {labels_same} of {len(ra["text"])}')
+for ea, eb in zip(ra['text'], rb['text']):
+    if ea.get('texts') != eb.get('texts'): print('   differ:', ea['screen'], len(ea.get('texts', [])), len(eb.get('texts', [])))
+na = [(e['screen'], e['notice'], e['noticeWaitMs']) for e in ra['text'] if 'notice' in e]
+nb = [(e['screen'], e['notice'], e['noticeWaitMs']) for e in rb['text'] if 'notice' in e]
+print('notices A:', na)
+print('notices B:', nb)
+print('the same screens with a notice, saying the same:', [x[:2] for x in na] == [x[:2] for x in nb])
+for key in ('final',):
+    fa, fb = ra.get(key), rb.get(key)
+    print('final: keys that differ:', sorted(k for k in fa if fa[k] != fb.get(k)) if isinstance(fa, dict) else fa == fb)

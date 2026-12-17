@@ -1,0 +1,43 @@
+// Read-only: every text box of the tested screens (the estimate, in both fonts) where a line ends with an amount and the next
+// begins with an ideograph — the rule "an amount off what follows" (054) —, and the same on the lines the engine really drew
+// in a reading of the readback tool (`real`, paragraph by paragraph).
+// usage: node amounts.mjs <game dir> [<reading.json> ...]
+import { pathToFileURL } from 'node:url';
+import { readFileSync } from 'node:fs';
+const [game, ...readings] = process.argv.slice(2);
+const { drawnSize, wrappedLines, FONTS } = await import(pathToFileURL(`${game}/test/text-fit.mjs`).href);
+const { textScreens } = await import(pathToFileURL(`${game}/test/screen-scenarios.mjs`).href);
+const off = lines => lines.some((line, at) => at < lines.length - 1 && /\d$/.test(line) && /^[一-鿿]/.test(lines[at + 1]));
+let screens = 0, boxes = 0; const found = new Map();
+for (const [name, view] of textScreens()) {
+  screens++;
+  for (const box of view.texts) {
+    if (!String(box.value).trim()) continue;
+    boxes++;
+    for (const [font, widths] of FONTS) {
+      const drawn = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths);
+      for (const paragraph of String(box.value).split('\n')) {
+        const lines = wrappedLines(paragraph, drawn, box.w, widths);
+        if (off(lines)) found.set([paragraph, box.w, box.size].join('|'), { font, name, lines, box: [box.x, box.y, box.w, box.h, box.size, box.lineHeight] });
+      }
+    }
+  }
+}
+console.log(`${screens} screens, ${boxes} text boxes; a line ending with an amount and the next beginning with an ideograph: ${found.size}`);
+for (const [key, one] of found) console.log(`   [${one.font}] ${one.name} box ${JSON.stringify(one.box)}\n       ${one.lines.join(' / ')}`);
+for (const path of readings) {
+  const reading = JSON.parse(readFileSync(path, 'utf8'));
+  let real = 0; const hits = [];
+  for (const record of reading.detail) {
+    // `real` is the flat list of the engine's lines; paragraphs are not told apart here, so a page break between a line that ends
+    // with an amount and the next is read as a finding and said with the `given` of the record.
+    const lines = record.real;
+    for (let at = 1; at < lines.length; at++) if (/\d$/.test(lines[at - 1]) && /^[一-鿿]/.test(lines[at])) {
+      real++;
+      const pageBreak = record.given ? record.given.split('\n').some(paragraph => paragraph.endsWith(lines[at - 1])) : null;
+      hits.push({ text: record.text.slice(0, 48), where: record.where, end: lines[at - 1].slice(-12), start: lines[at].slice(0, 12), pageBreak });
+    }
+  }
+  console.log(`${path}: ${reading.texts} texts; the same on the engine's lines: ${real}`);
+  for (const hit of hits) console.log(`   ${JSON.stringify(hit)}`);
+}

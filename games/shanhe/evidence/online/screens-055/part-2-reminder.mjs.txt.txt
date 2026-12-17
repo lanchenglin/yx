@@ -1,0 +1,184 @@
+test('the network reminder is broken by the page in each of its three boxes: after a mark where one has room, else by its clauses', () => {
+  // The engine fills a line to the edge of its box and breaks a Chinese sentence between any two characters. On the 052 build's
+  // pictures the reminder in its band ended a line inside “同一指令” and “原指令”, two characters and the mark on the next line. From
+  // 054 the page gives the reminder to its atMarks in the panel of orders, on the archive views and in the band, at the size the
+  // engine draws a wrapped text at there; twelve sentences had no mark with both its sides within a line and were left to the
+  // engine, and on the 054 build it drew “无法安全恢复待确认指令；原记录未覆” / “盖，请保留本标签并检查浏览器存储。” in the panel of
+  // orders and “本机联机身份容量已满，暂不能创建新身” / “份。已有身份请保留原浏览器数据后连接。” / “也可返回家园进行本地练习。” in
+  // the band. From 055 the band and the panel of orders ask the page's reminder(): where atMarks breaks it, so; else by its clauses in
+  // two or three lines at 26 — the size two lines are drawn at in a box of 112 —, and where nothing has room at 26, in three lines at
+  // 25, 24 and 23. Below 26 only three are given: two made there are drawn above the size they were made at, and a line of them may be
+  // broken by the engine's filling. The archive views ask atMarks as before. The rule, in every screen that shows the reminder: the text
+  // is what the page makes of its sentence for that box; where the page broke it, its lines are the engine's — a paragraph a line —,
+  // every line but the last ends after a mark, four characters at least, and the size is the least the box allows; and where a sentence
+  // is left whole though it wraps, no mark has both its sides within a line and its clauses do not fit the box: nothing could be made
+  // of it. It is left to the engine's filling, and counted.
+  const source = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
+  assert.deepEqual([...source.matchAll(/this\.reminder\(reminderText, (\d+)\)/g)].map(([, width]) => Number(width)), [470, 508], 'the page asks its reminder of the reminder in the panel of orders and in the band, as it comes to them');
+  assert.deepEqual([...source.matchAll(/this\.atMarks\(reminderText, (\d+), (\d+)\)/g)].map(([, size, width]) => [Number(size), Number(width)]), [[21, 708]], 'and its atMarks on the archive views alone');
+  const page = screen(snapshots.firstRegion, { online: true }), MARKS = MARK;
+  // The marks of a text that have both its sides within a line, as atMarks asks of them: six characters a side at least, and more
+  // than two units of room on the narrower side. The first of them, as a place in the text.
+  const room = (text, size, width) => [...text].map((_, at) => at).filter(at => at >= 1 && MARKS.includes(text[at]) && !MARKS.includes(text[at + 1] || '')
+    && at + 1 >= 6 && text.length - at - 1 >= 6
+    && Math.min(width - lineWidth(text.slice(0, at + 1), size, FONTS[0][1]), width - lineWidth(text.slice(at + 1), size, FONTS[0][1])) > 2);
+  // The boxes the reminder is drawn in, in the order the page comes to them: [the width, the size the page reads a sentence at when
+  // it looks for a mark, the least size it may be drawn at] — in the two narrow boxes three lines of 25 are drawn at 26 where they fit;
+  // on the archive views the text is written at 21.
+  const BOXES = [[470, 26, 23], [708, 21, 21], [508, 26, 23]], WIDTHS = BOXES.map(([width]) => width), at = width => WIDTHS.indexOf(width);
+  // What the rule reads of the text box of the reminder in one of the boxes: what is found, and what became of the sentence.
+  const read = (box, where) => {
+    const [width, asked, least] = BOXES[where];
+    assert.equal(box.w, width, `the box is ${width} wide`);
+    const sentence = unbroken(box.value), made = String(width === 708 ? page.ctx.atMarks(sentence, asked, width) : page.ctx.reminder(sentence, width)), own = made.split('\n'), found = [];
+    if (String(box.value) !== made) found.push(`drawn “${String(box.value).replaceAll('\n', '⏎')}”, where the page makes “${made.replaceAll('\n', '⏎')}” of it`);
+    const size = drawnSize(made, box.w, box.h, box.size, box.lineHeight, FONTS[0][1]), lines = wrappedLines(made, size, box.w, FONTS[0][1]);
+    const cut = own.length > 1, wraps = cut || lines.length > 1;
+    if (cut) {
+      if (lines.join('\n') !== made) found.push(`a line of the page's broken by the engine's filling: “${lines.join(' ⏎ ')}”`);
+      if (size < least) found.push(`drawn at ${size}`);
+      if (own.slice(0, -1).some(line => !MARKS.includes(line.at(-1)))) found.push(`a line that does not end after a mark: “${own.slice(0, -1).find(line => !MARKS.includes(line.at(-1)))}”`);
+      if (own.some(line => [...line].length < 4)) found.push(`a line under four characters: “${own.find(line => [...line].length < 4)}”`);
+    }
+    if (!cut && wraps) {
+      const marks = room(sentence, asked, width);
+      if (marks.length) found.push(`left to the engine in ${lines.length} lines, and the mark after “${sentence.slice(0, marks[0] + 1)}” has room`);
+      // In the two narrow boxes: by its clauses in two or three lines at 26, or in three at 25, 24 and 23.
+      if (width !== 708 && (byItsClauses(sentence, 26, width, 3, 2) || [25, 24, 23].some(size => byItsClauses(sentence, size, width, 3, 3)))) found.push('left to the engine, and its clauses fit the box');
+    }
+    return { found, cut, wraps, three: cut && own.length === 3, size, made, sentence };
+  };
+  const screens = [...textScreens()].filter(([name]) => /^network reminder(?: in the orders panel| on the archive editor)? \d+$/.test(name));
+  assert.equal(screens.length, 93, 'thirty-one sentences in three boxes');
+  const boxOf = view => view.texts.find(box => box.layer === 'NetworkError');
+  // For each box, in the order the page comes to it: broken by the page, whole on one line, left to the engine's filling.
+  const tally = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], reads = [[], [], []];
+  for (const [name, view] of screens) {
+    const box = boxOf(view), where = at(box.w);
+    assert.ok(where >= 0, `${name}: the box of the reminder is one of the three`);
+    // The screens the three boxes are drawn on: the panel of orders of a battlefield, the archive views, a page of the network.
+    const room = view.ctx.serverView?.room;
+    assert.deepEqual([view.ctx.tab, Boolean(room?.battle), view.ctx.modal], [['network', true, 'battle-orders'], ['archives', false, ''], ['network', false, '']][where], `${name}: the screen the reminder is drawn on`);
+    const what = read(box, where);
+    assert.deepEqual(what.found, [], `${name}: the reminder as the page breaks it`);
+    tally[where][what.cut ? 0 : what.wraps ? 2 : 1]++;
+    reads[where].push({ name, ...what });
+  }
+  // What becomes of the sentences, read and pinned: in the panel of orders nineteen broken by the page, twelve whole, none left to the
+  // engine; on the archive views five, twenty-six and none; in the band fifteen, sixteen and none.
+  assert.deepEqual(tally, [[19, 12, 0], [5, 26, 0], [15, 16, 0]], 'what becomes of the thirty-one sentences in each box');
+  // The lines the page gives and the size the engine draws them at: [of the broken, those in three lines; the sizes of the broken, least first].
+  assert.deepEqual(reads.map(box => [box.filter(what => what.three).length, box.filter(what => what.cut).map(what => what.size).sort((a, b) => a - b)]),
+    [[7, [23, ...Array(18).fill(26)]], [0, [...Array(5).fill(21)]], [5, [25, ...Array(14).fill(26)]]],
+    'seven sentences in three lines in the panel of orders and five in the band; eighteen and fourteen drawn at 26, the sentence of the full library at 23 and at 25');
+  // How the page breaks them, on sentences read among the screens in each box: [the panel of orders, the archive views, the band].
+  const madeOf = (sentence, where) => reads[where].find(what => what.sentence === sentence).made;
+  const full = '本机联机身份容量已满，暂不能创建新身份。已有身份请保留原浏览器数据后连接。也可返回家园进行本地练习。';
+  const LINES = ['本机联机身份容量已满，暂不能创建新身份。', '已有身份请保留原浏览器数据后连接。', '也可返回家园进行本地练习。'], inThree = LINES.join('\n');
+  assert.deepEqual([full.length, LINES.map(line => [...line].length)], [50, [20, 17, 13]], 'the sentence of the full library, fifty characters: clauses of eleven, nine, seventeen and thirteen, the first two on one line of twenty');
+  assert.deepEqual([0, 1, 2].map(where => madeOf(full, where)), [inThree, `${LINES[0]}\n${LINES[1]}${LINES[2]}`, inThree],
+    'in the two narrow boxes no mark has room on either side and no two lines fit: three lines, at 23 in the panel of orders and at 25 in the band; on the archive views atMarks breaks it after its first sentence');
+  assert.deepEqual([wrappedLines(full, 26, 508), wrappedLines(full, 26, 470)], [['本机联机身份容量已满，暂不能创建新身', '份。已有身份请保留原浏览器数据后连接。', '也可返回家园进行本地练习。'], ['本机联机身份容量已满，暂不能创建新身', '份。已有身份请保留原浏览器数据后连', '接。也可返回家园进行本地练习。']],
+    'as the engine filled the sentence at 26, as the 054 build drew it: “新身” / “份。” in both boxes, “后连” / “接。” in the panel of orders');
+  const cut = '连接中断或服务器不可用；不确定的指令已保留，请重试，勿重复开新局。', cutInThree = '连接中断或服务器不可用；\n不确定的指令已保留，\n请重试，勿重复开新局。';
+  assert.deepEqual([0, 1, 2].map(where => madeOf(cut, where)), [cutInThree, cut, cutInThree], 'a sentence whose clauses are one to a line — no two of them fit a line at 26 —: three lines at 26');
+  assert.equal(byItsClauses(cut, 26, 508, 2, 2), false, 'and no two lines hold them');
+  const PACKED = ['服务器暂时无法创建联机身份，', '请稍后重连。', '不要清除原浏览器数据，', '本地练习不会受影响。'], packed = PACKED.join(''), packedInThree = [PACKED[0], PACKED[1] + PACKED[2], PACKED[3]].join('\n');
+  assert.deepEqual([packed.length, PACKED.map(clause => [...clause].length)], [41, [14, 6, 11, 10]], 'the sentence of a server that cannot create an identity, forty-one characters in four clauses');
+  assert.deepEqual([byItsClauses(packed, 26, 508, 2, 2), byItsClauses(packed, 26, 508, 3, 3)], [false, true], 'no two lines hold its clauses, and three do');
+  assert.deepEqual([0, 2].map(where => madeOf(packed, where)), [packedInThree, packedInThree], 'no mark with room on either side in the two narrow boxes: its clauses one, then two, then one, in three lines at 26 in both');
+  assert.equal(madeOf(packed, 1), `${PACKED[0]}${PACKED[1]}\n${PACKED[2]}${PACKED[3]}`, 'on the archive views atMarks breaks it after the end of a sentence');
+  // The engine's search for the size, as its source reads it (text-processing.ts, _calculateShrinkFont): the largest size, one above the
+  // written at most, at which the lines fit the box of 112 with its line height of 35. Three lines that fit at 26 are drawn at 26; the
+  // sentence of the full library fits the band at 25 and the panel of orders at 23; two lines at 26.
+  assert.deepEqual([
+    drawnSize(cutInThree, 508, 112, 25, 35), drawnSize(inThree, 508, 112, 25, 35), drawnSize(inThree, 470, 112, 25, 35),
+    drawnSize('同步失败，请检查连接；\n共享战场不暂停。', 508, 112, 25, 35),
+  ], [26, 25, 23, 26], "the size the engine draws the page's lines at");
+  assert.deepEqual([wrappedLines(inThree, 26, 508).length, MARKS.includes(wrappedLines(inThree, 26, 508)[0].at(-1))], [4, false],
+    'at 26 the engine would break the first line the page makes of that sentence and make four — why the page gives it three lines at 25 and at 23 only');
+  // Why, below 26, only three lines are given: the engine draws the largest size at which the lines fill the box. Three made at 25 are
+  // drawn at 25 — at 26 a line of them does not fit, and four lines do not fill the box —; two made at 25 are drawn at 26, where a
+  // line of twenty characters does not fit, and three lines do fill the box: the line is broken there.
+  assert.deepEqual([[PACKED[0] + PACKED[1], LINES[1], PACKED[3]].map(line => [...line].length), [PACKED[0] + PACKED[1], LINES[1], PACKED[3]].map(line => lineWidth(line, 25, FONTS[0][1]) <= 506), [PACKED[0] + PACKED[1], LINES[1], PACKED[3]].map(line => lineWidth(line, 26, FONTS[0][1]) <= 508)],
+    [[20, 17, 10], [true, true, true], [false, true, true]], 'lines of twenty, seventeen and ten characters: all fit at 25, the first not at 26');
+  assert.deepEqual([drawnSize(inThree, 508, 112, 25, 35), wrappedLines(inThree, 26, 508).length, wrappedLines(inThree, 25, 508).join('\n') === inThree],
+    [25, 4, true], 'three such lines are drawn at 25, as they were made — at 26 the engine makes four of them, and four do not fill the box —, and whole');
+  const twoAt25 = [PACKED[0] + PACKED[1], PACKED[3]].join('\n');
+  assert.deepEqual([drawnSize(twoAt25, 508, 112, 25, 35), wrappedLines(twoAt25, 26, 508)], [26, ['服务器暂时无法创建联机身份，请稍后重', '连。', PACKED[3]]],
+    'and two are drawn at 26, in three lines: “请稍后重” / “连。” cut in two, two characters and their mark left alone on a line');
+  // So below 26 two lines are not made, whatever a sentence's clauses are: two clauses of twenty characters each fit the band at 25, and would
+  // be drawn at 26 — where a line of twenty does not fit —; two of eighteen fit the panel of orders at 25, and would be drawn at 26. Of either
+  // the page makes nothing, and the engine fills the sentence as it did before. No sentence of the network client is so (none was seen to
+  // differ when the page was made to give two lines below 26): asked of the page directly.
+  const TWENTY = '一'.repeat(19) + '，' + '一'.repeat(19) + '。', EIGHTEEN = '一'.repeat(17) + '，' + '一'.repeat(17) + '。';
+  assert.deepEqual([byItsClauses(TWENTY, 25, 508, 2, 2), byItsClauses(EIGHTEEN, 25, 470, 2, 2), String(page.ctx.reminder(TWENTY, 508)), String(page.ctx.reminder(TWENTY, 470)), String(page.ctx.reminder(EIGHTEEN, 470))],
+    [true, true, TWENTY, TWENTY, EIGHTEEN], 'two lines are not made below 26, where the clauses of a sentence would fit at 25: in the band, in the panel of orders');
+  // The rule of itself: a sentence the page breaks read as the page draws it is found in nothing; its breaks taken out, it is found; with
+  // the page making nothing of any text, a sentence that wraps is found — by its clauses in the band, by its mark on the archive views;
+  // the page's lines altered, each is found by what is wrong with it; and the reading of the clauses by itself, on known sentences.
+  const boxes = where => screens.filter(([, view]) => boxOf(view).w === WIDTHS[where]).map(([, view]) => boxOf(view));
+  const third = boxes(2).find(box => unbroken(box.value) === full), onTheViews = boxes(1).find(box => String(box.value).includes('\n'));
+  assert.ok(third && onTheViews, 'the sentence of the full library is drawn in the band, and a sentence the page breaks on the archive views');
+  assert.deepEqual([read(third, 2).found, read(onTheViews, 1).found], [[], []], 'as the page draws them: nothing is found');
+  assert.deepEqual([read({ ...third, value: full }, 2).found, read({ ...onTheViews, value: unbroken(onTheViews.value) }, 1).found].map(found => [found.length, found[0].startsWith('drawn “')]),
+    [[1, true], [1, true]], 'their breaks taken out: each is found, by what the page makes of it');
+  const kinds = found => found.map(finding => finding.split(/[“:\d]/)[0]);
+  // The page made to give one text, whatever it is asked: what the rule reads of a text box the page is made to draw.
+  const withPage = (text, box, where) => {
+    const kept = [page.ctx.reminder, page.ctx.atMarks], give = () => text;
+    page.ctx.reminder = give; page.ctx.atMarks = give;
+    try { return read({ ...box, value: text }, where).found; } finally { [page.ctx.reminder, page.ctx.atMarks] = kept; }
+  };
+  // With the page making nothing of any text — giving each sentence whole —, a sentence that wraps is found: in the band by its clauses
+  // that fit the box, on the archive views by the mark that has room.
+  const view = unbroken(onTheViews.value), nothing = [withPage(full, third, 2), withPage(view, onTheViews, 1)];
+  assert.deepEqual(nothing.map(found => [found.length, kinds(found)]), [[1, ['left to the engine, and its clauses fit the box']], [1, ['left to the engine in ']]],
+    'with the page making nothing of any text, a sentence that wraps is found');
+  assert.deepEqual(nothing[1], [`left to the engine in ${wrappedLines(view, 21, 708).length} lines, and the mark after “${view.slice(0, room(view, 21, 708)[0] + 1)}” has room`]);
+  // The page's lines altered: [what the page is made to give, the kind of each finding].
+  const ALTERED = [
+    ['本机联机身份容量已满，暂不能创建新身\n份。已有身份请保留原浏览器数据后连接。\n也可返回家园进行本地练习。', ['a line that does not end after a mark: “本机联机身份容量已满，暂不能创建新身”']],
+    ['服务器暂时无法创建联机身份，\n请稍后重连。不要清除原浏览器数据，\n也可。\n本地练习不会受影响。', ['drawn at 20', 'a line under four characters: “也可。”']],
+    [[LINES[0] + LINES[1], LINES[2]].join('\n'), ["a line of the page's broken by the engine's filling: “本机联机身份容量已满，暂不能创建新身 ⏎ 份。已有身份请保留原浏览器数据后连接。 ⏎ 也可返回家园进行本地练习。”"]],
+  ];
+  assert.deepEqual(ALTERED.map(([text]) => withPage(text, third, 2)), ALTERED.map(([, found]) => found),
+    "the page's lines altered: a line that ends inside a word; a fourth line of three characters, shrunk to 20; a line of thirty-seven characters, which the engine breaks at 26 — as it broke the whole sentence on the 054 build —, three lines filling the box");
+  assert.deepEqual([
+    byItsClauses(full, 25, 508, 3, 3), byItsClauses(full, 26, 508, 3, 3), byItsClauses(full, 25, 470, 3, 3), byItsClauses(full, 23, 470, 3, 3), byItsClauses(full, 25, 508, 2, 2),
+    byItsClauses(cut, 26, 508, 3, 3),
+    byItsClauses('一二三四五六，' + '一二三四五六七八九十。', 26, 200, 3, 2), byItsClauses('一二三四五六，' + '一二三四五六七八九十。', 26, 508, 2, 2),
+    byItsClauses('一二三四五，六七八九十。', 26, 508, 3, 3), byItsClauses('一二，三四，五六。', 26, 508, 3, 3),
+  ], [true, false, false, true, false, true, false, true, false, false],
+    'the clauses read by itself: the sentence of the full library fits the band at 25 in three lines and not at 26, the panel of orders at 23 and not at 25, and no box in two; a sentence whose clauses are one to a line; a clause longer than a line fits nothing in a box of 200, and is broken in two in a box of 508; two clauses are not broken into three lines, nor three clauses of three characters into lines of four');
+  assert.deepEqual([room('一二三四五，六七八九十。', 10, 100).length, room('一二三四五，六七八九十。', 10, 61).length], [1, 0], 'a mark has room while its narrower side has more than two units to spare');
+  // The rule of the clauses by itself, as the rule of atMarks is read above, on characters of one em: what the page gives of [a text,
+  // the size, the width, the lines, the least].
+  const clauses = (text, size, width, lines = 2, least = 2) => String(page.ctx.atClauses(text, size, width, lines, least));
+  const LONG = '一'.repeat(20) + '。', THIRTEEN = '一'.repeat(12) + '。', TEN = '一'.repeat(9) + '。', NINE = '一'.repeat(8) + '。';
+  assert.deepEqual([
+    clauses('一二三四五六，' + LONG, 10, 150), clauses('一二三四，' + TEN, 10, 100), clauses('一二，' + NINE, 10, 100),
+    clauses('一二三四，' + THIRTEEN, 10, 150), clauses('一二三四五，六七八。九十十一。十二十三。', 10, 160, 3), clauses('一二三四五，六七八，九十十一。', 10, 130),
+    clauses('一二三四五，六七八九。十一十。', 10, 130), clauses('一二三四，“五六七八九十”。', 10, 110), clauses('一二三四：“五六。”七八九十。', 10, 140),
+    clauses('一二。三四。', 10, 150, 2, 3),
+    // A text broken already is left as it came, with the breaks it came with: a text whose clauses, joined again, would be broken elsewhere
+    // (the first formal run of 055 did not see the guard taken away by the reading before this one, where the join is the text itself).
+    // Three lines that would leave two characters alone are not made; four characters are a line.
+    clauses(TEN + '\n' + TEN, 10, 110, 2), clauses(TEN + '\n九九十。' + TEN, 10, 110, 3), clauses(TEN + '九。' + TEN, 10, 110, 3), clauses(TEN + '九九十。' + TEN, 10, 110, 3),
+    // A line with one unit of room is not made either, one with three is.
+    clauses('一二三四，' + TEN, 10, 101), clauses('一二三四，' + TEN, 10, 103),
+  ], [
+    '一二三四五六，' + LONG, '一二三四，' + TEN, '一二，' + NINE,
+    '一二三四，\n' + THIRTEEN, '一二三四五，六七八。\n九十十一。十二十三。', '一二三四五，\n六七八，九十十一。',
+    '一二三四五，六七八九。\n十一十。', '一二三四，\n“五六七八九十”。', '一二三四：“五六。”\n七八九十。',
+    '一二。三四。',
+    TEN + '\n' + TEN, TEN + '\n九九十。' + TEN, TEN + '九。' + TEN, TEN + '\n九九十。\n' + TEN,
+    '一二三四，' + TEN, '一二三四，\n' + TEN,
+  ], 'the clauses by themselves, from the first: a clause longer than a line is left as it came; a line that fills the box to its edge is not made — two units of room at least —; a line of three characters is not made; one of four is; of two ways with as many lines, that with the most room on its narrowest line; where one ends a sentence, that one, with less room; a clause ends at a mark though an opener follows it — the opening quote begins the next line —, and a colon before a quote stays with what is quoted where that leaves the most room; a closer stays with the mark before it; two clauses are not broken into three lines; a text broken already is left as it came, with its own breaks; three lines that would leave two characters alone are not made, and one of four characters is a line; a line with one unit of room is not made, one with three is');
+  assert.equal(String(page.ctx.byClauses('一二三。' + TEN, 10, 130, 2)), '一二三。\n' + TEN, 'and where atMarks asks six characters of a line and leaves this whole, the clauses make a line of four');
+  assert.equal(String(page.ctx.atMarks('一二三。' + TEN, 10, 130)), '一二三。' + TEN, 'atMarks does leave it whole');
+  // The reading of the clauses by itself, on the same sentences and on the two of the line of two characters: as the page reads them.
+  assert.deepEqual([byItsClauses('一二三四，“五六七八九十”。', 10, 110, 2, 2), byItsClauses('一二三四：“五六。”七八九十。', 10, 140, 2, 2),
+    byItsClauses(TEN + '九。' + TEN, 10, 110, 3, 2), byItsClauses(TEN + '九九十。' + TEN, 10, 110, 3, 2),
+    byItsClauses('一二三四，' + TEN, 10, 101, 2, 2), byItsClauses('一二三四，' + TEN, 10, 103, 2, 2)], [true, true, false, true, false, true], 'the clauses read by itself as the page reads them, a line as wide as its box less two units apart');
+});

@@ -1,0 +1,31 @@
+#!/bin/bash
+# 054 — after the first formal run of the checks, which left one mutation not seen (the self-check's list of what the readback tool must keep
+# asked, for the rule of 050, the line that asks instead of the line that rule keeps: the mutation of 053 takes the kept line out): the first run is
+# moved whole under superseded/formal-run-1/, the staged copy is put back to 053's checked one (the patched one is kept there too), the list of
+# mutations is made again (six asked at a time from now; two until 053), its anchors are met once on a development copy, and the checks run again.
+# Usage: rerun.sh        (once, after the first run has said its verdict; run in the background: it ends when the second run of the checks ends)
+set -u
+root=/tmp/shanhe-space-054
+mkdir -p "$root/superseded/formal-run-1"
+[ "$(tail -n 1 "$root/checks.out")" = "checks.sh exit 1" ] || { echo "the first run has not ended as expected (its last line: $(tail -n 1 "$root/checks.out"))"; exit 2; }
+[ "$(grep -c 'NOT SEEN' "$root/mutations.txt")" = 1 ] && grep -q '^128 the readback tool without the rule of the amount: NOT SEEN by driver$' "$root/mutations.txt" || { echo "the first run did not leave the one mutation expected unseen"; grep 'NOT SEEN' "$root/mutations.txt"; exit 2; }
+tail -n 3 "$root/mutations.txt" | cut -c1-300
+tail -n 28 "$root/checks.out" | grep -c '^ok       ' | sed 's/^/steps as expected in the first run: /'
+test ! -e "$root/superseded/formal-run-1/checks.out" || { echo "moved already"; exit 2; }
+for name in checks.out full-stage.tap before-fix.tap mutations.txt strict.out strict-control.out text-fit-report.txt stage-archive-storage-tests.tap stage-archives-tests.tap \
+           stage-pages-tests.tap stage-server-tests.tap stage-before-the-patch.sha256 page-before-the-fix.ts control mutations strict-control; do
+  [ -e "$root/$name" ] && mv "$root/$name" "$root/superseded/formal-run-1/" || echo "not there (said, not stopped): $name"
+done
+for name in patch.txt icons.txt driver-check.txt driver-check-missing.txt exit-canary.txt exit-canary-shell.log exit-canary-window.log; do mv "$root/logs/$name" "$root/superseded/formal-run-1/"; done
+mv "$root/readback/boxes-054.json" "$root/readback/boxes-054.err" "$root/superseded/formal-run-1/"
+mv "$root/stage/game" "$root/superseded/formal-run-1/stage-patched"
+cp -a /tmp/shanhe-space-053/stage/game "$root/stage/game" || exit 3
+cmp <(cd "$root/stage/game" && find . -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum) /tmp/shanhe-space-053/checked-stage.sha256 && echo "the staged copy is 053's checked one again, file for file" || { echo "the staged copy is not 053's checked one"; exit 4; }
+python3 -I "$root/src/make-mutate.py" || exit 5
+python3 -I "$root/src/mutate.py" "$root/scratch/dev3/game" "$root/scratch/mutate-anchors-after-rerun" anchors 2>&1 | tail -n 2 | cut -c1-200
+grep -c "ThreadPoolExecutor(6)" "$root/src/mutate.py"
+date '+the second run of the checks started %H:%M:%S'
+bash "$root/src/checks.sh" > "$root/checks.out" 2>&1
+echo "checks.sh exit $?" >> "$root/checks.out"
+date '+the second run of the checks ended %H:%M:%S'
+tail -n 4 "$root/checks.out" | cut -c1-300

@@ -1,0 +1,25 @@
+--- /tmp/shanhe-space-053/stage/game/test/window-smoke.py	2026-12-05 21:18:45.034793182 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/window-smoke.py	2026-12-06 10:43:15.818142326 +0800
+@@ -113,6 +113,12 @@
+                 # 049 build drew the note of the home card ("… 可采0，缺" / "2000。…"). Asked of the drivers' self-check.
+                 elif re.search(r'(?:缺|库存|可采|战力|损失|上限|现有)$', lines[index]) and re.match(r'\d', lines[index + 1]):
+                     split.append([text[:40], lines[index][-12:], lines[index + 1][:12]])
++                # From 054: an amount left at the end of a line, the word that follows it on the next — the engine takes a run of
++                # digits for one word and the character after it for another, so the 053 build drew "…创建或加入6" / "位码房间，…",
++                # "…记录下完成42" / "点，…" and "…日耗，占1" / "军额，…". Read where a line ends with a digit and the next begins
++                # with an ideograph. Asked of the drivers' self-check.
++                elif re.search(r'\d$', lines[index]) and re.match(r'[一-鿿]', lines[index + 1]):
++                    split.append([text[:40], lines[index][-12:], lines[index + 1][:12]])
+     return alone, split, marks
+ 
+ 
+@@ -303,6 +309,9 @@
+             (args.out / 'receipt.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+             browser.close()
+     print(json.dumps({'status': receipt['status'], 'checks': len(receipt['checks']), 'error': receipt.get('error'), 'out': str(args.out)}, ensure_ascii=False))
++    # From 054: the exit status says how the run ended, as the receipts do — until 053 a run that failed left 0, and a script that ran
++    # one driver after another went on.
++    raise SystemExit(0 if receipt['status'] == 'passed' else 1)
+ 
+ 
+ if __name__ == '__main__':

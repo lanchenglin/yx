@@ -1,0 +1,84 @@
+--- a/test/wrap-readback.py	2026-12-11 00:18:58.501474832 +0800
++++ b/test/wrap-readback.py	2026-12-11 04:59:09.481780639 +0800
+@@ -29,6 +29,12 @@
+ reminder of the full library in its band in three lines —, and `canaryByClauses` says what came back. A build without byClauses and
+ reminder (before 055) does not pass them.
+ 
++From 056: a text that comes with `note` (true) is the reason under the button of the server campaign, in the box the page gives it
++there (684 by 110, 24 written); it is broken by the page's own connectNote on the build — by its clauses at 25 where two or three
++lines fit the box, else as it came for the engine's filling — and read as a text the page breaks itself. One more canary is read
++first — the reminder of the full library in that box, three lines at 25 —, and `canaryNote` says what came back. A build without
++connectNote (before 056) does not pass it.
++
+ Opens the local practice of an origin (no identity, no server request); the labels are temporary nodes under
+ the page's canvas and are destroyed. It changes nothing of the game and is a reading, not a test.
+ 
+@@ -56,12 +62,12 @@
+ # breaks it where it draws it (a build without atMarks, the one before the fix, is given the text as it is); what
+ # the page gave the engine is kept in window.__given and read with the lines. From 055: one that comes with `clauses`
+ # ([the size, the width, the lines its box holds]) by the page's own byClauses, and one that comes with `reminder`
+-# (the width) by the page's own reminder.
++# (the width) by the page's own reminder. From 056: one that comes with `note` (true) by the page's own connectNote.
+ OWN = """items => { const page = cc.director.getScene().getChildByName('Canvas').getComponent('ShanheGame');
+   cc.director.getScene().getChildByName('Canvas').getChildByName('Probe')?.destroy();
+   const root = new cc.Node('Probe'); page.node.addChild(root);
+-  const give = ([text, , , , marks, clauses, reminder]) => marks && page.atMarks ? page.atMarks(text, marks[0], marks[1])
+-    : clauses && page.byClauses ? page.byClauses(text, clauses[0], clauses[1], clauses[2]) : reminder && page.reminder ? page.reminder(text, reminder) : text;
++  const give = ([text, , , , marks, clauses, reminder, note]) => marks && page.atMarks ? page.atMarks(text, marks[0], marks[1])
++    : clauses && page.byClauses ? page.byClauses(text, clauses[0], clauses[1], clauses[2]) : reminder && page.reminder ? page.reminder(text, reminder) : note && page.connectNote ? page.connectNote(text) : text;
+   window.__given = items.map(give);
+   window.__readback = window.__given.map((given, index) => { const [, size, width, height] = items[index]; const l = page.text(given, 48, 200, size, '#6b6b60', width, 'left', height);
+     l.node.removeFromParent(); root.addChild(l.node); l.horizontalAlign = cc.Label.HorizontalAlign.LEFT; l.verticalAlign = cc.Label.VerticalAlign.TOP; return l; });
+@@ -108,7 +114,10 @@
+ CLAUSE_LINES = ['新建战役已取消，原档案与当前进度未更改：', '档案存在非有限数字。']
+ REMINDER_CANARY = '本机联机身份容量已满，暂不能创建新身份。已有身份请保留原浏览器数据后连接。也可返回家园进行本地练习。'
+ REMINDER_LINES = ['本机联机身份容量已满，暂不能创建新身份。', '已有身份请保留原浏览器数据后连接。', '也可返回家园进行本地练习。']
+-BROKEN = ('marks', 'clauses', 'reminder')  # the ways a text of the list is broken by the page itself on the build
++# The canary of the reason under the button (from 056): the reminder of the full library in the box the page gives it there (684 by 110,
++# 24 written, line height 34), through the page's own connectNote: the same three lines of its clauses, drawn at 25.
++NOTE_CANARY, NOTE_LINES = REMINDER_CANARY, REMINDER_LINES
++BROKEN = ('marks', 'clauses', 'reminder', 'note')  # the ways a text of the list is broken by the page itself on the build
+ 
+ 
+ def main():
+@@ -151,7 +160,7 @@
+ 
+         def whole(part):
+             # [the size it is drawn at, the lines the engine made, what the page gave it] of each [text, size, width,
+-            # height, marks, clauses, reminder].
++            # height, marks, clauses, reminder, note].
+             page.evaluate(OWN, [[item['text'], item['size'], item['width'], item['height']] + [item.get(way) for way in BROKEN] for item in part])
+             reading = settle(READ, lambda r: len(r) == len(part) and all(drawn > 0 and lines for drawn, lines, _ in r))
+             page.evaluate(DESTROY)
+@@ -173,6 +182,13 @@
+         result['canaryByClauses'] = [{'asked': CLAUSE_CANARY, 'clauses': [23, 684, 2], 'given': by_clauses[0][2], 'drawn': by_clauses[0][0], 'lines': by_clauses[0][1]},
+                                      {'asked': REMINDER_CANARY, 'reminder': 508, 'given': by_clauses[1][2], 'drawn': by_clauses[1][0], 'lines': by_clauses[1][1]}]
+         print(f"the tool's canaries of 055: the notice came back as {' / '.join(by_clauses[0][1])}, the reminder as {' / '.join(by_clauses[1][1])}, drawn at {by_clauses[0][0]} and {by_clauses[1][0]}", flush=True)
++        # From 056: the canary of the reason under the button of the server campaign, read the same way before any text of the list is.
++        note_canary = whole([{'text': NOTE_CANARY, 'size': 24, 'width': 684, 'height': 110, 'lineHeight': 34, 'where': 'the canary of the tool', 'note': True}])[0]
++        assert note_canary[2] == '\n'.join(NOTE_LINES) and note_canary[1] == NOTE_LINES and note_canary[0] == 25, (
++            f'the tool does not hand its text to the page, or the page does not break the reason under its button by its clauses: asked {NOTE_CANARY} of connectNote() '
++            f'in 684 by 110 at 24, the page was given {note_canary[2]!r} and drew {note_canary[1]} at {note_canary[0]}')
++        result['canaryNote'] = {'asked': NOTE_CANARY, 'box': '684x110, 24 written, line height 34', 'given': note_canary[2], 'drawn': note_canary[0], 'lines': note_canary[1]}
++        print(f"the tool's canary of 056: the reason under the button came back as {' / '.join(note_canary[1])}, drawn at {note_canary[0]}", flush=True)
+ 
+         def laid_alone(part):
+             # The lines of each paragraph laid out alone at the given size in a box of the given width.
+@@ -204,7 +220,7 @@
+                           'estimated': None if broken else [line for lines in estimate['estimated'] for line in lines], 'real': flat, 'met': bool(item.get('met'))}
+                 result['detail'].append(record)
+                 if broken:
+-                    # What became of a text the page breaks itself (at a mark, by its clauses, by reminder()). Its first line
++                    # What became of a text the page breaks itself (at a mark, by its clauses, by reminder(), by connectNote()). Its first line
+                     # ends with a mark: broken by the page, each line the page measured stays one line; left to the engine — it
+                     # fits a line, no mark has room and its clauses do not fit the box —, it breaks as the engine is given to
+                     # do there. The estimate is not asked: it was made of the text before the page broke it.
+@@ -242,7 +258,7 @@
+           f"{len(result['drawnDiffer'])}, broken elsewhere in {len(result['linesDiffer'])}, shrunk below the written size in {len(result['shrunk'])}, "
+           f"one word alone on the last line of a paragraph in {len(result['orphans'])} ({met(result['orphans'])} a player can meet), "
+           f"a line begun with a closing mark in {len(result['marks'])} ({met(result['marks'])} a player can meet); "
+-          f"of the {sum('given' in record for record in result['detail'])} texts the page breaks itself ({sum(record.get('brokenBy') == 'clauses' for record in result['detail'])} by its clauses, {sum(record.get('brokenBy') == 'reminder' for record in result['detail'])} by reminder), "
++          f"of the {sum('given' in record for record in result['detail'])} texts the page breaks itself ({sum(record.get('brokenBy') == 'clauses' for record in result['detail'])} by its clauses, {sum(record.get('brokenBy') == 'reminder' for record in result['detail'])} by reminder, {sum(record.get('brokenBy') == 'note' for record in result['detail'])} by connectNote), "
+           f"{sum(chr(10) in record['given'] for record in result['detail'] if 'given' in record)} broken by the page, "
+           f"{len(result['unmarked'])} drawn with a first line that does not end with a mark ({met(result['unmarked'])} a player can meet), "
+           f"{len(result['recut'])} broken by the page and wrapped again by the engine, "

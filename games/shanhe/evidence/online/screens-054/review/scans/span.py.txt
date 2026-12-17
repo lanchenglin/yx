@@ -1,0 +1,30 @@
+# Read-only. How wide and how high what is drawn in the room-code input is, read as ink_of reads it (the same paper, the same darkness, the same inset).
+import sys
+from PIL import Image
+
+def ink_span_of(pixels, width, box, ratio, inset=3):
+    x, y, w, h = box
+    left, top, right, bottom = (int((side + (inset if at < 2 else -inset)) * ratio) for at, side in enumerate((x, y, x + w, y + h)))
+    tones = {}
+    for row in range(top, bottom):
+        for column in range(left, right):
+            tone = pixels[row * width + column]
+            tones[tone] = tones.get(tone, 0) + 1
+    if not tones:
+        return None
+    paper = sum(max(tones, key=tones.get))
+    dark = [(column, row) for row in range(top, bottom) for column in range(left, right) if sum(pixels[row * width + column]) < paper * 0.8]
+    if not dark:
+        return None
+    xs, ys = [column for column, _ in dark], [row for _, row in dark]
+    return [round((max(xs) - min(xs) + 1) / ratio, 2), round((max(ys) - min(ys) + 1) / ratio, 2)]
+
+root = sys.argv[1]
+for kind, box in (('touch', [0, 0, 262.37, 45.5]), ('desktop', [0, 0, 368.96, 63.98])):
+    for stage in ('empty', 'typing', 'typed'):
+        image = Image.open(f'{root}/input-alone-{kind}-{stage}.png').convert('RGB')
+        print(kind, stage, image.size, ink_span_of(list(image.getdata()), image.width, box, image.width / box[2]))
+for kind, box in (('touch', [0, 0, 262.37, 45.5]), ('desktop', [0, 0, 368.96, 63.98]), ('phone', [0, 0, 319.38, 55.38])):
+    for stage in ('empty', 'typing', 'typed'):
+        image = Image.open(f'{root}/053-{kind}-room-input-{stage}-box.png').convert('RGB')
+        print('probe 053', kind, stage, image.size, ink_span_of(list(image.getdata()), image.width, box, image.width / box[2]))

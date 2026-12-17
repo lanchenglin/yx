@@ -1,0 +1,18 @@
+#!/bin/bash
+# 055 — the thirteen pairs of the player's-eye pictures: the picture of the 054 export above, the one of the 055 export under it, the place of the
+# text enlarged (pair.py). The places are in design units of the page (780 by 1688): the notice (its band at 1326), the warning of a failed save
+# (its two bands, 1224 and 1326), the reminder in its band (1324) and in the panel of orders (1096).
+# Usage: eye-pairs-055.sh       after tail-a.sh (runs/eye-054 and runs/eye-055 are there); writes runs/eye-pairs/, once
+set -uC
+root=/tmp/shanhe-space-055
+PY=/home/lan/projects/bhsp/.venv/bin/python
+out=$root/runs/eye-pairs
+test -s "$root/runs/eye-055/receipt.json" && test -s "$root/runs/eye-054/receipt.json" || { echo "the pictures of the two exports are not both there"; exit 2; }
+test ! -e "$out" || { echo "$out is there already"; exit 2; }
+mkdir "$out"
+pair() { "$PY" -I "$root/src/pair.py" "$root/runs/eye-054/$1.png" "$root/runs/eye-055/$1.png" "$out/$1.png" $2 || echo "pair $1: exit $?"; }
+for name in notice-two-lines notice-amount notice-three-lines-legacy notice-three-lines-library; do pair "$name" "0 1300 780 130 1"; done
+for name in warning-two-lines warning-storage warning-legacy-unreadable warning-legacy-identity; do pair "$name" "0 1200 780 230 1"; done
+for name in band-three-lines band-two-lines; do pair "$name" "0 1300 780 150 1"; done
+for name in orders-capacity orders-uncertain orders-recover; do pair "$name" "60 1080 660 144 2"; done
+echo "pairs written: $(ls "$out" | wc -l)"

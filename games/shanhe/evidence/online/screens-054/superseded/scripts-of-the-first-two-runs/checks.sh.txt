@@ -1,0 +1,110 @@
+#!/bin/bash
+# 054 — the checks of the staged copy, one after another: the two patches (the page, the harness, the scenarios and the tests that
+# read them; then the tools: the drivers, the probe, the self-check and the readback), the driver self-check and two canaries of
+# 054 (the self-check on a file that is not there; the exit status of the shell and the window drivers on a run that fails),
+# make-icons.py --check, the full suite, the control before the fix (053's page with 054's tests), the mutations, strict and its
+# control, the text report and the list of texts for the readback on the build. Every exit status is kept, and verify-checks.py reads the raw output of
+# every step at the end: its verdict is the exit status of this script. Nothing is deleted here: a step whose output is there
+# already stops the script (a run to be done again begins with its outputs moved to superseded/, named by the run).
+# Usage: checks.sh            (once, on the pristine copy — 053's checked staged copy, file for file)
+set -u
+root=/tmp/shanhe-space-054
+image=node:22.19.0-bookworm-slim
+run='docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges'
+tests='test/rules.test.mjs test/storage.test.mjs test/archives.test.mjs test/archive-storage.test.mjs test/battle.test.mjs test/network-client.test.mjs test/server.test.mjs test/pages.test.mjs'
+tsc='node /opt/yx/node_modules/typescript/bin/tsc --noEmit --strict --allowImportingTsExtensions --experimentalDecorators --skipLibCheck --target ES2020 --module ESNext --moduleResolution node /engine/cc.d.ts /decl/cc.env.d.ts /decl/cc.custom-macro.d.ts /decl/jsb.d.ts /src/ShanheGame.ts /src/Rules.ts /src/Archives.ts /src/ArchiveStorage.ts /src/CampaignStorage.ts /src/NetworkClient.ts /src/Battle.ts /src/BattleStatus.ts'
+declarations='--mount type=bind,src=/mnt/d/CocosEditors/Creator-3.8.8/resources/resources/3d/engine/bin/.declarations,dst=/engine,readonly --mount type=bind,src=/mnt/d/YXGames/Shanhe-Online-039/temp/declarations,dst=/decl,readonly'
+mkdir -p "$root/logs" "$root/readback"
+for there in "$root/logs/patch.txt" "$root/logs/icons.txt" "$root/full-stage.tap" "$root/control" "$root/mutations" "$root/mutations.txt" "$root/strict.out" "$root/strict-control" "$root/readback/boxes-054.json" "$root/logs/driver-check-missing.txt" "$root/logs/exit-canary.txt"; do
+  test ! -e "$there" || { echo "the output of a step is there already: $there (move it to superseded/ first)"; exit 1; }
+done
+
+# The copy is 053's checked staged copy, file for file, and gets the patch. Its page, as it is before the patch, is kept
+# whole for the control.
+fp() { (cd "$1" && find . -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum); }
+fp "$root/stage/game" > "$root/stage-before-the-patch.sha256.new"
+cmp "$root/stage-before-the-patch.sha256.new" /tmp/shanhe-space-053/checked-stage.sha256 || { echo "the staged copy is not 053's checked one"; exit 1; }
+mv "$root/stage-before-the-patch.sha256.new" "$root/stage-before-the-patch.sha256"
+cp "$root/stage/game/assets/ShanheGame.ts" "$root/page-before-the-fix.ts"
+python3 -I "$root/src/patch.py" "$root/stage/game" > "$root/logs/patch.txt" 2>&1
+echo "patch exit $?" >> "$root/logs/patch.txt"
+python3 -I "$root/src/patch-tools.py" "$root/stage/game" >> "$root/logs/patch.txt" 2>&1
+echo "patch-tools exit $?" >> "$root/logs/patch.txt"
+python3 -I "$root/stage/game/test/driver-check.py" > "$root/logs/driver-check.txt" 2>&1
+echo "driver-check exit $?" >> "$root/logs/driver-check.txt"
+# The four pictures are what the tab icon makes (asked on the copy as the patches left it).
+# From 054, two canaries. The self-check on a driver that is not there: one line, and it fails (until 053 it stopped on a
+# traceback). The shell and the window drivers on a port nobody listens on: each leaves 1 (until 053 a run that failed left 0).
+python3 -I "$root/stage/game/test/driver-check.py" "$root/no-such-driver.py" > "$root/logs/driver-check-missing.txt" 2>&1
+echo "driver-check exit $?" >> "$root/logs/driver-check-missing.txt"
+! ss -ltn | grep -q ':43159 ' || { echo "a port of the canary is taken: 43159"; exit 1; }
+export FONTCONFIG_FILE="/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf"
+mkdir -p "$root/canary"
+for driver in window shell; do
+  /home/lan/projects/bhsp/.venv/bin/python -I "$root/stage/game/test/$driver-smoke.py" --port 43159 --out "$root/canary/$driver" > "$root/logs/exit-canary-$driver.log" 2>&1
+  status=$?
+  echo "$driver-smoke.py against a port nobody listens on: exit $status $(grep -o '"status": "[a-z]*"' "$root/logs/exit-canary-$driver.log" | head -n 1)" >> "$root/logs/exit-canary.txt"
+done
+/home/lan/projects/bhsp/.venv/bin/python -I "$root/stage/game/web-template/make-icons.py" --check > "$root/logs/icons.txt" 2>&1
+echo "icons exit $?" >> "$root/logs/icons.txt"
+
+$run --mount "type=bind,src=$root/stage/game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap $tests > "$root/full-stage.tap" 2>&1
+echo "full-stage exit $?" >> "$root/full-stage.tap"
+for file in pages archives archive-storage server; do $run --mount "type=bind,src=$root/stage/game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap test/$file.test.mjs > "$root/stage-$file-tests.tap" 2>&1; echo "$file exit $?" >> "$root/stage-$file-tests.tap"; done
+grep -n '^# tests\|^# pass\|^# fail' "$root/full-stage.tap" "$root"/stage-*-tests.tap
+
+# The control: the page as it was before the fix (053's) with everything else of 054 — its network client, its harness, its
+# scenarios, its tests and its tools. The page tests fail on it — eleven: the engine's HTML input, which now must be set to
+# capitals; the notice of a finished match; no text shrunk (the reminder of fifty characters in the box of 406); the rule of a
+# wrapped text, which reads an amount off what follows; the index line of the banner; and the six rules of 054 —; the tests of
+# the server pass (the server is 053's). What the probe reads of the input on the 053 export is read before the build of 054
+# (probe-input.sh), on a container of its own serving that export.
+mkdir -p "$root/control"
+cp -r "$root/stage/game" "$root/control/game"
+cp "$root/page-before-the-fix.ts" "$root/control/game/assets/ShanheGame.ts"
+cmp "$root/control/game/assets/ShanheGame.ts" "$root/page-before-the-fix.ts" || { echo "the control's page is not the page before the fix"; exit 1; }
+$run --mount "type=bind,src=$root/control/game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap $tests > "$root/before-fix.tap" 2>&1
+echo "before-fix exit $?" >> "$root/before-fix.tap"
+for file in pages server; do $run --mount "type=bind,src=$root/control/game,dst=/game,readonly" -w /game $image node --test --test-reporter=tap test/$file.test.mjs > "$root/control/$file-tests.tap" 2>&1; echo "$file exit $?" >> "$root/control/$file-tests.tap"; done
+
+python3 -I "$root/src/mutate.py" "$root/stage/game" "$root/mutations" > "$root/mutations.txt" 2>&1
+echo "mutations exit $?" >> "$root/mutations.txt"
+
+# Strict: the assets are 053's except the page and the message of the network client, which the patch changed; it is asked
+# as every version, and its control is the same command on a copy of the staged assets with two deliberate type errors in
+# two lines 050 touched (a number where a string is, and a string where a number is): it must not pass. The two errors,
+# TS2322 and TS2345, are looked for by verify-checks.py (at 588 and 595 now: thirteen lines of the page above them).
+docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop ALL --security-opt no-new-privileges \
+  --mount "type=bind,src=$root/stage/game/assets,dst=/src,readonly" $declarations \
+  sha256:12e9cae9d69693260f8943377473c4a89d29ff0da412ac44a0b4e806a565f150 $tsc > "$root/strict.out" 2>&1
+echo "tsc exit $?" >> "$root/strict.out"
+mkdir -p "$root/strict-control"; cp -r "$root/stage/game/assets" "$root/strict-control/assets"
+python3 -I - "$root/strict-control/assets/ShanheGame.ts" <<'PY'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1]); text = path.read_text(encoding='utf-8')
+for old, new in (("else rows.push({ text: (row?.kind === kind ? '' : HEADING[kind]) + said, kind, count: 1 });", "else rows.push({ text: (row?.kind === kind ? '' : HEADING[kind]) + said, kind: 5, count: 1 });"),
+                 ("const drawn = count * line * (size + 1) / size <= height ? size + 1 : size;", "const drawn = count * line * (size + 1) / size <= height ? size + 1 : '';")):
+    assert text.count(old) == 1, old
+    text = text.replace(old, new)
+path.write_text(text, encoding='utf-8')
+PY
+docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop ALL --security-opt no-new-privileges \
+  --mount "type=bind,src=$root/strict-control/assets,dst=/src,readonly" $declarations \
+  sha256:12e9cae9d69693260f8943377473c4a89d29ff0da412ac44a0b4e806a565f150 $tsc > "$root/strict-control.out" 2>&1
+echo "tsc exit $?" >> "$root/strict-control.out"
+
+$run --mount "type=bind,src=$root/stage/game,dst=/game,readonly" -w /game $image node test/text-fit.mjs > "$root/text-fit-report.txt" 2>&1
+echo "text-fit exit $?" >> "$root/text-fit-report.txt"
+# The texts of the staged scenarios, of the storage's messages, of every sentence the rules write for a battle and for a
+# policy at every count of digits, the note of the home card as the page lists it, and from 054 each sentence of the reminder
+# as the page asks its atMarks of it in each of its three boxes and the notes of the units, for the readback on the 054 build.
+$run --mount "type=bind,src=$root/stage/game,dst=/game,readonly" -w /game $image node --no-warnings test/wrap-readback.mjs > "$root/readback/boxes-054.json" 2> "$root/readback/boxes-054.err"
+echo "boxes exit $?" >> "$root/readback/boxes-054.err"
+find "$root/stage/game" -name __pycache__
+date '+checks done %H:%M:%S'
+# The verdict on the raw output of every step is the exit status.
+python3 -I "$root/src/verify-checks.py"
+code=$?
+echo "verify exit $code"
+exit $code

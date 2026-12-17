@@ -1,0 +1,63 @@
+#!/bin/bash
+# 056 — the one check of the online driver that needs a full library ("capacity guidance is actually rendered"), tried before the
+# formal checks on a disposable authority of its own, as it was in 055 before the switch (runs 436 to 438 of 055): a container on
+# 43149 (127.0.0.1 alone) with the tree's server, the export given (that of the trial build by default) and a new private data
+# directory, filled to its cap by the public session request alone (nothing else is done with the identities made; the answers' bodies
+# are not read), and the online driver of the development copy run against it with --capacity-rejection alone. From 056 the reason under
+# the button of the server campaign is broken by the page itself (connectNote), in three lines at 25 where it was filled by the engine.
+# The authority takes twenty session requests a minute (the twenty-first within a minute is answered 429): twenty are made and a
+# minute is waited. The run is to pass the four checks of that scenario and then to stop — the library is full, so the players' pages
+# cannot connect: the expected end of this run, and its receipt says failed for it.
+# Nothing of the main preview, of the second entrance or of their libraries is touched. The container is stopped at the end and its
+# data directory kept.
+# Usage: online-trial-cap.sh <run number> [<export directory>]
+set -u
+number=$1
+root=/tmp/shanhe-space-056
+D=$root/dev/game
+G=/home/lan/projects/yx-shanhe-pvp/games/shanhe
+X=${2:-/mnt/d/YXBuilds/shanhe-online-web-056-trial/build/web-mobile}
+PY=/home/lan/projects/bhsp/.venv/bin/python
+export FONTCONFIG_FILE="/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf"
+run=online-trialcap-$number
+data=/tmp/shanhe-trial-authority-$number
+name=shanhe-trial-authority-$number
+log=$root/logs/online-trialcap-$number.txt
+test ! -e "$root/runs/$run" && test ! -e "$data" && test ! -e "$log" && test ! -e "$root/logs/$run.log"
+! docker container inspect "$name" >/dev/null 2>&1
+! ss -ltn | grep -q ':43149 '
+mkdir -m 700 "$data"
+docker run -d --rm --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+  --mount "type=bind,src=$G,dst=/game,readonly" --mount "type=bind,src=$X,dst=/web,readonly" \
+  --mount "type=bind,src=$data,dst=/data" -p 127.0.0.1:43149:43149 -w /game node:22.19.0-bookworm-slim node server/main.mjs --host 0.0.0.0 --port 43149 --data /data/state.json --web-root /web > /dev/null
+for _ in $(seq 40); do curl -s -o /dev/null --max-time 2 http://127.0.0.1:43149/ && break; sleep 0.5; done
+echo "disposable authority $name up (HTTP $(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:43149/)), the tree's server, the export $X, data $data" >> "$log"
+session() { curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:43149/api/session; }
+# Filled by the public session request alone, until the authority says it is full. It takes twenty session requests a minute (its rate limit; the twenty-first within a
+# minute is answered 429), so twenty are made and a minute is waited. Nothing else is done with the identities made; the answers' bodies are not read.
+made=0; last=000; batch=0
+while [ "$made" -lt 64 ]; do
+  last=$(session)
+  { [ "$last" = 201 ] || [ "$last" = 200 ]; } && made=$((made + 1)) || break   # the authority answers 201 to each one
+  batch=$((batch + 1))
+  if [ "$batch" = 20 ] && [ "$made" -lt 64 ]; then batch=0; echo "$(date '+%H:%M:%S') $made made; a minute waited for the authority's rate window" >> "$log"; sleep 62; fi
+done
+[ "$made" = 64 ] || { echo "the disposable authority is not full as expected: $made made, then $last" >> "$log"; docker stop "$name" > /dev/null 2>&1; echo "$name stopped" >> "$log"; tail -n 5 "$log"; exit 4; }
+# The rate window is waited out once more, so that a request now is refused for the capacity (503), not for the rate (429) — the driver's own request must be too.
+sleep 62
+last=$(session)
+echo "identities made by POST /api/session, bodies not read: $made; the next request, a minute after the last one made, answered $last" >> "$log"
+[ "$last" = 503 ] || { echo "a request after the rate window is not refused for the capacity: $last" >> "$log"; docker stop "$name" > /dev/null 2>&1; echo "$name stopped" >> "$log"; tail -n 5 "$log"; exit 4; }
+"$PY" -I "$D/test/online-smoke.py" --port 43149 --capacity-rejection --out "$root/runs/$run" > "$root/logs/$run.log" 2>&1
+status=$?
+echo "$run exit $status $(python3 -I -c "import json,sys;r=json.load(open(sys.argv[1],encoding='utf-8'));print(r['status'],len(r['checks']),'checks',str(r.get('error',r.get('failure','')))[:160])" "$root/runs/$run/receipt.json" 2>&1 | tail -1)" >> "$log"
+python3 -I - "$root/runs/$run/receipt.json" >> "$log" 2>&1 <<'PY'
+import json, sys
+receipt = json.load(open(sys.argv[1], encoding='utf-8'))
+for name in receipt['checks']:
+    print('  passed:', name)
+PY
+docker stop "$name" > /dev/null 2>&1
+echo "$name stopped; its data directory $data is kept" >> "$log"
+cut -c1-260 "$log"
+exit $status

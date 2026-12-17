@@ -1,0 +1,89 @@
+#!/bin/bash
+# 055 — after the third formal run of the checks (the patch with the two drivers): the staged copy it checked against the second
+# run's, which the build was made from (the two drivers alone differ); the inputs of the build the same files by hash; the export
+# on disk the one that was read back and photographed; the list of the readback the same file; then a temporary static service of
+# the 055 export on 43150 (127.0.0.1 alone; local practice only: no identity, no server) and the six local runs with the drivers
+# of the staged copy (440 to 445; static-runs.sh); then the service is stopped.
+# The first six local runs (425 to 430), made after the second run with the drivers as they were until 054, stay where they are
+# under runs/; their logs are moved under superseded/static-runs-first/ before the new ones are written, so that the two are
+# not mixed.
+# Its first start (00:53) stopped at the second step: the two finger-prints build.sh writes of the project are at the root of the working folder, not under build/, as this
+# script had them; the first step had passed and nothing had been moved (logs/tail-b-stopped-1.out).
+# Stops at the first step that fails; every step's exit status is said. The landing, the switch and the runs on the main preview
+# come after, by hand, once these are read.
+# Usage: tail-b.sh
+set -u
+root=/tmp/shanhe-space-055
+G=$root/stage/game
+KEPT=$root/superseded/formal-run-2/stage-patched
+X=/mnt/d/YXBuilds/shanhe-online-web-055/build/web-mobile
+export FONTCONFIG_FILE="/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf"
+say() { echo "$(date '+%H:%M:%S') $*" >> "$root/logs/tail-b.out"; }
+fingerprint() { (cd "$1" && find . -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum); }
+test -d "$G" && test -d "$KEPT" && test -s "$root/checks.out" && test ! -e "$root/logs/tail-b.out" || { echo "not now: the checks' output is not there, or this ran already"; exit 2; }
+[ "$(tail -n 1 "$root/checks.out")" = "checks.sh exit 0" ] && [ "$(tail -n 2 "$root/checks.out" | head -n 1)" = "verify exit 0" ] || { echo "the checks did not pass"; exit 2; }
+! ss -ltn | grep -q ':43150 ' || { echo "a port of the temporary service is taken: 43150"; exit 2; }
+: > "$root/logs/tail-b.out"
+serve() {  # a static service of an export on 43150; its pid is kept, and the code is HTTP's answer once it listens
+  python3 -I -m http.server 43150 --bind 127.0.0.1 --directory "$1" > "$root/logs/static-43150-b.log" 2>&1 &
+  server=$!
+  echo "$server" > "$root/static-43150-b.pid"
+  code=000
+  for _ in $(seq 40); do code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:43150/ 2>/dev/null); [ "$code" = 200 ] && break; sleep 0.5; done
+}
+stop() { kill "$(cat "$root/static-43150-b.pid")" 2>/dev/null; sleep 1; ss -ltn | grep -q ':43150 ' && say "43150 still listens" || say "43150 stopped"; }
+trap stop EXIT
+
+# 1. The staged copy the third run checked against the second run's, which the build was made from: the two drivers alone differ.
+fingerprint "$KEPT" > "$root/build/stage-second-run.sha256"
+fingerprint "$G" > "$root/build/stage-third-run.sha256"
+diff "$root/build/stage-second-run.sha256" "$root/build/stage-third-run.sha256" > /dev/null
+python3 -I - "$root/build" <<'PY' | tee -a "$root/logs/tail-b.out"
+import sys
+from pathlib import Path
+folder = Path(sys.argv[1])
+was = dict(line.split('  ', 1)[::-1] for line in (folder / 'stage-second-run.sha256').read_text(encoding='utf-8').splitlines())
+now = dict(line.split('  ', 1)[::-1] for line in (folder / 'stage-third-run.sha256').read_text(encoding='utf-8').splitlines())
+gone, other = sorted(set(was) - set(now)), sorted(set(now) - set(was))
+changed = sorted(name for name in now if name in was and was[name] != now[name])
+print(f"the staged copy the third run checked against the second run's, which the build was made from: {len(was)} files then, {len(now)} now; only there then: {gone}; only there now: {other}; different: {changed}")
+(folder / 'stage-against-built.txt').write_text("# The staged copy of the third formal run against the second run's (kept whole under superseded/formal-run-2/stage-patched), which the build was made\n# from: sha256 of every file; the lines of the files that differ (then, now).\n" + ''.join(f'- {was[name]}  {name}\n+ {now[name]}  {name}\n' for name in changed), encoding='utf-8')
+sys.exit(0 if not gone and not other and changed == ['./test/browser-smoke.py', './test/online-smoke.py'] else 1)
+PY
+[ "${PIPESTATUS[0]}" -eq 0 ] || { say "the staged copy differs from the one the build was made from in more than the two drivers"; exit 7; }
+cmp "$root/dev/game/test/browser-smoke.py" "$G/test/browser-smoke.py" && cmp "$root/dev/game/test/online-smoke.py" "$G/test/online-smoke.py" || { say "the drivers of the trials are not the staged copy's"; exit 7; }
+say "the two drivers are the files the trials ran (431 to 438), and every other file is the one the build was made from"
+
+# 2. The inputs of the build: the assets and the web template of the staged copy are the files the project was made from (build.sh read them then).
+fingerprint "$G/assets" > "$root/build/stage-assets-third-run.sha256"
+cmp "$root/stage-assets.sha256" "$root/build/stage-assets-third-run.sha256" && cmp "$root/project-assets.sha256" "$root/build/stage-assets-third-run.sha256" || { say "the assets of the staged copy are not the files the project was made from"; exit 8; }
+say "the assets the project was made from are the staged copy's, file for file: $(wc -l < "$root/build/stage-assets-third-run.sha256") files"
+fingerprint "$G/web-template/web-mobile" > "$root/build/stage-template-third-run.sha256"
+cmp "$root/stage-template.sha256" "$root/build/stage-template-third-run.sha256" && cmp "$root/project-template.sha256" "$root/build/stage-template-third-run.sha256" || { say "the web template of the staged copy is not the one the project was made from"; exit 8; }
+say "the web template the project was made from is the staged copy's, file for file: $(wc -l < "$root/build/stage-template-third-run.sha256") files"
+
+# 3. The export on disk is the one that was read back and photographed.
+(cd "$X" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$root/build/export-055-again.sha256"
+cmp "$root/build/export-055.sha256" "$root/build/export-055-again.sha256" || { say "the export on disk is not the one that was read back"; exit 9; }
+say "the export on disk is the one that was read back and photographed: $(wc -l < "$root/build/export-055-again.sha256") files, by hash"
+
+# 4. The list of the readback of the third run is the second's file: the reading on the build and its pictures were made with it.
+cmp "$root/readback/boxes-055.json" "$root/superseded/formal-run-2/readback/boxes-055.json" || { say "the list of the readback of the third run is not the second's file"; exit 10; }
+say "the list of the readback of the third run is the second's file, with which the build was read back"
+
+# 5. The logs of the first six local runs are kept apart, then the six local runs with the drivers of the staged copy.
+mkdir -p "$root/superseded/static-runs-first/logs"
+for name in static-runs-launcher.out local-static.out local-static.txt campaign-static.out campaign-static.txt campaign-static-again.out campaign-static-again.txt \
+            shell-425.log local360-426.log local390-427.log window-428.log campaign-429.log campaign-430.log static-43150.log; do
+  if [ -e "$root/logs/$name" ]; then test ! -e "$root/superseded/static-runs-first/logs/$name" && mv "$root/logs/$name" "$root/superseded/static-runs-first/logs/$name" || exit 11; fi
+done
+say "the logs of the first six local runs (425 to 430) moved under superseded/static-runs-first/logs ($(ls "$root/superseded/static-runs-first/logs" | wc -l) files)"
+serve "$X"
+say "the static service of the 055 export up on 43150 (HTTP $code), pid $server"
+[ "$code" = 200 ] || { exit 5; }
+bash "$root/src/static-runs.sh" > "$root/logs/static-runs-launcher.out" 2>&1; code=$?
+say "static-runs.sh exit $code"; cut -c1-200 "$root/logs/static-runs-launcher.out" | tee -a "$root/logs/tail-b.out"
+[ $code -eq 0 ] || exit $code
+stop
+say "tail-b done"
+exit 0

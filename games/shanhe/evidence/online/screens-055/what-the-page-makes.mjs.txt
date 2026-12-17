@@ -1,0 +1,59 @@
+// 055 — of the texts the drivers read on the runs of 054, what the page of 055 makes of those it breaks itself: the sentences of the
+// reminder and the messages of the storage. It is the page's own functions of the copy given to it (reminder(), byClauses()) that say,
+// on the sentence with the breaks of 054 taken out, in each box the page has for it — the panel of orders (470), the band (508), the
+// notice (23, 684 wide, two or three lines), the warning of a failed save (22, 712 wide, one to three lines) —, and the size the page
+// draws each at: 26 where the reminder is broken at 26, else the size its three lines were made at; the written size of the box for
+// the others. Written as JSON to the standard output, for runs-against.py and online-against.py: a text of 055 is the version's when
+// it is one of these, at that size, and has the characters of the text of 054 it stands for.
+//
+//   node --no-warnings /scratch/what-the-page-makes.mjs /was/<a receipt of 054>... > candidates.json
+//
+// (the copy at /game read only; the receipts at /was read only)
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { lineWidth, FONTS } from '/game/test/text-fit.mjs';
+import { storageMessages } from '/game/test/storage-messages.mjs';
+
+const page = readFileSync('/game/assets/ShanheGame.ts', 'utf8'), client = readFileSync('/game/assets/NetworkClient.ts', 'utf8');
+const found = [...page.matchAll(/  private (?:atMarks|atClauses|byClauses|reminder)\([\s\S]*?\n  \}\n/g)];
+if (found.length !== 4) throw new Error(`the page has ${found.length} of its four methods of wrapping, not four`);
+const wrap = new Function('measureText', `${stripTypeScriptTypes(found.map(each => each[0]).join('\n').replaceAll('private ', 'function '))}; return { atMarks, atClauses, byClauses, reminder };`)((text, size) => lineWidth(text, size, FONTS[0][1]));
+const literals = argument => [...argument.matchAll(/'([^']*)'/g)].map(([, text]) => text);
+const sentences = new Set([...[...page.matchAll(/this\.netError = ([^;]*?);/g)].flatMap(([, assignment]) => literals(assignment)), ...[...client.matchAll(/new Error\(([^;]*?)\);/g)].flatMap(([, argument]) => literals(argument))].filter(text => /[一-鿿]/.test(text)));
+const askedOf = (pattern, width) => [...page.matchAll(pattern)].map(([, at]) => Number(at)).includes(width);
+for (const width of [470, 508]) if (!askedOf(/this\.reminder\(reminderText, (\d+)\)/g, width)) throw new Error(`the page does not ask its reminder() in a box ${width} wide`);
+for (const call of ['this.byClauses(this.toast, 23, 684, lines)', 'this.byClauses(this.saveError, 22, 712, lines)']) if (!page.includes(call)) throw new Error(`the page does not ask: ${call}`);
+const { atOpening, ofASave, notice } = storageMessages();
+const messages = new Set([...atOpening, ...ofASave, ...notice]);
+const plain = text => text.replaceAll('\n', '');
+
+// What the page makes of a sentence in a box: [the text, the size it is drawn at].
+const inTheBoxes = sentence => {
+  const made = {};
+  for (const [box, width] of [['the panel of orders', 470], ['the band', 508]]) {
+    const text = wrap.reminder(sentence, width);
+    if (text === sentence) continue;
+    const size = text === wrap.byClauses(sentence, 26, width, 3) ? 26 : [25, 24, 23].find(size => text === wrap.atClauses(sentence, size, width, 3, 3));
+    if (size === undefined) throw new Error(`the reminder of a box ${width} wide is made at no size the page tries: ${text}`);
+    made[box] = [[text, size]];
+  }
+  for (const [box, size, width, lines] of [['the notice', 23, 684, [2, 3]], ['the warning of a failed save', 22, 712, [1, 2, 3]]]) {
+    const list = [...new Set(lines.map(count => wrap.byClauses(sentence, size, width, count)))].filter(text => text !== sentence);
+    if (list.length) made[box] = list.map(text => [text, size]);
+  }
+  return made;
+};
+
+const made = {};
+let readings = 0;
+for (const name of process.argv.slice(2)) {
+  const receipt = JSON.parse(readFileSync(name.startsWith('/') ? name : `/was/${name}`, 'utf8'));
+  if (!Array.isArray(receipt.text)) continue;                                     // the shell driver reads the page's shell, not its texts
+  for (const entry of receipt.text) for (const [text] of entry.texts) {
+    const sentence = plain(text);
+    if (!sentences.has(sentence) && !messages.has(sentence)) continue;
+    readings++;
+    if (!(sentence in made)) made[sentence] = inTheBoxes(sentence);
+  }
+}
+process.stdout.write(JSON.stringify({ sentences: sentences.size, messages: messages.size, readings, made }, null, 1) + '\n');

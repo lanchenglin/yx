@@ -1,0 +1,43 @@
+#!/bin/bash
+# 055 — after the runs of one kind are there: what the page makes of every reminder sentence and message of the storage read on the runs of 054
+# (what-the-page-makes.mjs, on the checked staged copy — the landed workspace's twin —, in a container), then the comparisons against 054's runs
+# of the same kind: the receipts (runs-against.py, online-against.py), the pictures (picture-differences.py), and for the online runs where the
+# differences outside every changed place lie (outside-where.py). Each tool's exit status is kept in its own output under logs/.
+# Usage: compare-055.sh static|main|online
+set -uC
+root=/tmp/shanhe-space-055
+G=/home/lan/projects/yx-shanhe-pvp/games/shanhe
+WAS=$G/evidence/online/screens-054
+PY=/home/lan/projects/bhsp/.venv/bin/python
+mode=${1:?static, main or online}
+case $mode in
+  static) receipts="shell-receipt-409.json local-360-receipt-410.json local-receipt-411.json window-receipt-412.json campaign-receipt-413.json campaign-again-receipt-414.json";;
+  main) receipts="main-shell-receipt-417.json main-local-360-receipt-418.json main-local-receipt-419.json main-window-receipt-420.json main-campaign-receipt-421.json main-campaign-again-receipt-422.json";;
+  online) receipts="touch-receipt-423.json desktop-receipt-424.json";;
+  *) echo "static, main or online"; exit 2;;
+esac
+candidates=$root/what-the-page-makes-$mode.json
+test ! -e "$candidates" || { echo "$candidates is there already"; exit 2; }
+docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop ALL --security-opt no-new-privileges \
+  --mount "type=bind,src=$root/stage/game,dst=/game,readonly" --mount "type=bind,src=$root/src,dst=/scratch,readonly" --mount "type=bind,src=$WAS,dst=/was,readonly" \
+  node:22.19.0-bookworm-slim node --no-warnings /scratch/what-the-page-makes.mjs $receipts > "$candidates" 2> "$root/logs/what-the-page-makes-$mode.err" || { echo "what-the-page-makes.mjs exit $?"; exit 3; }
+echo "what the page makes: $(wc -c < "$candidates") bytes, of $(echo $receipts | wc -w) receipts of 054"
+kept() { local code=$?; echo "$(basename "$1") exit $code" >> "$1"; }   # the exit status of the command before, kept at the end of its output
+case $mode in
+  static)
+    "$PY" -I "$root/src/campaign-repeat.py" 444 445 > "$root/logs/campaign-repeat-static.txt" 2>&1; kept "$root/logs/campaign-repeat-static.txt"
+    "$PY" -I "$root/src/runs-against.py" static "$candidates" "$root/static-against-054.txt" > "$root/logs/runs-against-static.out" 2>&1; kept "$root/logs/runs-against-static.out"
+    "$PY" -I "$root/src/picture-differences.py" static "$root/static-picture-differences.txt" > "$root/logs/picture-differences-static.out" 2>&1; kept "$root/logs/picture-differences-static.out";;
+  main)
+    "$PY" -I "$root/src/campaign-repeat.py" 451 452 > "$root/logs/campaign-repeat-main.txt" 2>&1; kept "$root/logs/campaign-repeat-main.txt"
+    "$PY" -I "$root/src/runs-against.py" main "$candidates" "$root/main-against-054.txt" > "$root/logs/runs-against-main.out" 2>&1; kept "$root/logs/runs-against-main.out"
+    "$PY" -I "$root/src/picture-differences.py" main "$root/main-picture-differences.txt" > "$root/logs/picture-differences-main.out" 2>&1; kept "$root/logs/picture-differences-main.out"
+    "$PY" -I "$root/src/outside-where.py" main "$root/main-outside-where.txt" > "$root/logs/outside-where-main.out" 2>&1; kept "$root/logs/outside-where-main.out";;
+  online)
+    "$PY" -I "$root/src/online-against.py" "$candidates" "$root/online-against-054.txt" > "$root/logs/online-against.out" 2>&1; kept "$root/logs/online-against.out"
+    "$PY" -I "$root/src/picture-differences.py" online "$root/online-picture-differences.txt" > "$root/logs/picture-differences-online.out" 2>&1; kept "$root/logs/picture-differences-online.out"
+    "$PY" -I "$root/src/outside-where.py" online "$root/online-outside-where.txt" > "$root/logs/outside-where-online.out" 2>&1; kept "$root/logs/outside-where-online.out";;
+esac
+for file in "$root"/logs/campaign-repeat-$mode.txt "$root"/logs/runs-against-*.out "$root"/logs/online-against.out "$root"/logs/picture-differences-$mode.out "$root"/logs/outside-where-$mode.out; do
+  test -e "$file" && echo "== $(basename "$file"): $(tail -n 1 "$file" | cut -c1-200)"
+done

@@ -1,0 +1,774 @@
+"""054 — the patch of the page, of the harness, of the scenarios and of the tests that read them: what a player sees of the
+build of 053, read picture by picture at two windows (052's desktop pictures, 65 of them, and the seven of the window driver; the
+report is evidence/online/room-input-053/review-of-052-desktop/REPORT.md), each candidate measured again by pixels and in the
+source before it was taken.
+
+The page.
+ 1. Every resource card drew its rate (“+54/日”, “战场库存”) on the card's last pixel row: the box of the rate ran from 255 to 281 in
+    a card that ends at 276, on every screen. The icon and the three boxes are eight up: three inside the card at its top and at its bottom.
+ 2. The index line of the loadout banner ended its box two units above the banner's bottom, its foot one pixel row above the edge. The two
+    labels and the line are four up.
+ 3. The band of the network reminder carried a retry that ended 20 short of the band's right edge and 16 short of the row of buttons under
+    it. The retry closes the band now (its top, its height, its right edge are the band's, 204 wide), and the band takes the retry's corners.
+ 4. The notice on a battlefield stood on the row of orders above it and on the footer under it, no pixel row of page between. There it is
+    three lower and six less high: 62 at 1377, three units of page over it and under it, and its text three inside it (the first copy
+    had it 60 at 1378 with its text two inside it: found by the rule of a card's bottom edge once the sweep drew a real battlefield).
+ 5. With the network reminder shown, the card of a finished match (to 1354) lay under the band of the reminder (from 1320) for its last 34
+    units. The card is 42 shorter then, its three parts ten higher.
+ 6. The roads of the map ran through the strength under a place (the name has a plate, the figure had none). The figure is drawn on a plate
+    the colour of the panel, as wide as its text and six on either side.
+ 7. The retry was red in the two archive views ('danger', as an attack or a surrender is) and green in its other three places, the same
+    action everywhere. It is 'primary' in all five.
+ 8. The reminder was broken by the engine's filling — “请先重试同” / “一指令。”, “已保留原” / “指令，…” — and in the narrower boxes of the
+    orders panel and the archive views four sentences left one character alone. It is given to atMarks at the size the engine draws it.
+ 9. Three amounts were left at the end of a line, the word after them on the next: “创建或加入6” / “位码房间”, “完成42” / “点，…” and, on the
+    army page, “占1” / “军额，…”. Three one-line changes; the unit notes are given to atMarks.
+10. Three texts every player reads were cut inside a word: the note of the supplies (“载重与军” / “力价值。”), the card of an empty archive
+    (“建筑和” / “政策。”) and the line of the lobby (“可再” / “次约战。”). Broken by hand, after a mark or before a phrase.
+11. While a code was typed in small letters the engine's own input showed them as typed, and the code stood in capitals the moment the
+    input lost its focus. The input is given the engine's own flag for capitals (InputFlag.INITIAL_CAPS_ALL_CHARACTERS): the engine shows
+    its HTML input in capitals (text-transform) and keeps the label in capitals, whatever case is typed.
+12. In the panel of orders the reminder had a box 406 wide, where the longest sentence of the network client, of fifty characters, took
+    four lines at 26 and was shrunk to 23 — found by the scenarios 054 adds, read by the rule that no text is shrunk (no screen had drawn
+    the reminder there). The box is 470 wide and the retry beside it 126; no sentence is shrunk.
+13. The sentence the network client writes when the library of identities is full had a semicolon in its middle: in the widened box of
+    the orders panel the engine's filling began a line with it, which it does not carry down. A full stop: two sentences.
+
+The harness and the scenarios: the recorder keeps the fill of a rectangle and the style of a button; the engine's edit box keeps its
+input flag as the engine does (the label in capitals, the HTML input with text-transform), and htmlInputOf reads it; screens are added
+for the reminder in the orders panel and on the archive views, on a battlefield, on a finished match, and for a notice during a match.
+
+The tests: six rules of the page, each asking itself first (the sixth, the reminder at its marks in its three boxes, came with the sweep asked
+what it draws: a battlefield with the reminder, one with a notice, the three boxes on the screens they are meant for; the first copy of the
+patch made those two battlefields on the home page, for want of the field of a match); four rules that were there read further (the notice of a finished match, the
+lines of a wrapped text, the engine's HTML input, the index line); three pinned readings changed with the page; and the two fixtures of
+the battle tests that run the page's network page from its source are given what the patch made it ask for.
+
+    python3 -I patch.py <game directory>        (a copy of 053's checked staged copy, file for file)
+
+Every replacement must find its anchor exactly as many times as it says; the script stops before writing anything if one does not.
+"""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1])
+page = game / 'assets/ShanheGame.ts'
+harness = game / 'test/screen-harness.mjs'
+scenarios = game / 'test/screen-scenarios.mjs'
+tests = game / 'test/pages.test.mjs'
+battle = game / 'test/battle.test.mjs'
+for path in (page, harness, scenarios, tests, battle):
+    assert path.is_file(), path
+for path in (page, harness, scenarios, tests):
+    assert 'From 054' not in path.read_text(encoding='utf-8'), f'{path} patched already'
+
+COUNT = {}  # the replacements made in each file, said at the end: verify-checks.py reads it
+
+
+def swap(text, was, now, where, times=1):
+    assert text.count(was) == times, (where, text.count(was), times, was[:70])
+    COUNT[where.split(':')[0]] = COUNT.get(where.split(':')[0], 0) + 1
+    return text.replace(was, now)
+
+
+# The page ---------------------------------------------------------------------------------------------
+source = page.read_text(encoding='utf-8')
+
+# 4. The notice on a battlefield.
+source = swap(source, r'''      const lines = this.toast.length > 58 && y === 1320 ? 3 : 2;
+      this.makeLayer('Notice'); this.rect(32, y, 716, lines === 2 ? 68 : 96, C.deep, 12); this.text(this.toast, 48, y + 6, 23, C.paper, 684, 'center', lines * 28);
+''', r'''      const lines = this.toast.length > 58 && y === 1320 ? 3 : 2;
+      // From 054: on a battlefield the band stood on the row of orders above it and on the footer under it, with no pixel row of page
+      // between on either side (read on the 052 build's pictures). The room between them, from 1374 to 1442, is 68: the band takes
+      // 62 of it from 1377 — three units of page over it and under it —, and its text three inside it at the top and at the bottom.
+      const wedged = y === 1374, top = wedged ? y + 3 : y;
+      this.makeLayer('Notice'); this.rect(32, top, 716, lines === 2 ? (wedged ? 62 : 68) : 96, C.deep, 12); this.text(this.toast, 48, top + (wedged ? 3 : 6), 23, C.paper, 684, 'center', lines * 28);
+''', 'page: the notice on a battlefield')
+
+# 8. The reminder at its marks in the orders panel — its box 470 wide and the retry 126, where the box was 406: there the longest sentence
+# of the network client, of fifty characters, took four lines at 26 and was shrunk to 23 (the scenarios of 054 draw it there; read by
+# the rule that no text is shrunk) — and on the archive views; 3. and 8. in the band.
+source = swap(source, r'''        this.rect(72, y, 636, 120, C.paper, 10); this.text(reminderText, 84, y + 4, 25, C.ink, 406, 'left', 112);
+        this.button('network-retry', '重试', 510, y + 2, 190, 120, () => void this.retryServer(), 'primary', true, 32);
+''', r'''        // From 054: the reminder is broken after its marks at the size the engine draws it at, and its box is 470 wide where it was
+        // 406 — there the longest sentence of the network client, of fifty characters, took four lines and was shrunk to 23 —; the
+        // retry beside it is narrower, 44 CSS pixels wide still.
+        this.rect(72, y, 636, 120, C.paper, 10); this.text(this.atMarks(reminderText, 26, 470), 84, y + 4, 25, C.ink, 470, 'left', 112);
+        this.button('network-retry', '重试', 574, y + 2, 126, 120, () => void this.retryServer(), 'primary', true, 32);
+''', 'page: the reminder in the orders panel')
+source = swap(source, "this.rect(20, 1218, 740, 68, C.paper, 10); this.text(reminderText, 36, 1222, 21, C.ink, 708, 'left', 60);",
+              "this.rect(20, 1218, 740, 68, C.paper, 10); this.text(this.atMarks(reminderText, 21, 708), 36, 1222, 21, C.ink, 708, 'left', 60);",
+              'page: the reminder on the archive views')
+source = swap(source, r'''        // written size when the box has lines to spare; the retry beside it is as wide as its words.
+        this.rect(20, 1320, 740, 120, C.paper, 10); this.text(reminderText, 36, 1324, 25, C.ink, 508, 'left', 112);
+        this.button('network-retry', '重试/同步', 556, 1320, 184, 120, () => void this.retryServer(), 'primary', true, 30);
+''', r'''        // written size when the box has lines to spare. From 054: the reminder is broken after its marks at that size, where it has
+        // to break — the engine's filling cut “同一指令” and “原指令” in two —; and the retry takes the room the text box leaves
+        // it and closes the band: its top, its height and its right edge are the band's (it ended 20 short of the band's right
+        // edge and 16 short of the row of buttons under it), which is drawn with the retry's corners.
+        this.rect(20, 1320, 740, 120, C.paper, 12); this.text(this.atMarks(reminderText, 26, 508), 36, 1324, 25, C.ink, 508, 'left', 112);
+        this.button('network-retry', '重试/同步', 556, 1320, 204, 120, () => void this.retryServer(), 'primary', true, 30);
+''', 'page: the band of the reminder')
+
+# 1. The resource cards.
+source = swap(source, r'''      this.rect(x, 176, 140, 100, C.paper, 10);
+      this.resourceIcon(key, x + 17, 195);
+      this.text(RESOURCE_NAMES[key], x + 40, 187, 21, C.muted, 90);
+      this.text(short(field ? field.resources[key] : this.state.resources[key]), x + 12, 217, 31, C.ink, 118, 'center', 40, true);
+      this.text(field ? '战场库存' : `${daily[key] >= 0 ? '+' : ''}${f(daily[key])}/日`, x + 5, 255, 20, C.muted, 130, 'center', 26);
+''', r'''      this.rect(x, 176, 140, 100, C.paper, 10);
+      // From 054: the icon and the three boxes were set from the card's top, and the box of the rate ran from 255 to 281 — five past the
+      // card's bottom —, its foot drawn on the card's last pixel row, on every screen (read on the 052 build's pictures). The four are
+      // eight up: the boxes lie three inside the card at its top and at its bottom.
+      this.resourceIcon(key, x + 17, 187);
+      this.text(RESOURCE_NAMES[key], x + 40, 179, 21, C.muted, 90);
+      this.text(short(field ? field.resources[key] : this.state.resources[key]), x + 12, 209, 31, C.ink, 118, 'center', 40, true);
+      this.text(field ? '战场库存' : `${daily[key] >= 0 ? '+' : ''}${f(daily[key])}/日`, x + 5, 247, 20, C.muted, 130, 'center', 26);
+''', 'page: the resource cards')
+
+# 9. The notes of the units.
+source = swap(source, "this.text(unit.description, x + 20, y + 100, 22, C.muted, 318, 'left', 62);",
+              "this.text(this.atMarks(unit.description, 22, 318), x + 20, y + 100, 22, C.muted, 318, 'left', 62); // from 054: “占1” was left at the end of a line",
+              'page: the notes of the units')
+
+# 9. The first tip of the battlefield help.
+source = swap(source, "创建或加入6位码房间，双方准备开战。'", "创建或加入六位码房间，双方准备开战。'", 'page: the first tip of the help')
+# 9. The card of the identity.
+source = swap(source, "联机成长与本地练习分开：必须在服务器记录下完成42点，", "联机成长与本地练习分开：必须先在服务器记录下完成42点，", 'page: the card of the identity')
+# 10. The line of the lobby.
+source = swap(source, "this.text('双方准备后锁定档案与配置。战损仅作用于远征副本，完成后可再次约战。', 40, 1246, 24, C.muted, 700, 'left', 70);",
+              "this.text('双方准备后锁定档案与配置。\\n战损仅作用于远征副本，完成后可再次约战。', 40, 1246, 24, C.muted, 700, 'left', 70); // from 054: “可再” was left at the end of a line",
+              'page: the line of the lobby')
+
+# 5. The card of a finished match under the reminder.
+source = swap(source, r'''    if (battle.status === 'ended') {
+      this.rect(24, 1044, 732, 310, C.paper, 16);
+      this.text(battle.winner === 'draw' ? '此战平局' : battle.winner === room.side ? '此战告捷' : '整军再来', 48, 1058, 36, C.ink, 684, 'center', 52, true);
+      this.text(`${this.battleReason(battle.reason, battle.winner, room.side)}\n原统一档案与物资没有被消耗。`, 48, 1116, 24, C.muted, 684, 'center', 72);
+      this.button('room-leave', '返回大厅 · 再次约战', 48, 1196, 684, 120, () => void this.sendServer({ type: 'leave-room' }), 'primary', true, 32); return;
+    }
+''', r'''    if (battle.status === 'ended') {
+      // From 054: with the network reminder shown its band takes 1320 to 1440, and the card, drawn to 1354, lay under it for its
+      // last 34 units. The card is 42 shorter then, its three parts ten higher: it ends eight above the band.
+      const lift = this.networkReminder() ? 10 : 0;
+      this.rect(24, 1044, 732, lift ? 268 : 310, C.paper, 16);
+      this.text(battle.winner === 'draw' ? '此战平局' : battle.winner === room.side ? '此战告捷' : '整军再来', 48, 1058 - lift, 36, C.ink, 684, 'center', 52, true);
+      this.text(`${this.battleReason(battle.reason, battle.winner, room.side)}\n原统一档案与物资没有被消耗。`, 48, 1116 - lift, 24, C.muted, 684, 'center', 72);
+      this.button('room-leave', '返回大厅 · 再次约战', 48, 1196 - lift, 684, 120, () => void this.sendServer({ type: 'leave-room' }), 'primary', true, 32); return;
+    }
+''', 'page: the card of a finished match')
+
+# 11. The input for the room code in capitals.
+source = swap(source, "const edit = node.addComponent(EditBox); edit.maxLength = 6; edit.string = this.roomCode;",
+              r'''// From 054: the engine's own flag for capitals (InputFlag.INITIAL_CAPS_ALL_CHARACTERS). It keeps the label in capitals and, on
+      // the web, shows its own HTML input in capitals while the input has the focus (edit-box-impl.ts, _updateInputType: text-transform),
+      // so a code typed in small letters is seen in capitals as it is typed, not only once the focus leaves the input. What is typed
+      // is not changed by it; the page keeps uppercasing what it keeps.
+      const edit = node.addComponent(EditBox); edit.maxLength = 6; edit.string = this.roomCode; edit.inputFlag = EditBox.InputFlag.INITIAL_CAPS_ALL_CHARACTERS;''',
+              'page: the input in capitals')
+
+# 6. The plate under the strength.
+source = swap(source, "      if (line) this.text(line, x - 66, y + 66, 22, C.ink, 132, 'center', 30, true);",
+              r'''      // From 054: the roads are drawn first, and the upright roads of each side pass behind the figure of the place above; the
+      // name has a plate of its own and the figure had none, so the road showed between “我” and “45” and over and under them (read
+      // on the 052 build's pictures). The figure is drawn on a plate the colour of the panel, as wide as its text and six on either
+      // side, one under the name's plate and one above the next row: the road is seen to reach it and to leave it.
+      if (line) { const plate = Math.ceil(measureText(line, 22)) + 12; this.rect(x - plate / 2, y + 67, plate, 28, '#e0e3c9'); this.text(line, x - 66, y + 66, 22, C.ink, 132, 'center', 30, true); }''',
+              'page: the plate under the strength')
+
+# 10. The card of an empty archive.
+source = swap(source, "拿下最后一个据点后，自动保存本次资源、军队、建筑和政策。`", "拿下最后一个据点后，\\n自动保存本次资源、军队、建筑和政策。`",
+              'page: the card of an empty archive')
+
+# 7. The retry in the archive views.
+source = swap(source, "this.button('network-retry', '重试/同步', 508, 1292, 248, 120, () => void this.retryServer(), 'danger', true, 30);",
+              "this.button('network-retry', '重试/同步', 508, 1292, 248, 120, () => void this.retryServer(), 'primary', true, 30); // from 054: the retry is green wherever it is, as in its other three places",
+              'page: the retry of the archive views', times=2)
+
+# 2. The banner of the loadout.
+source = swap(source, r'''    this.rect(24, 542, 732, 96, C.deep, 14);
+    this.text(`载重 ${assessment.weight} / ${assessment.weightLimit}`, 44, 548, 26, C.paper, 345, 'left', 40, true);
+    this.text(`军力价值 ${assessment.value} / ${assessment.valueLimit}`, 390, 548, 26, C.paper, 345, 'left', 40, true);
+''', r'''    this.rect(24, 542, 732, 96, C.deep, 14);
+    // From 054: the two labels and the two lines under them were set from the banner's top, and the second line ended its box two units
+    // above the banner's bottom, its foot one pixel row above the edge (read on the 052 build's pictures). The four are four up: nine
+    // above the first and eight under the last.
+    this.text(`载重 ${assessment.weight} / ${assessment.weightLimit}`, 44, 544, 26, C.paper, 345, 'left', 40, true);
+    this.text(`军力价值 ${assessment.value} / ${assessment.valueLimit}`, 390, 544, 26, C.paper, 345, 'left', 40, true);
+''', 'page: the labels of the banner')
+source = swap(source, "上限为调试参数，非正式匹配标准`, 42, 588, 19, '#c5d2bd', 700, 'left', 48);", "上限为调试参数，非正式匹配标准`, 42, 584, 19, '#c5d2bd', 700, 'left', 48);",
+              'page: the index line of the banner')
+
+# 10. The note of the supplies.
+source = swap(source, "this.text('每点一次 ±50。\\n所有携带的物资都计入载重与军力价值。', 412, 1032, 22, C.muted, 332, 'left', 100);",
+              "this.text('每点一次 ±50。\\n所有携带的物资都\\n计入载重与军力价值。', 412, 1032, 22, C.muted, 332, 'left', 100); // from 054: the term 军力价值 was cut in two",
+              'page: the note of the supplies')
+
+page.write_text(source, encoding='utf-8')
+
+# 13. The sentence of the identity that cannot be made for a full library: a full stop for its semicolon. In the widened box of the
+# orders panel (470) the engine's filling began a line with the semicolon, which it does not carry down — found by the rule of a
+# wrapped text on the scenarios 054 adds.
+client = game / 'assets/NetworkClient.ts'
+said = swap(client.read_text(encoding='utf-8'),
+            "failure = new Error('本机联机身份容量已满，暂不能创建新身份。已有身份请保留原浏览器数据后连接；也可返回家园进行本地练习。');",
+            "// From 054: two sentences, a full stop for the semicolon — in the box of the orders panel the engine's filling began a line with it.\n"
+            "                failure = new Error('本机联机身份容量已满，暂不能创建新身份。已有身份请保留原浏览器数据后连接。也可返回家园进行本地练习。');",
+            'client: the sentence of the full library')
+client.write_text(said, encoding='utf-8')
+
+# The harness ------------------------------------------------------------------------------------------
+recorder = harness.read_text(encoding='utf-8')
+
+# From 054: the recorder keeps the fill of a rectangle (the plate under a strength is told from the plate of a name by it).
+recorder = swap(recorder, "    rect: (x, y, w, h) => rectangles.push({ kind: 'rect', x, y, w, h, layer: ctx.currentLayer, order: drawn++ }),",
+                "    rect: (x, y, w, h, fill = '') => rectangles.push({ kind: 'rect', x, y, w, h, fill, layer: ctx.currentLayer, order: drawn++ }), // from 054: with its fill",
+                'harness: the fill of a rectangle')
+# From 054: and the style of a button.
+recorder = swap(recorder, r'''  const controls = new Map(), labels = new Map(), texts = [], rectangles = [], lines = [], circles = [], polygons = [], engine = [], actions = [], switches = [], saved = [], retried = [], sent = [];
+''', r'''  const controls = new Map(), labels = new Map(), styles = new Map(), texts = [], rectangles = [], lines = [], circles = [], polygons = [], engine = [], actions = [], switches = [], saved = [], retried = [], sent = [];
+''', 'harness: the styles of the recorder')
+recorder = swap(recorder, r'''      labels.set(id, label); ctx.hits.push({ id, x, y, w, h, run, enabled });
+''', r'''      labels.set(id, label); styles.set(id, style); ctx.hits.push({ id, x, y, w, h, run, enabled }); // from 054: the style is kept with the label
+''', 'harness: the style kept')
+recorder = swap(recorder, "    for (const entry of ctx.hits) controls.set(entry.id, { ...entry, label: labels.get(entry.id) });",
+                "    for (const entry of ctx.hits) controls.set(entry.id, { ...entry, label: labels.get(entry.id), style: styles.get(entry.id) });",
+                'harness: the style given back')
+
+# From 054: the input flag of the edit box, as the engine keeps it (edit-box.ts: the setter keeps the flag and gives the string to
+# the labels again, in capitals where the flag says so) and the HTML input's type and text-transform as the engine sets them when it
+# is shown (edit-box-impl.ts, _updateInputType, for an input that is not a text area).
+recorder = swap(recorder, r'''  _updateMatrix() {
+    const { scale, dpr, viewport: [viewX, viewY], centre: [centreX, centreY] } = this.terms;
+''', r'''  _updateInputType() {
+    // From 054: _updateInputType of the engine, as far as the input for the room code meets it — an input, not a text area, not a
+    // password. Run when the element is shown (_showDom), and once only for a mode and a flag: type "text", and text-transform
+    // "uppercase" where the flag is INITIAL_CAPS_ALL_CHARACTERS (the engine: "capitalize" for INITIAL_CAPS_WORD, "none" otherwise).
+    const { inputFlag, inputMode } = this._delegate;
+    if (this._inputMode === inputMode && this._inputFlag === inputFlag) return;
+    this._inputMode = inputMode; this._inputFlag = inputFlag;
+    this._edTxt.style.type = inputFlag === RoomCodeBox.InputFlag.PASSWORD ? 'password' : 'text';
+    this._edTxt.style.textTransform = inputFlag === RoomCodeBox.InputFlag.INITIAL_CAPS_ALL_CHARACTERS ? 'uppercase' : inputFlag === RoomCodeBox.InputFlag.INITIAL_CAPS_WORD ? 'capitalize' : 'none';
+  }
+  _updateMatrix() {
+    const { scale, dpr, viewport: [viewX, viewY], centre: [centreX, centreY] } = this.terms;
+''', 'harness: the type and text-transform of the engine’s input')
+recorder = swap(recorder, r'''  static InputMode = { ANY: 0, SINGLE_LINE: 6 };
+  static _EditBoxImpl = HtmlInput;
+  _inputMode = RoomCodeBox.InputMode.ANY; _textLabel = null; _placeholderLabel = null;
+  get inputMode() { return this._inputMode; }
+  set inputMode(mode) { if (this._inputMode === mode) return; this._inputMode = mode; this._updateTextLabel(); this._updatePlaceholderLabel(); }
+''', r'''  static InputMode = { ANY: 0, SINGLE_LINE: 6 };
+  // From 054: the flags of the engine (ui/editbox/types.ts), and the flag an edit box is made with.
+  static InputFlag = { PASSWORD: 0, SENSITIVE: 1, INITIAL_CAPS_WORD: 2, INITIAL_CAPS_SENTENCE: 3, INITIAL_CAPS_ALL_CHARACTERS: 4, DEFAULT: 5 };
+  static _EditBoxImpl = HtmlInput;
+  _inputMode = RoomCodeBox.InputMode.ANY; _inputFlag = RoomCodeBox.InputFlag.DEFAULT; _textLabel = null; _placeholderLabel = null;
+  get inputMode() { return this._inputMode; }
+  set inputMode(mode) { if (this._inputMode === mode) return; this._inputMode = mode; this._updateTextLabel(); this._updatePlaceholderLabel(); }
+  // From 054: as the engine's setter does — the flag is kept, and the string is given to the label again, in capitals where the flag
+  // says so (_updateString, _updateLabelStringStyle); nothing is done while there is no label.
+  get inputFlag() { return this._inputFlag; }
+  set inputFlag(flag) { if (this._inputFlag === flag) return; this._inputFlag = flag; this._updateString(this._string); }
+  _updateString(text) { if (!this._textLabel) return; this._textLabel.string = text ? (this._inputFlag === RoomCodeBox.InputFlag.INITIAL_CAPS_ALL_CHARACTERS ? text.toUpperCase() : text) : ''; }
+''', 'harness: the input flag of the edit box')
+recorder = swap(recorder, r'''    this._edTxt = { style: { transform: '', webkitTransform: '', left: '2px', width: `${size[0]}px`, height: `${size[1]}px` } }; // the element, as the engine keeps it
+''', r'''    this._edTxt = { style: { transform: '', webkitTransform: '', left: '2px', width: `${size[0]}px`, height: `${size[1]}px`, type: 'text', textTransform: 'none' } }; // the element, as the engine keeps it (its type and text-transform as _init leaves them)
+    this._delegate = null; this._inputMode = undefined; this._inputFlag = undefined;
+''', 'harness: the element of the engine')
+# The string of the edit box, as the page sets it at its creation (edit.string): kept, for the flag's setter gives it to the label again.
+recorder = swap(recorder, "  _inputMode = RoomCodeBox.InputMode.ANY; _inputFlag = RoomCodeBox.InputFlag.DEFAULT; _textLabel = null; _placeholderLabel = null;",
+                "  _string = ''; _inputMode = RoomCodeBox.InputMode.ANY; _inputFlag = RoomCodeBox.InputFlag.DEFAULT; _textLabel = null; _placeholderLabel = null;\n  get string() { return this._string; }\n  set string(value) { this._string = value; this._updateString(value); }",
+                'harness: the string of the edit box')
+# htmlInputOf: the element is given the edit box for its delegate, typed in as the engine shows it, and says its type and text-transform.
+recorder = swap(recorder, r'''  const element = new RoomCodeBox._EditBoxImpl(terms, input.position, [shown.w, shown.h], box.anchor ?? [0.5, 0.5]);
+  if (righted) assert.equal(rightHtmlInputsOfTheEngine(RoomCodeBox, () => askedOf.scale / askedOf.dpr, () => ({ x: askedOf.centre[0], y: askedOf.centre[1] })), true, 'the page rights the HTML input of the engine');
+  // As the engine leaves it is the engine's own method, whatever was made on the class since; with the righter it is the method as
+  // the class holds it now. On the page the righter asks the view itself each time it runs, as it is asked of the window here.
+  askedOf = terms;
+  (righted ? element._updateMatrix() : engineOwn.call(element));
+  return { box: onWindow(shown), code: onWindow(shown.labels[0]), element: element.rect([width, height]), transform: element._edTxt.style.transform, left: Number(element._edTxt.style.left.slice(0, -2)) };
+''', r'''  const element = new RoomCodeBox._EditBoxImpl(terms, input.position, [shown.w, shown.h], box.anchor ?? [0.5, 0.5]);
+  if (righted) assert.equal(rightHtmlInputsOfTheEngine(RoomCodeBox, () => askedOf.scale / askedOf.dpr, () => ({ x: askedOf.centre[0], y: askedOf.centre[1] })), true, 'the page rights the HTML input of the engine');
+  // As the engine leaves it is the engine's own method, whatever was made on the class since; with the righter it is the method as
+  // the class holds it now. On the page the righter asks the view itself each time it runs, as it is asked of the window here.
+  askedOf = terms;
+  (righted ? element._updateMatrix() : engineOwn.call(element));
+  // From 054: the element is shown as the engine shows it when the input has the focus (_showDom: the type and the text-transform
+  // of the element are set there, by the mode and the flag of the edit box), and says both.
+  const edit = input.parts.find(part => typeof part.inputFlag === 'number');
+  element._delegate = edit; element._updateInputType();
+  return { box: onWindow(shown), code: onWindow(shown.labels[0]), element: element.rect([width, height]), transform: element._edTxt.style.transform, left: Number(element._edTxt.style.left.slice(0, -2)),
+    shownAs: [element._edTxt.style.type, element._edTxt.style.textTransform], inputFlag: edit.inputFlag };
+''', 'harness: what htmlInputOf reads of the element')
+harness.write_text(recorder, encoding='utf-8')
+
+# The scenarios ----------------------------------------------------------------------------------------
+views = scenarios.read_text(encoding='utf-8')
+# From 054: what textScreens takes of the online screens — the field of a match in progress and the making of a room are needed below.
+views = swap(views, "  const { pages, dialogs, room } = onlineScreens();\n", "  const { pages, dialogs, room, match, finished, field } = onlineScreens();\n", 'scenarios: what textScreens takes')
+# The field itself: onlineScreens gave none, and the first copy of the patch took it as undefined — the scenarios made of it were drawn on the home page, with no room (found when the sweep was asked for its battlefield with a notice).
+views = swap(views, "    room, match, finished, crowded,\n", "    room, match, finished, crowded, field,\n", 'scenarios: the field of a match given to the sweep')
+# From 054: the reminder in the two boxes no screen drew it in (the orders panel and the archive views), on a battlefield, on a finished match;
+# and a notice during a match, between the two orders.
+views = swap(views, r'''  for (const [index, message] of reminders.entries()) {
+    yield [`network reminder ${index + 1}`, online(snapshots.firstRegion, { tab: 'network', netError: message }), false];
+  }
+''', r'''  for (const [index, message] of reminders.entries()) {
+    yield [`network reminder ${index + 1}`, online(snapshots.firstRegion, { tab: 'network', netError: message }), false];
+    // From 054: the same sentences where the page draws them in its other two boxes — the panel of orders (470 wide from 054: 406 before) and the archive
+    // views (708 wide) —, each in the box the page gives them there.
+    yield [`network reminder in the orders panel ${index + 1}`, online(snapshots.won, { ...field, modal: 'battle-orders', netError: message }), true];
+    yield [`network reminder on the archive editor ${index + 1}`, online(snapshots.won, { tab: 'archives', archiveView: 'loadout', netError: message }), false];
+  }
+  // From 054: the reminder on a battlefield, where the orders move up for its band; on a finished match, where the card is drawn
+  // shorter; on the summary of the archives, where the retry takes the second action's place; and a notice during a match.
+  yield ['network match with the reminder', online(snapshots.won, { ...field, netError: feedbackMessages.netError }), false];
+  yield ['network ended match with the reminder', online(snapshots.won, { tab: 'network', room: match({ phase: 'ended', battle: finished }), netError: feedbackMessages.netError }), false];
+  yield ['archive summary with the reminder', online(snapshots.won, { tab: 'archives', netError: feedbackMessages.netError }), false];
+  yield ['network match with a notice', online(snapshots.won, { ...field, toast: 'A1拆分出A3。' }), false];
+''', 'scenarios: the reminder in its other boxes')
+scenarios.write_text(views, encoding='utf-8')
+
+# The tests --------------------------------------------------------------------------------------------
+suite = tests.read_text(encoding='utf-8')
+
+# The readings that changed with the page.
+suite = swap(suite, "assert.deepEqual([notice.x, notice.y, notice.w, notice.h], [32, room.battle ? 1374 : 1320, 716, 68], `${name}: where the notice is painted, the band of two lines`);",
+             r'''// From 054: on a battlefield the band leaves three units of page over it and under it — it stood on the row of orders above and
+    // on the footer below, with no pixel row of page between —, and its text three inside it: the room is 68, the band 62.
+    assert.deepEqual([notice.x, notice.y, notice.w, notice.h], [32, room.battle ? 1377 : 1320, 716, room.battle ? 62 : 68], `${name}: where the notice is painted, the band of two lines`);
+    if (room.battle) assert.ok(notice.y - 1374 >= 3 && FOOTER_TOP - notice.y - notice.h >= 3, `${name}: three units of page over the notice and under it (${notice.y} to ${notice.y + notice.h})`);''',
+             'tests: the notice of a finished match')
+suite = swap(suite, "  assert.deepEqual([retry.x, retry.w], [556, 184]);", "  assert.deepEqual([retry.x, retry.w], [556, 204], 'from 054: the retry closes the band');",
+             'tests: the retry beside the reminder')
+suite = swap(suite, "  const reminders = screens.filter(([name]) => name.startsWith('network reminder ')).map(([, view]) => view.texts.find(box => box.layer === 'NetworkError'));",
+             "  // From 054: the sentences in the band alone — the scenarios draw them in the orders panel and on the archive editor too.\n  const reminders = screens.filter(([name]) => /^network reminder \\d+$/.test(name)).map(([, view]) => view.texts.find(box => box.layer === 'NetworkError'));",
+             'tests: the reminders of the band')
+suite = swap(suite, "[`第 ${count} / ${count} 份 · 第${day}日统一 · 基础战力 5497\\n上限为调试参数，非正式匹配标准`, 42, 588, 700, 48, 19, 24]",
+             "[`第 ${count} / ${count} 份 · 第${day}日统一 · 基础战力 5497\\n上限为调试参数，非正式匹配标准`, 42, 584, 700, 48, 19, 24]",
+             'tests: where the index line is drawn')
+suite = swap(suite, "assert.deepEqual(above.map(box => [box.y, box.h]), [[548, 40], [548, 40]], 'the two labels above it, in a box of 40');",
+             "assert.deepEqual(above.map(box => [box.y, box.h]), [[544, 40], [544, 40]], 'the two labels above it, in a box of 40 (from 054: four up, with the line)');",
+             'tests: where the labels of the banner are drawn')
+
+# From 054: the rule of a wrapped text is asked of the lines of each paragraph, for what the page breaks itself is no wrap of the engine's.
+suite = swap(suite, r'''  assert.deepEqual(faultsOf(lines, size, widths), [], `${name}: by the rule of wrapped text (in ${reading(read)})`);
+  return lines;
+''', r'''  // From 054: paragraph by paragraph — the rule reads how the engine wrapped a paragraph; what the page broke itself is no wrap (the
+  // first line of the index line ends with its amount, and the second begins a word).
+  assert.deepEqual(paragraphs.flatMap(paragraph => faultsOf(wrappedLines(paragraph, size, box.w, widths), size, widths)), [], `${name}: by the rule of wrapped text, paragraph by paragraph (in ${reading(read)})`);
+  return lines;
+''', 'tests: the rule of a wrapped text, paragraph by paragraph')
+
+# From 054: an amount left at the end of a line, the word that follows it on the next.
+suite = swap(suite, r'''  ...lines.flatMap((line, i) => i < lines.length - 1 && /(?:缺|库存|可采|战力|损失|上限|现有)$/.test(line) && /^\d/.test(lines[i + 1]) ? [`an amount off its measure between “${line}” and “${lines[i + 1]}”`] : []),
+''', r'''  ...lines.flatMap((line, i) => i < lines.length - 1 && /(?:缺|库存|可采|战力|损失|上限|现有)$/.test(line) && /^\d/.test(lines[i + 1]) ? [`an amount off its measure between “${line}” and “${lines[i + 1]}”`] : []),
+  // From 054: an amount left at the end of a line with the word that follows it on the next — the engine takes a run of digits for one
+  // word and the character after it for another, so it drew “创建或加入6” / “位码房间，…”, “完成42” / “点，…” and “占1” / “军额，…” (read on
+  // the 052 build's pictures). Read where a line ends with a digit and the next begins with an ideograph: what follows an amount is its
+  // measure or the word it belongs to. A letter after it (a squad's name) is not read.
+  ...lines.flatMap((line, i) => i < lines.length - 1 && /\d$/.test(line) && /^[一-鿿]/.test(lines[i + 1]) ? [`an amount off what follows between “${line}” and “${lines[i + 1]}”`] : []),
+''', 'tests: an amount off what follows')
+suite = swap(suite, r'''  assert.deepEqual(wrappedLines('一二三四五6', 10, 52), ['一二三四五', '6'], 'a run of digits is one word: it goes to the next line whole, and alone');
+''', r'''  assert.deepEqual(wrappedLines('一二三四五6', 10, 52), ['一二三四五', '6'], 'a run of digits is one word: it goes to the next line whole, and alone');
+  // From 054: an amount at the end of a line, the word after it below; and nothing where the amount begins the line with its word, where a
+  // letter or a sign follows it, or where the amount stands alone at the end of a sentence.
+  assert.deepEqual([faultsOf(['一二三四五六七八九十十一十二十三十四创建或加入6', '位码房间，双方准备开战。'], 39), faultsOf(['一二三四五六七八九十十一十二十三十四完成42', '点，再用自己的远征档案参战。'], 27),
+    faultsOf(['一二三四五无驻军日耗，占1', '军额，城防额外战力30。'], 22), faultsOf(['一二三四五六七八九十', '6位码房间。'], 39), faultsOf(['一二三四五六78', '·粮食'], 24), faultsOf(['一二三四五六78', '90。粮食'], 24)],
+    [['an amount off what follows between “一二三四五六七八九十十一十二十三十四创建或加入6” and “位码房间，双方准备开战。”'],
+      ['an amount off what follows between “一二三四五六七八九十十一十二十三十四完成42” and “点，再用自己的远征档案参战。”'],
+      ['an amount off what follows between “一二三四五无驻军日耗，占1” and “军额，城防额外战力30。”'], [], [], ['broken between “一二三四五六78” and “90。粮食”']],
+    'an amount off what follows: seen where an ideograph follows it; not where the amount begins its line with its word or a sign follows it; and an amount broken at its run is the other rule’s');
+''', 'tests: the amount off what follows, asked of itself')
+
+# From 054: what the page paints under the map, read by one helper — the rule of the finished match had its own filter, and the two
+# readings added here (the card under the reminder) would have copied it.
+suite = swap(suite, r'''  const { match, finished } = onlineScreens();
+  for (const [name, room] of [['won', match({ phase: 'ended', battle: finished })], ['lost', match({ side: 'b', phase: 'ended', battle: finished })],
+''', r'''  // From 054: the panels the page paints under the map — a finished match paints its card there, a room without a result nothing.
+  const paintedUnderTheMap = view => view.rectangles.filter(box => box.layer === 'Page' && box.w >= 500 && box.h >= 40 && box.y >= 700 && box.y < FOOTER_TOP);
+  const { match, finished } = onlineScreens();
+  for (const [name, room] of [['won', match({ phase: 'ended', battle: finished })], ['lost', match({ side: 'b', phase: 'ended', battle: finished })],
+''', 'tests: what the page paints under the map, read by one helper')
+suite = swap(suite, r'''    const panels = view.rectangles.filter(box => box.layer === 'Page' && box.w >= 500 && box.h >= 40 && box.y >= 700 && box.y < FOOTER_TOP);
+''', r'''    const panels = paintedUnderTheMap(view);
+''', 'tests: the rule of the finished match reads them by the helper')
+# From 054: the notice during a match and the card of a finished match under the reminder, read by the rule of the finished match.
+suite = swap(suite, r'''    for (const panel of panels) assert.equal(overlaps(notice, panel), false, `${name}: the notice covers a panel of the page (${panel.x}, ${panel.y} ${panel.w}x${panel.h})`);
+  }
+});
+''', r'''    for (const panel of panels) assert.equal(overlaps(notice, panel), false, `${name}: the notice covers a panel of the page (${panel.x}, ${panel.y} ${panel.w}x${panel.h})`);
+  }
+  // From 054: the notice during a match lies between the two orders, which end at 1374, and the footer: the same band, three above
+  // the footer, over no control; the orders stay where they are.
+  {
+    const view = online(snapshots.won, { tab: 'network', room: match(), selectedSquad: 'a1', battleNode: 'center', toast: 'A1拆分出A3。' });
+    const notice = feedbackSurfaces(view, 'A1拆分出A3。');
+    assert.deepEqual([notice.x, notice.y, notice.w, notice.h], [32, 1377, 716, 62], 'during a match: the band of the notice, three above the footer');
+    for (const [id, control] of view.controls) assert.equal(overlaps(notice, control), false, `during a match: the notice covers ${id}`);
+    const order = view.controls.get('battle-move');
+    assert.ok(order.y + order.h <= notice.y - 3, `the orders end three above the notice at least (${order.y}+${order.h} against ${notice.y})`);
+  }
+  // From 054: the band of the network reminder takes 1320 to 1440, and the card of a finished match, drawn to 1354, lay under it for
+  // its last 34 units. With the reminder shown the card is 42 shorter and its three parts ten higher: it ends eight above the band,
+  // no notice is drawn, and the band covers no control; without the reminder the card is as it was.
+  const cards = view => paintedUnderTheMap(view).map(card => [card.x, card.y, card.w, card.h]);
+  for (const [name, room] of [['won', match({ phase: 'ended', battle: finished })], ['lost', match({ side: 'b', phase: 'ended', battle: finished })]]) {
+    const view = online(snapshots.won, { tab: 'network', room, netError: MESSAGES.netError });
+    const band = view.rectangles.find(box => box.layer === 'NetworkError' && box.h === 120);
+    assert.ok(band, `${name}: the band of the reminder is drawn`);
+    assert.equal(view.texts.some(box => box.layer === 'Notice'), false, `${name}: no notice under the reminder`);
+    assert.deepEqual(cards(view), [[24, 1044, 732, 268]], `${name}: the card, 42 shorter`);
+    const [card] = paintedUnderTheMap(view);
+    assert.ok(card.y + card.h <= band.y - 8, `${name}: the card ends eight above the band at least (${card.y + card.h} against ${band.y})`);
+    const title = view.texts.find(box => box.layer === 'Page' && /^(此战平局|此战告捷|整军再来)$/.test(box.value));
+    const reason = view.texts.find(box => box.layer === 'Page' && box.value.endsWith('原统一档案与物资没有被消耗。'));
+    for (const part of [title, reason, view.controls.get('room-leave')]) assert.ok(part && inside(part, card), `${name}: the card holds its title, its reason and its button`);
+    for (const [id, control] of view.controls) if (id !== 'network-retry') assert.equal(overlaps(band, control), false, `${name}: the band covers ${id}`);
+    view.ctx.netError = ''; view.draw();
+    assert.deepEqual(cards(view), [[24, 1044, 732, 310]], `${name}: without the reminder the card is as it was`);
+  }
+});
+''', 'tests: the notice during a match and the card under the reminder')
+
+# From 054: the input shows what is typed in capitals.
+suite = swap(suite, r'''  assert.equal(read, 3, 'three windows read');
+''', r'''  assert.equal(read, 3, 'three windows read');
+  // From 054: the input has the engine's flag for capitals, and the engine's own input, shown as the engine shows it, is typed “text”
+  // and drawn in capitals. As 053 left it — the flag an edit box is made with — it drew what was typed as typed, and the code stood in
+  // capitals only once the focus had left the input. Read at the three windows alike: neither the flag nor what the engine makes of
+  // it changes with the window.
+  const editOf = view => view.engine.find(node => node.name === 'RoomCodeInput').parts.find(part => typeof part.inputFlag === 'number');
+  for (const [name, terms] of [['1280x900', ENGINE_TERMS.desktop], ['360x640', ENGINE_TERMS.touch], ['360x800 at 3', ENGINE_TERMS.phone]]) {
+    const shown = htmlInputOf(view, terms);
+    assert.deepEqual([shown.inputFlag, shown.shownAs], [4, ['text', 'uppercase']], `${name}: the flag for capitals; the element typed “text”, drawn in capitals`);
+    const asItWas = online(snapshots.won, { tab: 'network', room: null, roomCode: 'UOVCRU' });
+    editOf(asItWas).inputFlag = 5;
+    assert.deepEqual(htmlInputOf(asItWas, terms).shownAs, ['text', 'none'], `${name}: with the flag an edit box is made with, the element draws what is typed`);
+  }
+  // The label in capitals whatever case is typed in, as the engine's setter and its string keep it (edit-box.ts, _updateString); what is
+  // typed is kept as typed. With the flag an edit box is made with the label shows what is typed.
+  const typed = online(snapshots.won, { tab: 'network', room: null, roomCode: 'UOVCRU' }), box = editOf(typed);
+  box.string = 'uovcru';
+  assert.deepEqual([box.string, box.textLabel.string], ['uovcru', 'UOVCRU'], 'what is typed is kept as typed; the label shows it in capitals');
+  const asItWas = online(snapshots.won, { tab: 'network', room: null, roomCode: 'UOVCRU' }), was = editOf(asItWas);
+  was.inputFlag = 5; was.string = 'uovcru';
+  assert.equal(was.textLabel.string, 'uovcru', 'as the engine leaves the flag, the label shows what is typed');
+''', 'tests: the input in capitals')
+
+suite = suite.rstrip('\n') + '\n' + r'''
+// From 054: five rules of the page here and a sixth at the end of the file, each asking itself first. The pictures of the 052 build they come from are in
+// evidence/online/players-eye-052/ and the report of the reader of them in evidence/online/room-input-053/review-of-052-desktop/.
+
+test('no text a card holds ends within three units of the card’s bottom edge', () => {
+  // The rate of every resource card (“+54/日”, “战场库存”) was drawn on the card's last pixel row — the box of the rate ran from 255 to
+  // 281 in a card that ends at 276 —, on every screen; and the index line of the loadout banner ended its box two units above the
+  // banner's bottom, its foot one pixel row above the edge (both read on the 052 build's pictures at two windows). A text is held by
+  // a card when it lies in a filled rectangle of its own layer: within it from side to side, and beginning in it. Its box must end
+  // three units above the card's bottom edge at least — for the ink of a last line ends no lower than its box where the engine's line
+  // height is at its tightest. Read on every checked screen, dialogs included.
+  const CLEAR = 3;
+  // Every text a card holds, with how much of the card is left under it. A card is a shape at least 120 by 40: not a stroke, a bar or a mark.
+  const heldIn = view => view.rectangles.filter(card => card.w >= 120 && card.h >= 40).flatMap(card => view.texts
+    .filter(box => box.value && box.layer === card.layer && box.x >= card.x && box.x + box.w <= card.x + card.w && box.y >= card.y && box.y < card.y + card.h)
+    .map(box => ({ card, box, below: card.y + card.h - box.y - box.h })));
+  const low = view => heldIn(view).filter(entry => entry.below < CLEAR);
+  let screens = 0, held = 0;
+  const found = [];
+  for (const [name, view] of textScreens()) {
+    screens++;
+    for (const entry of low(view)) found.push(`${name}: “${String(entry.box.value).slice(0, 24).replaceAll('\n', ' ')}” has ${entry.below} under it in its card (${entry.box.x},${entry.box.y} ${entry.box.w}x${entry.box.h} in ${entry.card.x},${entry.card.y} ${entry.card.w}x${entry.card.h})`);
+    held += heldIn(view).length;
+  }
+  assert.deepEqual(found, []);
+  assert.ok(screens > 170 && held > 1000, `${screens} screens, ${held} texts read in cards`);
+  // The rule of itself, on the home page of the first day. The five resource cards hold fifteen texts — a name, a number and a rate each —;
+  // the first lies three under the card's top and the last three above its bottom.
+  const home = screen(snapshots.start), cards = home.rectangles.filter(card => card.layer === 'Page' && card.w === 140 && card.h === 100);
+  assert.equal(cards.length, 5, 'five resource cards');
+  const inCards = heldIn(home).filter(entry => cards.includes(entry.card));
+  assert.equal(inCards.length, 15, 'fifteen texts in the five cards');
+  for (const card of cards) {
+    const boxes = inCards.filter(entry => entry.card === card).map(entry => entry.box).sort((a, b) => a.y - b.y);
+    assert.deepEqual([boxes.map(box => box.y), boxes[0].y - card.y, card.y + card.h - boxes.at(-1).y - boxes.at(-1).h], [[179, 209, 247], 3, 3], `the card at ${card.x}: its name, its number and its rate, three inside it at the top and at the bottom`);
+  }
+  // The banner of the loadout holds its two labels and its index line; the line ends six above the banner's bottom.
+  const editor = screen(snapshots.won, { ...archived(), archiveView: 'loadout' }), banner = editor.rectangles.find(rect => rect.layer === 'Page' && rect.x === 24 && rect.y === 542);
+  const inBanner = heldIn(editor).filter(entry => entry.card === banner);
+  assert.deepEqual([inBanner.length, Math.min(...inBanner.map(entry => entry.below))], [3, 6], 'two labels and the index line, the last six above the bottom');
+  // What the rule reads and what it does not: a text ending two above the bottom is found and one ending three above is not; a text
+  // that begins above the card, one wider than the card, one on another layer and one in a shape too small for a card are not held by it.
+  // (The page's background is a shape too, and holds every text: held is asked of the one card a text was planted in.)
+  const planted = (y, more = {}) => { const view = screen(snapshots.start); view.texts.push({ value: '种上去的一行', x: 40, y, w: 100, h: 20, layer: 'Page', ...more });
+    return { view, card: view.rectangles.find(rect => rect.layer === 'Page' && rect.w === 140 && rect.h === 100) }; };
+  assert.deepEqual([low(planted(253).view).length, low(planted(254).view).length], [0, 1], 'three above the bottom passes, two above is found');
+  const heldBy = ({ view, card }) => heldIn(view).some(entry => entry.box.value === '种上去的一行' && entry.card === card);
+  assert.equal(heldBy(planted(250)), true, 'planted in the first card, it is held by it');
+  for (const more of [{ y: 166, h: 60 }, { x: 10 }, { layer: 'Notice' }]) assert.equal(heldBy(planted(250, more)), false, `not held by the card: ${JSON.stringify(more)}`);
+  const inShape = width => { const view = screen(snapshots.start), shape = { kind: 'rect', x: 40, y: 240, w: width, h: 40, layer: 'Page', order: 99999 };
+    view.rectangles.push(shape); view.texts.push({ value: '种在一条里', x: 40, y: 250, w: 100, h: 30, layer: 'Page' });
+    return heldIn(view).some(entry => entry.box.value === '种在一条里' && entry.card === shape); };
+  assert.deepEqual([inShape(100), inShape(120)], [false, true], 'a shape 100 wide is not a card; one 120 wide is');
+});
+
+test('the retry of the network reminder closes its band, and the band’s text stays clear of it', () => {
+  // The band of the network reminder on a page — not in the panel of orders, not on the archive views, which give the retry the place
+  // of their second action — was a card from 20 to 760 with a retry that ended at 740: twenty units of card stood out to the right of
+  // the button and its right edge was 16 short of the row of buttons under it (read on the 052 build's pictures). The retry has the
+  // band's top, height and right edge now; the box of the reminder ends twelve before it begins, and its lines fit their box, in every
+  // reading; the band stays above the footer and the retry keeps its size.
+  const bandOf = view => view.rectangles.find(rect => rect.layer === 'NetworkError' && rect.w === 740 && rect.h === 120);
+  const faults = (band, text, retry) => [
+    ...(retry.x + retry.w === band.x + band.w ? [] : [`the retry ends at ${retry.x + retry.w}, the band at ${band.x + band.w}`]),
+    ...(retry.y === band.y && retry.h === band.h ? [] : [`the retry stands from ${retry.y} to ${retry.y + retry.h}, the band from ${band.y} to ${band.y + band.h}`]),
+    ...(text.x + text.w + 12 <= retry.x ? [] : [`the box of the reminder ends ${retry.x - text.x - text.w} before the retry`]),
+  ];
+  const withBand = [...textScreens()].filter(([, view]) => bandOf(view));
+  assert.ok(withBand.length >= 33, `${withBand.length} screens draw the band of the reminder`);
+  for (const [name, view] of withBand) {
+    const band = bandOf(view), text = view.texts.find(box => box.layer === 'NetworkError'), retry = view.controls.get('network-retry');
+    assert.ok(text && retry, `${name}: the reminder and its retry are drawn`);
+    assert.deepEqual(faults(band, text, retry), [], `${name}: the retry does not close the band`);
+    assert.deepEqual([retry.x, retry.w], [556, 204], `${name}: where the retry stands`);
+    assert.ok(band.y + band.h <= FOOTER_TOP && cssSize(retry) >= 44, `${name}: the band above the footer, the retry ${cssSize(retry)} CSS pixels`);
+    for (const read of READINGS) {
+      const size = drawnSize(text.value, text.w, text.h, text.size, text.lineHeight, read[1]);
+      assert.ok(wrappedLines(text.value, size, text.w, read[1]).every(line => lineWidth(line, size, read[1]) <= text.w), `${name}: every line of the reminder in its box (in ${reading(read)})`);
+    }
+  }
+  // In the panel of orders the reminder has its box 470 wide and the retry 126 beside it (from 054: 406 and 190, where the longest
+  // sentence of the network client, of fifty characters, took four lines and was shrunk to 23): the box ends twenty before the retry,
+  // the retry ends eight inside the panel's card and keeps 44 CSS pixels, and no sentence is shrunk, in either font.
+  const inPanel = [...textScreens()].filter(([name]) => name.startsWith('network reminder in the orders panel '));
+  assert.equal(inPanel.length, 31, 'the thirty-one sentences in the orders panel');
+  for (const [name, view] of inPanel) {
+    const text = view.texts.find(box => box.layer === 'NetworkError'), retry = view.controls.get('network-retry');
+    assert.ok(text && retry, `${name}: the reminder and its retry are drawn`);
+    assert.deepEqual([text.x, text.w, retry.x - text.x - text.w, retry.x + retry.w, cssSize(retry) >= 44], [84, 470, 20, 700, true], `${name}: the box of the reminder, the room left, the retry`);
+    for (const [font, widths] of FONTS) assert.ok(renderedSize(text.value, text.w, text.h, text.size, text.lineHeight, widths) >= text.size, `${name}: “${text.value.slice(0, 20)}” shrunk in ${font}`);
+  }
+  // As it was, in a box of 406, that sentence is shrunk to 23 — what the scenarios of 054 found.
+  const longest = inPanel.map(([, view]) => view.texts.find(box => box.layer === 'NetworkError')).find(box => box.value.startsWith('本机联机身份容量已满'));
+  assert.equal(longest.value.replace(/\n/g, '').length, 50, 'the longest sentence of the network client, fifty characters');
+  assert.deepEqual([renderedSize(longest.value, 406, 112, 25, 35), renderedSize(longest.value, 470, 112, 25, 35), wrappedLines(longest.value, 26, 470).length], [23, 25, 3], 'shrunk to 23 in 406; three lines at 26 in 470');
+  // The rule of itself: the retry as it was (184 wide, ending at 740), the box of the reminder grown to meet the retry, and a retry
+  // less high than the band are each found, by what is wrong and nothing else.
+  const home = screen(snapshots.firstRegion, { online: true }); home.ctx.netError = MESSAGES.netError; home.draw();
+  const [band, text, retry] = [bandOf(home), home.texts.find(box => box.layer === 'NetworkError'), home.controls.get('network-retry')];
+  assert.deepEqual([faults(band, text, retry), faults(band, text, { ...retry, w: 184 }), faults(band, { ...text, w: 518 }, retry), faults(band, text, { ...retry, y: retry.y + 2, h: retry.h - 4 })],
+    [[], ['the retry ends at 740, the band at 760'], ['the box of the reminder ends 2 before the retry'], [`the retry stands from ${retry.y + 2} to ${retry.y + retry.h - 2}, the band from ${band.y} to ${band.y + band.h}`]],
+    'the rule of itself');
+  // The sweep has a battlefield with the reminder — there the orders move up for its band —, and it is a match in progress: a screen
+  // left out of the sweep, or drawn on another page, is seen by no rule that reads the sweep.
+  const swept = [...textScreens()].find(([name]) => name === 'network match with the reminder');
+  assert.ok(swept, 'the sweep has a battlefield with the reminder');
+  assert.deepEqual([swept[1].ctx.tab, swept[1].ctx.serverView?.room?.phase, Boolean(swept[1].ctx.serverView?.room?.battle), swept[1].ctx.modal], ['network', 'playing', true, ''], 'and it is a match in progress');
+});
+
+test('no road runs through the strength under a map place', () => {
+  // The roads of the map are drawn first, and the upright roads of each side pass behind the figure of the place above it; the name
+  // has a plate of its own and the figure had none, so the road showed between “我” and “45” and over and under them (read on the 052
+  // build's pictures). The figure is drawn on a plate the colour of the panel now, as wide as its text and six on either side. What
+  // the figure covers is read as the em box of its line — its size, set in the middle of the height of its line: the ink of the bold 22
+  // lies in it, four under the top of the line's box and four above its bottom (measured on the same pictures).
+  const ROAD = '#b5b59d', PANEL = '#e0e3c9';
+  const strength = box => box.layer === 'Page' && /^(我|敌)\d+(\/(我|敌)\d+)?$/.test(box.value);
+  const emOf = line => { const drawn = drawnWidth(line); return { x: drawn.x, y: line.y + (line.h - line.size) / 2, w: drawn.w, h: line.size }; };
+  // The roads of the map that reach a figure.
+  const reaches = (view, line) => view.lines.filter(road => road.layer === 'Page' && road.color === ROAD && road.width === 4 && overlaps(road, emOf(line)));
+  // Those of them that no plate covers: a plate is a rectangle of the colour of the panel, drawn after the road and before the figure,
+  // holding what the road and the figure share.
+  const isPlate = plate => plate.layer === 'Page' && plate.fill === PANEL;
+  // What a road and a figure share.
+  const shared = (road, em) => ({ x: Math.max(road.x, em.x), y: Math.max(road.y, em.y), ...overlapSize(road, em) });
+  const through = (view, line) => { const em = emOf(line); return reaches(view, line).filter(road => !view.rectangles.some(plate => isPlate(plate) && plate.order > road.order && plate.order < line.order && inside(shared(road, em), plate))); };
+  let screens = 0, figures = 0, reaching = 0;
+  for (const [name, view] of textScreens()) {
+    if (!view.controls.has('battle-node:center')) continue;
+    screens++;
+    for (const line of view.texts.filter(strength)) {
+      figures++; reaching += reaches(view, line).length;
+      assert.deepEqual(through(view, line).map(road => road.points), [], `${name}: a road shows through “${line.value}”`);
+    }
+  }
+  assert.ok(screens >= 7 && figures >= 10 && reaching >= 8, `${screens} battlefields, ${figures} figures, ${reaching} roads reaching a figure`);
+  // The rule of itself, on a field in progress: without the plates under the figures every road that reaches them is found, with
+  // them none; and a plate counts only as it is: drawn after the road, and of the colour of the panel.
+  const field = online(snapshots.won, { tab: 'network', room: matchFixture()('a'), selectedSquad: 'a1', battleNode: 'center' }), lines = field.texts.filter(strength);
+  const under = view => view.rectangles.filter(plate => isPlate(plate) && plate.h === 28);
+  const bare = { ...field, rectangles: field.rectangles.filter(plate => !(isPlate(plate) && plate.h === 28)) };
+  const early = { ...field, rectangles: field.rectangles.map(plate => isPlate(plate) && plate.h === 28 ? { ...plate, order: 0 } : plate) };
+  const paper = { ...field, rectangles: field.rectangles.map(plate => isPlate(plate) && plate.h === 28 ? { ...plate, fill: '#paper' } : plate) };
+  const found = view => lines.map(line => through(view, line).length);
+  assert.ok(lines.length >= 2 && under(field).length === lines.length, `${lines.length} figures under as many plates`);
+  assert.deepEqual(found(field), lines.map(() => 0), 'with the plates no road is found through a figure');
+  assert.deepEqual(found(bare), lines.map(line => reaches(field, line).length), 'without them, every road that reaches a figure is');
+  assert.ok(found(bare).some(count => count > 0), 'the field has a road through a figure');
+  assert.deepEqual([found(early), found(paper)], [found(bare), found(bare)], 'a plate drawn before the roads, or of another colour, hides nothing');
+  // Each plate is where its figure is: centred under it, the width of its text and twelve more, one under the top of its line's box.
+  for (const line of lines) {
+    const plate = under(field).find(rect => rect.x <= line.x + line.w / 2 && rect.x + rect.w >= line.x + line.w / 2);
+    assert.ok(plate, `a plate under “${line.value}”`);
+    assert.deepEqual([Math.round((plate.x + plate.w / 2 - (line.x + line.w / 2)) * 10) / 10, plate.w, plate.y - line.y, plate.h], [0, Math.ceil(lineWidth(line.value, 22)) + 12, 1, 28], `the plate of “${line.value}”`);
+  }
+});
+
+test('the retry of the network reminder is green wherever it is drawn', () => {
+  // The retry calls the same thing from its five places (retryServer: the command kept is sent again, or the view is asked for
+  // anew). In the two archive views it was drawn 'danger' — red, the colour of the attack and of the confirmations that cannot be
+  // taken back — and 'primary' in its other three places (read on the 052 build's pictures: (167,73,57) against (50,96,77)); it was
+  // written so in 033, where the band's retry was made green in the same patch, and no reason is recorded. One action, one colour.
+  // The recorder keeps the style of a button from 054; a plain hit has none.
+  const drawn = [...textScreens()].flatMap(([name, view]) => [...view.controls].filter(([id]) => id === 'network-retry').map(([, control]) => [name, control.style]));
+  assert.ok(drawn.length >= 66, `${drawn.length} screens draw the retry`);
+  assert.deepEqual([...new Set(drawn.map(([, style]) => style))], ['primary'], 'green on every screen that draws it');
+  for (const name of ['home netError', 'network reminder 1', 'network reminder in the orders panel 1', 'network match with the reminder', 'network ended match with the reminder',
+    'archive summary with the reminder', 'network reminder on the archive editor 1']) {
+    assert.ok(drawn.some(([screen, style]) => screen === name && style === 'primary'), `${name}: the retry is drawn green`);
+  }
+  // The recorder of itself: it keeps the style of every button, tells the styles apart, and gives a plain hit none; and red is for
+  // the attack and for the confirmations that cannot be taken back, nowhere else.
+  const home = screen(snapshots.firstRegion), reset = screen(snapshots.firstRegion, { modal: 'reset' });
+  assert.deepEqual([home.controls.get('next-day').style, home.controls.get('pause').style, home.controls.get('tab:home').style, reset.controls.get('confirm-reset').style],
+    ['primary', 'secondary', undefined, 'danger'], 'the recorder keeps the style of a button and tells them apart; a plain hit has none');
+  const red = [...new Set([...textScreens()].flatMap(([, view]) => [...view.controls].filter(([, control]) => control.style === 'danger').map(([id]) => id)))].sort();
+  assert.deepEqual(red, ['attack', 'confirm-reset', 'confirm-rewind', 'confirm-surrender'], 'the buttons drawn red');
+  assert.equal(red.includes('network-retry'), false, 'the retry is not one of them');
+});
+
+test('the note of the supplies, the card of an empty archive and the line of the lobby are broken by the page, each line whole', () => {
+  // The engine fills a line to the edge of its box and breaks a Chinese sentence between any two characters, so where it breaks
+  // depends on how the digits fall. Three texts every player reads were cut inside a word: the note of the supplies inside the
+  // term of the game (“所有携带的物资都计入载重与军” / “力价值。”), the card of an empty archive inside “政策” (“…军队、建筑和” /
+  // “政策。”) and the line of the lobby inside a word (“…完成后可再” / “次约战。”) — read on the 052 build's pictures. The page
+  // breaks them itself, after a mark or before a phrase: the lines are the same in every reading, none is shrunk, and without the
+  // page's break the engine's filling ends each of them as it did.
+  const screens = [...textScreens()], the = (name, start) => screens.find(([screen]) => screen === name)[1].texts.find(box => String(box.value).startsWith(start));
+  const supplies = the('archive editor supplies', '每点一次'), empty = the('archive empty', '本次进度'), lobby = the('network lobby', '双方准备后');
+  // [the lines, the page's break as it stands in the text, the line the engine's filling ended with].
+  const TEXTS = [
+    [supplies, ['每点一次 ±50。', '所有携带的物资都', '计入载重与军力价值。'], '物资都\n计入', '力价值。'],
+    [empty, ['本次进度 7/42', '拿下最后一个据点后，', '自动保存本次资源、军队、建筑和政策。'], '后，\n自动', '政策。'],
+    [lobby, ['双方准备后锁定档案与配置。', '战损仅作用于远征副本，完成后可再次约战。'], '。\n战损', '次约战。'],
+  ];
+  for (const [box, lines, cut, ended] of TEXTS) {
+    const name = lines[0].slice(0, 6) + '…';
+    assert.equal(box.value, lines.join('\n'), `${name}: the text with its breaks`);
+    const filled = (text, widths) => wrappedLines(text, drawnSize(text, box.w, box.h, box.size, box.lineHeight, widths), box.w, widths);
+    assert.ok(box.value.includes(cut) && box.value.split('\n').length === lines.length, `${name}: the page breaks it once, where the engine did not`);
+    for (const read of READINGS) {
+      const size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, read[1]);
+      assert.deepEqual(filled(box.value, read[1]), lines, `${name}: its lines (in ${reading(read)})`);
+      assert.ok(size >= box.size && lines.every(line => lineWidth(line, size, read[1]) <= box.w), `${name}: drawn at ${box.size}→${size}, each line in its box (in ${reading(read)})`);
+      // Why by hand: with the page's break taken out, the engine's filling ends the text as the pictures of 052 show it.
+      assert.equal(filled(box.value.replace(cut, cut.replace('\n', '')), read[1]).at(-1), ended, `${name}: as the engine filled it (in ${reading(read)})`);
+    }
+  }
+});
+'''
+# From 054: the reminder at its marks in each of its three boxes. A rule of its own — the rule of a wrapped text finds a lone last line and a line
+# begun with a closing mark, and in the band the engine's filling left several characters on the last line while it cut a word: the first list
+# of mutations tried on the development copy did not see the reminder of the band left to the engine.
+suite = swap(suite, r'''      assert.equal(filled(box.value.replace(cut, cut.replace('\n', '')), read[1]).at(-1), ended, `${name}: as the engine filled it (in ${reading(read)})`);
+    }
+  }
+});
+''', r'''      assert.equal(filled(box.value.replace(cut, cut.replace('\n', '')), read[1]).at(-1), ended, `${name}: as the engine filled it (in ${reading(read)})`);
+    }
+  }
+});
+
+test('the network reminder is broken after its mark in each of its three boxes, wherever a mark has room', () => {
+  // The engine fills a line to the edge of its box and breaks a Chinese sentence between any two characters. On the 052 build's
+  // pictures the reminder in its band ended a line inside “同一指令” and “原指令”, two characters and the mark on the next line; by the
+  // estimate — no screen had drawn it there — four sentences left one character and its mark alone in the box of 406 of the panel of
+  // orders, and one in the box of 708 of the archive views. From 054 the page gives the reminder to its atMarks in the panel of orders,
+  // on the archive views and in the band, at the size the engine draws a wrapped text at there. The rule, in every screen that shows
+  // the reminder: the text is what atMarks makes of its sentence at the size and the width the page asks of it in that box; and where
+  // atMarks leaves a sentence whole though it wraps, no mark has both its sides within a line — atMarks cuts once, and these sentences
+  // want three lines or have a clause longer than half a line. They are left to the engine's filling, and counted.
+  const source = readFileSync(new URL('../assets/ShanheGame.ts', import.meta.url), 'utf8');
+  const asked = [...source.matchAll(/this\.atMarks\(reminderText, (\d+), (\d+)\)/g)].map(([, size, width]) => [Number(size), Number(width)]);
+  assert.deepEqual(asked, [[26, 470], [21, 708], [26, 508]], 'the page asks its atMarks of the reminder in three boxes, as it comes to them');
+  const page = screen(snapshots.firstRegion, { online: true }), MARKS = '。，；：、！？';
+  // The marks of a text that have both its sides within a line, as atMarks asks of them: six characters a side at least, and more
+  // than two units of room on the narrower side. The first of them, as a place in the text.
+  const room = (text, size, width) => [...text].map((_, at) => at).filter(at => at >= 1 && MARKS.includes(text[at]) && !MARKS.includes(text[at + 1] || '')
+    && at + 1 >= 6 && text.length - at - 1 >= 6
+    && Math.min(width - lineWidth(text.slice(0, at + 1), size, FONTS[0][1]), width - lineWidth(text.slice(at + 1), size, FONTS[0][1])) > 2);
+  // What the rule reads of the text box of the reminder in a box the page asks of atMarks: what is found, and what became of the sentence.
+  const read = (box, size) => {
+    const sentence = String(box.value).replaceAll('\n', ''), marked = String(page.ctx.atMarks(sentence, size, box.w)), found = [];
+    if (String(box.value) !== marked) found.push(`drawn “${String(box.value).replaceAll('\n', '⏎')}”, where atMarks makes “${marked.replaceAll('\n', '⏎')}” of it`);
+    const lines = wrappedLines(marked, drawnSize(marked, box.w, box.h, box.size, box.lineHeight, FONTS[0][1]), box.w, FONTS[0][1]);
+    const cut = marked.includes('\n'), wraps = cut || lines.length > 1;
+    if (!cut && wraps && room(sentence, size, box.w).length) found.push(`left to the engine in ${lines.length} lines, and the mark after “${sentence.slice(0, room(sentence, size, box.w)[0] + 1)}” has room`);
+    return { found, cut, wraps };
+  };
+  const screens = [...textScreens()].filter(([name]) => /^network reminder(?: in the orders panel| on the archive editor)? \d+$/.test(name));
+  assert.equal(screens.length, 93, 'thirty-one sentences in three boxes');
+  // For each box, in the order the page comes to it: cut by the page, whole on one line, left to the engine's filling.
+  const tally = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const [name, view] of screens) {
+    const box = view.texts.find(box => box.layer === 'NetworkError'), at = asked.findIndex(([, width]) => width === box.w);
+    assert.ok(at >= 0, `${name}: the box of the reminder is one the page asks its atMarks of`);
+    // The screens the three boxes are drawn on: the panel of orders of a battlefield, the archive views, a page of the network.
+    const room = view.ctx.serverView?.room;
+    assert.deepEqual([view.ctx.tab, Boolean(room?.battle), view.ctx.modal], [['network', true, 'battle-orders'], ['archives', false, ''], ['network', false, '']][at], `${name}: the screen the reminder is drawn on`);
+    const what = read(box, asked[at][0]);
+    assert.deepEqual(what.found, [], `${name}: the reminder as the page breaks it at its marks`);
+    tally[at][what.cut ? 0 : what.wraps ? 2 : 1]++;
+  }
+  // What becomes of the sentences, read and pinned: in the panel of orders twelve cut, twelve whole, seven left to the engine; on the
+  // archive views five, twenty-six and none; in the band ten, sixteen and five. The twelve left are still broken where the engine fills
+  // to — the two longest sentences in two boxes, and four others in each —: a wrap by clauses, the wording or the boxes is for the next version.
+  assert.deepEqual(tally, [[12, 12, 7], [5, 26, 0], [10, 16, 5]], 'what becomes of the thirty-one sentences in each box');
+  // The rule of itself: a sentence the page cuts, read as the page draws it, is found in nothing; its break taken out, it is found; with
+  // atMarks making nothing of any text, a sentence that wraps is found by the mark that has room; and two units of room are none.
+  const found = screens.find(([, view]) => String(view.texts.find(box => box.layer === 'NetworkError').value).includes('\n'));
+  const box = found[1].texts.find(box => box.layer === 'NetworkError'), size = asked[asked.findIndex(([, width]) => width === box.w)][0], sentence = String(box.value).replaceAll('\n', '');
+  assert.deepEqual(read(box, size).found, [], `${found[0]}: as the page draws it, nothing is found`);
+  assert.equal(read({ ...box, value: sentence }, size).found.length, 1, `${found[0]}: its break taken out, found`);
+  const atMarks = page.ctx.atMarks;
+  page.ctx.atMarks = text => text;
+  try {
+    const left = read({ ...box, value: sentence }, size).found;
+    assert.deepEqual([left.length, left[0]?.startsWith('left to the engine in ')], [1, true], 'with atMarks making nothing of any text, a sentence that wraps is found by its mark that has room');
+  } finally {
+    page.ctx.atMarks = atMarks;
+  }
+  assert.deepEqual([room('一二三四五，六七八九十。', 10, 100).length, room('一二三四五，六七八九十。', 10, 61).length], [1, 0], 'a mark has room while its narrower side has more than two units to spare');
+});
+''', 'tests: the reminder at its marks in each of its boxes')
+# From 054, after the first pre-run of the mutations on a development copy: the sweep without its battlefield with a notice was seen by nothing.
+suite = swap(suite, r'''    assert.ok(order.y + order.h <= notice.y - 3, `the orders end three above the notice at least (${order.y}+${order.h} against ${notice.y})`);
+  }
+''', r'''    assert.ok(order.y + order.h <= notice.y - 3, `the orders end three above the notice at least (${order.y}+${order.h} against ${notice.y})`);
+    // The sweep has this battlefield with its notice: a screen left out of the sweep is seen by no rule that reads the sweep.
+    const swept = [...textScreens()].find(([name]) => name === 'network match with a notice');
+    assert.ok(swept, 'the sweep has a battlefield with a notice');
+    assert.deepEqual(feedbackSurfaces(swept[1], 'A1拆分出A3。'), notice, 'and it is this one');
+  }
+''', 'tests: the sweep keeps a battlefield with a notice')
+tests.write_text(suite, encoding='utf-8')
+
+# The tests of the battle --------------------------------------------------------------------------------
+field = battle.read_text(encoding='utf-8')
+assert 'From 054' not in field, f'{battle} patched already'
+# From 054: the two fixtures that run the page's network page from its source meet what the patch added to it — the card of a finished
+# match asks the helper of the reminder whether it is shown, and the plate under the strength of a place is measured with the page's measure.
+field = swap(field, 'import {\n  sealArchive,\n  emptyLoadout,\n  assessLoadout,\n} from "../assets/Archives.ts";\n',
+             'import {\n  sealArchive,\n  emptyLoadout,\n  assessLoadout,\n} from "../assets/Archives.ts";\nimport { lineWidth, FONTS } from "./font-widths.mjs"; // from 054: the page’s measure, for the plate under a strength\n',
+             'battle tests: the measure brought in')
+field = swap(field, "      text: () => {}, battleMap: () => {}, battleReason: () => '',\n",
+             "      text: () => {}, battleMap: () => {}, battleReason: () => '', networkReminder: () => false, // from 054: no reminder in these cases (no netError)\n",
+             'battle tests: the first fixture')
+field = swap(field, "  const dependencies = { BATTLE_NODES, BATTLE_RULES, squadLabel, assessLoadout, ...battleStatus, W: 780, H: 1688,\n    C: new Proxy({}, { get: () => '' }) };\n",
+             "  // From 054: the page measures the plate under the strength of a place with the canvas of a browser: here with the widths measured for\n  // the font the game is played in, as the harness gives it.\n  const dependencies = { BATTLE_NODES, BATTLE_RULES, squadLabel, assessLoadout, ...battleStatus, W: 780, H: 1688,\n    measureText: (text, size) => lineWidth(text, size, FONTS[0][1]), C: new Proxy({}, { get: () => '' }) };\n",
+             'battle tests: the page fixture')
+battle.write_text(field, encoding='utf-8')
+print(f"054 patch: the screens as a player reads them — the third line of a resource card off the card's edge, the index line of the banner, the retry closing its band, "
+      f"the notice on a battlefield, the plate under a strength, the card of a finished match under the reminder, the retry green, the reminders and the notes of the units "
+      f"broken after their marks, three texts broken by hand, the code in capitals while it is typed ({COUNT['page']} replacements in the page, {COUNT['client']} in the network client)")
+print(f"054 tests: six rules that ask themselves first, the readings of 053 pinned anew, an amount off what follows ({COUNT['harness']} in the harness, "
+      f"{COUNT['scenarios']} in the scenarios, {COUNT['tests']} in the page tests, {COUNT['battle tests']} in the battle tests)")

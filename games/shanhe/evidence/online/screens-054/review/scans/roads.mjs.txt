@@ -1,0 +1,12 @@
+// Read-only: the figures of a battlefield, the plates and the roads that reach them, as the recorder keeps them.
+import { pathToFileURL } from 'node:url';
+const [game] = process.argv.slice(2);
+const { online, snapshots, matchFixture, overlaps } = await import(pathToFileURL(`${game}/test/screen-harness.mjs`).href);
+const view = online(snapshots.won, { tab: 'network', room: matchFixture()('a'), selectedSquad: 'a1', battleNode: 'center' });
+const strength = box => box.layer === 'Page' && /^(我|敌)\d+(\/(我|敌)\d+)?$/.test(box.value);
+for (const line of view.texts.filter(strength)) {
+  console.log('figure', line.value, [line.x, line.y, line.w, line.h], 'order', line.order);
+  console.log('  plates near:', JSON.stringify(view.rectangles.filter(r => r.layer === 'Page' && r.y > line.y - 40 && r.y < line.y + 40 && r.x < line.x + line.w && r.x + r.w > line.x).map(r => [r.x, r.y, r.w, r.h, r.fill, r.order])));
+  console.log('  roads near:', JSON.stringify(view.lines.filter(r => overlaps(r, { x: line.x, y: line.y, w: line.w, h: line.h })).map(r => [r.points, r.color, r.width, r.order])));
+}
+console.log('fills kept:', [...new Set(view.rectangles.map(r => r.fill))].slice(0, 12));

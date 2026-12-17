@@ -1,0 +1,32 @@
+--- /tmp/shanhe-space-053/stage/game/test/wrap-readback.py	2026-12-05 21:18:45.035383787 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/wrap-readback.py	2026-12-06 10:43:15.819201832 +0800
+@@ -12,7 +12,8 @@
+ became of it is read — the lines it was drawn on, and the first of them ending with a mark. One whose first line does
+ not end with a mark is in `unmarked`; one the page broke and the engine wrapped again in `recut`. From 050 a line that
+ begins with the digits of an amount whose measure ("缺", "库存", …) ends the line before is in `amounts`, as the 049 build
+-drew the note of the home card ("… 可采0，缺" / "2000。…"). A text a player can
++drew the note of the home card ("… 可采0，缺" / "2000。…"); from 054 a line that begins with the word that follows an amount the
++line before ends with ("…创建或加入6" / "位码房间，…") is in `amounts` too. A text a player can
+ meet carries `met` in the reading, and of the findings the last line says how many are such.
+ 
+ From 050 the tool asks itself first: a text known to be broken by the page's atMarks (the canary, a case of the rule
+@@ -198,6 +199,10 @@
+                         # drew the note of the home card; it passed every rule the tool had.
+                         elif MEASURE_END.search(lines[at - 1]) and re.match(r'\d', line):
+                             result['amounts'].append({**record, 'line': line})
++                        # From 054: an amount left at the end of a line, the word that follows it on the next, as the 053 build drew the
++                        # first tip of the battlefield help ("…创建或加入6" / "位码房间，…").
++                        elif re.search(r'\d$', lines[at - 1]) and re.match(r'[一-鿿]', line):
++                            result['amounts'].append({**record, 'line': line, 'after': lines[at - 1][-12:]})
+             print(f'{start + len(part)}/{len(items)} read', flush=True)
+         browser.close()
+     met = lambda found: sum(record.get('met', False) for record in found)
+@@ -210,7 +215,7 @@
+           f"{sum(chr(10) in record['given'] for record in result['detail'] if 'given' in record)} broken by the page, "
+           f"{len(result['unmarked'])} drawn with a first line that does not end with a mark ({met(result['unmarked'])} a player can meet), "
+           f"{len(result['recut'])} broken by the page and wrapped again by the engine, "
+-          f"an amount pushed off its measure in {len(result['amounts'])} ({met(result['amounts'])} a player can meet)")
++          f"an amount off its measure or off what follows in {len(result['amounts'])} ({met(result['amounts'])} a player can meet)")
+ 
+ 
+ if __name__ == '__main__':

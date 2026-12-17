@@ -1,0 +1,45 @@
+#!/bin/bash
+# 056 — the readback tool of 056 (that of the development copy), tried before the formal checks with the list the development copy
+# makes: on the 055 export first — it must stop on its canary of the reason under the button, as the page of 055 has no connectNote —,
+# then on the export of the trial build, where it is to read every text of the list. Each export is served by a static server of its own
+# on 43161 (127.0.0.1 alone), stopped after the reading. Local practice only: no identity, no server request.
+# Usage: trial-readback.sh <the list (boxes.json)>
+set -u
+root=/tmp/shanhe-space-056
+list=$1
+D=$root/dev/game
+X=/mnt/d/YXBuilds/shanhe-online-web-056-trial/build/web-mobile
+WAS=/mnt/d/YXBuilds/shanhe-online-web-055/build/web-mobile
+export FONTCONFIG_FILE="/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf"
+PY=/home/lan/projects/bhsp/.venv/bin/python
+port=43161
+mkdir -p "$root/readback-trial"
+test -s "$list" && test ! -e "$root/readback-trial/wrap-reading-055-export.log" && test ! -e "$root/readback-trial/wrap-reading-trial.log"
+! ss -ltn | grep -q ":$port "
+serve() { # a static service of an export on 43161; its pid is kept, and the code is HTTP's answer once it listens
+  python3 -I -m http.server $port --bind 127.0.0.1 --directory "$1" > "$root/logs/static-$port.out" 2>&1 &
+  server=$!
+  echo $server > "$root/static-$port.pid"
+  code=000
+  for _ in $(seq 40); do code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://127.0.0.1:$port/" 2>/dev/null); [ "$code" = 200 ] && break; sleep 0.5; done
+}
+stop() { kill "$(cat "$root/static-$port.pid")" 2>/dev/null; sleep 1; ss -ltn | grep -q ":$port " && echo "$port still listens" || echo "$port stopped"; }
+trap stop EXIT
+serve "$WAS"
+echo "the 055 export served on $port (HTTP $code)"
+[ "$code" = 200 ] || exit 5
+"$PY" -I "$D/test/wrap-readback.py" --port $port "$list" "$root/readback-trial/wrap-reading-055-export.json" > "$root/readback-trial/wrap-reading-055-export.log" 2>&1; code=$?
+echo "readback exit $code" >> "$root/readback-trial/wrap-reading-055-export.log"
+stop
+echo "the tool of 056 on the 055 export: exit $code; $( [ "$code" = 1 ] && grep -q 'the page does not break the reason under its button' "$root/readback-trial/wrap-reading-055-export.log" && test ! -e "$root/readback-trial/wrap-reading-055-export.json" && echo 'it stopped on its canary of the reason under the button, as it was to, and wrote no reading' || echo 'NOT as it was to')"
+grep -o 'AssertionError: .\{0,260\}' "$root/readback-trial/wrap-reading-055-export.log" | head -n 1
+serve "$X"
+echo "the trial export served on $port (HTTP $code)"
+[ "$code" = 200 ] || exit 5
+"$PY" -I "$D/test/wrap-readback.py" --port $port "$list" "$root/readback-trial/wrap-reading-trial.json" > "$root/readback-trial/wrap-reading-trial.log" 2>&1; code=$?
+echo "readback exit $code" >> "$root/readback-trial/wrap-reading-trial.log"
+stop
+echo "the tool of 056 on the trial export: exit $code"
+grep "the tool's canary" "$root/readback-trial/wrap-reading-trial.log" | cut -c1-400
+tail -n 2 "$root/readback-trial/wrap-reading-trial.log" | cut -c1-1600
+exit $code

@@ -1,0 +1,34 @@
+--- a/test/window-smoke.py	2026-12-06 09:54:38.883499993 +0800
++++ b/test/window-smoke.py	2026-12-11 04:59:09.482072141 +0800
+@@ -204,13 +204,20 @@
+             tap_at(page, button)
+ 
+         def shot(page, name):
+-            page.screenshot(path=str(args.out / f'{name}.png'))
+             # Read back the size the engine drew each label at, and the scale of the sheet, so the
+             # receipt says how large the type is in CSS pixels. A new label has no size until it is
+             # laid out, so the reading is taken two frames on and again while it has no sized label;
+             # a screen without one after every attempt is a failed read.
+             try:
+-                sizes, reads = read_label_sizes(page)
++                # From 056: the labels are read before the picture and again after it, and while the two readings differ the picture is
++                # taken again, so that the picture and the receipt are of one moment. Until 055 the picture came first and the reading
++                # two frames later: on a screen that changed in between the picture showed one moment and the receipt another.
++                for taken in range(1, 4):
++                    first, _ = read_label_sizes(page)
++                    page.screenshot(path=str(args.out / f'{name}.png'))
++                    sizes, reads = read_label_sizes(page)
++                    if sizes == first:
++                        break
+                 if not sizes:
+                     raise AssertionError('no label was laid out when the sizes were read')
+                 scale = page.evaluate(SHEET_SCALE)
+@@ -221,6 +228,8 @@
+                          'texts': [[s[0], s[2]] for s in sizes]}
+                 if reads > 1:
+                     entry['reads'] = reads
++                if taken > 1:            # From 056: the labels changed across the picture, and it was taken again.
++                    entry['retaken'] = taken
+                 alone, split, marks = wrapped_faults(sizes)
+                 if alone:
+                     entry['alone'] = alone

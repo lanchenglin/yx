@@ -1,0 +1,48 @@
+"""056 — the online pictures whose differing pixels lie in a place the patch touched: around each one's box of differing pixels, 055's picture at the left and 056's
+at the right, enlarged, in images of a few pairs each, to be looked at (runs/eye-pairs/online-in-place-montage-N.png). The three that differ over a whole panel or
+page (locked-cavalry-panel, prepared-loadout-locked, player-0-connected: the desktop run) are seen whole with pair.py, not here. Read of
+online-picture-differences.txt, as picture-differences.py wrote it after the two online runs.
+
+    <interpreter with Pillow> -I online-montage-056.py
+"""
+import re
+from pathlib import Path
+from PIL import Image, ImageDraw
+
+root = Path('/tmp/shanhe-space-056')
+was = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-055')
+text = (root / 'online-picture-differences.txt').read_text(encoding='utf-8')
+runs = {'touch': 'online-touch-476', 'desktop': 'online-desktop-478'}
+WHOLE = ('locked-cavalry-panel', 'prepared-loadout-locked', 'player-0-connected')  # seen whole: a panel, a band, a page
+tiles = []
+for kind, run in runs.items():
+    block = text.split(f'\n{kind} (')[1].split('\ndesktop (' if kind == 'touch' else '\x00')[0]
+    found = re.findall(r'^  (\S+)  056/055 \((\d+), (\d+), (\d+), (\d+)\)  (\d+) pixels: (.*?)(?:; outside every place (\d+))?$', block, re.M)
+    assert len(found) == (31 if kind == 'touch' else 33), (kind, len(found))
+    for screen, x0, y0, x1, y1, pixels, places, outside in found:
+        if screen in WHOLE or not places:
+            continue
+        before, after = Image.open(was / f'{kind}-{screen}.png').convert('RGB'), Image.open(root / 'runs' / run / f'{screen}.png').convert('RGB')
+        assert before.size == after.size, (kind, screen)
+        x0, y0, x1, y1 = int(x0), int(y0), int(x1), int(y1)
+        box = (max(0, x0 - 60), max(0, y0 - 24), min(before.width, x1 + 60), min(before.height, y1 + 24))
+        times = 3 if before.width < 700 else 2
+        part = lambda image: image.crop(box).resize(((box[2] - box[0]) * times, (box[3] - box[1]) * times), Image.NEAREST)
+        a, b = part(before), part(after)
+        tile = Image.new('RGB', (a.width + b.width + 30, max(a.height, b.height) + 46), (255, 255, 255))
+        tile.paste(a, (10, 36)); tile.paste(b, (a.width + 20, 36))
+        ImageDraw.Draw(tile).text((10, 2), f'{kind} {screen}: {pixels} px: {places}' + (f'; outside {outside}' if outside else ''), fill=(0, 0, 0))
+        ImageDraw.Draw(tile).text((10, 20), 'left: 055   right: 056', fill=(90, 90, 90))
+        tiles.append(tile)
+groups = [tiles[at:at + 6] for at in range(0, len(tiles), 6)]
+for number, group in enumerate(groups, 1):
+    width = max(tile.width for tile in group)
+    montage = Image.new('RGB', (width, sum(tile.height + 10 for tile in group)), (200, 200, 200))
+    y = 0
+    for tile in group:
+        montage.paste(tile, (0, y)); y += tile.height + 10
+    out = root / 'runs/eye-pairs' / f'online-in-place-montage-{number}.png'
+    assert not out.exists(), out
+    montage.save(out)
+    print(out.name, montage.size, '|', ' '.join(ImageDraw.Draw(tile).text if False else '' for tile in group) or f'{len(group)} pairs')
+print(len(tiles), 'pairs in', len(groups), 'images')

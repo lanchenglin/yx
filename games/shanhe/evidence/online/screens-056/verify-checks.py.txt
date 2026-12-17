@@ -1,0 +1,275 @@
+"""056 — reads the raw output of every step of checks.sh and says whether it is as expected. Its verdict is the exit
+status of checks.sh (from 048: the last command there is not the date but this script).
+
+What is expected is written here, not read from the outputs: the numbers of tests, the three tests that fail on the page as
+it was before the fix, the two deliberate errors of the control of strict, the count of the text boxes of the report and of the
+texts for the readback on the build (those the page breaks at a mark, by its clauses, by reminder() and by connectNote(); those a
+player can meet), what the list of the readback has more and less than 055's, the seven tools the self-check reads and how many things
+each must keep, the lines and pictures and readings each rule of the self-check is known by, the two canaries kept from 054 (a driver
+that is not there; the exit status of a run that fails), the five canaries of 056 (what the self-check keeps of the three drivers that
+read labels and of the readback tool), the two canaries of the patch (it refuses to run twice; it writes nothing on a copy its anchor is
+not found in), and the four pictures make-icons.py --check reads. What the patch must say is read from patch.py itself (the names of its
+files and the number of its replacements); the number of the mutations is read from mutate.py itself, and the list that ran is tied to
+the file by its sha256.
+
+Usage: verify-checks.py [root [the folder the outputs name]]
+                                        exit 0 when every step is as expected, 1 when one is not; the lines say which. The root is the working folder; a rehearsal
+                                        reads another (a copy of it where the checks ran whole), and the folder the outputs name is that one too.
+"""
+import ast
+import hashlib
+import json
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path('/tmp/shanhe-space-056')   # another root: a rehearsal on a stand-in made of real outputs
+FULL = 246                                             # the whole suite on the staged copy, patched: two tests more than 055's 244 (one in the file of the client, one rule in that of the pages)
+APART = {'pages': 48, 'network-client': 28, 'archives': 21, 'archive-storage': 29, 'server': 20}
+# What 055's page fails on with 056's tests, and nothing else: the rule of the client for the one sentence (the page keeps no copy of it
+# and does not import it); no character alone — one of the thirty sentences under the button is left to the engine, and a line begins with
+# a semicolon: a fault the suite of 055 could not see, as it had no screen with netError —; the rule of the reason under the button, which
+# reads of the page's source what it asks of connectNote(). The tests of the archives pass (their editor is given what the page has not), the
+# tests of the battles pass (their stand-in page is given connectNote by the tests themselves) and the tests of the server pass (the server is 055's).
+OF_THE_CLIENT = 'the sentence of a command whose result is not known is one: the client throws it, and the page shows the same from its poll'
+NO_CHARACTER_ALONE = 'no wrapped text leaves one character alone on its last line'
+OF_THE_BUTTON = 'the reason under the button of the server campaign is broken by the page, in two or three lines at 25, and keeps its lines'
+BEFORE_THE_FIX = sorted([NO_CHARACTER_ALONE, OF_THE_BUTTON, OF_THE_CLIENT])
+BEFORE_BY_FILE = {'pages': sorted([NO_CHARACTER_ALONE, OF_THE_BUTTON]), 'network-client': [OF_THE_CLIENT]}
+# The tools the self-check reads, and what each must keep in its source: the local driver ten (seven until 055; from 056 the reading before
+# the picture, the picture taken again, and the line that says of a screen taken again), the window driver six (three), the shell driver six
+# (the exit status), the readback tool ten (eight; from 056 its canary of the reason under the button, and the line that hands the text to
+# connectNote); the maker none; the online driver nineteen (sixteen) and the probe thirteen.
+TOOLS = ['browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'room-input-probe.py', 'shell-smoke.py', 'wrap-readback.py', '../web-template/make-icons.py']
+KEPT = {'browser-smoke.py': 10, 'online-smoke.py': 19, 'window-smoke.py': 6, 'room-input-probe.py': 13, 'shell-smoke.py': 6, 'wrap-readback.py': 10}
+RULES = {'wrapped_faults': 31, 'mark_faults': 10, 'centred_faults': 8, 'html_input_faults': 11, 'capitals_faults': 15}  # the lines (and readings) each rule is known by
+INK = (10, 11, 11)                                      # ink_faults: its lines; ink_of and ink_span_of: the same pictures
+WHERE = Path(sys.argv[2]) if len(sys.argv) > 2 else Path('/tmp/shanhe-space-056')   # the folder the outputs name (the root, or the copy of it a rehearsal reads)
+MISSING = [f'no-such-driver.py: there is no such file ({WHERE / "no-such-driver.py"})', 'driver-check exit 1']
+EXIT_CANARY = ['window-smoke.py against a port nobody listens on: exit 1 "status": "failed"', 'shell-smoke.py against a port nobody listens on: exit 1 "status": "failed"']
+ICONS = ['apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']
+# The five canaries of 056: on each copy the self-check refuses by its line, and leaves 1.
+THREE = ('browser-smoke.py', 'online-smoke.py', 'window-smoke.py')
+KEPT_CANARY = [[f'{name}: the labels are not read before the picture: the picture can be of another moment than the receipt' for name in THREE] + ['driver-check exit 1'],
+               [f'{name}: the picture is not taken again where the labels changed across it' for name in THREE] + ['driver-check exit 1'],
+               [f'{name}: a screen taken again is not said in the receipt of it' for name in THREE] + ['driver-check exit 1'],
+               ['wrap-readback.py: the readback tool does not ask itself first of the reason under the button of the server campaign', 'driver-check exit 1'],
+               ['wrap-readback.py: the readback tool does not hand the reason under the button to the page’s connectNote', 'driver-check exit 1']]
+KEPT_KINDS = ['1-no-reading-before', '2-no-retake', '3-not-said', '4-tool-without-its-canary', '5-tool-without-the-hand-over']
+# The two canaries of the patch: its refusal, by the file it names; its stop on a copy whose page was changed where it looks.
+PATCH_AGAIN = [f'the page is patched already ({WHERE / "stage/game/assets/ShanheGame.ts"})', 'patch exit 1']
+PATCH_CANARY = re.compile(r'^the page: "the reason under the button is given to connectNote\(\) \(lines \d+ to \d+ of the staged copy\)" is found 0 times, not once \(.+patch-canary/game/assets/ShanheGame\.ts\)$')
+# The two lines are 055's 664 and 671, both thirteen lower: the lines 056 put above them (a method of eleven lines and two comments); the second
+# error is said one line under the `const drawn` it is in, as it was in 055 (671 for the line 670).
+STRICT_CONTROL = [('../../src/ShanheGame.ts(677,82)', 'TS2322', "Type 'number' is not assignable to type 'string'."),
+                  ('../../src/ShanheGame.ts(684,115)', 'TS2345', 'Argument of type \'number | ""\' is not assignable to parameter of type \'number\'.')]
+TEXT_BOXES = 690                                       # the text report of the staged scenarios: 055's 663, twenty-seven more — thirty screens under the button, and three of the reminder gone with their numbers (read on the rehearsal of the checks)
+# The one text drawn under its written size, on purpose: the reminder of the full library in the panel of orders — three lines of its clauses
+# at 23, where two do not fit —; so in both fonts, and in both fonts twenty-seven boxes more drawn one above their written size than in 055 (354):
+# the thirty screens under the button, and three of the reminder gone with their numbers.
+# What the report writes of it, in each font: its first line — the size, the box, the beginning of the text — and the two lines after it.
+SHRUNK = ('25→23 (8.7/11.5px at 360x640/390x844) 470x112 3行  “本机联机身份容量已满，暂不能创建新身份。', '已有身份请保留原浏览器数据后连接。', '也可返回家园进”  [network reminder in the orders panel 15]')
+SPARE = '381'                                          # a string, as the report writes it; read on the rehearsal of the checks
+BOXES, MARKED, CLAUSES, REMINDER, NOTE, MET, LISTED = 1373, 804, 245, 60, 30, 766, 13   # the texts for the readback on the build; with marks; by clauses; by reminder; by connectNote; those a player can meet; the note as the page lists it
+# The list against 055's, read entry by entry on the development copy. Every entry that differs is a sentence of the reminder, the sentence
+# of the page under the button (which the new screens draw too) or the reason under the button. Gone with what the page breaks them: three —
+# the sentence the client threw until 055, in the band and in the panel of orders with reminder, on the archive views with marks. Gone as
+# they were: fifteen — thirteen under another number (the screens of the reminder are numbered in the order of their sentences, and one sentence
+# is gone), the sentence of the page under the button without its third place, and the sentence thrown until 055, whole in the band. More: thirty
+# reasons under the button with `note`; and seventeen as they were — the same thirteen under another number, the sentence of the page under the
+# button with its third place (network connect reason 1), and what three screens drew under the button, taken by the sweep as it takes every box
+# whose line wraps or comes within two characters of its box's edge (684 less fifty at 25): the sentence of Web Locks in its two lines, the second 660
+# wide, and two sentences whole on one line, twenty-six and twenty-seven characters (625 wide at 25 is the page's own, just under; the other lines the
+# page makes end short of it).
+THROWN_UNTIL_055 = '上一条指令结果未知，请先重试同一指令。'
+# What three screens drew under the button, as the page made it (read on the list of the rehearsal, where two of them were first written otherwise): one in two
+# lines — its second 660 wide at 25 —, two whole on one line, twenty-six and twenty-seven characters (650 and 675 wide at 25).
+DRAWN_UNDER_BUTTON = ('无法安全创建联机身份：\n请使用支持 Web Locks 的现代浏览器；本地练习不受影响。', '创建身份请求过于频繁，请稍后重试；本地练习不受影响。', '待确认指令记录已变化或不可读，请重新连接；未发送指令。')
+HELP = ('network before connecting', 'network battle help before connecting')
+UNIT_NOTE = 'the note of a unit on the army page'
+
+
+def read(name):
+    return (ROOT / name).read_text(encoding='utf-8', errors='replace')
+
+
+def tap(name):
+    """The counts of a TAP file, the tests that failed, its last line."""
+    text = read(name)
+    counts = {key: int(found.group(1)) for key in ('tests', 'pass', 'fail') for found in [re.search(rf'^# {key} (\d+)$', text, re.M)] if found}
+    return counts, re.findall(r'^not ok \d+ - (.+)$', text, re.M), text.rstrip().splitlines()[-1]
+
+
+good_of = []
+
+
+def say(good, what):
+    good_of.append(good)
+    print(('ok       ' if good else 'NOT AS   ') + what)
+
+
+# The copy was the pristine one, and the patch made of it what the checks ran on.
+same = (ROOT / 'stage-before-the-patch.sha256').read_bytes() == Path('/tmp/shanhe-space-055/checked-stage.sha256').read_bytes()
+say(same, 'the staged copy before the patch: 055\'s checked staged copy, file for file')
+tree = ast.parse(read('src/patch.py'))
+changes = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id == 'CHANGES')
+PATCH = [f'056 patch: {Path(name).name} written' for name, _, _ in changes] + ['056 patch: ' + '; '.join(f'{len(each)} in {called}' for _, called, each in changes), 'patch exit 0']
+patch = read('logs/patch.txt')
+say(patch.rstrip().splitlines() == PATCH, f'the patch: {sum(len(each) for _, _, each in changes)} replacements in {len(changes)} files ({", ".join(f"{len(each)} in {called}" for _, called, each in changes)}), as patch.py names them; exit 0')
+again = read('logs/patch-again.txt').rstrip().splitlines()
+say(again == PATCH_AGAIN, 'patch-again.txt: run twice, the patch refuses — ' + PATCH_AGAIN[0][:96] + '…; exit 1')
+canary = read('logs/patch-canary.txt').rstrip().splitlines()
+say(len(canary) == 2 and PATCH_CANARY.match(canary[0]) is not None and canary[1] == 'patch exit 1',
+    'patch-canary.txt: on a copy whose page was changed by one character where the patch looks, it stops before writing anything — ' + (canary[0][:150] if canary else 'nothing') + '…; exit 1')
+drivers = read('logs/driver-check.txt')
+lines = drivers.rstrip().splitlines()
+names = [Path(name).name for name in TOOLS]
+say(lines[-1] == 'driver-check exit 0' and len(lines) == len(TOOLS) + 1
+    and all(line.startswith(f'{name}: every loaded name is defined and every call to a function of this file fits its definition') for line, name in zip(lines, names))
+    and all(f'keeps the {KEPT[name]} thing{"s" if KEPT[name] > 1 else ""} asked of its source' in line for line, name in zip(lines, TOOLS) if name in KEPT)
+    and all(f'wrapped_faults reads the {RULES["wrapped_faults"]} lines it is known by as written' in line for line in lines[:3])
+    and f'mark_faults reads the {RULES["mark_faults"]} lines it is known by as written' in lines[0]
+    and all(f'centred_faults reads the {RULES["centred_faults"]} lines it is known by as written' in line for line in (lines[1], lines[3]))
+    and all(f'ink_faults reads the {INK[0]} lines and ink_of the {INK[1]} pictures they are known by as written' in line for line in (lines[1], lines[3]))
+    and all(f'ink_span_of reads the {INK[2]} pictures ink_of is known by as written' in line for line in (lines[1], lines[3]))
+    and all(f'capitals_faults reads the {RULES["capitals_faults"]} readings it is known by as written' in line for line in (lines[1], lines[3]))
+    and all(f'html_input_faults reads the {RULES["html_input_faults"]} lines it is known by as written' in line for line in (lines[1], lines[3]))
+    and lines[-2] == 'make-icons.py: every loaded name is defined and every call to a function of this file fits its definition',
+    'the self-check of the seven tools: every name defined, both rules read as written where kept, centred_faults, ink_faults with ink_of, ink_span_of, capitals_faults and '
+    'html_input_faults of the online driver and of the probe read as written (' + ', '.join(f'{name} {count}' for name, count in RULES.items()) + f'; ink {INK[0]} {INK[1]} {INK[2]}), what each must keep in its source ('
+    + ', '.join(f'{Path(name).name} {KEPT[name]}' for name in KEPT) + ', make-icons.py 0); exit 0')
+# The two canaries kept from 054: a driver that is not there is said in one line and fails; a run that fails leaves 1.
+missing = read('logs/driver-check-missing.txt').rstrip().splitlines()
+say(missing == MISSING, 'driver-check-missing.txt: ' + MISSING[0][:96] + '; exit 1')
+canary = read('logs/exit-canary.txt').rstrip().splitlines()
+say(canary == EXIT_CANARY, 'exit-canary.txt: the window driver and the shell driver, against a port nobody listens on, leave 1 and say failed; two lines')
+# The five canaries of 056: what the self-check keeps, it refuses a copy without.
+kept = read('logs/kept-canary.txt').rstrip().splitlines()
+say(kept == [line for block in KEPT_CANARY for line in block]
+    and all(read(f'logs/kept-canary-{kind}.txt').rstrip().splitlines() == block for kind, block in zip(KEPT_KINDS, KEPT_CANARY)),
+    'kept-canary.txt: five copies the self-check refuses — the three drivers without the reading before the picture, without the picture taken again, without the line of a screen taken again; '
+    'the readback tool without its canary of the reason under the button, without the line that hands the text to connectNote; each by its line, each leaving 1')
+icons = read('logs/icons.txt').rstrip().splitlines()
+say(icons[-1] == 'icons exit 0' and len(icons) == len(ICONS) + 1
+    and all(line.startswith(f'{name}: the file is what this makes') for line, name in zip(icons, ICONS)),
+    'icons.txt: the four pictures are what the tab icon makes (' + ', '.join(ICONS) + '); exit 0')
+
+# The whole suite, and the five files apart.
+for name, expected, last in [('full-stage.tap', FULL, 'full-stage exit 0')] + [(f'stage-{file}-tests.tap', count, f'{file} exit 0') for file, count in APART.items()]:
+    counts, failed, last_line = tap(name)
+    say(counts == {'tests': expected, 'pass': expected, 'fail': 0} and not failed and last_line == last, f'{name}: {counts.get("pass")} of {counts.get("tests")} pass, {counts.get("fail")} fail; {last_line}')
+
+# The control before the fix: 055's page, 056's tests.
+many = len(BEFORE_THE_FIX)
+counts, failed, last_line = tap('before-fix.tap')
+say(counts == {'tests': FULL, 'pass': FULL - many, 'fail': many} and sorted(failed) == BEFORE_THE_FIX and last_line == 'before-fix exit 1',
+    f'before-fix.tap: {counts.get("fail")} fail of {counts.get("tests")}, and they are the {many} expected; {last_line}')
+# Apart: the page tests fail on two of them, the tests of the client on one; the tests of the archives and of the server pass on 055's page.
+for file in ('pages', 'network-client', 'archives', 'server'):
+    failing = len(BEFORE_BY_FILE.get(file, []))
+    counts, failed, last_line = tap(f'control/{file}-tests.tap')
+    say(counts == {'tests': APART[file], 'pass': APART[file] - failing, 'fail': failing} and (sorted(failed) == BEFORE_BY_FILE[file] if failing else not failed) and last_line == f'{file} exit {1 if failing else 0}',
+        f'control/{file}-tests.tap: {counts.get("fail")} fail of {counts.get("tests")}; {last_line}')
+
+# The mutations: the list that ran is this mutate.py, every one was asked, and every one was seen.
+tree = ast.parse(read('src/mutate.py'))
+lists = {node.targets[0].id: node.value.elts for node in tree.body if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and isinstance(node.value, ast.List)}
+carried = ['MUTATIONS', 'WHOLE', 'KEPT_OF_052', 'KEPT_OF_053', 'PAGE_OF_054', 'TESTS_OF_054', 'HARNESS_OF_054', 'SCENARIOS_OF_054', 'KEPT_OF_054', 'LIST_OF_054',
+           'PAGE_OF_055', 'TESTS_OF_055', 'ARCHIVES_OF_055', 'HARNESS_OF_055', 'TOOL_OF_055', 'LIST_OF_055']
+of_056 = ['PAGE_OF_056', 'ONE_OF_056', 'TESTS_OF_056', 'OF_THE_CLIENT_OF_056', 'OF_THE_BATTLE_OF_056', 'RECORDER_OF_056', 'SCENARIOS_OF_056', 'LIST_OF_056', 'TOOL_OF_056', 'KEPT_OF_056']
+kinds = Counter(ast.literal_eval(item.elts[4]) for item in sum((lists[name] for name in carried + of_056), []))
+kinds['driver'] += 3 * len(lists['RULE_MUTATIONS']) + len(lists['CENTRE_DRIVERS']) * len(lists['CENTRE_MUTATIONS']) + len(lists['INK_DRIVERS']) * len(lists['INK_MUTATIONS'])
+kinds['driver'] += len(lists['CAPITAL_DRIVERS']) * len(lists['CAPITAL_MUTATIONS']) + 3   # the rule of an amount off what follows, in three drivers
+expected = sum(kinds.values())
+text = read('mutations.txt')
+lines = text.rstrip().splitlines()
+numbered = [line for line in lines if re.match(r'^\d+ .+: (?:NOT SEEN|seen) by ', line)]  # an entry of the list by its shape, not by a number at its start
+asked = Counter(found.group(1) for line in numbered for found in [re.search(r': (?:NOT SEEN|seen) by ([a-z+]+)', line)] if found)
+sha = hashlib.sha256((ROOT / 'src/mutate.py').read_bytes()).hexdigest()
+say(lines[-1] == 'mutations exit 0', f'mutations.txt: {lines[-1]}')
+say(len(lines) >= 2 and lines[-2] == f'{expected} of {expected} mutations seen ({expected} in the list); not seen: []', f'mutations.txt: {lines[-2][:100] if len(lines) >= 2 else lines[-1][:100]}')
+say([int(line.split(' ', 1)[0]) for line in numbered] == list(range(1, expected + 1)) and not any('NOT SEEN' in line for line in numbered),
+    f'mutations.txt: asked one by one, 1 to {expected}; {sum("NOT SEEN" in line for line in numbered)} not seen')
+say(len(lines) >= 3 and lines[0] == f'mutate.py {sha}' and lines[1] == f'{expected} mutations; every anchor found once' and re.fullmatch(r'the list of the readback the staged copy makes: \d+ bytes, [0-9a-f]{16}', lines[2]) is not None,
+    'mutations.txt: the list that ran is this mutate.py (sha256), every anchor was found once before a container was started, and the list of the readback of the staged copy was read first')
+say(asked == kinds, f'mutations.txt: by which check — ' + ', '.join(f'{name} {count}' for name, count in sorted(kinds.items())))
+
+# Strict, and its control: the same command fails on two deliberate errors in two lines 050 touched (the assets are 055's but the page and the client).
+strict = read('strict.out')
+say(strict.rstrip().splitlines() == ['tsc exit 0'], 'strict.out: tsc exit 0, nothing said')
+control = read('strict-control.out')
+errors = re.findall(r'^(\S+\(\d+,\d+\)): error (TS\d+): (.+)$', control, re.M)
+say(errors == STRICT_CONTROL and control.rstrip().splitlines()[-1] == 'tsc exit 2',
+    f'strict-control.out: tsc exit 2 on ' + ', '.join(f'{where} {code}' for where, code, said in STRICT_CONTROL))
+
+# The text report of the staged scenarios, and the texts for the readback on the build.
+fit = read('text-fit-report.txt')
+fit_lines = [line for line in fit.rstrip().splitlines() if not line.startswith('(') and not line.startswith('(Use')]
+laid = [part.lstrip('\n').splitlines()[:3] for part in fit.split('shrunk by the engine (1):')[1:]]     # one part a font: the three lines of the one text
+say(fit_lines[0] == f'distinct text boxes: {TEXT_BOXES}' and len(laid) == 2 and all(lines[0].lstrip() == SHRUNK[0] and lines[1:] == list(SHRUNK[1:]) for lines in laid)
+    and 'shrunk by the engine (0):' not in fit and re.findall(r'drawn one above the written size, the box having lines to spare \((\d+)\):', fit) == [SPARE, SPARE]
+    and fit.rstrip().splitlines()[-1] == 'text-fit exit 0',
+    f'text-fit-report.txt: {TEXT_BOXES} distinct text boxes; shrunk by the engine (1) in both fonts — the reminder of the full library in the panel of orders, 25→23, the one on purpose —; '
+    f'drawn one above the written size ({SPARE}) in both fonts; exit 0')
+err = read('readback/boxes-056.err')
+boxes = json.loads(read('readback/boxes-056.json'))
+whole = boxes['boxes'] if isinstance(boxes, dict) and 'boxes' in boxes else []
+marked = sum('marks' in box for box in whole)
+clauses = sum('clauses' in box for box in whole)
+reminder = sum('reminder' in box for box in whole)
+note = sum('note' in box for box in whole)
+met = sum(bool(box.get('met')) for box in whole)
+listed = sum('the note of the home card as the page lists it' in box['where'] for box in whole)
+asked_of_page = sum('as the page breaks it' in box['where'][0] and box['where'][0].startswith('network reminder') for box in whole)
+under = sum(box['where'] == ['the reason under the button of the server campaign'] for box in whole)
+units = sum(box['where'][0] == UNIT_NOTE and 'marks' in box for box in whole)
+say(isinstance(boxes, dict) and sorted(boxes) == ['boxes', 'fonts'] and len(whole) == BOXES and len(boxes['fonts']) == 2 and marked == MARKED and clauses == CLAUSES and reminder == REMINDER
+    and note == NOTE and under == NOTE and met == MET and listed == LISTED and asked_of_page == 90 and units == 4 and err.rstrip().splitlines()[-1] == 'boxes exit 0',
+    f'readback/boxes-056.json: {len(whole)} texts in {len(boxes["fonts"]) if isinstance(boxes, dict) and "fonts" in boxes else "?"} fonts, {marked} the page breaks at a mark, {clauses} by its clauses (the messages of the storage, taken whole), '
+    f'{reminder} by reminder() (the sentences of the reminder in the band and in the panel of orders), {note} by connectNote() (the reason under the button of the server campaign), {met} a player can meet, {listed} the note as the page lists it, '
+    f'{asked_of_page} sentences of the reminder as the page breaks them in their three boxes, {units} notes of the units with marks; exit 0')
+
+
+def counted(list_name):
+    """The texts of a list of the readback, each as it is written (where, text, size, box, what each font estimates)."""
+    whole = json.loads(Path(list_name).read_text(encoding='utf-8'))
+    return Counter(json.dumps(box, ensure_ascii=False, sort_keys=True) for box in whole['boxes'])
+
+
+old, new = counted('/tmp/shanhe-space-055/readback/boxes-055.json'), counted(ROOT / 'readback/boxes-056.json')
+added, gone = new - old, old - new
+added_boxes, gone_boxes = [json.loads(box) for box in added.elements()], [json.loads(box) for box in gone.elements()]
+flags = lambda box: tuple(flag for flag in ('marks', 'clauses', 'reminder', 'note') if flag in box)
+gone_page = [box for box in gone_boxes if flags(box) in (('reminder',), ('marks',))]
+added_note = [box for box in added_boxes if flags(box) == ('note',)]
+gone_whole = [box for box in gone_boxes if not flags(box)]
+added_whole = [box for box in added_boxes if not flags(box)]
+numberless = lambda places: tuple(sorted(re.sub(r'\d+$', '', place) for place in places))
+shape = lambda box: (box['text'], box['size'], box['width'], box['height'], box['lineHeight'])
+moved = [box for box in gone_whole if sum(numberless(other['where']) == numberless(box['where']) and shape(other) == shape(box) for other in added_whole) == 1]
+renumbered = [other for other in added_whole if sum(numberless(other['where']) == numberless(box['where']) and shape(other) == shape(box) for box in gone_whole) == 1]
+help_gone = [box for box in gone_whole if tuple(box['where']) == HELP]
+help_more = [box for box in added_whole if tuple(box['where']) == HELP + ('network connect reason 1',)]
+thrown_gone = [box for box in gone_whole if box['text'] == THROWN_UNTIL_055]
+drawn_more = [box for box in added_whole if len(box['where']) == 1 and re.fullmatch(r'network connect reason \d+', box['where'][0])]
+# What is left when every entry that differs has been named by what it is: the reasons under the button, the sentence thrown until 055, and those taken as they were under another number.
+others = (len(added_boxes) - len(added_note) - len(renumbered) - len(help_more) - len(drawn_more), len(gone_boxes) - len(gone_page) - len(moved) - len(help_gone) - len(thrown_gone))
+assert all(not flags(box) for box in moved + renumbered), 'a text taken as it was under another number carries a flag'
+say(others == (0, 0) and len(gone_page) == 3 and Counter(flags(box) for box in gone_page) == Counter({('reminder',): 2, ('marks',): 1}) and all(box['text'] == THROWN_UNTIL_055 for box in gone_page)
+    and len(added_note) == NOTE and all(box['where'] == ['the reason under the button of the server campaign'] for box in added_note)
+    and len(gone_whole) == 15 and len(added_whole) == 17 and len(moved) == len(renumbered) == 13
+    and len(help_gone) == 1 and len(help_more) == 1 and shape(help_gone[0]) == shape(help_more[0]) and len(thrown_gone) == 1 and tuple(thrown_gone[0]['where']) == ('network reminder 25', 'network reminder')
+    and [box['where'] for box in sorted(drawn_more, key=lambda box: box['where'][0])] == [['network connect reason 14'], ['network connect reason 16'], ['network connect reason 26']]
+    and [shape(box) for box in sorted(drawn_more, key=lambda box: box['where'][0])] == [(DRAWN_UNDER_BUTTON[0], 24, 684, 110, 34), (DRAWN_UNDER_BUTTON[1], 24, 684, 110, 34), (DRAWN_UNDER_BUTTON[2], 24, 684, 110, 34)]
+    and sum(new.values()) == BOXES
+    and len(moved) + len(help_gone) + len(thrown_gone) == len(gone_whole) and len(renumbered) + len(help_more) + len(drawn_more) == len(added_whole),
+    f'readback/boxes-056.json against 055\'s: {sum(added.values())} more ({len(added_note)} reasons under the button with note; {len(renumbered)} taken as they were under another number; the sentence of the page under the button with its third place; '
+    f'{len(drawn_more)} taken as the sweep takes them: what three screens drew under the button, one in two lines and two whole on one line) '
+    f'and {sum(gone.values())} fewer ({len(gone_page)} with what the page breaks them: the sentence thrown until 055, in its three boxes; {len(moved)} taken as they were under another number; the sentence of the page under the button without its third place; '
+    f'that sentence thrown until 055, whole in the band); nothing else differs ({others[0]} more, {others[1]} fewer)')
+left = [str(path) for path in (ROOT / 'stage/game').rglob('__pycache__')]
+say(not left, f'the staged copy: no __pycache__ left in it ({len(left)})')
+
+print(f'{sum(good_of)} of {len(good_of)} steps as expected' + ('' if all(good_of) else ' — NOT AS EXPECTED: ' + str([index for index, good in enumerate(good_of, 1) if not good])))
+sys.exit(0 if all(good_of) else 1)

@@ -1,0 +1,17 @@
+// Read-only: what the page's atMarks does to sentences in given boxes (through the harness, with the measured widths).
+// usage: node marks.mjs <game dir>
+import { pathToFileURL } from 'node:url';
+const [game] = process.argv.slice(2);
+const { screen, snapshots } = await import(pathToFileURL(`${game}/test/screen-harness.mjs`).href);
+const { wrappedLines, drawnSize, lineWidth } = await import(pathToFileURL(`${game}/test/text-fit.mjs`).href);
+const view = screen(snapshots.start, { online: true });
+const SENTENCES = ['连接中断，正在重连；共享战场继续。', '待确认指令记录过大，原记录已保留。', '无法取得服务器战役，请稍后重连。', '服务器拒绝指令，请重新同步身份。', '上一条指令结果未知，请先重试同一指令。', '上一条指令结果未知，请重试原指令确认。',
+  '无法安全恢复待确认指令；原记录未覆盖，请保留本标签并检查浏览器存储。', '联机身份无法确认保存；请保留本标签并重新连接。', '服务器暂时无法创建联机身份，请稍后重连。不要清除原浏览器数据，本地练习不会受影响。', '已保留原指令，服务器暂不可用，请稍后重试。'];
+for (const [size, w, h] of [[26, 406, 112], [26, 508, 112], [21, 708, 60]]) {
+  console.log(`box ${w}x${h} at ${size}`);
+  for (const text of SENTENCES) {
+    const cut = view.ctx.atMarks(text, size, w);
+    const shown = wrappedLines(cut, drawnSize(cut, w, h, size === 26 ? 25 : 21), w);
+    console.log(`   ${cut === text ? '(as it came)' : '(cut)       '} ${shown.map(l => l + ' [' + lineWidth(l, drawnSize(cut, w, h, size === 26 ? 25 : 21)).toFixed(0) + ']').join(' / ')}   <- ${text}`);
+  }
+}

@@ -1,0 +1,63 @@
+--- a/assets/ShanheGame.ts	2026-12-11 00:18:58.500389635 +0800
++++ b/assets/ShanheGame.ts	2026-12-11 04:59:09.480321630 +0800
+@@ -14,7 +14,7 @@
+ import type { Profile } from './ArchiveStorage';
+ import { emptyLoadout, assessLoadout, setLoadoutAmount, EXPEDITION_RULES } from './Archives';
+ import type { Archive, Loadout } from './Archives';
+-import { NetworkClient, NETWORK_TOKEN_KEY, loadoutLockReason } from './NetworkClient';
++import { NetworkClient, NETWORK_TOKEN_KEY, loadoutLockReason, PENDING_REMINDER } from './NetworkClient';
+ import type { PlayerView, ServerCommand } from './NetworkClient';
+ import { BATTLE_NODES, BATTLE_RULES, squadLabel } from './Battle';
+ import type { BattleCommand } from './Battle';
+@@ -197,7 +197,7 @@
+   private pollWhenDue(now = Date.now()) {
+     if (!this.online || !this.network || this.pollBusy || this.netBusy || now < this.nextPollAt) return;
+     this.nextPollAt = now + 1000; this.pollBusy = true;
+-    void this.network!.poll().then(view => { this.applyServer(view); this.netError = this.network!.hasPending ? '上一条指令结果未知，请重试原指令确认。' : ''; if (!this.busy && !this.editingCode) this.render(); })
++    void this.network!.poll().then(view => { this.applyServer(view); this.netError = this.network!.hasPending ? PENDING_REMINDER : ''; if (!this.busy && !this.editingCode) this.render(); })
+       .catch(() => { this.netError = '连接中断，正在重连；共享战场继续。'; this.render(); })
+       .finally(() => { this.pollBusy = false; });
+   }
+@@ -511,6 +511,17 @@
+     }
+     return text;
+   }
++  // From 056: the reason under the button of the server campaign, where the page stands before it is connected — the sentence of the
++  // client, or the page's own where there is none —. Its box is 684 wide and 110 high: three lines of 34 at 24, and a text is drawn at
++  // 25 where its lines fit at 25. So its lines are made at 25 — where atMarks breaks it, else by its clauses in two or three —: made at
++  // 24, two lines would be drawn at 25, and a line of them that does not fit there is broken by the engine's filling, as three lines
++  // they still fill the box. Where nothing has room at 25, three lines are made at 24: drawn at 25 where they fit there, and where one
++  // does not, four lines do not fill the box, and they are drawn at 24, as they were made. Read on the 055 build: the sentence of the
++  // full library was filled “本机联机身份容量已满，暂不能创建新身份。已有身份请保留” / “原浏览器数据后连接。也可返回家园进行本地练习。”.
++  private connectNote(text: string): string {
++    const at = this.byClauses(text, 25, 684, 3);
++    return at !== text ? at : this.atClauses(text, 24, 684, 3, 3);
++  }
+   private render() {
+     if (!this.ready) return;
+     if (this.root) { this.root.active = false; this.root.destroy(); }
+@@ -567,6 +578,7 @@
+         // From 054: the reminder is broken after its marks at the size the engine draws it at, and its box is 470 wide where it was
+         // 406 — there the longest sentence of the network client, of fifty characters, took four lines and was shrunk to 23 —; the
+         // retry beside it is narrower, 44 CSS pixels wide still.
++        // From 055, written here in 056: given to reminder() — broken after a mark where one has room, else by its clauses in two or three lines —.
+         this.rect(72, y, 636, 120, C.paper, 10); this.text(this.reminder(reminderText, 470), 84, y + 4, 25, C.ink, 470, 'left', 112);
+         this.button('network-retry', '重试', 574, y + 2, 126, 120, () => void this.retryServer(), 'primary', true, 32);
+       } else if (archiveFeedback) {
+@@ -579,6 +591,7 @@
+         // to break — the engine's filling cut “同一指令” and “原指令” in two —; and the retry takes the room the text box leaves
+         // it and closes the band: its top, its height and its right edge are the band's (it ended 20 short of the band's right
+         // edge and 16 short of the row of buttons under it), which is drawn with the retry's corners.
++        // From 055, written here in 056: given to reminder() — after a mark where one has room, else by its clauses in two or three lines —.
+         this.rect(20, 1320, 740, 120, C.paper, 12); this.text(this.reminder(reminderText, 508), 36, 1324, 25, C.ink, 508, 'left', 112);
+         this.button('network-retry', '重试/同步', 556, 1320, 204, 120, () => void this.retryServer(), 'primary', true, 30);
+       }
+@@ -1051,7 +1064,7 @@
+       this.text('连接权威服务器', 50, 620, 34, C.ink, 680, 'center', 56, true);
+       this.text('联机成长与本地练习分开：必须先在服务器记录下完成42点，再用自己的远征档案参战。\n\n已有本地档不会上传、扣除或覆盖。当前为本机演示身份，不是公开账号服务。', 58, 700, 26, C.muted, 664, 'left', 210);
+       this.button('connect-online', '进入服务器战役', 48, 1060, 684, 120, () => void this.connectOnline(), 'primary', true, 32);
+-      this.text(this.netError || '需要从同源联机预览地址打开，普通静态预览没有服务器。', 48, 1200, 24, C.muted, 684, 'left', 110);
++      this.text(this.connectNote(this.netError || '需要从同源联机预览地址打开，普通静态预览没有服务器。'), 48, 1200, 24, C.muted, 684, 'left', 110);
+       return;
+     }
+     const room = this.serverView!.room;

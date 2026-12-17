@@ -1,0 +1,63 @@
+# From 054: the notice during a match and the card of a finished match under the reminder, read by the rule of the finished match.
+suite = swap(suite, r'''    for (const panel of panels) assert.equal(overlaps(notice, panel), false, `${name}: the notice covers a panel of the page (${panel.x}, ${panel.y} ${panel.w}x${panel.h})`);
+  }
+});
+''', r'''    for (const panel of panels) assert.equal(overlaps(notice, panel), false, `${name}: the notice covers a panel of the page (${panel.x}, ${panel.y} ${panel.w}x${panel.h})`);
+  }
+  // From 054: the notice during a match lies between the two orders, which end at 1374, and the footer: the same band, four above
+  // the footer, over no control; the orders stay where they are.
+  {
+    const view = online(snapshots.won, { tab: 'network', room: match(), selectedSquad: 'a1', battleNode: 'center', toast: 'A1拆分出A3。' });
+    const notice = feedbackSurfaces(view, 'A1拆分出A3。');
+    assert.deepEqual([notice.x, notice.y, notice.w, notice.h], [32, 1378, 716, 60], 'during a match: the band of the notice, four above the footer');
+    for (const [id, control] of view.controls) assert.equal(overlaps(notice, control), false, `during a match: the notice covers ${id}`);
+    const order = view.controls.get('battle-move');
+    assert.ok(order.y + order.h <= notice.y - 4, `the orders end four above the notice at least (${order.y}+${order.h} against ${notice.y})`);
+  }
+  // From 054: the band of the network reminder takes 1320 to 1440, and the card of a finished match, drawn to 1354, lay under it for
+  // its last 34 units. With the reminder shown the card is 42 shorter and its three parts ten higher: it ends eight above the band,
+  // no notice is drawn, and the band covers no control; without the reminder the card is as it was.
+  const underTheMap = view => view.rectangles.filter(box => box.layer === 'Page' && box.w >= 500 && box.h >= 40 && box.y >= 700 && box.y < FOOTER_TOP).map(card => [card.x, card.y, card.w, card.h]);
+  for (const [name, room] of [['won', match({ phase: 'ended', battle: finished })], ['lost', match({ side: 'b', phase: 'ended', battle: finished })]]) {
+    const view = online(snapshots.won, { tab: 'network', room, netError: MESSAGES.netError });
+    const band = view.rectangles.find(box => box.layer === 'NetworkError' && box.h === 120);
+    assert.ok(band, `${name}: the band of the reminder is drawn`);
+    assert.equal(view.texts.some(box => box.layer === 'Notice'), false, `${name}: no notice under the reminder`);
+    assert.deepEqual(underTheMap(view), [[24, 1044, 732, 268]], `${name}: the card, 42 shorter`);
+    const [card] = view.rectangles.filter(box => box.layer === 'Page' && box.w >= 500 && box.h >= 40 && box.y >= 700 && box.y < FOOTER_TOP);
+    assert.ok(card.y + card.h <= band.y - 8, `${name}: the card ends eight above the band at least (${card.y + card.h} against ${band.y})`);
+    const title = view.texts.find(box => box.layer === 'Page' && /^(此战平局|此战告捷|整军再来)$/.test(box.value));
+    const reason = view.texts.find(box => box.layer === 'Page' && box.value.endsWith('原统一档案与物资没有被消耗。'));
+    for (const part of [title, reason, view.controls.get('room-leave')]) assert.ok(part && inside(part, card), `${name}: the card holds its title, its reason and its button`);
+    for (const [id, control] of view.controls) if (id !== 'network-retry') assert.equal(overlaps(band, control), false, `${name}: the band covers ${id}`);
+    view.ctx.netError = ''; view.draw();
+    assert.deepEqual(underTheMap(view), [[24, 1044, 732, 310]], `${name}: without the reminder the card is as it was`);
+  }
+});
+''', 'tests: the notice during a match and the card under the reminder')
+
+# From 054: the input shows what is typed in capitals.
+suite = swap(suite, r'''  assert.equal(read, 3, 'three windows read');
+''', r'''  assert.equal(read, 3, 'three windows read');
+  // From 054: the input has the engine's flag for capitals, and the engine's own input, shown as the engine shows it, is typed “text”
+  // and drawn in capitals. As 053 left it — the flag an edit box is made with — it drew what was typed as typed, and the code stood in
+  // capitals only once the focus had left the input. Read at the three windows alike: neither the flag nor what the engine makes of
+  // it changes with the window.
+  const editOf = view => view.engine.find(node => node.name === 'RoomCodeInput').parts.find(part => typeof part.inputFlag === 'number');
+  for (const [name, terms] of [['1280x900', ENGINE_TERMS.desktop], ['360x640', ENGINE_TERMS.touch], ['360x800 at 3', ENGINE_TERMS.phone]]) {
+    const shown = htmlInputOf(view, terms);
+    assert.deepEqual([shown.inputFlag, shown.shownAs], [4, ['text', 'uppercase']], `${name}: the flag for capitals; the element typed “text”, drawn in capitals`);
+    const asItWas = online(snapshots.won, { tab: 'network', room: null, roomCode: 'UOVCRU' });
+    editOf(asItWas).inputFlag = 5;
+    assert.deepEqual(htmlInputOf(asItWas, terms).shownAs, ['text', 'none'], `${name}: with the flag an edit box is made with, the element draws what is typed`);
+  }
+  // The label in capitals whatever case is typed in, as the engine's setter and its string keep it (edit-box.ts, _updateString); what is
+  // typed is kept as typed. With the flag an edit box is made with the label shows what is typed.
+  const typed = online(snapshots.won, { tab: 'network', room: null, roomCode: 'UOVCRU' }), box = editOf(typed);
+  box.string = 'uovcru';
+  assert.deepEqual([box.string, box.textLabel.string], ['uovcru', 'UOVCRU'], 'what is typed is kept as typed; the label shows it in capitals');
+  const asItWas = online(snapshots.won, { tab: 'network', room: null, roomCode: 'UOVCRU' }), was = editOf(asItWas);
+  was.inputFlag = 5; was.string = 'uovcru';
+  assert.equal(was.textLabel.string, 'uovcru', 'as the engine leaves the flag, the label shows what is typed');
+''', 'tests: the input in capitals')
+

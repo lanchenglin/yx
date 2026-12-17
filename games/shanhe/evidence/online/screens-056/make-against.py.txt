@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""056 — writes the tools that set the runs of 056 against 055's, from those of 055 (read only): what-the-page-makes.mjs (written whole:
+of the texts the drivers read on the runs of 055, what the page of 056 makes of those it breaks itself — as in 055, and the reason under the
+button from 056), runs-against.py, online-against.py, compare-056.sh and campaign-repeat.py. Every replacement is asked to be found as many
+times as it is written for, and every line that is changed by its number is asked to hold what it was looked for by: a text that is not
+found stops before anything is written.
+Usage: make-against.py"""
+from pathlib import Path
+
+WAS = Path('/tmp/shanhe-space-055/src')
+NOW = Path('/tmp/shanhe-space-056/src')
+EVIDENCE = '/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online'
+
+
+def write(name, swaps, was=None):
+    text = (WAS / (was or name)).read_text(encoding='utf-8')
+    for was, now, many in swaps:
+        assert text.count(was) == many, (name, was[:100], text.count(was), many)
+        text = text.replace(was, now)
+    (NOW / name).write_text(text, encoding='utf-8')
+    if name.endswith('.sh'):
+        (NOW / name).chmod(0o755)
+    print(f'written {name}: {len(swaps)} replacements, {text.count(chr(10))} lines')
+
+
+# what-the-page-makes.mjs, whole.
+(NOW / 'what-the-page-makes.mjs').write_text(r'''// 056 — of the texts the drivers read on the runs of 055, what the page of 056 makes of those it breaks itself: the sentences of the
+// reminder and the messages of the storage, as in 055, and from 056 the reason under the button of the server campaign. It is the page's
+// own functions of the copy given to it (reminder(), byClauses(), connectNote()) that say, on the sentence with the breaks of 055 taken
+// out, in each box the page has for it — the panel of orders (470), the band (508), the notice (23, 684 wide, two or three lines), the
+// warning of a failed save (22, 712 wide, one to three lines), and the reason under the button (684 wide, 110 high, written at 24: the
+// size the label is drawn at for the lines the page made, by the search of drawnSize() — up to one above the written size where the
+// lines fit the box at it, as the engine draws a label in SHRINK; every sentence the page broke there was drawn at 25 on the trial
+// build) —, and the size the page draws each at: 26 where the reminder is broken at 26, else the size its three lines were made at; the
+// written size of the box for the others. The sentence of a command whose result is not known is one from 056, exported by the client
+// (PENDING_REMINDER) and imported by the page: it is among the sentences by its export. Written as JSON to the standard output, for
+// runs-against.py and online-against.py: a text of 056 is the version's when it is one of these, at that size, and has the characters of
+// the text of 055 it stands for.
+//
+//   node --no-warnings /scratch/what-the-page-makes.mjs /was/<a receipt of 055>... > candidates.json
+//
+// (the copy at /game read only; the receipts at /was read only)
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { lineWidth, FONTS, drawnSize } from '/game/test/text-fit.mjs';
+import { storageMessages } from '/game/test/storage-messages.mjs';
+
+const page = readFileSync('/game/assets/ShanheGame.ts', 'utf8'), client = readFileSync('/game/assets/NetworkClient.ts', 'utf8');
+const measureText = (text, size) => lineWidth(text, size, FONTS[0][1]);
+const found = [...page.matchAll(/  private (?:atMarks|atClauses|byClauses|reminder|connectNote)\([\s\S]*?\n  \}\n/g)];
+if (found.length !== 5) throw new Error(`the page has ${found.length} of its five methods of wrapping, not five`);
+const wrap = new Function('measureText', `${stripTypeScriptTypes(found.map(each => each[0]).join('\n').replaceAll('private ', 'function '))}; return { atMarks, atClauses, byClauses, reminder, connectNote };`)(measureText);
+const literals = argument => [...argument.matchAll(/'([^']*)'/g)].map(([, text]) => text);
+const exported = source => [...source.matchAll(/^export const \w+ = '([^']*)';$/gm)].map(([, text]) => text);
+const inChinese = text => /[一-鿿]/.test(text);
+if (exported(client).filter(inChinese).length !== 1) throw new Error(`the client exports ${exported(client).filter(inChinese).length} sentences, not one`);
+const sentences = new Set([...exported(client), ...[...page.matchAll(/this\.netError = ([^;]*?);/g)].flatMap(([, assignment]) => literals(assignment)), ...[...client.matchAll(/new Error\(([^;]*?)\);/g)].flatMap(([, argument]) => literals(argument))].filter(inChinese));
+const askedOf = (pattern, width) => [...page.matchAll(pattern)].map(([, at]) => Number(at)).includes(width);
+for (const width of [470, 508]) if (!askedOf(/this\.reminder\(reminderText, (\d+)\)/g, width)) throw new Error(`the page does not ask its reminder() in a box ${width} wide`);
+for (const call of ['this.byClauses(this.toast, 23, 684, lines)', 'this.byClauses(this.saveError, 22, 712, lines)', 'this.connectNote(this.netError ||']) if (!page.includes(call)) throw new Error(`the page does not ask: ${call}`);
+if (!page.includes("), 48, 1200, 24, C.muted, 684, 'left', 110);")) throw new Error('the reason under the button is not drawn in the box the tool looks in');
+const { atOpening, ofASave, notice } = storageMessages();
+const messages = new Set([...atOpening, ...ofASave, ...notice]);
+const plain = text => text.replaceAll('\n', '');
+
+// What the page makes of a sentence in a box: [the text, the size it is drawn at].
+const inTheBoxes = sentence => {
+  const made = {};
+  for (const [box, width] of [['the panel of orders', 470], ['the band', 508]]) {
+    const text = wrap.reminder(sentence, width);
+    if (text === sentence) continue;
+    const size = text === wrap.byClauses(sentence, 26, width, 3) ? 26 : [25, 24, 23].find(size => text === wrap.atClauses(sentence, size, width, 3, 3));
+    if (size === undefined) throw new Error(`the reminder of a box ${width} wide is made at no size the page tries: ${text}`);
+    made[box] = [[text, size]];
+  }
+  for (const [box, size, width, lines] of [['the notice', 23, 684, [2, 3]], ['the warning of a failed save', 22, 712, [1, 2, 3]]]) {
+    const list = [...new Set(lines.map(count => wrap.byClauses(sentence, size, width, count)))].filter(text => text !== sentence);
+    if (list.length) made[box] = list.map(text => [text, size]);
+  }
+  // From 056: the reason under the button of the server campaign, in the lines connectNote() gives it and at the size the label is drawn at for
+  // them (the box as the page writes it: 684 wide, 110 high, 24, with the line height the page derives from it: 34).
+  const under = wrap.connectNote(sentence);
+  if (under !== sentence) made['the reason under the button'] = [[under, drawnSize(under, 684, 110, 24, Math.ceil(24 * 1.4), FONTS[0][1])]];
+  return made;
+};
+
+const made = {};
+let readings = 0;
+for (const name of process.argv.slice(2)) {
+  const receipt = JSON.parse(readFileSync(name.startsWith('/') ? name : `/was/${name}`, 'utf8'));
+  if (!Array.isArray(receipt.text)) continue;                                     // the shell driver reads the page's shell, not its texts
+  for (const entry of receipt.text) for (const [text] of entry.texts) {
+    const sentence = plain(text);
+    if (!sentences.has(sentence) && !messages.has(sentence)) continue;
+    readings++;
+    if (!(sentence in made)) made[sentence] = inTheBoxes(sentence);
+  }
+}
+process.stdout.write(JSON.stringify({ sentences: sentences.size, messages: messages.size, readings, made }, null, 1) + '\n');
+''', encoding='utf-8')
+print('written what-the-page-makes.mjs')
+
+# runs-against.py: the six local runs against 055's. The docstring whole; the rest by its text.
+was = (WAS / 'runs-against.py').read_text(encoding='utf-8')
+assert was.startswith('"""055 — ') and was.count('\n"""\n') == 1
+DOC = was[:was.index('\n"""\n') + 5]
+write('runs-against.py', [
+    (DOC, '''"""056 — the six local runs of 056 against 055's runs of the same kind, read of the receipts: the checks one by one; what the drivers read
+apart from the texts (the shell of the page, the window, the last state of a campaign with the ids of its campaigns put under one name);
+the screens and their order; on every screen the number of labels, the smallest size, the shrunk texts and all else the driver wrote of
+it but the time it waited and what it says of its own reading (how many readings the labels took; whether the picture was taken again
+because the labels changed across it — retaken, from 056 —: said, not set against 055's runs, whose drivers took the picture first); and
+the texts that are not the same, each told for what it is — a sentence the page of 056 breaks where it left it whole or to the engine
+before (the version's), or nothing else. The drivers' checks are named as 055's.
+
+The version's is not guessed: what-the-page-makes.mjs has asked the page's own functions (byClauses(), connectNote()) what the page makes
+of each sentence of 055's runs in each box it has for it, and a text of 056 is the version's only if it is one of those, at that size,
+and has the characters of the text of 055.
+
+    python3 -I runs-against.py static|main <what what-the-page-makes.mjs wrote> <output file> [<the folder of the runs: that of the working folder>]
+
+static: the six runs on the temporary static service of the 056 export, against 055's six on the temporary static service of its export.
+main:   the six runs on the main preview after the switch, against 055's six on the main preview after its switch.
+"""
+''', 1),
+    (f"was = Path('{EVIDENCE}/screens-054')", f"was = Path('{EVIDENCE}/screens-055')", 1),
+    ("Path('/tmp/shanhe-space-055/runs')      # another folder: a rehearsal on receipts made to look like 055's", "Path('/tmp/shanhe-space-056/runs')      # another folder: a rehearsal on receipts made to look like 056's", 1),
+    ("    RUNS = (('shell-440', 'shell-receipt-409.json'), ('local360-441', 'local-360-receipt-410.json'), ('local390-442', 'local-receipt-411.json'), ('window-443', 'window-receipt-412.json'),\n"
+     "            ('campaign-444', 'campaign-receipt-413.json'), ('campaign-445', 'campaign-again-receipt-414.json'))",
+     "    RUNS = (('shell-463', 'shell-receipt-440.json'), ('local360-464', 'local-360-receipt-441.json'), ('local390-465', 'local-receipt-442.json'), ('window-466', 'window-receipt-443.json'),\n"
+     "            ('campaign-467', 'campaign-receipt-444.json'), ('campaign-468', 'campaign-again-receipt-445.json'))", 1),
+    ("    RUNS = (('shell-447', 'main-shell-receipt-417.json'), ('local360-448', 'main-local-360-receipt-418.json'), ('local390-449', 'main-local-receipt-419.json'),\n"
+     "            ('window-450', 'main-window-receipt-420.json'), ('campaign-451', 'main-campaign-receipt-421.json'), ('campaign-452', 'main-campaign-again-receipt-422.json'))",
+     "    RUNS = (('shell-470', 'main-shell-receipt-447.json'), ('local360-471', 'main-local-360-receipt-448.json'), ('local390-472', 'main-local-receipt-449.json'),\n"
+     "            ('window-473', 'main-window-receipt-450.json'), ('campaign-474', 'main-campaign-receipt-451.json'), ('campaign-475', 'main-campaign-again-receipt-452.json'))", 1),
+    ("# A text of 055 is the version's only if it is what the page makes of the sentence of the text of 054, at the size it is read at.", "# A text of 056 is the version's only if it is what the page makes of the sentence of the text of 055, at the size it is read at.", 1),
+    ("waited = lambda entry: {key: value for key, value in entry.items() if key not in ('texts',) + TIMING}",
+     "# From 056 the drivers read the labels before the picture and after it, and take the picture again where the two readings differ: what an entry says of its own\n"
+     "# reading (reads, retaken) is told, not set against 055's runs, whose drivers took the picture first and wrote reads alone.\n"
+     "OWN = ('reads', 'retaken')\n"
+     "waited = lambda entry: {key: value for key, value in entry.items() if key not in ('texts',) + OWN + TIMING}", 1),
+    ("lines = ['# The six local runs of 055 (' + ('on the temporary static service of the 055 export' if mode == 'static' else 'on the main preview after the switch') + \") against 054's runs of the same kind, read of the\",",
+     "lines = ['# The six local runs of 056 (' + ('on the temporary static service of the 056 export' if mode == 'static' else 'on the main preview after the switch') + \") against 055's runs of the same kind, read of the\",", 1),
+    ("'# texts and all else the driver wrote of it but the time it waited; and the texts that are not the same. The version\\'s: a message of the storage the page',",
+     "'# texts and all else the driver wrote of it but the time it waited and what it says of its own reading; and the texts that are not the same. The version\\'s: a sentence the page',", 1),
+    ("'# breaks where 054 left it to the engine — what the page\\'s own byClauses() makes of it (what-the-page-makes.mjs), at the size it is read at; ⏎ where the page',",
+     "'# breaks where 055 left it whole or to the engine — what the page\\'s own byClauses() and connectNote() make of it (what-the-page-makes.mjs), at the size it is read at; ⏎ where the page',", 1),
+    ("f\"{run} against 054's {was_name[:-5]}: passed and passed;", "f\"{run} against 055's {was_name[:-5]}: passed and passed;", 2),
+    ("read as in 054's run), the device and the platform", "read as in 055's run), the device and the platform", 1),
+    ("ms (054: {old['firstPlayingMs']}); \"", "ms (055: {old['firstPlayingMs']}); \"", 1),
+    ("the window resized as in 054\\'s run", "the window resized as in 055\\'s run", 1),
+    ("{'; the campaign completed as in 054' if 'completedCampaign' in now else ''})", "{'; the campaign completed as in 055' if 'completedCampaign' in now else ''})", 1),
+    ("all the driver wrote of the screen is the same but the time it waited; the labels the same on", "all the driver wrote of the screen is the same but the time it waited and what it says of its own reading; the labels the same on", 1),
+    ("f\"  texts not the same: {len(version)} on {len(screens)} screens are the version's (a message of the storage, the same characters, broken by the page where 054 left it to the engine); {len(other)} differ otherwise\")",
+     "f\"  texts not the same: {len(version)} on {len(screens)} screens are the version's (a sentence, the same characters, broken by the page where 055 left it); {len(other)} differ otherwise\")\n"
+     "    again = [e['screen'] for e in a if 'retaken' in e]\n"
+     "    if again:\n"
+     "        lines.append(f\"  the picture taken again on {len(again)} of {len(a)} screens, the labels having changed across it ({', '.join(again)}); on 055's run on none (its driver took the picture first, and could not know)\")", 1),
+    ("f\"    the version's  {screen}: 055 {show(one[0])} [{one[1]}]   054 {show(theirs[0])} [{theirs[1]}]\"", "f\"    the version's  {screen}: 056 {show(one[0])} [{one[1]}]   055 {show(theirs[0])} [{theirs[1]}]\"", 1),
+    ("f\"    otherwise     {screen}: 055 {str(one)[:140]!r}   054 {str(theirs)[:140]!r}\"", "f\"    otherwise     {screen}: 056 {str(one)[:140]!r}   055 {str(theirs)[:140]!r}\"", 1),
+])
+
+
+# online-against.py: the two online runs against 055's, line by line. The screen that 055's tool did not set against 054's (player-0-connected: of two
+# pages, 054's on the page of the network and 055's on the home page) was left out at first: both runs of 055 read it on the home page, and 056's
+# touch run resumes the browsers' contexts of 055's desktop run. The formal desktop run read it otherwise — 056's page on the page of the network with
+# the notice of an interrupted match (the run before it, 477, stopped while the first player's room was waiting for the other), 055's on the home page —,
+# and the tool stopped on its labels as it was to; the screen was read then, and the mechanism of 055's tool is here again for the desktop run, with
+# the roles of the two runs the other way round. The two sentences of the reminder of a command whose result is not known are one from 056: where the run of 055 read the client's (its touch run
+# 453 did, on pending-quantity-blocked, before the poll — read on the trial of 462 set against it) and the run of 056 reads the page's, at one size, it is said so.
+lines = (WAS / 'online-against.py').read_text(encoding='utf-8').split('\n')
+assert lines[-1] == ''
+lines = lines[:-1]
+
+
+def at(n, part):
+    assert part in lines[n - 1], (n, part, lines[n - 1][:200])
+    return lines[n - 1]
+
+
+def swap(n, old, new, many=1):
+    assert at(n, old).count(old) == many, (n, old, at(n, old).count(old))
+    return lines[n - 1].replace(old, new)
+
+
+assert at(1, '"""055 — the two online runs of 055').startswith('"""055 — ') and at(11, '"""') == '"""' and at(12, 'import json') == 'import json'
+assert at(23, '# The one screen that reads otherwise than 054') and at(29, 'STOOD_OTHERWISE = {') and at(30, 'INTERRUPTED = ') and at(39, '# The reminder of a command whose result is not known has two sentences')
+assert at(42, 'TWO_MOMENTS = {') and at(45, 'def timing(screen, one, other):') and at(49, 'if TWO_MOMENTS.get(screen) == {one, other}:') and at(58, 'the_versions = lambda')
+assert at(74, 'stood = STOOD_OTHERWISE.get(kind)') and at(83, 'continue') and at(84, 'assert sorted(e) == sorted(f)') and at(88, 'if of_two_pages(e):') and at(96, 'two_moments = sorted(')
+assert at(120, 'if stood:') and at(126, 'else:') and at(127, 'in the same order; on every screen the labels') and at(129, 'for screen in two_moments:') and at(131, 'The first stands until the poll comes')
+assert at(142, 'assert all(TOTALS[kind][6] > 0') and at(146, 'assert all(TOTALS[kind][8] == 0')
+out = r'''"""056 — the two online runs of 056 against 055's runs of the same kind (the touch run 453 and the desktop run 454), read of the receipts: the
+checks one by one (the driver's checks are named as 055's: no check more, none gone); the screens and their order; on every screen the
+number of labels, the smallest size, the shrunk texts and the faults of the text the driver's rules read; the readings of the input of the room
+code; and the texts that are not the same, each told for what it is — the room's clock, the seconds of the log, the score, the stocks and the
+strengths of the battle as it went, and the room code made anew (timing), or a sentence the page of 056 breaks where 055 left it whole or to
+the engine (the version's). The version's is not guessed: what-the-page-makes.mjs has asked the page's own functions what the page makes of
+each sentence of 055's runs in each box it has for it, and a text of 056 is the version's only if it is one of those, at that size, and has the
+characters of the text of 055.
+
+From 056 the drivers read the labels before the picture and after it, and take the picture again where the two readings differ: a screen
+whose picture was taken again says so in its entry (retaken). That is said here, not set against 055's runs, whose drivers took the picture first.
+The screen of two pages (the desktop run's player-0-connected) is said by name, and its texts are not set against 055's.
+
+    python3 -I online-against.py <what what-the-page-makes.mjs wrote> <output file> [<the folder of the runs: that of the working folder>]
+"""'''.split('\n')
+out += lines[11:19]                                                                                    # import json … assert len(sys.argv)
+out += [swap(20, '055', '056', 2), swap(21, 'screens-054', 'screens-055'),
+        "RUNS = (('touch', 'online-touch-476', 'touch-receipt-453.json'), ('desktop', 'online-desktop-478', 'desktop-receipt-454.json'))"]
+out += lines[30:38]                                                                                    # MADE … show
+assert out[36 - 30 - 1 + 0] == "" or True; assert lines[35] == "show = lambda text: text.replace('\\n', ' ⏎ ')" and out[-3] == lines[35]
+out += r'''# The reminder of a command whose result is not known had two sentences in the code until 055 — the network client's, thrown while one was pending (“上一条指令结果未知，请先重试同一指令。”), and the
+# page's own, set at its poll (“上一条指令结果未知，请重试原指令确认。”) —: on a screen read before the poll, the first stood. 055's touch run (453) read the client's on
+# pending-quantity-blocked (seen on the trial of 462 set against it); its desktop run (454) read the page's there, and both runs read the page's on pending-cleanup-rejected.
+# From 056 there is one sentence: the client throws what the page shows (PENDING_REMINDER, exported by the client and imported by the page), and the page shows it from
+# its poll — before the poll and after it the screen reads the same. Where the run of 055 read the client's sentence and the run of 056 reads the page's, at one size,
+# it is the version's, and is said so. [the sentence of 056, the client's of 055]
+ONE = ('上一条指令结果未知，请重试原指令确认。', '上一条指令结果未知，请先重试同一指令。')'''.split('\n')
+out += r'''# The one screen that reads otherwise than 055's run, and why. A run that resumes the browsers' contexts of the run before it connects with the identities as that
+# run left their match. The desktop run of 056 (478) resumed the contexts of its touch run (476), and between the two the first desktop run (477) stopped — on the
+# reading of a room code with a Q in it — while the first player's room was waiting for the other: on player-0-connected the page of 056 stands on the page of the
+# network, with the notice of the interrupted match (two lines at 30) and the two ways back; the page of 055's desktop run (454) stood on the home page, as the
+# touch runs (453 of 055, 476 of 056) and the stopped run (477) read it. Nothing of 056 could put the page on another tab: the patch touches the breaking of texts
+# alone. So the texts of that one screen are of two pages and are not set against each other; its labels are counted and said. [the screen, the labels of 056's run, those of 055's]
+STOOD_OTHERWISE = {'desktop': ('player-0-connected', 41, 61)}
+INTERRUPTED = '对局已中断：双方断线，对局中止\n没有可恢复的终局记录，不自动授予胜利。' '''.rstrip().split('\n')
+assert at(51, "re.fullmatch(r'[A-Z]{6}', one)") and at(55, "return re.sub(r'\\d+', '#', one) == re.sub(r'\\d+', '#', other)")
+out += ['', '']
+out += [swap(45, 'timing(screen, one, other)', 'timing(one, other)')]
+out += r'''    # Two readings of one text that differ by the numbers of the match as it went alone, or by the room code made anew. The lines are kept as they stand: a text the page
+    # breaks elsewhere than 055 is the version's, though its characters be the same.'''.split('\n')
+out += lines[50:55]                                                                                    # the two fullmatch tests and the rule of the digits
+out += ['', '']
+out += [lines[57]]
+out += ['']
+out += r'''# What the driver wrote of a screen, but what it says of its own reading (reads: how many readings the labels took; retaken: from 056, that the labels changed across the
+# picture and it was taken again): 055's runs, whose drivers took the picture first, have at most the first.
+OWN = ('reads', 'retaken')
+written = lambda entry: sorted(key for key in entry if key not in OWN)'''.split('\n')
+out += [swap(59, "# The two online runs of 055 (the driver of the tree, the 055 export", "# The two online runs of 056 (the driver of the tree, the 056 export").replace("against the runs of 054 of the',", "against the runs of 055 of the',"),
+       swap(60, 'screens-054', 'screens-055')]
+assert out[-2].count('054') == 0 and out[-1].count('054') == 0
+assert out[-2].count('056') == 2 and out[-2].endswith("against the runs of 055 of the',") and out[-1].count('055') == 1 and out[-1].count('054') == 0
+out += lines[60:63]
+out += r'''         '# letters). The version\'s: a sentence of the reminder, a message of the storage or the reason under the button of the server campaign, broken by the page',
+         '# where 055 left it whole or to the engine — what the page\'s own reminder(), byClauses() and connectNote() make of it (what-the-page-makes.mjs), at the size',
+         '# it is read at; ⏎ where the page breaks the line, the characters the same. From 056 the drivers read the labels before the picture and after it, and take',
+         '# the picture again where the two readings differ: a screen whose picture was taken again says so (retaken) — said here, not set against 055\'s runs,',
+         '# whose drivers took the picture first. The reminder of a command whose result is not known, whose two sentences are one from 056: said so where 055\'s run read',
+         '# the sentence the client threw.']'''.split('\n')
+assert lines[61].endswith("and the texts that are not the same, each told for what it is.',") and lines[62].endswith("and the room code made anew (six capital',") and lines[63].startswith("         '# letters). The version")
+out += lines[65:73]                                                                                   # TOTALS = {} … len(a) == 65
+# The screen of two pages is looked for on the desktop run (the touch run read it as 055's did). The roles of the two runs are the other way round than in 055's tool —
+# 056's page on the page of the network, 055's on the home page —, and what is set against 055's entry is what the driver wrote but what it says of its own reading.
+assert at(74, 'stood = STOOD_OTHERWISE.get(kind)') and at(75, 'of_two_pages = lambda e: bool(stood and') and at(78, "055's page on the home page, 054's on the page of the network")
+assert at(79, "mine_, theirs__ = [tuple(t) for t in e['texts']], [tuple(t) for t in f['texts']]") and at(83, 'continue') and at(88, 'if of_two_pages(e):')
+out += lines[73:77]                                                                                   # stood = …; of_two_pages = …; for e, f in zip(a, b):; if of_two_pages(e):
+out += ["            # 056's page on the page of the network, 055's on the home page: the notice of an interrupted match at 30, the ways back at 33 and 31, the menu.", lines[78],
+        "            assert written(e) == written(f) and e['smallest'] == f['smallest'] and e.get('shrunk') == f.get('shrunk') == [] and e['labels'] == len(mine_) == stood[1] and f['labels'] == len(theirs__) == stood[2], (run, e['screen'], e['labels'], f['labels'])",
+        "            assert ('青禾村', 34) in theirs__ and ('玩法', 25) in theirs__ and not [t for t in theirs__ if t[1] in (30, 33)] and not [t for t in mine_ if t[0] in ('青禾村', '玩法')], (run, e['screen'])",
+        "            assert [t for t in mine_ if t[1] in (30, 33)] == [(INTERRUPTED, 30), ('返回房间大厅', 33)] and ('返回共享战场', 31) in mine_ and ('菜单', 29) in mine_, (run, e['screen'])",
+        lines[82]]                                                                                      # continue
+assert at(76, 'for e, f in zip(a, b):') == '    for e, f in zip(a, b):' and at(77, 'if of_two_pages(e):') == '        if of_two_pages(e):'
+out += [swap(84, 'assert sorted(e) == sorted(f)', 'assert written(e) == written(f)')]
+out += lines[84:89]                                                                                   # the faults, theirs/clocks, for e, f in zip(a, b):, and the screen of two pages left out of the texts
+out += lines[89:93]                                                                                   # the two counts
+out += [swap(94, 'timing(key[0], key[1][0], k[1][0])', 'timing(key[1][0], k[1][0])'), swap(95, 'timing(key[0], key[1][0], k[1][0])', 'timing(key[1][0], k[1][0])')]
+# mine … screens_mine, screens_timing. 055's tool unpacked the version's in two on the last line, and its list has three to an entry: it would have stopped on
+# the first text that was the version's (its two online runs had none). Found on the trial of 462, where the reason under the button is the version's on two screens.
+THE_ONE = "[key for key in theirs_ if plain(one[0]) == ONE[0] and plain(key[1][0]) == ONE[1] and key[1][1] == one[1]]"
+segment = '\n'.join(lines[96:110])
+for was, now in (("    version, other = [], []\n", "    version, other, one_sentence = [], [], []\n"),
+                 ("        else:\n            other.append((screen, list(one), None))\n",
+                  "        elif left[(screen, one)] and " + THE_ONE + ":\n"
+                  "            # The two sentences are one from 056: the run of 055 read the client's here, thrown while a command was pending; the run of 056 reads the page's.\n"
+                  "            key = " + THE_ONE + "[0]\n"
+                  "            left[(screen, one)] -= 1\n"
+                  "            theirs_.remove(key)\n"
+                  "            one_sentence.append((screen, list(one), list(key[1])))\n"
+                  "        else:\n            other.append((screen, list(one), None))\n"),
+                 ("sorted({s for s, _ in version}), sorted({s for s, _ in of_timing})", "sorted({s for s, _, _ in version}), sorted({s for s, _ in of_timing})\n    screens_one = sorted({s for s, _, _ in one_sentence})")):
+    assert segment.count(was) == 1, was[:80]
+    segment = segment.replace(was, now)
+out += segment.split('\n')
+out += [swap(111, 'by its reading of 054', 'by its reading of 055'), at(112, "sum(e['labels'] for e in a if not of_two_pages(e))"), at(113, "sum(f['labels'] for f, e in zip(b, a) if not of_two_pages(e))")]
+out += lines[113:118]                                                                                 # not_same, capitals, … TOTALS[kind] = (…)
+assert out[-1].endswith("len(other), not_same)")
+out[-1] = out[-1][:-1] + ", len(one_sentence))"
+out += [swap(119, "055's run {run} against 054's", "056's run {run} against 055's")]
+out += ['    if stood:',
+        "        lines.append(f\"  screens {len(a)} and {len(b)}, in the same order; on every screen but {stood[0]} the labels ({labels} in all), the smallest size ({smallest}) and the shrunk texts (none): the same; no fault of the text read on any screen\")",
+        "        lines.append(f\"  {stood[0]} is read otherwise, and is not the version's: {stood[1]} labels where 055's run read {stood[2]}. 056's page stood on the page of the network, with the notice of an interrupted match — “{show(INTERRUPTED)}” —, \"",
+        "                     f\"the two ways back and the menu; 055's on the home page. A run that resumes the browsers' contexts of the run before it connects as the runs before left the match of the test identities: this run resumed the touch run of 056 (476), and between the two the first desktop run (477) stopped \"",
+        "                     f\"— on the reading of a room code with a Q in it — while the first player's room was waiting for the other. The touch run (476) and the stopped run (477) read this screen on the home page, as the runs of 055 do. \"",
+        "                     f\"The texts of this one screen are of two pages: they are not set against each other; those of the other {len(a) - 1} screens are.\")",
+        '    else:', lines[126]]                                                                        # … and, where no screen is of two pages, on every screen the labels … the same
+out += r'''    again = [(e['screen'], e['retaken']) for e in a if 'retaken' in e]
+    if again:
+        lines.append(f"  the picture taken again on {len(again)} of {len(a)} screens, the labels having changed across it and the picture taken again until two readings agreed: "
+                     + ', '.join(f"{screen} ({taken})" for screen, taken in again) + ". 055's run: none (its driver took the picture first, and could not know)")'''.split('\n')
+assert at(126, 'else:') == '    else:' and at(127, 'in the same order; on every screen the labels') and 'but {stood[0]}' in at(121, 'but {stood[0]}')
+assert at(128, '{len(other)} otherwise")')
+out += [swap(128, 'where 054 left it', 'where 055 left it').replace('{len(other)} otherwise")', '{len(one_sentence)} on {len(screens_one)} screens are the reminder of a command whose result is not known — the sentence the client\'s in 055\'s run, the one sentence of 056 in this one —; {len(other)} otherwise")')]
+out += [lines[131]]
+out += [swap(133, '055 {show(one[0])}', '056 {show(one[0])}').replace('   054 {show(theirs__[0])}', '   055 {show(theirs__[0])}')]
+out += r'''    for screen, one, theirs__ in one_sentence:
+        lines.append(f"    one sentence  {screen}: 056 {show(one[0])} [{one[1]}]   055 {show(theirs__[0])} [{theirs__[1]}]")'''.split('\n')
+out += [at(134, 'for screen, one, theirs__ in other:')]
+out += [swap(135, '055 {str(one)[:140]!r}   054', '056 {str(one)[:140]!r}   055')]
+out += lines[135:137]
+out += [swap(138, '055 {', '056 {').replace("   054 {' | '.join(show(t) for t in theirs__)}", "   055 {' | '.join(show(t) for t in theirs__)}")]
+out += lines[138:140]
+out += [swap(141, "read again as in 054's run:", "read again as in 055's run:")]
+out += lines[141:146]
+(NOW / 'online-against.py').write_text('\n'.join(out) + '\n', encoding='utf-8')
+print(f'written online-against.py: {len(out)} lines')
+
+write('compare-056.sh', was='compare-055.sh', swaps=[
+    ("# 055 — after the runs of one kind are there: what the page makes of every reminder sentence and message of the storage read on the runs of 054",
+     "# 056 — after the runs of one kind are there: what the page makes of every reminder sentence, message of the storage and reason under the button read on the runs of 055", 1),
+    ("comparisons against 054's runs", "comparisons against 055's runs", 1),
+    ("# Usage: compare-055.sh static|main|online", "# Usage: compare-056.sh static|main|online", 1),
+    ("root=/tmp/shanhe-space-055", "root=/tmp/shanhe-space-056", 1),
+    ("WAS=$G/evidence/online/screens-054", "WAS=$G/evidence/online/screens-055", 1),
+    ('static) receipts="shell-receipt-409.json local-360-receipt-410.json local-receipt-411.json window-receipt-412.json campaign-receipt-413.json campaign-again-receipt-414.json"',
+     'static) receipts="shell-receipt-440.json local-360-receipt-441.json local-receipt-442.json window-receipt-443.json campaign-receipt-444.json campaign-again-receipt-445.json"', 1),
+    ('main) receipts="main-shell-receipt-417.json main-local-360-receipt-418.json main-local-receipt-419.json main-window-receipt-420.json main-campaign-receipt-421.json main-campaign-again-receipt-422.json"',
+     'main) receipts="main-shell-receipt-447.json main-local-360-receipt-448.json main-local-receipt-449.json main-window-receipt-450.json main-campaign-receipt-451.json main-campaign-again-receipt-452.json"', 1),
+    ('online) receipts="touch-receipt-423.json desktop-receipt-424.json"', 'online) receipts="touch-receipt-453.json desktop-receipt-454.json"', 1),
+    ('receipts of 054"', 'receipts of 055"', 1),
+    ('campaign-repeat.py" 444 445', 'campaign-repeat.py" 467 468', 1),
+    ('campaign-repeat.py" 451 452', 'campaign-repeat.py" 474 475', 1),
+    ('static-against-054.txt', 'static-against-055.txt', 1),
+    ('main-against-054.txt', 'main-against-055.txt', 1),
+    ('online-against-054.txt', 'online-against-055.txt', 1),
+    ("for file in \"$root\"/logs/campaign-repeat-$mode.txt \"$root\"/logs/runs-against-*.out \"$root\"/logs/online-against.out \"$root\"/logs/picture-differences-$mode.out \"$root\"/logs/outside-where-$mode.out; do\n"
+     "  test -e \"$file\" && echo \"== $(basename \"$file\"): $(tail -n 1 \"$file\" | cut -c1-200)\"\ndone\n",
+     "for file in \"$root\"/logs/campaign-repeat-$mode.txt \"$root\"/logs/runs-against-*.out \"$root\"/logs/online-against.out \"$root\"/logs/picture-differences-$mode.out \"$root\"/logs/outside-where-$mode.out; do\n"
+     "  test -e \"$file\" && echo \"== $(basename \"$file\"): $(tail -n 1 \"$file\" | cut -c1-200)\"\ndone\n"
+     "# From 056: the exit status is the tools' — 0 when every output that is there ends with its \"exit 0\", 1 otherwise (until 055 it was the status of the last test of the loop above).\n"
+     "status=0\n"
+     "for file in \"$root\"/logs/campaign-repeat-$mode.txt \"$root\"/logs/runs-against-$mode.out \"$root\"/logs/online-against.out \"$root\"/logs/picture-differences-$mode.out \"$root\"/logs/outside-where-$mode.out; do\n"
+     "  test ! -e \"$file\" || tail -n 1 \"$file\" | grep -q 'exit 0$' || status=1\n"
+     "done\n"
+     "exit $status\n", 1),
+])
+write('campaign-repeat.py', [
+    ("working folder of 055.", "working folder of 056.", 1),
+    ("runs = Path('/tmp/shanhe-space-055/runs')", "runs = Path('/tmp/shanhe-space-056/runs')", 1),
+])

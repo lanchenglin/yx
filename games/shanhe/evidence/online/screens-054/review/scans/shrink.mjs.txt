@@ -1,0 +1,22 @@
+// Read-only: for every sentence the network reminder can show, the size the engine is modelled to draw it at in the boxes of the orders
+// panel, of the band and of the archive views, with the page's atMarks applied as the page applies it; and what width the panel's box
+// would need for none to shrink.
+import { pathToFileURL } from 'node:url';
+const [game] = process.argv.slice(2);
+const { screen, snapshots, lineHeightOf } = await import(pathToFileURL(`${game}/test/screen-harness.mjs`).href);
+const { wrappedLines, drawnSize, renderedSize, lineWidth } = await import(pathToFileURL(`${game}/test/text-fit.mjs`).href);
+const { textScreens } = await import(pathToFileURL(`${game}/test/screen-scenarios.mjs`).href);
+const page = screen(snapshots.start, { online: true });
+const boxes = [...textScreens()].filter(([name]) => /^network reminder \d+$/.test(name)).map(([, view]) => view.texts.find(box => box.layer === 'NetworkError'));
+console.log(boxes.length + ' sentences');
+const raw = boxes.map(box => box.value.replace(/\n/g, ''));   // as the page receives them (atMarks may have cut them)
+for (const [label, w, h, written, at] of [['orders panel', 406, 112, 25, 26], ['panel 460', 460, 112, 25, 26], ['panel 470', 470, 112, 25, 26], ['panel 480', 480, 112, 25, 26], ['band', 508, 112, 25, 26], ['archive', 708, 60, 21, 21]]) {
+  const shrunk = [];
+  for (const [index, text] of raw.entries()) {
+    const cut = page.ctx.atMarks(text, at, w), size = renderedSize(cut, w, h, written, lineHeightOf(written, h));
+    if (size < written) shrunk.push(`${size} ${cut.length}字 ${wrappedLines(cut, size, w).length}行 “${cut.slice(0, 16)}…”`);
+  }
+  console.log(`${label} ${w}x${h}: ${shrunk.length} shrunk`); for (const line of shrunk) console.log('    ' + line);
+}
+// the longest raw sentences
+console.log(raw.map(t => t.length).sort((a, b) => b - a).slice(0, 6).join(' '), 'characters: the six longest');

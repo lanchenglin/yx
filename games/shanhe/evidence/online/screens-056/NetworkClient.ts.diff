@@ -1,0 +1,22 @@
+--- a/assets/NetworkClient.ts	2026-12-06 09:54:38.759270862 +0800
++++ b/assets/NetworkClient.ts	2026-12-11 04:59:09.480693732 +0800
+@@ -4,6 +4,10 @@
+ 
+ export const NETWORK_TOKEN_KEY = 'shanhe.server-session.v1';
+ export const NETWORK_PENDING_KEY = 'shanhe.pending-action.v1';
++// From 056: the one sentence of a command whose result is not known. The client throws it where a new command is asked for while one is pending, and
++// the page shows it from its poll for as long as the command stays pending. Until 055 they were two sentences — thrown: “上一条指令结果未知，请先重试
++// 同一指令。”; shown from the poll: “上一条指令结果未知，请重试原指令确认。” —, and within a second the page replaced the first by the second.
++export const PENDING_REMINDER = '上一条指令结果未知，请重试原指令确认。';
+ type PendingAction = { actionId: string; expectedRevision: number; command: ServerCommand };
+ interface PendingStore { getItem(key: string): string | null; setItem(key: string, value: string): void }
+ const PENDING_LIMIT = 64000;
+@@ -201,7 +205,7 @@
+     return this.accept(result.data, result.order);
+   }
+   async action(command: ServerCommand): Promise<ActionReply> {
+-    if (this.pending) throw new Error('上一条指令结果未知，请先重试同一指令。');
++    if (this.pending) throw new Error(PENDING_REMINDER);
+     if (!this.view || this.busy) throw new Error('尚未连接或正在提交。');
+     this.savePending({ actionId: `${this.nonce()}-${++this.sequence}`, expectedRevision: this.view.revision, command: JSON.parse(JSON.stringify(command)) as ServerCommand });
+     return this.retry();

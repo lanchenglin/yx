@@ -1,0 +1,22 @@
+--- a/test/screen-harness.mjs	2026-12-06 09:54:38.759832367 +0800
++++ b/test/screen-harness.mjs	2026-12-11 00:18:58.500758191 +0800
+@@ -41,7 +41,8 @@
+ assert.ok(start > 0 && end > start, 'screen code found in the game script');
+ const block = source.slice(start, end);
+ // Four screen helpers sit outside the screen code: the network reminder above render(), the
+-// cost list next to it, the reason a battle ended and where a text of two lines breaks (atMarks).
++// cost list next to it, the reason a battle ended and where a text of two lines breaks (atMarks; from 055 with it
++// atClauses, byClauses and reminder, where a text breaks by its clauses).
+ // They are brought in by their lines so a script without them still loads here and fails inside
+ // the tests that need them; cost lists are printed with real names and amounts, as a player reads
+ // them, and the reason is the real one the page shows, not a stand-in. The first two are one line
+@@ -49,7 +50,8 @@
+ const lines = source.split('\n');
+ const helpers = lines.filter(line => /^  private (networkReminder|costs)\(/.test(line)).join('\n')
+   + (source.match(/  private battleReason\([\s\S]*?\n  \}\n/) ?? [''])[0]
+-  + (source.match(/  private atMarks\([\s\S]*?\n  \}\n/) ?? [''])[0];
++  + (source.match(/  private atMarks\([\s\S]*?\n  \}\n/) ?? [''])[0]
++  + (source.match(/  private (?:atClauses|byClauses|reminder)\([\s\S]*?\n  \}\n/g) ?? []).join('');
+ for (const mark of ['  private header() {', '  private footer() {', '  private dialog() {', '  private networkPage() {', '  private codeInput(',
+   '  private battleMap() {', '  private archives() {', '  private ledgerDialog() {', '  private policyDialog() {']) {
+   assert.ok(block.includes(mark), `${mark.trim()} is inside the screen code`);

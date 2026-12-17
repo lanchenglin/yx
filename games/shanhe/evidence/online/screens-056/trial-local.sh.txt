@@ -1,0 +1,29 @@
+#!/bin/bash
+# 056 — the local drivers run once each on the trial build, before the formal checks (the three drivers that read labels take the
+# picture and the labels of one moment from 056: the labels are read before the picture and again after it, and the picture is
+# taken again where the two readings differ). The export of the trial build is served by a static server of its own on 43161
+# (127.0.0.1 alone), as the static runs of 055 were on 43150; the drivers are those of the development copy. The runs are numbered
+# with the others (a trial is a run too), and their folders are kept with them: the shell, the local driver at 360x640 and at 390x844,
+# the driver of the window, and the whole campaign.
+# Nothing of the main preview (43146), of the second entrance (43152) or of their libraries is touched. The server is stopped at the end.
+# Usage: trial-local.sh <first run number>
+set -u
+root=/tmp/shanhe-space-056
+first=$1
+port=43161
+D=$root/dev/game
+X=/mnt/d/YXBuilds/shanhe-online-web-056-trial/build/web-mobile
+test -d "$X" && test -d "$D/test" && test ! -e "$root/runs/shell-$first"
+! ss -ltn | grep -q ":$port "
+python3 -I -m http.server $port --bind 127.0.0.1 --directory "$X" > "$root/logs/static-$port.out" 2>&1 &
+server=$!
+echo $server > "$root/static-$port.pid"
+for _ in $(seq 40); do curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$port/" && break; sleep 0.5; done
+echo "static server $server on $port (HTTP $(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://127.0.0.1:$port/")), the trial export" > "$root/logs/trial-local.txt"
+"$root/src/local.sh" $port trial "$first" "$D" > "$root/logs/local-trial.out" 2>&1
+echo "local.sh exit $?" >> "$root/logs/trial-local.txt"
+"$root/src/campaign.sh" $port trial "$((first + 4))" "$D" > "$root/logs/campaign-trial.out" 2>&1
+echo "campaign.sh exit $?" >> "$root/logs/trial-local.txt"
+kill "$server" && echo "static server $server stopped" >> "$root/logs/trial-local.txt"
+date '+trial local runs done %H:%M:%S' >> "$root/logs/trial-local.txt"
+cut -c1-220 "$root/logs/trial-local.txt" "$root/logs/local-trial.txt" "$root/logs/campaign-trial.txt"

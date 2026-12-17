@@ -1,0 +1,249 @@
+"""054, after the pause: what the version got when its acceptance was finished (2026-12-10) — the switch of the two entrances, the six runs on the main preview, the two
+online runs — is added to the evidence folder the pause left (screens-054/, made by archive.py paused). Never overwrites; nothing of the pause is moved or
+rewritten but STATUS.md, which is written again to say what the folder holds now.
+
+    python3 -I archive-after-pause.py main <a draft folder or nothing>    after the six runs on the main preview: the read-back of the switch (with the one public session
+                                                                           probe, run 416) and what the switch and the start of the containers wrote;
+                                                                           the six runs (receipts and pictures) and what their launchers, the tool of the
+                                                                           two campaigns against each other and the tool of the picture differences wrote.
+    python3 -I archive-after-pause.py online <a draft folder or nothing>  after the two online runs: both runs (receipts, the pictures the online driver takes), what
+                                                                           their launcher wrote, the pictures of the room-code input alone as the runs took
+                                                                           them, the sheet of the input on the two exports, the picture differences
+                                                                           against 053's runs, the tools that made them; then STATUS.md again.
+
+A draft folder (under /tmp/shanhe-space-054/, a copy of the evidence folder, not the evidence itself) is for a reading before the writing.
+Every receipt is scanned for a credential before it is copied; nothing of the browsers' private contexts is read or copied.
+"""
+import hashlib
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-054')
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else game / 'evidence/online/screens-054'
+PREV = game / 'evidence/online/room-input-053'
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')  # a credential after "Bearer"; the read-back says "without a bearer → HTTP 401"
+mode = sys.argv[1]
+assert mode in ('main', 'online', 'status') and len(sys.argv) in (2, 3), sys.argv
+assert str(EV).startswith(str(game)) or (len(sys.argv) == 3 and str(EV).startswith(str(root / 'scratch/'))), EV
+MAIN = (('shell-417', 'main-shell-receipt-417.json', '417-main-', 11), ('local360-418', 'main-local-360-receipt-418.json', '418-360-main-', 62), ('local390-419', 'main-local-receipt-419.json', '419-390-main-', 62),
+        ('window-420', 'main-window-receipt-420.json', '420-main-', 21), ('campaign-421', 'main-campaign-receipt-421.json', '421-campaign-main-', 153),
+        ('campaign-422', 'main-campaign-again-receipt-422.json', '422-campaign-again-main-', 153))
+STATIC = (('shell-409', 6), ('local360-410', 22), ('local390-411', 22), ('window-412', 7), ('campaign-413', 35), ('campaign-414', 35))
+ONLINE = (('online-touch-423', 'touch-receipt-423.json', 'touch-', 423, 360), ('online-desktop-424', 'desktop-receipt-424.json', 'desktop-', 424, 1280))
+# What the pause left out and this script adds in its two modes, by the name the records use.
+AFTER_MAIN = ('switch-readback.txt', 'switch-054.log', 'switch-start-054-by-hand.log', 'switch-start-054.sh.txt', 'main-runs.log', 'local-main.log', 'campaign-main.log', 'campaign-main-again.log',
+              'campaign-repeat-main.txt', 'main-picture-differences.txt')
+AFTER_ONLINE = ('online-runs.log', 'online-touch.log', 'online-desktop.log', 'input-053-against-054.png', 'online-picture-differences.txt')
+# The crops looked at as a player would (above 053's picture, under 054's): t- of the touch run, d- of the desktop run; outside- of the bands that differ outside every changed place.
+CROPS = ('outside-clock-touch.png', 'outside-score-desktop.png', 'outside-map-numbers-desktop.png', 'outside-squad-desktop.png',
+         't-band-reminder.png', 't-result-with-notice.png', 't-orders-reminder.png', 't-map-plates.png', 't-archive-reminder.png', 't-supplies-note.png', 't-identity.png', 't-capacity.png', 't-lobby.png',
+         't-notice-in-battle.png', 'd-band-reminder.png', 'd-orders-reminder.png', 'd-result-with-notice.png', 'd-archive-reminder.png', 'd-lobby.png', 'd-map-plates.png', 'd-notice-in-battle.png')
+SERVED = ('index.html', 'favicon.svg', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'cocos-js/_virtual_cc-Bp5iGE8z.js', 'assets/main/index.js', 'application.js')
+
+
+def put(source, name):
+    source, target = Path(source), EV / name
+    assert source.is_file() and not target.exists(), name
+    if source.suffix in ('.json', '.txt', '.out', '.tap', '.log', '.py', '.sh', '.md', '.sha256'):
+        assert not SECRET.search(source.read_text(encoding='utf-8', errors='strict')), f'credential in {source}'
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+
+
+def said(run):
+    receipt = json.loads((root / 'runs' / run / 'receipt.json').read_text(encoding='utf-8'))
+    assert not SECRET.search(json.dumps(receipt)), run
+    return receipt
+
+
+def pictures(run, prefix, where=''):
+    folder = root / 'runs' / run / where
+    names = sorted(p.name for p in folder.glob('*.png'))
+    assert names, (run, where)
+    for name in names:
+        put(folder / name, prefix + name)
+    return names
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+assert (EV / 'STATUS.md').is_file() and (EV / 'checks.out').is_file() and (EV / 'docs-054-paused.py.txt').is_file(), 'the folder of the pause is not there'
+for name in ('static-against-053.txt',):
+    assert (EV / name).is_file(), name
+if mode != 'status':
+    assert not any((EV / name).exists() for name in (AFTER_MAIN if mode == 'main' else AFTER_ONLINE)), [name for name in (AFTER_MAIN if mode == 'main' else AFTER_ONLINE) if (EV / name).exists()]
+
+if mode == 'main':
+    # The read-back of the switch: thirty-two lines; both entrances serve the ten files of the 054 export, hash for hash; the historical previews answer; without a
+    # bearer the server says 401; the one public session probe (run 416, the main preview alone) is refused with 503 and makes no identity; the second entrance is not probed.
+    readback = (root / 'switch-readback.txt').read_text(encoding='utf-8')
+    lines = readback.splitlines()
+    assert len(lines) == 32 and lines[0].startswith('# Read back from the main preview (127.0.0.1:43146, container shanhe-online-dev-054) after the switch'), lines[0]
+    assert [line.split('  ')[2] for line in lines if line.startswith('same  ')] == list(SERVED) * 2 and 'DIFFERENT' not in readback, 'what is served'
+    assert [line.split('  ')[1] for line in lines if line.startswith('same  ')] == [sha(Path('/mnt/d/YXBuilds/shanhe-online-web-054/build/web-mobile') / name) for name in SERVED] * 2
+    assert all(f'historical preview {port} → HTTP 200' in lines for port in (43143, 43144, 43145)) and lines.count('GET /api/state without a bearer → HTTP 401') == 2, 'the old previews, or a bearer'
+    assert 'DELETE /api/session without a bearer → HTTP 401' in lines and lines.count('GET / without query (the same-version local practice) → HTTP 200') == 2
+    second = lines.index('# The second entrance (127.0.0.1:43152, container shanhe-online-fresh-054), the same 054 export; its identity library is not probed.')
+    assert 'POST /api/session (the one public session probe of this switch, run number 416) → HTTP 503; no identity was created and the answer\'s body was not read' in lines[:second]
+    assert not any(line.startswith('POST ') for line in lines[second:]) and lines[-1].startswith('# What the game server says of the kinds of file 051 adds'), 'the second entrance was probed'
+    # What the switch and the start wrote: the two containers of 053 stopped and the two commands printed; the start script stopped twice at its own comparison
+    # (the commands were right: one character, the newline of a line read whole, was the difference the second time); the two containers were started by hand with the
+    # commands as printed, a minute and a half after the stop, and what they were made with was read back from them.
+    switch = (root / 'logs/switch-054.out').read_text(encoding='utf-8')
+    assert switch.count('node:22.19.0-bookworm-slim|1000:1000|true|[ALL]|[no-new-privileges]|/game') == 2 and switch.rstrip().splitlines()[-1] == 'switch.sh exit 0', switch[-200:]
+    printed = [line for line in switch.splitlines() if line.startswith('docker run ')]
+    assert len(printed) == 2 and printed[0].startswith('docker run -d --name shanhe-online-dev-054 --rm --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 ') and printed[1].startswith('docker run -d --name shanhe-online-fresh-054 --rm ')
+    assert ' -p 127.0.0.1:43146:43146 -w /game node:22.19.0-bookworm-slim node server/main.mjs --host 0.0.0.0 --port 43146 --data /data/state.json --web-root /web' in printed[0]
+    assert ' -p 127.0.0.1:43152:43152 -w /game node:22.19.0-bookworm-slim node server/main.mjs --host 0.0.0.0 --port 43152 --data /data/state.json --web-root /web' in printed[1]
+    by_hand = (root / 'logs/switch-start-054-by-hand.out').read_text(encoding='utf-8')
+    assert by_hand.count('node:22.19.0-bookworm-slim|1000:1000|true|[ALL]|[no-new-privileges]|/game') == 2 and by_hand.count('/mnt/d/YXBuilds/shanhe-online-web-054/build/web-mobile -> /web') == 2
+    assert '/tmp/shanhe-online-data-001 -> /data' in by_hand and '/tmp/shanhe-online-data-002 -> /data' in by_hand and by_hand.rstrip().splitlines()[-1] == '43146 → HTTP 200; 43152 → HTTP 200'
+    for number in (1, 2):
+        stopped = (root / f'logs/switch-start-054-stopped-{number}.out').read_text(encoding='utf-8')
+        assert 'the printed commands are not the two that were read before the switch' in stopped and 'switch-start-054.sh exit 3' in stopped, number
+    put(root / 'switch-readback.txt', 'switch-readback.txt')
+    put(root / 'logs/switch-054.out', 'switch-054.log')
+    put(root / 'logs/switch-start-054-by-hand.out', 'switch-start-054-by-hand.log')
+    put(root / 'src/switch-start-054.sh', 'switch-start-054.sh.txt')
+    put(root / f'logs/switch-start-054-stopped-1.out', 'superseded/switch-start-054-stopped-1.out')
+    put(root / 'logs/switch-start-054-stopped-2.out', 'superseded/switch-start-054-stopped-2.out')
+    # The six runs on the main preview: the tree's drivers on the 054 export as the main preview serves it; what their launchers wrote.
+    got = {run: said(run) for run, *_ in MAIN}
+    assert all(got[run]['status'] == 'passed' and len(got[run]['checks']) == many and got[run]['runtimeErrors'] == [] for run, _, _, many in MAIN), [(run, got[run]['status'], len(got[run]['checks'])) for run, *_ in MAIN]
+    local = (root / 'logs/local-main.txt').read_text(encoding='utf-8')
+    assert [line for line in local.splitlines() if ' exit ' in line] == [f'{name}-{number} exit 0 passed {many} checks' for name, number, many in (('shell', 417, 11), ('local360', 418, 62), ('local390', 419, 62), ('window', 420, 21))], local
+    assert not re.search(r'(?i)bearer\s+\S{16,}', local), 'a credential in a log'
+    campaigns = (root / 'logs/campaign-main.txt').read_text(encoding='utf-8'), (root / 'logs/campaign-main-again.txt').read_text(encoding='utf-8')
+    assert all(text.splitlines()[0] == f'campaign-{number} exit 0 passed 153 checks 83 screens' for text, number in zip(campaigns, (421, 422))), campaigns
+    # What launched them: the script of the six runs ends with the date; the exit statuses of the two scripts it calls are in the files they were written to
+    # (the first reading of this archive looked for them in the launcher's own output, where they are not: a dry run on a copy found it).
+    launcher = (root / 'logs/main-runs-launcher.out').read_text(encoding='utf-8')
+    assert launcher.splitlines()[0].startswith('main runs done ') and launcher.rstrip().splitlines()[-1] == 'main-runs.sh exit 0', launcher[-300:]
+    assert (root / 'logs/local-main.out').read_text(encoding='utf-8').rstrip().splitlines()[-1] == 'local.sh exit 0'
+    assert all((root / f'logs/{name}').read_text(encoding='utf-8').rstrip().splitlines()[-1] == 'campaign.sh exit 0' for name in ('campaign-main.out', 'campaign-main-again.out'))
+    put(root / 'logs/main-runs-launcher.out', 'main-runs.log')
+    put(root / 'logs/local-main.txt', 'local-main.log')
+    put(root / 'logs/campaign-main.txt', 'campaign-main.log')
+    put(root / 'logs/campaign-main-again.txt', 'campaign-main-again.log')
+    # The two campaigns against each other: the same screens, the pictures byte for byte the same, the labels and the texts read the same.
+    repeat = (root / 'logs/campaign-repeat-main.txt').read_text(encoding='utf-8')
+    assert repeat.splitlines()[0] == 'A: passed 153 checks 83 entries | B: passed 153 checks 83 entries' and repeat.splitlines()[1] == 'pictures: 35 of 35 byte for byte the same; different: []', repeat.splitlines()[:2]
+    assert repeat.splitlines()[2] == 'entries whose labels and sizes read the same: 83 of 83' and repeat.splitlines()[3].startswith('notices A:') and repeat.splitlines()[4].startswith('notices B:'), repeat.splitlines()[2:5]
+    assert [e['screen'] for e in got['campaign-421']['text']] == [e['screen'] for e in got['campaign-422']['text']] and [e['texts'] for e in got['campaign-421']['text']] == [e['texts'] for e in got['campaign-422']['text']]
+    put(root / 'logs/campaign-repeat-main.txt', 'campaign-repeat-main.txt')
+    # Where the pictures of the six runs differ from 053's six on the main preview after its switch: outside every place the patch touched, nothing.
+    differences = (root / 'main-picture-differences.txt').read_text(encoding='utf-8')
+    outside = [line for line in differences.splitlines() if 'differing outside' in line]
+    assert len(outside) == 6 and all(line.strip() == 'differing outside every place the patch touched: 0 of' + line.split('touched: 0 of')[1] and ' (0 pixels in all)' in line for line in outside), outside
+    assert not any(line.startswith('DIFFERENT') for line in differences.splitlines()), 'a picture of 053 was not found'
+    put(root / 'main-picture-differences.txt', 'main-picture-differences.txt')
+    count = 0
+    for (run, receipt, prefix, _), (_, many) in zip(MAIN, STATIC):
+        put(root / 'runs' / run / 'receipt.json', receipt)
+        count += len(pictures(run, prefix))
+        assert len(sorted(p.name for p in (root / 'runs' / run).glob('*.png'))) == many, (run, many)
+    assert count == 6 + 22 + 22 + 7 + 35 + 35 == 127, count
+    status = (EV / 'STATUS.md').read_text(encoding='utf-8')
+    assert status.startswith('# 054 的证据：验收做到一半时归档（2026-12-07）'), status[:60]
+    print('the evidence of the switch and of the six runs on the main preview added:', len([p for p in EV.rglob('*') if p.is_file()]), 'files now')
+
+elif mode == 'online':
+    # The switch and the six runs on the main preview were archived first.
+    for name in AFTER_MAIN:
+        assert (EV / name).is_file(), name
+    launcher = (root / 'logs/online-runs-launcher.out').read_text(encoding='utf-8')
+    told_all = (root / 'logs/online-runs.out').read_text(encoding='utf-8')  # not `said`: that is the function that reads a receipt (the first dry run of this mode tripped on the name)
+    assert launcher.rstrip().splitlines()[-1] == 'online-runs.sh exit 0' and told_all.rstrip().splitlines()[-1].startswith('online runs done '), launcher[-300:]
+    assert 'online.sh 423 exit 0' in told_all.splitlines() and 'online.sh 424 exit 0' in told_all.splitlines() and 'was not started' not in told_all, told_all[-400:]
+    got = {}
+    for run, receipt, prefix, number, width in ONLINE:
+        kind = prefix[:-1]
+        # What the launcher wrote of the run: a container of its own with a new private data directory, the run, the container stopped. The directory is not read.
+        told = [line.rstrip() for line in (root / f'logs/online-{kind}.txt').read_text(encoding='utf-8').splitlines()]
+        got[kind] = said(run)
+        assert len(told) == 3 and told[0] == f'fault container shanhe-fault-dev-{number} up (HTTP 200), serving the 054 export, data /tmp/shanhe-fault-authority-{number}' and told[2] == f'shanhe-fault-dev-{number} stopped', (kind, told)
+        assert told[1] == f"online-{kind}-{number} exit 0 passed {len(got[kind]['checks'])} checks" and not re.search(r'(?i)bearer\s+\S{16,}', '\n'.join(told)), (kind, told[1])
+        assert got[kind]['status'] == 'passed' and not got[kind].get('failure') and not got[kind].get('errors') and got[kind]['viewport'] == {'width': width, 'height': 900 if width == 1280 else 640}, (kind, got[kind]['status'])
+        assert 'the code shows in capitals while it is typed' in got[kind]['checks'] and len(got[kind]['text']) == 65, kind
+        assert (Path(f'/tmp/shanhe-fault-authority-{number}').stat().st_mode & 0o777) == 0o700, number  # looked at by its mode alone
+    assert [len(got[kind]['checks']) for kind in ('touch', 'desktop')] == [277, 277]
+    put(root / 'logs/online-runs.out', 'online-runs.log')
+    put(root / 'logs/online-touch.txt', 'online-touch.log')
+    put(root / 'logs/online-desktop.txt', 'online-desktop.log')
+    for run, receipt, prefix, number, width in ONLINE:
+        put(root / 'runs' / run / 'receipt.json', receipt)
+        names = pictures(run, prefix)
+        assert len(names) == 65 and sorted(prefix + name for name in names) == sorted(p.name for p in PREV.glob(prefix + '*.png')), run  # the same screens as 053's runs took
+        alone = pictures(run, 'input-alone-' + prefix, 'room-input')
+        assert sorted(alone) == ['empty.png', 'typed.png', 'typing.png'], alone
+    # Where the pictures differ from 053's: every place the patch touched, and — on thirty-one pictures — one small band more. The band is told by outside-where.py:
+    # on every picture it lies in the two lines of the score of the banner (rows 380 to 500 of the page), where the clock, the score and the counts of the match are
+    # written, or in the countdown under it; four were looked at enlarged (the clock, the score, the counts, the countdown).
+    differences = (root / 'online-picture-differences.txt').read_text(encoding='utf-8')
+    outside = [line.strip() for line in differences.splitlines() if 'differing outside' in line]
+    assert outside == ['differing outside every place the patch touched: 14 of 64 pictures (589 pixels in all)', 'differing outside every place the patch touched: 17 of 64 pictures (2438 pixels in all)'], outside
+    where = (root / 'online-outside-where.txt').read_text(encoding='utf-8').splitlines()
+    assert len(where) == 31 and sum(line.startswith('touch ') for line in where) == 14 and sum(line.startswith('desktop ') for line in where) == 17, len(where)
+    rows = [tuple(int(side) for side in re.search(r'rows (\d+)\.\.(\d+)', band).groups()) for line in where for band in line.split(' | ')]
+    assert len(rows) == 33 and all(380 <= top_ and bottom <= 500 for top_, bottom in rows), sorted(set(rows))
+    put(root / 'input-053-against-054.png', 'input-053-against-054.png')
+    put(root / 'online-picture-differences.txt', 'online-picture-differences.txt')
+    put(root / 'online-against-053.txt', 'online-against-053.txt')
+    put(root / 'src/online-against.py', 'online-against.py.txt')
+    put(root / 'online-outside-where.txt', 'online-outside-where.txt')
+    put(root / 'src/outside-where.py', 'outside-where.py.txt')
+    # What was looked at as a player would: above 053's picture, under 054's, enlarged (pair.py, archived with the checks).
+    for name in CROPS:
+        put(root / 'review/online-054' / name, 'review/crops-of-054/online/' + name)
+    print('the evidence of the two online runs added:', len([p for p in EV.rglob('*') if p.is_file()]), 'files now')
+
+else:
+    # STATUS.md, written again now that the version is accepted: what the folder holds, how it came to be in two times (the pause, then the end of the acceptance), and
+    # what went wrong on the way. The STATUS.md of the pause is kept under superseded/.
+    for name in AFTER_MAIN + AFTER_ONLINE + ('online-against.py.txt', 'outside-where.py.txt', 'review/crops-of-054/online/' + CROPS[0]):
+        assert (EV / name).is_file(), name
+    paused = (EV / 'STATUS.md').read_text(encoding='utf-8')
+    assert paused.startswith('# 054 的证据：验收做到一半时归档（2026-12-07）') and '## 已经做到的\n\n' in paused and '\n## 还没有做的' in paused
+    done = paused.split('## 已经做到的\n\n', 1)[1].split('\n## 还没有做的', 1)[0].rstrip('\n')
+    assert done.startswith('- 检查（仓库外的暂存副本上）') and (done.endswith('补给说明。') or done.endswith('窗口驱动的 7 屏文字相同。')), done[-80:]
+    put(EV / 'STATUS.md', 'superseded/STATUS-of-the-pause.md')
+    put(root / 'src/archive-after-pause.py', 'archive-after-pause.py.txt')  # this script as it ran its last step
+    (EV / 'STATUS.md').write_text(
+        '# 054 的证据：验收完（2026-12-10）\n\n'
+        'Online-054“按玩家眼光修掉十三处版面与文字的问题”。这一版 2026-12-06 落地，2026-12-07 按用户的要求暂停（当时把到暂停为止的证据归档进这个文件夹，'
+        '`superseded/STATUS-of-the-pause.md` 是那时的说明），2026-12-10 用户说“继续”之后接着做完：切换两个入口、切换后的读回、主预览上的六次运行、联机验收两次，'
+        '证据补进同一个文件夹。正式的验收条目在 `games/shanhe/ONLINE-ACCEPTANCE.md`；这一份只说文件夹里有什么。\n\n'
+        '## 已经做到的\n\n' + done + '\n'
+        '- 切换（2026-12-10 18:24，`switch-054.log`）：两个入口的容器换成 `shanhe-online-dev-054`、`shanhe-online-fresh-054`，数据目录与端口不变。'
+        '读回 32 行（`switch-readback.txt`）：两个入口服务的十个文件都与 054 导出逐字节相同，三个历史预览是 200，不带凭据读战况与还回身份都是 401，'
+        '那一次公开会话探测（运行号 416，只探 43146）是 503、没有创建身份，43152 的库没有探测。'
+        '启动容器的脚本两次停在它自己的命令比对上（一次读两行文本的写法错，一次多读了一个换行；命令本身没有错），两个入口因此停了约一分半，'
+        '之后用切换脚本打印的两条命令手工起来、从容器的设置读回核对（`switch-start-054-by-hand.log`；停下的两次输出在 `superseded/switch-start-054-stopped-1.out`、`-2.out`）。\n'
+        '- 主预览上的六次运行（417 到 422）：网页驱动 11 项、360×640 62 项、默认尺寸 62 项、窗口 21 项、全程战役两遍各 153 项 83 屏，全部通过；'
+        '两遍全程战役 35 张截图逐字节相同（`campaign-repeat-main.txt`）；与 053 的对应运行比截图，差别全部落在这一版改过的位置里（`main-picture-differences.txt`）。\n'
+        '- 联机验收两次（`online-touch.log`、`online-desktop.log`）：小屏 423、桌面 424 各 277 项（比 053 多“输入时显示成大写”一条）、65 屏，全部通过；'
+        '各用自己的故障容器（43147）与全新的私有数据目录，跑完即停。与 053 的对应运行按回执对照（`online-against-053.txt`）：检查项只多那一条，屏数、次序、每屏的标签数、'
+        '最小字号、缩字逐屏相同，没有文字缺陷；文字的差别里 15 屏是这一版改的措辞与断行，其余是对局走到的时间不同。'
+        '比截图（`online-picture-differences.txt`）：改过的位置之外还有 31 张（小屏 14、桌面 17）各差一小块，全在比分横幅那两行（房间时钟、比分、兵力数）或一处倒数秒数上'
+        '（`online-outside-where.txt`；放大核对过四处：`review/crops-of-054/online/outside-*.png`）。\n'
+        '- 按玩家眼光看过的联机截图上改过的位置（`review/crops-of-054/online/`，上 053 下 054，`t-` 是小屏、`d-` 是桌面）：提示带与它的重试、订单面板里的提示句与重试、对局中的提示条、'
+        '带提示的结算卡片、地图上的兵力数字、档案画面上的重试（红改绿）、补给说明、身份卡片那一句、容量已满那一句、房间画面那一行。都读得过去。'
+        '看的是改过的位置，不是逐张通读；其余位置靠与 053 截图的像素差对照（差别都在改过的位置里，或是对局走到的时间差）。\n\n'
+        '## 过程里出过的错（都留着）\n\n'
+        '- 检查跑了三遍：第一遍 22/25（053 清单里的一条变异没有被自检发现，原因在工具补丁），第二遍 24/25（退出码金丝雀读到了第一遍留下的文件夹），第三遍 25/25；前两遍整份在 `superseded/formal-run-1/`、`formal-run-2/`。\n'
+        '- 开发副本上三次失败的页面测试输出被后一次运行覆盖，没有单独留存。\n'
+        '- 写暂停时的记录：脚本自己出过三次错，都在写入前或通读草稿时拦下（`superseded/records-write-stopped-1.out` 是正式写入第一次启动的输出）。\n'
+        '- 切换时启动脚本两次停在自己的比对上，见上面“切换”一条。\n'
+        '- 补归档的脚本与读回执的工具在草稿目录上空跑时都停过几次才对（归档脚本：找错了启动器输出里的退出码行、一个变量名盖住了读回执的函数、写状态说明那一步被自己开头的检查挡住；'
+        '读回执的工具：一个 Python 3.10 不认的写法、把“只差换行”的文字算成了时间差、053 那一侧的句子起先凭印象写），改了再空跑通过才写进树。\n\n'
+        '## 本机现在的状态\n\n'
+        '- 两个入口运行 054 构建（`http://127.0.0.1:43146/?mode=online` 与 `http://127.0.0.1:43152/?mode=online`），三个历史预览 43143/43144/43145 照旧。\n'
+        '- 临时服务都已停止；故障数据目录 `/tmp/shanhe-fault-authority-423`、`-424` 与六个探针数据目录 `/tmp/shanhe-probe-data-before-054-*`、`-054-*` 保留。'
+        '测试凭据只在 `/tmp/shanhe-space-054/runs/*/private-contexts/`，不进仓库。\n', encoding='utf-8')
+    print('STATUS.md written again:', len([p for p in EV.rglob('*') if p.is_file()]), 'files in all')

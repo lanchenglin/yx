@@ -1,0 +1,57 @@
+--- a/test/wrap-readback.mjs	2026-12-11 00:18:58.501378900 +0800
++++ b/test/wrap-readback.mjs	2026-12-11 04:59:09.481664239 +0800
+@@ -22,6 +22,8 @@
+ // and of its panel of orders by its reminder(). The messages of the storage are taken whole, each with `clauses` ([the size, the width,
+ // the lines its box gives it]): the readback hands it to the page's own byClauses on the build. The reminder in the band and in the
+ // panel of orders comes with `reminder` (the width), for the page's own reminder(); on the archive views with `marks`, as before.
++// From 056: the reason under the button of the server campaign — every sentence the reminder can show, in the box the page gives it there
++// (684 by 110, 24 written) — comes with `note`, for the page's own connectNote().
+ import { readFileSync } from 'node:fs';
+ import { drawnSize, wrappedLines, lineWidth, FONTS, advance } from './text-fit.mjs';
+ import { lineHeightOf, snapshots, online, screen, clone } from './screen-harness.mjs';
+@@ -35,7 +37,7 @@
+ function take(value, size, lineHeight, width, height, where, flags = {}) {
+   if (!String(value).trim()) return;
+   // From 054: a text taken whole and the same text as the page breaks it at its marks are two entries.
+-  const key = `${value}|${size}|${lineHeight}|${width}|${height}${flags.marks ? '|at marks' : flags.clauses ? '|by clauses' : flags.reminder ? '|by reminder' : ''}`;
++  const key = `${value}|${size}|${lineHeight}|${width}|${height}${flags.marks ? '|at marks' : flags.clauses ? '|by clauses' : flags.reminder ? '|by reminder' : flags.note ? '|by note' : ''}`;
+   const entry = boxes.get(key) ?? { text: String(value), size, lineHeight, width, height, where: [], ...flags };
+   if (entry.where.length < 3 && !entry.where.includes(where)) entry.where.push(where);
+   boxes.set(key, entry);
+@@ -59,6 +61,8 @@
+ const sentences = new Set([
+   ...[...page.matchAll(/this\.netError = ([^;]*?);/g)].flatMap(([, assignment]) => literals(assignment)),
+   ...[...client.matchAll(/new Error\(([^;]*?)\);/g)].flatMap(([, argument]) => literals(argument)),
++  // From 056: the sentence of a command whose result is not known is the client's, kept in a name of its own.
++  ...[...client.matchAll(/^export const \w+ = '([^']*)';$/gm)].map(([, text]) => text),
+ ].filter(text => /[一-鿿]/.test(text)));
+ for (const text of sentences) take(text, band.size, band.lineHeight, band.w, band.h, 'network reminder');
+ // From 054. The page breaks the reminder itself in each of its three boxes — the band, the panel of orders, the archive views — and the
+@@ -80,6 +84,27 @@
+   const marks = askedAt(/this\.atMarks\(reminderText, (\d+), (\d+)\)/g, box.w), reminder = askedOf(/this\.reminder\(reminderText, (\d+)\)/g, box.w);
+   if (!(marks || reminder)) throw new Error(`the page does not break the reminder itself in a box ${box.w} wide`);
+   take(text, box.size, box.lineHeight, box.w, box.h, `network reminder as the page breaks it ${where}`, { ...(marks ? { marks } : { reminder }), met: true });
++  // From 056. The reason under the button of the server campaign, where the page stands before it is connected: every sentence given to the page's own connectNote on
++  // the build — the box read from the tested screens that draw them there —. A player meets there what the way to a connection ends with: what connect() of the client
++  // throws, and what the methods it asks throw for it; the rest are drawn by the tests alone, and are met nowhere there.
++  {
++    const connect = textScreens().find(([name]) => name === 'network connect reason 1')[1].texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 1200);
++    const thrownIn = name => {
++      // From its line — a method of the class, two in, or a function of the module — to the brace that closes it, at the same depth.
++      const start = client.search(new RegExp(`^ *(?:private )?(?:async )?function ${name}\\(|^  (?:private )?(?:async )?${name}\\(`, 'm'));
++      if (start < 0) throw new Error(`the client has no method ${name}`);
++      const depth = client.slice(start).match(/^ */)[0].length, end = client.indexOf(`\n${' '.repeat(depth)}}\n`, start);
++      if (end < 0) throw new Error(`the end of ${name} is not found`);
++      return [...client.slice(start, end).matchAll(/new Error\(([^;]*?)\);/g)].flatMap(([, argument]) => literals(argument));
++    };
++    const onTheWay = new Set(['connect', 'call', 'restorePending', 'decodePending'].flatMap(thrownIn));
++    // … and the page's own sentence where what a connection ends with is not an Error, read from the page's source where it catches the way to a connection.
++    const fallback = page.match(/private async connectOnline\(\)[\s\S]*?this\.netError = error instanceof Error \? error\.message : ('[^']*');/);
++    if (!fallback) throw new Error('the page does not say what it shows where a connection fails otherwise');
++    onTheWay.add(literals(fallback[1])[0]);
++    if (onTheWay.size === 0) throw new Error('nothing is read of what the way to a connection ends with');
++    for (const text of sentences) take(text, connect.size, connect.lineHeight, connect.w, connect.h, 'the reason under the button of the server campaign', { note: true, met: onTheWay.has(text) });
++  }
+ }
+ const unitMarks = askedAt(/this\.atMarks\(unit\.description, (\d+), (\d+)\)/g, 318);
+ for (const unit of UNITS) take(unit.description, 22, lineHeightOf(22, 62), 318, 62, 'the note of a unit on the army page', unitMarks ? { marks: unitMarks, met: true } : { met: true });

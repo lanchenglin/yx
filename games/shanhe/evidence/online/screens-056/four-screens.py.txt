@@ -1,0 +1,48 @@
+"""056 — four screens of the desktop run whose pictures differ from 055's while every label but the clock and the seconds of the report is the same:
+prepared-loadout-locked, locked-cavalry-panel, detached-squad-details, marching-squad-details. Written for the eye's reading of the pairs, to say
+what the receipts have on them (the notice of three and a half seconds among the labels read or not, the picture taken again or not) and where the
+pictures differ, on the desktop size and on the touch size; for the two squad details the pixels that differ, with their colours. The receipts and the
+pictures are read where they are; nothing is written but the file named.
+
+    <interpreter with Pillow> -I four-screens.py <output file>
+"""
+import json
+import sys
+from pathlib import Path
+from PIL import Image, ImageChops
+
+here = Path(__file__).resolve().parent
+WAS = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-055')   # the evidence of 055, in the tree
+NAMES = ('prepared-loadout-locked', 'locked-cavalry-panel', 'detached-squad-details', 'marching-squad-details')
+RECEIPTS = (('055 desktop 454', WAS / 'desktop-receipt-454.json'), ('056 desktop 478', here.parent / 'runs/online-desktop-478/receipt.json'),
+            ('055 touch 453', WAS / 'touch-receipt-453.json'), ('056 touch 476', here.parent / 'runs/online-touch-476/receipt.json'))
+PICTURES = (('desktop', WAS / 'desktop-{name}.png', here.parent / 'runs/online-desktop-478/{name}.png'),
+            ('touch', WAS / 'touch-{name}.png', here.parent / 'runs/online-touch-476/{name}.png'))
+TOAST = '等待对手'
+out = ['# Four screens of the online runs whose pictures differ from 055\'s while their labels are the same but for the clock and the seconds of the report:',
+       '# what the receipts have on them (the notice of three and a half seconds — “已准备，等待对手。” — among the labels read or not; the picture taken again or not),',
+       '# and where the pictures differ (the box of the differing pixels in the picture\'s pixels, from its top-left, and how many they are); for the two squad details, on',
+       '# the desktop size, every pixel that differs with its colour in each picture. The receipts are read as the drivers wrote them.', '']
+receipts = {tag: json.loads(path.read_text(encoding='utf-8')) for tag, path in RECEIPTS}
+for name in NAMES:
+    for tag, receipt in receipts.items():
+        entry = next(x for x in receipt['text'] if x['screen'] == name)
+        extra = {k: v for k, v in entry.items() if k not in ('texts', 'screen', 'labels', 'smallest', 'shrunk')}
+        print_out = f"{name} | {tag} | labels {entry['labels']} | the notice among the labels read: {'yes' if any(TOAST in t for t, s in entry['texts']) else 'no'}"
+        out.append(print_out + (' | ' + ', '.join(f'{k} {v}' for k, v in extra.items()) if extra else ' | nothing else'))
+for kind, old, new in PICTURES:
+    for name in NAMES:
+        a, b = Image.open(str(old).format(name=name)).convert('RGB'), Image.open(str(new).format(name=name)).convert('RGB')
+        assert a.size == b.size, (kind, name, a.size, b.size)
+        d = ImageChops.difference(a, b)
+        raw = d.tobytes()
+        count = sum(1 for i in range(0, len(raw), 3) if raw[i] or raw[i + 1] or raw[i + 2])
+        out.append(f'{kind} {name} {a.size[0]}x{a.size[1]}: differing box {d.getbbox()}, {count} pixels')
+        if count and name.endswith('squad-details') and kind == 'desktop':
+            pa, pb, pd = a.load(), b.load(), d.load()
+            for y in range(d.getbbox()[1], d.getbbox()[3]):
+                for x in range(d.getbbox()[0], d.getbbox()[2]):
+                    if pd[x, y] != (0, 0, 0):
+                        out.append(f'    ({x}, {y}) 055 {pa[x, y]}  056 {pb[x, y]}')
+Path(sys.argv[1]).write_text('\n'.join(out) + '\n', encoding='utf-8')
+print(f'written {sys.argv[1]}: {len(out) - 4} lines')

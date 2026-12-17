@@ -1,0 +1,66 @@
+  const found = view => lines.map(line => through(view, line).length);
+  assert.ok(lines.length >= 2 && under(field).length === lines.length, `${lines.length} figures under as many plates`);
+  assert.deepEqual(found(field), lines.map(() => 0), 'with the plates no road is found through a figure');
+  assert.deepEqual(found(bare), lines.map(line => reaches(field, line).length), 'without them, every road that reaches a figure is');
+  assert.ok(found(bare).some(count => count > 0), 'the field has a road through a figure');
+  assert.deepEqual([found(early), found(paper)], [found(bare), found(bare)], 'a plate drawn before the roads, or of another colour, hides nothing');
+  // Each plate is where its figure is: centred under it, the width of its text and twelve more, one under the top of its line's box.
+  for (const line of lines) {
+    const plate = under(field).find(rect => rect.x <= line.x + line.w / 2 && rect.x + rect.w >= line.x + line.w / 2);
+    assert.ok(plate, `a plate under “${line.value}”`);
+    assert.deepEqual([Math.round((plate.x + plate.w / 2 - (line.x + line.w / 2)) * 10) / 10, plate.w, plate.y - line.y, plate.h], [0, Math.ceil(lineWidth(line.value, 22)) + 12, 1, 28], `the plate of “${line.value}”`);
+  }
+});
+
+test('the retry of the network reminder is green wherever it is drawn', () => {
+  // The retry calls the same thing from its five places (retryServer: the command kept is sent again, or the view is asked for
+  // anew). In the two archive views it was drawn 'danger' — red, the colour of the attack and of the confirmations that cannot be
+  // taken back — and 'primary' in its other three places (read on the 052 build's pictures: (167,73,57) against (50,96,77)); it was
+  // written so in 033, where the band's retry was made green in the same patch, and no reason is recorded. One action, one colour.
+  // The recorder keeps the style of a button from 054; a plain hit has none.
+  const drawn = [...textScreens()].flatMap(([name, view]) => [...view.controls].filter(([id]) => id === 'network-retry').map(([, control]) => [name, control.style]));
+  assert.ok(drawn.length >= 66, `${drawn.length} screens draw the retry`);
+  assert.deepEqual([...new Set(drawn.map(([, style]) => style))], ['primary'], 'green on every screen that draws it');
+  for (const name of ['home netError', 'network reminder 1', 'network reminder in the orders panel 1', 'network match with the reminder', 'network ended match with the reminder',
+    'archive summary with the reminder', 'network reminder on the archive editor 1']) {
+    assert.ok(drawn.some(([screen, style]) => screen === name && style === 'primary'), `${name}: the retry is drawn green`);
+  }
+  // The recorder of itself: it keeps the style of every button, tells the styles apart, and gives a plain hit none; and red is for
+  // the attack and for the confirmations that cannot be taken back, nowhere else.
+  const home = screen(snapshots.firstRegion), reset = screen(snapshots.firstRegion, { modal: 'reset' });
+  assert.deepEqual([home.controls.get('next-day').style, home.controls.get('pause').style, home.controls.get('tab:home').style, reset.controls.get('confirm-reset').style],
+    ['primary', 'secondary', undefined, 'danger'], 'the recorder keeps the style of a button and tells them apart; a plain hit has none');
+  const red = [...new Set([...textScreens()].flatMap(([, view]) => [...view.controls].filter(([, control]) => control.style === 'danger').map(([id]) => id)))].sort();
+  assert.deepEqual(red, ['attack', 'confirm-reset', 'confirm-rewind', 'confirm-surrender'], 'the buttons drawn red');
+  assert.equal(red.includes('network-retry'), false, 'the retry is not one of them');
+});
+
+test('the note of the supplies, the card of an empty archive and the line of the lobby are broken by the page, each line whole', () => {
+  // The engine fills a line to the edge of its box and breaks a Chinese sentence between any two characters, so where it breaks
+  // depends on how the digits fall. Three texts every player reads were cut inside a word: the note of the supplies inside the
+  // term of the game (“所有携带的物资都计入载重与军” / “力价值。”), the card of an empty archive inside “政策” (“…军队、建筑和” /
+  // “政策。”) and the line of the lobby inside a word (“…完成后可再” / “次约战。”) — read on the 052 build's pictures. The page
+  // breaks them itself, after a mark or before a phrase: the lines are the same in every reading, none is shrunk, and without the
+  // page's break the engine's filling ends each of them as it did.
+  const screens = [...textScreens()], the = (name, start) => screens.find(([screen]) => screen === name)[1].texts.find(box => String(box.value).startsWith(start));
+  const supplies = the('archive editor supplies', '每点一次'), empty = the('archive empty', '本次进度'), lobby = the('network lobby', '双方准备后');
+  // [the lines, the page's break as it stands in the text, the line the engine's filling ended with].
+  const TEXTS = [
+    [supplies, ['每点一次 ±50。', '所有携带的物资都', '计入载重与军力价值。'], '物资都\n计入', '力价值。'],
+    [empty, ['本次进度 7/42', '拿下最后一个据点后，', '自动保存本次资源、军队、建筑和政策。'], '后，\n自动', '政策。'],
+    [lobby, ['双方准备后锁定档案与配置。', '战损仅作用于远征副本，完成后可再次约战。'], '。\n战损', '次约战。'],
+  ];
+  for (const [box, lines, cut, ended] of TEXTS) {
+    const name = lines[0].slice(0, 6) + '…';
+    assert.equal(box.value, lines.join('\n'), `${name}: the text with its breaks`);
+    const filled = (text, widths) => wrappedLines(text, drawnSize(text, box.w, box.h, box.size, box.lineHeight, widths), box.w, widths);
+    assert.ok(box.value.includes(cut) && box.value.split('\n').length === lines.length, `${name}: the page breaks it once, where the engine did not`);
+    for (const read of READINGS) {
+      const size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, read[1]);
+      assert.deepEqual(filled(box.value, read[1]), lines, `${name}: its lines (in ${reading(read)})`);
+      assert.ok(size >= box.size && lines.every(line => lineWidth(line, size, read[1]) <= box.w), `${name}: drawn at ${box.size}→${size}, each line in its box (in ${reading(read)})`);
+      // Why by hand: with the page's break taken out, the engine's filling ends the text as the pictures of 052 show it.
+      assert.equal(filled(box.value.replace(cut, cut.replace('\n', '')), read[1]).at(-1), ended, `${name}: as the engine filled it (in ${reading(read)})`);
+    }
+  }
+});

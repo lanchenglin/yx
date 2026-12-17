@@ -1,0 +1,42 @@
+--- a/test/browser-smoke.py	2026-12-06 09:54:38.883381992 +0800
++++ b/test/browser-smoke.py	2026-12-11 00:18:58.501668632 +0800
+@@ -355,14 +355,17 @@
+             # The browser refuses to write the save: the band says so at its written size, and its retry saves the
+             # day that was not saved. Only the browser's own storage is made to refuse; nothing of the game is touched.
+             # Read on the 047 build, in the one line the band had: 15.
++            # From 055: the page breaks the message by its clauses, and the label's text carries the lines the page made. The band
++            # says the message when its lines, joined, spell it; the lines are the page's, as many as the page made — the engine
++            # did not break one of them again —, and the engine broke the whole message itself until 054.
+             page.evaluate(FAILING_WRITES)
+             page.evaluate('window.__refuseWrites = true')
+             day = snapshot()['day']
+             tap('next-day')
+             wait('s.saveError')
+             refused = read_band(page)
+-            check('a save the browser refuses is said in the band', len(refused) == 1 and refused[0][0] == snapshot()['saveError'] and '本机存储写入失败' in refused[0][0])
+-            check('the warning of a refused save is two lines at its written size', refused[0][2] >= refused[0][1] and len(refused[0][3]) == 2)
++            check('a save the browser refuses is said in the band', len(refused) == 1 and refused[0][0].replace('\n', '') == snapshot()['saveError'] and '本机存储写入失败' in refused[0][0])
++            check('the warning of a refused save is two lines at its written size', refused[0][2] >= refused[0][1] and len(refused[0][3]) == 2 == refused[0][0].count('\n') + 1)
+             shot('save-refused')
+             page.evaluate('window.__refuseWrites = false')
+             tap('auto')
+@@ -484,8 +487,9 @@
+             bad = bad_page.evaluate(PROBE)
+             check('invalid save warns instead of overwriting', bool(bad['saveError']) and bad_page.evaluate("localStorage.getItem('shanhe.profile.v1')") == '{broken')
+             # The band says it at its written size, on two lines (read on the 047 build: 15, on the one line of 44).
++            # From 055: the lines are the page's, as many as the page made (see the refused save above).
+             unreadable = read_band(bad_page)
+-            check('an unreadable save is said in the band at its written size', len(unreadable) == 1 and unreadable[0][2] >= unreadable[0][1] and len(unreadable[0][3]) == 2)
++            check('an unreadable save is said in the band at its written size', len(unreadable) == 1 and unreadable[0][2] >= unreadable[0][1] and len(unreadable[0][3]) == 2 == unreadable[0][0].count('\n') + 1)
+             def bad_tap(id):
+                 current = bad_page.evaluate(PROBE)
+                 target = next(b for b in current['buttons'] if b['id'] == id and b['enabled'])
+@@ -502,7 +506,7 @@
+             legacy_state = bad_page.evaluate(PROBE)
+             check('the sentence of a legacy save follows the warning, three lines at the written size',
+                   bool(legacy_state['saveError']) and legacy_state['legacyPresent'] and len(with_legacy) == 1 and with_legacy[0][2] >= with_legacy[0][1]
+-                  and len(with_legacy[0][3]) == 3 and with_legacy[0][0].endswith('检测到旧版v1单机存档，已原样保留，不导入、不兑换档案。'))
++                  and len(with_legacy[0][3]) == 3 == with_legacy[0][0].count('\n') + 1 and with_legacy[0][0].endswith('检测到旧版v1单机存档，已原样保留，不导入、不兑换档案。'))
+             shot_on(bad_page, 'invalid-save-with-legacy')
+             bad_tap('tab:chronicle')
+             bad_tap('reset')

@@ -1,0 +1,38 @@
+--- /tmp/shanhe-space-053/stage/game/test/screen-scenarios.mjs	2026-12-06 00:48:38.880626542 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/screen-scenarios.mjs	2026-12-06 10:43:15.706022351 +0800
+@@ -111,7 +111,7 @@
+   const nodes = BATTLE_NODES.map(node => `battle-node:${node.id}`);
+   const field = { tab: 'network', room: room('a'), selectedSquad: 'a1', battleNode: 'center' };
+   return {
+-    room, match, finished, crowded,
++    room, match, finished, crowded, field,
+     // name, view, controls that must exist, server mode (network reminder possible), page shows the band with its retry
+     pages: [
+       ['network before connecting', screen(snapshots.won, { tab: 'network' }), ['battle-help', 'connect-online', 'next-day', 'pause', 'auto', 'ledger'], false],
+@@ -149,7 +149,7 @@
+ export function* textScreens() {
+   for (const [name, state, setup] of campaignPages()) yield [name, screen(state, setup), false];
+   for (const [name, view] of campaignDialogViews()) yield [name, view, true];
+-  const { pages, dialogs, room } = onlineScreens();
++  const { pages, dialogs, room, match, finished, field } = onlineScreens();
+   for (const [name, view] of pages) yield [name, view, false];
+   for (const [name, view] of dialogs) yield [name, view, true];
+   // The other side away: the room row, the line under the map and the line of the orders panel.
+@@ -196,7 +196,17 @@
+   ].filter(text => /[一-鿿]/.test(text)))];
+   for (const [index, message] of reminders.entries()) {
+     yield [`network reminder ${index + 1}`, online(snapshots.firstRegion, { tab: 'network', netError: message }), false];
++    // From 054: the same sentences where the page draws them in its other two boxes — the panel of orders (470 wide from 054: 406 before) and the archive
++    // views (708 wide) —, each in the box the page gives them there.
++    yield [`network reminder in the orders panel ${index + 1}`, online(snapshots.won, { ...field, modal: 'battle-orders', netError: message }), true];
++    yield [`network reminder on the archive editor ${index + 1}`, online(snapshots.won, { tab: 'archives', archiveView: 'loadout', netError: message }), false];
+   }
++  // From 054: the reminder on a battlefield, where the orders move up for its band; on a finished match, where the card is drawn
++  // shorter; on the summary of the archives, where the retry takes the second action's place; and a notice during a match.
++  yield ['network match with the reminder', online(snapshots.won, { ...field, netError: feedbackMessages.netError }), false];
++  yield ['network ended match with the reminder', online(snapshots.won, { tab: 'network', room: match({ phase: 'ended', battle: finished }), netError: feedbackMessages.netError }), false];
++  yield ['archive summary with the reminder', online(snapshots.won, { tab: 'archives', netError: feedbackMessages.netError }), false];
++  yield ['network match with a notice', online(snapshots.won, { ...field, toast: 'A1拆分出A3。' }), false];
+   const locked = screen(snapshots.firstRegion, { tab: 'world', region: 1, siteId: 'r2-bandit' });
+   yield ['world attack reason', locked, false];
+   // The notice that covers everything when the window is too small for the sheet.

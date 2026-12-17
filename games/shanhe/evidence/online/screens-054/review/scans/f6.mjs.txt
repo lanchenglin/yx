@@ -1,0 +1,15 @@
+// Read-only: the three texts an amount was left at the end of a line of, as the page gives them to the engine on a copy, with the
+// width of each line without its closing marks (Noto Sans SC), as the drivers' readings give them.
+// usage: node f6.mjs <game dir>
+import { pathToFileURL } from 'node:url';
+const [game] = process.argv.slice(2);
+const { textScreens } = await import(pathToFileURL(`${game}/test/screen-scenarios.mjs`).href);
+const { drawnSize, lineWidth, FONTS } = await import(pathToFileURL(`${game}/test/text-fit.mjs`).href);
+const CLOSING = /[!,.:;'}\]%\?>、‘“》？。，！]+$/;
+for (const [name, view] of textScreens()) for (const box of view.texts) {
+  const value = String(box.value);
+  if (!/位码房间|记录下完成42点|占1军额/.test(value)) continue;
+  const drawn = drawnSize(value, box.w, box.h, box.size, box.lineHeight, FONTS[0][1]);
+  const lines = value.split('\n');
+  console.log(JSON.stringify([name, [value, box.size, drawn, lines, lines.map(line => Math.round(lineWidth(line.replace(CLOSING, ''), drawn, FONTS[0][1]) * 100) / 100)], [box.x, box.y, box.w, box.h, box.lineHeight]]));
+}

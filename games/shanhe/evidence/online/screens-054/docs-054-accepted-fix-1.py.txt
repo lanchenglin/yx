@@ -1,0 +1,68 @@
+"""One line left in the acceptance record by the writing of the records of 054 (2026-12-10), found by reading the records back after they were written: the bullet
+"还没有做的，如实写。两个预览（43146、43152）没有切换，仍运行053构建；…" of the entry of 054. docs-054-accepted.py meant to take it away (it is not true any
+more) and put six bullets in the place of two, but its slice ended one line short: the bullet of what was measured was replaced, the bullet of what was not done stayed,
+under the six new ones. Here that one line is taken away, nothing else: it is read to be the very line of the text of the pause, between the bullet of what was looked
+at and the bullet of what is not solved. The line taken away, and this file, are kept in the evidence; the STATUS.md of the evidence tells of it.
+
+    python3 -I docs-054-accepted-fix-1.py           reads, and writes nothing in the tree
+    python3 -I docs-054-accepted-fix-1.py --write   takes the line away, once (the kept copy of it is what stops a second run)
+"""
+import re
+import shutil
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EVdir = game / 'evidence/online/screens-054'
+KEPT = Path('/tmp/shanhe-space-054/records-before-the-acceptance')
+WRITE = sys.argv[1:] == ['--write']
+assert WRITE or not sys.argv[1:], 'no argument, or --write'
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')
+BEGINS = '  - 还没有做的，如实写。两个预览（43146、43152）没有切换，仍运行053构建；'
+
+acc_path = game / 'ONLINE-ACCEPTANCE.md'
+acc = acc_path.read_text(encoding='utf-8')
+was = (KEPT / 'ONLINE-ACCEPTANCE.md').read_text(encoding='utf-8')  # the text of the pause, kept before the writing
+left = [line for line in acc.split('\n') if line.startswith(BEGINS)]
+theirs = [line for line in was.split('\n') if line.startswith(BEGINS)]
+assert len(left) == 1 and left == theirs and left[0].endswith('接着做的顺序写在 [STATUS.md](evidence/online/screens-054/STATUS.md) 的“接着做的时候”里。'), 'the line left is not the one of the pause'
+lines = acc.split('\n')
+at = lines.index(left[0])
+assert lines[at - 1].startswith('  - 联机画面按玩家的眼光看。') and lines[at + 1].startswith('  - 量不到的部分，如实写：') and lines[at + 2].startswith('  - 没解决的。') and lines[at + 3].startswith('- **已完成：053 '), [line[:26] for line in lines[at - 1:at + 4]]  # the entries of 054 and 053 are next to each other, no empty line between
+# The bullet of what cannot be measured had been put under the line that stayed; it goes after the bullet of what is not solved, as the entries before it.
+fixed = '\n'.join(lines[:at] + [lines[at + 2], lines[at + 1]] + lines[at + 3:])
+assert fixed.count('\n') == acc.count('\n') - 1 and sorted(fixed.split('\n')) == sorted(line for line in lines if line != left[0]), 'one line away, the others the same'
+assert '仍运行053构建' not in fixed and '没有验收完' not in fixed and '暂停中' not in fixed and '还没有做的' not in fixed.split('- **已完成：054 ', 1)[1].split('- **已完成：053 ', 1)[0]
+assert fixed.split('- **已完成：054 ', 1)[1].split('- **已完成：053 ', 1)[0].count('\n  - ') == acc.split('- **已完成：054 ', 1)[1].split('- **已完成：053 ', 1)[0].count('\n  - ') - 1
+assert not SECRET.search(fixed) and fixed.endswith('\n') and '\r' not in fixed
+for target in re.findall(r'\]\(([^)]+)\)', fixed):
+    if not re.match(r'^(https?:|mailto:|#)', target):
+        where = EVdir / target[len('evidence/online/screens-054/'):] if target.startswith('evidence/online/screens-054/') else game / target.split('#')[0]
+        assert where.exists(), target
+print('read: the one line left is the bullet of the pause; taking it away changes nothing else;', len(re.findall(r'\]\(([^)]+)\)', fixed)), 'links, all resolve')
+
+# The STATUS.md of the evidence tells of it, at the end of the bullet of what went wrong.
+status_path = EVdir / 'STATUS.md'
+status = status_path.read_text(encoding='utf-8')
+END = '停下的输出在 `superseded/records-write-accepted-stopped-1.out`。'
+MORE = ('写入后读回又发现一处：那个脚本把“还没有做的”那一条留在了验收记录里（替换的范围少算了一行，那一条还写着“两个预览没有切换、仍运行053构建”），'
+        '由 `docs-054-accepted-fix-1.py.txt` 删掉，删掉的那一行留在 `superseded/not-done-bullet-of-054.txt`；“量不到的部分”那一条顺带挪回“没解决的”之后。')
+assert status.count(END) == 1 and 'docs-054-accepted-fix-1' not in status and status.count('删掉的那一行留在') == 0
+told = status.replace(END, END + MORE)
+assert told.count(MORE) == 1 and told.count('\n') == status.count('\n') and not SECRET.search(told)
+assert not (EVdir / 'docs-054-accepted-fix-1.py.txt').exists() and not (EVdir / 'superseded/not-done-bullet-of-054.txt').exists()
+
+if not WRITE:
+    print('read: nothing written in the tree')
+else:
+    assert acc_path.read_text(encoding='utf-8') == acc and status_path.read_text(encoding='utf-8') == status
+    acc_path.write_text(fixed, encoding='utf-8')
+    status_path.write_text(told, encoding='utf-8')
+    (EVdir / 'superseded/not-done-bullet-of-054.txt').write_text('# The bullet of the entry of 054 in games/shanhe/ONLINE-ACCEPTANCE.md as the pause left it (written 2026-12-07), taken away on 2026-12-10 by docs-054-accepted-fix-1.py.txt:\n'
+                                                               '# what it says was not done had been done by then (the switch of the two entrances, the reading back, the six runs on the main preview and the two online runs are told above it in the entry).\n'
+                                                               + left[0] + '\n', encoding='utf-8')
+    shutil.copyfile(HERE / 'docs-054-accepted-fix-1.py', EVdir / 'docs-054-accepted-fix-1.py.txt')
+    assert (EVdir / 'docs-054-accepted-fix-1.py.txt').read_bytes() == (HERE / 'docs-054-accepted-fix-1.py').read_bytes()
+    print('written: the line is taken away; the STATUS.md of the evidence and this file tell of it;', len([p for p in EVdir.rglob('*') if p.is_file()]), 'files in the folder now')

@@ -1,0 +1,38 @@
+// Read-only: each sentence of the network reminder in each of its three boxes — does the page break it at a mark, does it wrap, and
+// where it is left whole, is there a mark with both sides within a line (as the page's atMarks asks: six characters a side, two pixels of room)?
+// usage: node reminders.mjs <game dir>
+import { pathToFileURL } from 'node:url';
+const [game] = process.argv.slice(2);
+const { screen, snapshots } = await import(pathToFileURL(`${game}/test/screen-harness.mjs`).href);
+const { textScreens } = await import(pathToFileURL(`${game}/test/screen-scenarios.mjs`).href);
+const { drawnSize, wrappedLines, lineWidth, FONTS } = await import(pathToFileURL(`${game}/test/text-fit.mjs`).href);
+const page = screen(snapshots.firstRegion, { online: true });
+const MARKS = '。，；：、！？';
+const room = (text, size, width) => {
+  const found = [];
+  for (let at = 1; at < text.length; at++) {
+    const mark = text[at];
+    if (!MARKS.includes(mark) || MARKS.includes(text[at + 1] || '')) continue;
+    if (at + 1 < 6 || text.length - at - 1 < 6) continue;
+    const left = lineWidth(text.slice(0, at + 1), size, FONTS[0][1]), right = lineWidth(text.slice(at + 1), size, FONTS[0][1]);
+    if (Math.min(width - left, width - right) > 2) found.push(text.slice(0, at + 1));
+  }
+  return found;
+};
+const tally = {};
+for (const [name, view] of textScreens()) {
+  if (!/^network reminder(?: in the orders panel| on the archive editor)? \d+$/.test(name)) continue;
+  const box = view.texts.find(box => box.layer === 'NetworkError'), kind = name.replace(/ \d+$/, ''), sentence = String(box.value).replaceAll('\n', '');
+  const size = drawnSize(sentence, box.w, box.h, box.size, box.lineHeight, FONTS[0][1]);
+  const engine = wrappedLines(sentence, size, box.w, FONTS[0][1]);
+  tally[kind] ??= { n: 0, cut: 0, wholeFits: 0, left: [] };
+  const t = tally[kind];
+  t.n++;
+  if (String(box.value).includes('\n')) t.cut++;
+  else if (engine.length === 1) t.wholeFits++;
+  else t.left.push({ sentence, marks: room(sentence, size, box.w).length, lines: engine });
+}
+for (const [kind, t] of Object.entries(tally)) {
+  console.log(`${kind}: ${t.n} sentences; cut by the page ${t.cut}; whole on one line ${t.wholeFits}; left to the engine's filling ${t.left.length}`);
+  for (const one of t.left) console.log(`   marks with room ${one.marks}\n      ${one.sentence}\n      ${one.lines.join(' / ')}`);
+}

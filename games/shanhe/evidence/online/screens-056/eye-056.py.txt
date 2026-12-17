@@ -1,0 +1,96 @@
+"""056 — pictures, on a build, of the texts this version breaks otherwise: to read them with a player's eye.
+
+The page of the build draws them itself. The tool opens the local practice of an origin (no identity, no server request), waits for the
+page, and for every case sets the fields of the page that hold the text — its network reminder (`netError`, with `online` for the band,
+and on the page of the network for the reason under the button of the server campaign), and for the panel of orders the whole state of a
+screen of the sweep (test/screen-scenarios.mjs, dumped as plain data by scratch/dump-orders.mjs: the page is given it) — and asks the
+page to draw (`render()`), as its own code draws after anything changes. Then the viewport is taken in a picture.
+
+What a picture is: the page's own drawing of a state it can be in; the state is given, not played to. The numbers of the same texts on
+the real build — the lines, the size drawn — are the readback's (wrap-readback.py); these pictures are to see whether they read well.
+
+    <interpreter with Playwright> -I eye-056.py --port 43150 <output folder> <orders.json> [--before]
+
+--before: the export is the one before the fix (055's); the cases are the same, and the panel of orders is given the same states.
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+CAPACITY = '本机联机身份容量已满，暂不能创建新身份。已有身份请保留原浏览器数据后连接。也可返回家园进行本地练习。'
+LOCKS = '无法安全创建联机身份：请使用支持 Web Locks 的现代浏览器；本地练习不受影响。'
+LONGEST = '服务器暂时无法创建联机身份，请稍后重连。不要清除原浏览器数据，本地练习不会受影响。'
+UNCERTAIN = '连接中断或服务器不可用；不确定的指令已保留，请重试，勿重复开新局。'
+PENDING = '上一条指令结果未知，请重试原指令确认。'
+# [the name of the picture, what the page is given]. Under the button: the page before it connects, on the page of the network, with the reason
+# it is given — in three lines, in two, on one line, and its own sentence where it is given none.
+CASES = [
+    ('button-three-lines-capacity', {'tab': 'network', 'netError': CAPACITY}),
+    ('button-two-lines-locks', {'tab': 'network', 'netError': LOCKS}),
+    ('button-two-lines-longest', {'tab': 'network', 'netError': LONGEST}),
+    ('button-one-line-failed', {'tab': 'network', 'netError': '连接失败。'}),
+    ('button-the-pages-own-sentence', {'tab': 'network', 'netError': ''}),
+    ('band-pending-command', {'tab': 'home', 'online': True, 'netError': PENDING}),
+    ('band-three-lines', {'tab': 'home', 'online': True, 'netError': CAPACITY}),
+    ('band-two-lines', {'tab': 'home', 'online': True, 'netError': UNCERTAIN}),
+]
+READY = "() => !!globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')"
+# The page is given a state and draws it. What it holds of the three texts and of the dialog is put back first, so that a case shows
+# its text alone. The notice's clock is stopped while the picture is taken.
+SET = """([fields, whole]) => { const page = cc.director.getScene().getChildByName('Canvas').getComponent('ShanheGame');
+  if (whole) for (const field of Object.keys(whole)) if (!['root', 'currentLayer', 'clock'].includes(field)) page[field] = whole[field];
+  Object.assign(page, { toast: '', toastTime: 0, saveError: '', netError: '', netBusy: false, online: false, modal: '', paused: false }, fields);
+  if (page.toast) page.toastTime = 3600;
+  page.render();
+  // Drawn as online, it would ask the server of the origin every second: in the local practice there is none, and the page would say so.
+  // What is drawn stays; nothing asks the page to draw again while the picture is taken.
+  if (page.online) page.online = false;
+  const drawn = [];
+  const walk = node => { for (const child of node.children) { const label = child.getComponent ? child.getComponent(cc.Label) : null; if (label && label.string) drawn.push(label.string); walk(child); } };
+  walk(page.root);
+  return drawn.filter(text => /容量已满|Web Locks|不要清除|连接失败|同源联机|连接中断|指令/.test(text)); }"""
+
+parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+parser.add_argument('--port', type=int, required=True)
+parser.add_argument('out', type=Path)
+parser.add_argument('orders', type=Path)
+parser.add_argument('--before', action='store_true')
+args = parser.parse_args()
+assert not args.out.exists() or not any(args.out.iterdir()), args.out
+args.out.mkdir(parents=True, exist_ok=True)
+orders = json.loads(args.orders.read_text(encoding='utf-8'))
+origin = f'http://127.0.0.1:{args.port}'
+receipt = {'origin': origin, 'before': args.before, 'viewport': {'width': 390, 'height': 844, 'deviceScaleFactor': 3}, 'pictures': {}}
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=3, is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+    page = context.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.goto(origin + '/')
+    page.wait_for_function(READY, timeout=60000)
+    page.wait_for_timeout(2500)
+    for name, fields, key in [(name, fields, None) for name, fields in CASES] + [(f'orders-{key}', None, key) for key in ('capacity', 'uncertain', 'recover', 'pending') if key in orders]:
+        if fields is None:
+            state = orders[key]['fields']
+            fields, whole = {k: state[k] for k in ('toast', 'saveError', 'netError', 'netBusy', 'online', 'modal', 'paused') if k in state}, state
+        else:
+            whole = None
+        try:
+            drawn = page.evaluate(SET, [fields, whole])
+        except Exception as error:  # said in the receipt: a picture is not made of a state the page cannot draw
+            receipt['pictures'][name] = {'error': str(error)[:300]}
+            continue
+        page.wait_for_timeout(700)
+        picture = args.out / f'{name}.png'
+        page.screenshot(path=str(picture))
+        receipt['pictures'][name] = {'drawn': drawn, 'file': picture.name}
+        print(f'{name}: ' + ' | '.join(text.replace("\n", "⏎") for text in drawn), flush=True)
+    receipt['pageErrors'] = errors
+    browser.close()
+(args.out / 'receipt.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=1), encoding='utf-8')
+print(f"{len(receipt['pictures'])} pictures in {args.out}; page errors: {len(errors)}")
+sys.exit(0 if all('file' in value for value in receipt['pictures'].values()) else 1)

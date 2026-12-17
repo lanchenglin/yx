@@ -1,0 +1,252 @@
+"""056 — writes the patch of 056 (patch.py) from what the development copy has that the staged copy of 055 does not: thirteen
+files. Every hunk of every file is one replacement with an anchor — what was there, and what is there from 056 — and the anchor is
+made long enough, with whole lines taken from the equal lines about it, to be found once in the file as it is before the patch.
+The patch is tried on the staged copy here: every anchor once, in their order, on the text as the replacements before it left it,
+and what it makes is the development copy, file for file. Nothing is written if one of these is not so.
+
+The name of each replacement is written here, by its file and by the first words of its first line, so that a label can never
+sit beside the wrong hunk.
+
+    python3 -I make-patch.py            (python3 -I make-patch.py list: the hunks, to name them)
+"""
+import difflib
+import hashlib
+import sys
+from pathlib import Path
+
+ROOT = Path('/tmp/shanhe-space-056')
+# The staged copy the patch is made against is 055's checked one, where it is kept (it is ROOT/stage/game too, file for file, as
+# long as that is not patched): after a formal run ROOT/stage/game is the patched one, and the generator would read the patch's words in it.
+STAGE, DEV, OUT = Path('/tmp/shanhe-space-055/stage/game'), ROOT / 'dev/game', ROOT / 'src/patch.py'
+
+# The files, what they are called in the patch, the words that say the patch was already written to them, and the name of every
+# replacement in the order of the file: (the first words of the first line the hunk changes — of the line above it, where
+# nothing was there —, the name).
+FILES = [
+    ('assets/ShanheGame.ts', 'the page', 'From 056', [
+        ('import { NetworkClient, NETWORK_TOKEN_KEY, loadoutLockReason }', 'the page is given the one sentence of the reminder by the client'),
+        ('void this.network!.poll().then(view =>', 'the poll sets the reminder of a pending command to that sentence'),
+        ('}', 'the method connectNote, after reminder()'),
+        ('// retry beside it is narrower, 44 CSS pixels wide still.', 'the reminder in the panel of orders: a note says what the page asks of it'),
+        ("// edge and 16 short of the row of buttons under it), which is drawn with the retry's corners.", 'the reminder in its band: a note says what the page asks of it'),
+        ("this.text(this.netError || '需要从同源联机预览地址打开，普通静态预览没有服务器。'", 'the reason under the button is given to connectNote()'),
+    ]),
+    ('assets/NetworkClient.ts', 'the client of the network', 'From 056', [
+        ("export const NETWORK_PENDING_KEY = 'shanhe.pending-action.v1';", 'the sentence of a command whose result is not known is exported: one'),
+        ("if (this.pending) throw new Error('上一条指令结果未知，请先重试同一指令。');", 'a command asked for while one is pending throws it'),
+    ]),
+    ('test/screen-harness.mjs', 'the harness', 'from 056', [
+        ('// atClauses, byClauses and reminder, where a text breaks by its clauses).', 'its note says what else it keeps of the page'),
+        ('+ (source.match(/  private (?:atClauses|byClauses|reminder)', 'the page it makes from the source has connectNote'),
+    ]),
+    ('test/screen-scenarios.mjs', 'the scenarios', 'From 056', [
+        ("// client's (what it throws), read from their sources, each in the band as the page draws it.", 'its note says what else it gives'),
+        ('...[...clientSource.matchAll(/new Error', 'the sentences the client throws: the ones it exports too'),
+        ('yield [`network reminder on the archive editor ${index + 1}`', 'every sentence under the button of the server campaign, in thirty screens'),
+    ]),
+    ('test/pages.test.mjs', 'the tests of the pages', 'From 056', [
+        ("import { foeAwayNotice } from '../assets/BattleStatus.ts';", 'the tests are given the sentence of the client'),
+        ('const onPurpose = entry =>', 'the one text drawn under its written size on purpose is known by what it is, not by its place in the list'),
+        ('const standIns = {', 'the stand-in client of the poll is given the sentence'),
+        ('lost.answer = n => Promise.resolve(n); ask.call(lost, 2000);', 'the rule of the poll: while a command is pending the page shows the sentence of the client'),
+        ("assert.equal(reminders.length, 31,", 'thirty sentences, where it read thirty-one'),
+        ("assert.equal(inPanel.length, 31,", 'thirty sentences in the panel of orders'),
+        ("assert.equal(screens.length, 93,", 'ninety screens, where it read ninety-three'),
+        ('// What becomes of the sentences, read and pinned: in the panel of orders nineteen broken', 'the rule of the reminder: what becomes of the sentences'),
+        ('[[7, [23, ...Array(18).fill(26)]], [0, [...Array(5).fill(21)]], [5, [25, ...Array(14).fill(26)]]],', 'the rule of the reminder: the sizes'),
+        ('});', 'the rule of the reason under the button, with what was read on the builds'),
+    ]),
+    ('test/network-client.test.mjs', 'the tests of the client', 'From 056', [
+        ('import { NetworkClient, NETWORK_TOKEN_KEY, NETWORK_PENDING_KEY }', 'the tests are given the sentence'),
+        ("await assert.rejects(client.action({ type: 'campaign', action: 'new' }));", 'the command refused while one is pending throws the one sentence'),
+        ('});', 'a rule of its own: the sentence is one — thrown by the client, shown by the page'),
+    ]),
+    ('test/battle.test.mjs', 'the tests of the battles', 'from 056', [
+        ("text: () => {}, battleMap: () => {}, battleReason: () => '', networkReminder: () => false,", 'the page of the stand-in is given connectNote'),
+    ]),
+    ('test/wrap-readback.mjs', 'the list of the readback', 'From 056', [
+        ("// panel of orders comes with `reminder` (the width), for the page's own reminder(); on the archive views with `marks`,", 'its note says what changes from 056'),
+        ('const key = `${value}|${size}|${lineHeight}|${width}|${height}', 'a text taken one way more: by note'),
+        ('...[...client.matchAll(/new Error', 'the sentences: the ones the client exports too'),
+        ('take(text, box.size, box.lineHeight, box.w, box.h, `network reminder as the page breaks it ${where}`', 'the reason under the button taken in its box for connectNote()'),
+    ]),
+    ('test/wrap-readback.py', 'the tool of the readback', 'From 056', [
+        ('', 'its note says what changes from 056'),
+        ("# (the width) by the page's own reminder.", 'the note of the script the page is asked with'),
+        ('const give = ([text, , , , marks, clauses, reminder]) =>', "the script: a text with `note` by the page's own connectNote"),
+        ("BROKEN = ('marks', 'clauses', 'reminder')", 'the ways a text is broken by the page: by note too, and the canary of it'),
+        ('# height, marks, clauses, reminder].', 'each text handed with every way it is broken'),
+        ("print(f\"the tool's canaries of 055:", 'the canary of the reason under the button read before the texts'),
+        ('# What became of a text the page breaks itself (at a mark, by its clauses, by reminder()). Its first line', 'what became of a text the page breaks: by connectNote too'),
+        ("f\"of the {sum('given' in record for record in result['detail'])} texts the page breaks itself", 'the last line says by connectNote too'),
+    ]),
+    ('test/driver-check.py', 'the self-check of the drivers', 'From 056', [
+        ("the page's own on the build, and asks itself first of them; the five lines it does that with,", 'its note says what it keeps from 056'),
+        ("'the run does not end with every screen that had a notice read without it')],", 'the local driver: the reading before the picture, and the picture taken again'),
+        ('AMOUNT_FOLLOWS],', 'the driver of the window: the same'),
+        ('AMOUNT_FOLLOWS],', 'the online driver: the same'),
+        ("'wrap-readback.py': [('canary = whole(', 'the readback tool does not ask itself first'),", 'the readback tool: its first canary is kept by what it asks of the page, not by the end of a name'),
+        ('(r"if \'\\n\' in given and flat != given.split(\'\\n\'): result[\'recut\'].append(record)"', 'the readback tool: its canary of the reason under the button, and the line that hands the text to connectNote'),
+    ]),
+    ('test/browser-smoke.py', 'the local driver', 'From 056', [
+        ("on.screenshot(path=str(args.out / f'{name}.png'))", 'the picture does not come first'),
+        ('sizes, reads = read_label_sizes(on)', 'the labels are read before the picture and after it, and the picture is taken again where they differ'),
+        ("entry['reads'] = reads", 'a screen taken again says so'),
+    ]),
+    ('test/window-smoke.py', 'the driver of the window', 'From 056', [
+        ("page.screenshot(path=str(args.out / f'{name}.png'))", 'the picture does not come first'),
+        ('sizes, reads = read_label_sizes(page)', 'the labels are read before the picture and after it, and the picture is taken again where they differ'),
+        ("entry['reads'] = reads", 'a screen taken again says so'),
+    ]),
+    ('test/online-smoke.py', 'the online driver', 'From 056', [
+        ("page.screenshot(path=str(args.out/f'{name}.png'))", 'the picture does not come first'),
+        ('sizes,reads=read_label_sizes(page)', 'the labels are read before the picture and after it, and the picture is taken again where they differ'),
+        ("if reads>1:entry['reads']=reads", 'a screen taken again says so'),
+    ]),
+]
+
+
+def literal(text):
+    """A Python literal for a passage of a file, as it is: raw and between three quotes where that is exact, repr() otherwise."""
+    if text and '\r' not in text and "'''" not in text and not text.startswith('\n') and not text.endswith(("'", '\\')) and not text.endswith('\\\n'):
+        return "r'''" + text + "'''"
+    return repr(text)
+
+
+def hunks(was, now):
+    """The hunks between two files: for each, (the lines it takes away, the lines it puts there, the room of equal lines above and below)."""
+    a, b = was.splitlines(keepends=True), now.splitlines(keepends=True)
+    blocks = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+    found = []
+    for at, (tag, i1, i2, j1, j2) in enumerate(blocks):
+        if tag == 'equal':
+            continue
+        above = blocks[at - 1] if at > 0 else ('equal', i1, i1, j1, j1)
+        below = blocks[at + 1] if at + 1 < len(blocks) else ('equal', i2, i2, j2, j2)
+        found.append((i1, i2, j1, j2, i1 - above[1], below[1] - i2))
+    return a, b, found
+
+
+def anchor(a, b, whole, i1, i2, j1, j2, up_room, down_room):
+    """The anchor of a hunk: the lines it changes, with as many equal lines about it as it takes to be found once."""
+    up, down = (1, 0) if i1 == i2 else (0, 0)
+    assert up <= up_room, 'nothing above an insertion'
+    while True:
+        was, now = ''.join(a[i1 - up:i2 + down]), ''.join(b[j1 - up:j2 + down])
+        if was and whole.count(was) == 1:
+            return was, now, up, down
+        if up < up_room:
+            up += 1
+        elif down < down_room:
+            down += 1
+        else:
+            raise SystemExit(f'the hunk at line {i1 + 1} cannot be made to stand alone: {was[:80]!r}')
+
+
+only = sys.argv[1:]
+out = ['"""056 — the patch of the page and of the client of the network, of the harness and of the scenarios, of three files of tests, of the\n'
+       'list of the readback and of its tool, of the self-check of the drivers and of the three drivers that read labels. It is\n'
+       'written by make-patch.py from the development copy, and what it writes is checked to be that copy, file for file.\n\n'
+       'The page and its client.\n'
+       ' 1. connectNote breaks the reason under the button of the server campaign — the sentence the network page draws where it stands\n'
+       '    before it is connected — by its clauses at 25 where two or three lines fit its box (684 wide, 110 high, 24 written, line\n'
+       '    height 34), and where nothing does, by its clauses in three lines at 24; where that has no room either, the text is left\n'
+       '    as it came. The box is drawn at 25 where its lines fit at 25: two lines made at 24 would be drawn at 25, and one of them\n'
+       '    that does not fit there is broken by the engine’s filling while three lines would still fill the box; three lines made at\n'
+       '    24 are drawn at 24 only where one of them does not fit at 25, as four lines do not fill the box. Until 055 the engine\n'
+       '    filled this box in every case — on the 055 build the sentence of a full library was drawn “本机联机身份容量已满，暂不能\n'
+       '    创建新身份。已有身份请保留” / “原浏览器数据后连接。也可返回家园进行本地练习。” (the picture of trial run 438 of 055).\n'
+       '    Read on the development copy, of thirty-one screens (the page before it connects, and thirty sentences): nine broken by\n'
+       '    the page — one in three lines, eight in two —, twenty-two whole on one line, none left to the engine; all drawn at 25.\n'
+       ' 2. The reminder of a command whose result is not known is one sentence. The client exports PENDING_REMINDER (“上一条指令结果\n'
+       '    未知，请重试原指令确认。”) and throws it where a new command is asked for while one is pending (it threw “…请先重试\n'
+       '    同一指令。” until 055); the page imports it, and its poll sets it from the client’s hasPending. Until 055 there were two\n'
+       '    sentences in the code, and within a second of its poll the page replaced the first by the second.\n\n'
+       'The harness makes its page with connectNote beside the three methods of 055. The scenarios give every sentence under the button\n'
+       'of the server campaign in the box the page draws it in (thirty screens more), and read the sentences the client exports as well\n'
+       'as the ones it throws. The tests of the pages count thirty sentences and ninety screens; their rule of the reminder reads, in\n'
+       'the panel of orders, eighteen broken by the page where it read nineteen (the sentence that is gone was one of them); the one\n'
+       'text drawn under its written size on purpose is known by what it is; a rule of its own reads the reason under the button\n'
+       'on thirty-one screens, and asks the page of three sentences made for its own ways that no sentence of today reaches (three lines\n'
+       'are asked at 25 before 24; 24 is the least size asked; four lines are never made). The tests of the client have a rule of its own for the one sentence. The rule of the room’s controls, in\n'
+       'the tests of the battles, makes its stand-in page with connectNote. The list of the readback takes the reason under the button\n'
+       'in its box with `note`, for the page’s own connectNote on the build (thirty texts, fourteen of them to be met by a player);\n'
+       'its tool hands them to it and stops on a build without connectNote — a canary is read first. The self-check of the drivers\n'
+       'keeps two lines more of the tool’s source, and two of each driver’s, and keeps the tool’s first canary by what it asks of the page:\n'
+       'to the end of a name it was kept before, and the name of the new canary ends the same way. The three drivers that read labels read them before the\n'
+       'picture and again after it, and take the picture again while the two readings differ (three times at most); the receipt is\n'
+       'made of the reading after the picture, the one that was compared, and a screen taken again says `retaken` in it. Until 055 the\n'
+       'picture came first and the reading two frames later: on a screen that changed in between, the picture showed one moment and\n'
+       'the receipt another.\n\n'
+       'Every replacement must find its anchor exactly once in the file as it is when it comes to it; nothing is written if one does\n'
+       'not, or if what the patch made of a file is not what it was checked on (the digest of the development copy).\n\n'
+       '    python3 -I patch.py <game directory>        (a copy of 055’s checked staged copy, file for file)\n'
+       '"""\n'
+       'import hashlib\nimport sys\nfrom pathlib import Path\n\n'
+       'game = Path(sys.argv[1])\n\n'
+       '# [the file, what it is called here, [the name of the change, the lines as they are, the lines from 056]]\n'
+       'CHANGES = [\n']
+if only:
+    # "list": the hunks with their first lines, to name them.
+    for name, called, already, names in FILES:
+        a, b, found = hunks((STAGE / name).read_bytes().decode('utf-8'), (DEV / name).read_bytes().decode('utf-8'))
+        print(f'== {name}: {len(found)} hunks, {len(names)} names')
+        for i1, i2, j1, j2, up_room, down_room in found:
+            head = a[i1] if i1 < i2 else a[i1 - 1]
+            print(f'   {i1 + 1}-{i2} (+{j2 - j1}, room {up_room}/{down_room}): {head.strip()[:110]!r}')
+    sys.exit(0)
+made, count = {}, {}
+for name, called, already, names in FILES:
+    was, now = (STAGE / name).read_bytes(), (DEV / name).read_bytes()
+    assert already.encode() not in was, (name, 'the staged copy has the words of the patch already')
+    assert already.encode() in now, (name, 'the development copy does not say it is from 056')
+    a, b, found = hunks(was.decode('utf-8'), now.decode('utf-8'))
+    assert len(found) == len(names), (name, len(found), 'hunks', len(names), 'names')
+    out.append(f'    [\'{name}\', \'{called}\', [\n')
+    text, kept = was.decode('utf-8'), []
+    for (i1, i2, j1, j2, up_room, down_room), (first, label) in zip(found, names):
+        old, new, up, down = anchor(a, b, text, i1, i2, j1, j2, up_room, down_room)
+        # The hunk is named by the first words of the first line it changes — or of the line above it, where it puts lines where none were.
+        head = a[i1] if i1 < i2 else a[i1 - 1]
+        assert head.lstrip().startswith(first), (name, i1 + 1, first, head[:90])
+        assert text.count(old) == 1, (name, label, text.count(old))
+        text = text.replace(old, new)
+        kept.append(label)
+        where_ = f'lines {i1 + 1} to {i2} of the staged copy' if i1 < i2 else f'after line {i1} of the staged copy'
+        out.append(f'        [{(label + " (" + where_ + ")")!r},  # {head.strip()[:100]!r}\n')
+        out.append(f'         {literal(old)},\n         {literal(new)}],\n')
+    assert text.encode('utf-8') == now, (name, 'what the replacements make is not the development copy')
+    made[name] = hashlib.sha256(now).hexdigest()
+    count[name] = len(found)
+    out.append('    ]],\n')
+out.append(']\n\n'
+           '# What every file must be once it is patched: the development copy the checks were made on.\n'
+           'AFTER = {\n')
+for name in made:
+    out.append(f"    '{name}': '{made[name]}',\n")
+out.append('}\n\n'
+           'if len(sys.argv) != 2 or not (game / \'assets/ShanheGame.ts\').is_file():\n'
+           '    raise SystemExit(\'usage: patch.py <game directory>\')\n\n'
+           '# Everything is made first and nothing is written until every file is made as it was checked to be.\n'
+           'made = {}\n'
+           'for name, called, changes in CHANGES:\n'
+           '    path = game / name\n'
+           '    data = path.read_bytes()\n'
+           '    if hashlib.sha256(data).hexdigest() == AFTER[name]:\n'
+           '        raise SystemExit(f\'{called} is patched already ({path})\')\n'
+           '    text = data.decode(\'utf-8\')\n'
+           '    for label, was, now in changes:\n'
+           '        found = text.count(was)\n'
+           '        if found != 1:\n'
+           '            raise SystemExit(f\'{called}: "{label}" is found {found} times, not once ({path})\')\n'
+           '        text = text.replace(was, now)\n'
+           '    if hashlib.sha256(text.encode(\'utf-8\')).hexdigest() != AFTER[name]:\n'
+           '        raise SystemExit(f\'{called}: what the patch made is not what it was checked on ({path})\')\n'
+           '    made[path] = text.encode(\'utf-8\')\n'
+           'for path, data in made.items():\n'
+           '    path.write_bytes(data)\n'
+           '    print(f\'056 patch: {path.name} written\')\n'
+           'print("056 patch: " + "; ".join(f\'{len(changes)} in {called}\' for _, called, changes in CHANGES))\n')
+
+OUT.write_text(''.join(out), encoding='utf-8')
+print('written', OUT, len(OUT.read_text(encoding='utf-8').splitlines()), 'lines;', ', '.join(f'{count[n]} in {c}' for n, c, _, _ in FILES))

@@ -1,0 +1,46 @@
+--- /tmp/shanhe-space-053/stage/game/test/wrap-readback.mjs	2026-12-05 21:18:45.035285286 +0800
++++ /home/lan/projects/yx-shanhe-pvp/games/shanhe/test/wrap-readback.mjs	2026-12-06 10:43:15.819370333 +0800
+@@ -29,7 +29,8 @@
+ const boxes = new Map();
+ function take(value, size, lineHeight, width, height, where, flags = {}) {
+   if (!String(value).trim()) return;
+-  const key = `${value}|${size}|${lineHeight}|${width}|${height}`;
++  // From 054: a text taken whole and the same text as the page breaks it at its marks are two entries.
++  const key = `${value}|${size}|${lineHeight}|${width}|${height}${flags.marks ? '|at marks' : ''}`;
+   const entry = boxes.get(key) ?? { text: String(value), size, lineHeight, width, height, where: [], ...flags };
+   if (entry.where.length < 3 && !entry.where.includes(where)) entry.where.push(where);
+   boxes.set(key, entry);
+@@ -50,10 +51,31 @@
+ const read = name => readFileSync(new URL(name, import.meta.url), 'utf8');
+ const page = read('../assets/ShanheGame.ts'), client = read('../assets/NetworkClient.ts');
+ const literals = argument => [...argument.matchAll(/'([^']*)'/g)].map(([, text]) => text);
+-for (const text of new Set([
++const sentences = new Set([
+   ...[...page.matchAll(/this\.netError = ([^;]*?);/g)].flatMap(([, assignment]) => literals(assignment)),
+   ...[...client.matchAll(/new Error\(([^;]*?)\);/g)].flatMap(([, argument]) => literals(argument)),
+-].filter(text => /[一-鿿]/.test(text)))) take(text, band.size, band.lineHeight, band.w, band.h, 'network reminder');
++].filter(text => /[一-鿿]/.test(text)));
++for (const text of sentences) take(text, band.size, band.lineHeight, band.w, band.h, 'network reminder');
++// From 054. The page breaks the reminder after its marks in each of its three boxes — the band, the panel of orders, the archive
++// views — and the notes of the units on the army page. Each sentence is taken in each box as the page asks its atMarks of it (the
++// size and the width read from the page's source, the box from the tested screens), with `marks`: the readback hands it to the
++// page's own atMarks on the build and reads what became of it there. The sentence whole in the band stays above, for the estimate.
++const reminders = new Map();
++for (const [name, view] of textScreens()) {
++  if (!/^network reminder(?: in the orders panel| on the archive editor)? \d+$/.test(name)) continue;
++  const box = view.texts.find(box => box.layer === 'NetworkError');
++  reminders.set(`${String(box.value).replaceAll('\n', '')}|${box.w}`, { ...box, name });
++}
++const askedAt = (pattern, width) => [...page.matchAll(pattern)].map(([, size, at]) => [Number(size), Number(at)]).find(([, at]) => at === width);
++if (reminders.size !== 3 * sentences.size) throw new Error(`the tested screens hold ${reminders.size} reminders in their boxes, not three for each of the ${sentences.size} sentences`);
++for (const text of sentences) for (const [where, kind] of [['in the band', 'network reminder'], ['in the orders panel', 'network reminder in the orders panel'], ['on the archive views', 'network reminder on the archive editor']]) {
++  const box = [...reminders.values()].find(box => box.name.startsWith(`${kind} `) && String(box.value).replaceAll('\n', '') === text);
++  const marks = askedAt(/this\.atMarks\(reminderText, (\d+), (\d+)\)/g, box.w);
++  if (!marks) throw new Error(`the page does not break the reminder at its marks in a box ${box.w} wide`);
++  take(text, box.size, box.lineHeight, box.w, box.h, `network reminder as the page breaks it ${where}`, { marks, met: true });
++}
++const unitMarks = askedAt(/this\.atMarks\(unit\.description, (\d+), (\d+)\)/g, 318);
++for (const unit of UNITS) take(unit.description, 22, lineHeightOf(22, 62), 318, 62, 'the note of a unit on the army page', unitMarks ? { marks: unitMarks, met: true } : { met: true });
+ // Every message the storage can hand the page, in the box the page gives it: the band of a failed save on a page;
+ // the same on an archive page for what a save fails with (a load that ended unreadable leaves no archive to select);
+ // the notice.

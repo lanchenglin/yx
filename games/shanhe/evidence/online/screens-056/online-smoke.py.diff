@@ -1,0 +1,32 @@
+--- a/test/online-smoke.py	2026-12-11 00:18:58.502025884 +0800
++++ b/test/online-smoke.py	2026-12-11 04:59:09.482157242 +0800
+@@ -393,13 +393,19 @@
+         def snap(page): return page.evaluate(PROBE)
+         def wait(page, expression, timeout=60000): page.wait_for_function(f'() => {{const s=({PROBE})(); return s && ({expression});}}', timeout=timeout)
+         def shot(page, name):
+-            page.screenshot(path=str(args.out/f'{name}.png'))
+             # Read back the size the engine drew each label at (TEXT_SIZES). A click can rebuild the
+             # screen between two frames and a new label has no size until it is laid out, so the
+             # reading is taken two frames on and again while it has no sized label; a screen without
+             # one after every attempt is a failed read, not a clean screen.
+             try:
+-                sizes,reads=read_label_sizes(page)
++                # From 056: the labels are read before the picture and again after it, and while the two readings differ the picture is
++                # taken again, so that the picture and the receipt are of one moment. Until 055 the picture came first and the reading
++                # two frames later: on a screen that changed in between the picture showed one moment and the receipt another.
++                for taken in range(1,4):
++                    first,_=read_label_sizes(page)
++                    page.screenshot(path=str(args.out/f'{name}.png'))
++                    sizes,reads=read_label_sizes(page)
++                    if sizes==first:break
+                 if not sizes:raise AssertionError('no label was laid out when the sizes were read')
+                 alone,split,marks=wrapped_faults(sizes)
+                 entry={'screen':name,'labels':len(sizes),'smallest':min(s[2] for s in sizes) if sizes else None,
+@@ -407,6 +413,7 @@
+                     # From 050: what the page gave each label and the size the engine drew it at.
+                     'texts':[[s[0],s[2]] for s in sizes]}
+                 if reads>1:entry['reads']=reads
++                if taken>1:entry['retaken']=taken    # From 056: the labels changed across the picture, and it was taken again.
+                 if alone:entry['alone']=alone
+                 if split:entry['split']=split
+                 if marks:entry['marks']=marks

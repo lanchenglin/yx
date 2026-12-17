@@ -1,0 +1,20 @@
+// Read-only: the lines the estimator draws for given texts in given boxes, on the staged copy as it is (or as a patch left it).
+// usage: node lines.mjs <game dir>
+import { pathToFileURL } from 'node:url';
+const [game] = process.argv.slice(2);
+const { drawnSize, wrappedLines, lineWidth } = await import(pathToFileURL(`${game}/test/text-fit.mjs`).href);
+const read = (label, text, size, w, h) => {
+  const drawn = drawnSize(text, w, h, size);
+  const lines = wrappedLines(text, drawn, w);
+  console.log(`${label}: written ${size}, drawn ${drawn}, box ${w}x${h}\n   ` + lines.map(line => `${line}  [${lineWidth(line, drawn).toFixed(1)}]`).join('\n   '));
+};
+const g = game.includes('/dev/') ? '(dev)' : '(stage)';
+console.log('== ' + g);
+read('battle help 壹', '服务器成长完成42点后，到档案选择兵员和补给并保存。创建或加入6位码房间，双方准备开战。', 38, 620, 280);
+read('battle help 壹 with 六', '服务器成长完成42点后，到档案选择兵员和补给并保存。创建或加入六位码房间，双方准备开战。', 38, 620, 280);
+read('identity card', '联机成长与本地练习分开：必须在服务器记录下完成42点，再用自己的远征档案参战。\n\n已有本地档不会上传、扣除或覆盖。当前为本机演示身份，不是公开账号服务。', 26, 664, 210);
+read('siege description', '需攻城工坊；无驻军日耗，占1军额，城防额外战力30。', 22, 318, 62);
+for (const [text, size, w, h] of [['连接中断，正在重连；共享战场继续。', 25, 406, 112], ['待确认指令记录过大，原记录已保留。', 25, 406, 112], ['无法取得服务器战役，请稍后重连。', 25, 406, 112], ['服务器拒绝指令，请重新同步身份。', 25, 406, 112],
+  ['无法安全恢复待确认指令；原记录未覆盖，请保留本标签并检查浏览器存储。', 21, 708, 60], ['上一条指令结果未知，请先重试同一指令。', 25, 406, 112], ['上一条指令结果未知，请先重试同一指令。', 25, 508, 112]]) read('reminder', text, size, w, h);
+read('supplies note', '每点一次 ±50。\n所有携带的物资都计入载重与军力价值。', 22, 332, 100);
+read('lobby line', '双方准备后锁定档案与配置。战损仅作用于远征副本，完成后可再次约战。', 24, 700, 70);

@@ -1,0 +1,34 @@
+--- a/test/browser-smoke.py	2026-12-11 00:18:58.501668632 +0800
++++ b/test/browser-smoke.py	2026-12-11 04:59:09.481982241 +0800
+@@ -217,13 +217,20 @@
+                 started = time.monotonic()
+                 on.wait_for_function(f'() => {{const s = ({PROBE})(); return !!s && !s.toast;}}', timeout=20000)
+                 waited = round((time.monotonic() - started) * 1000)
+-            on.screenshot(path=str(args.out / f'{name}.png'))
+             # Read back the size the engine drew each label at (TEXT_SIZES). A click can rebuild the
+             # screen between two frames and a new label has no size until it is laid out, so the
+             # reading is taken two frames on and again while it has no sized label; a screen without
+             # one after every attempt is a failed read, not a clean screen.
+             try:
+-                sizes, reads = read_label_sizes(on)
++                # From 056: the labels are read before the picture and again after it, and while the two readings differ the picture is
++                # taken again, so that the picture and the receipt are of one moment. Until 055 the picture came first and the reading
++                # two frames later: on a screen that changed in between the picture showed one moment and the receipt another.
++                for taken in range(1, 4):
++                    first, _ = read_label_sizes(on)
++                    on.screenshot(path=str(args.out / f'{name}.png'))
++                    sizes, reads = read_label_sizes(on)
++                    if sizes == first:
++                        break
+                 if not sizes:
+                     raise AssertionError('no label was laid out when the sizes were read')
+                 if notice and any(s[0].replace('\n', '') == notice.replace('\n', '') for s in sizes):
+@@ -239,6 +246,8 @@
+                     entry['noticeWaitMs'] = waited
+                 if reads > 1:
+                     entry['reads'] = reads
++                if taken > 1:            # From 056: the labels changed across the picture, and it was taken again.
++                    entry['retaken'] = taken
+                 if alone:
+                     entry['alone'] = alone
+                 if split:

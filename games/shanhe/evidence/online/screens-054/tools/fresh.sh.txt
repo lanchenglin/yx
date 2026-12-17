@@ -1,0 +1,24 @@
+#!/bin/bash
+# 054 development: a fresh copy of the pristine staged copy under scratch/dev, the one there moved aside (nothing is deleted), and the two
+# patches applied to it (patch.py, then patch-tools.py).
+# Usage: fresh.sh            (also runs the page tests, the archive tests and the battle tests with the plain node binary v22.19.0, the
+#                             drivers' self-check, and the list of the readback)
+#        fresh.sh no-tests
+set -u
+root=/tmp/shanhe-space-054
+node=/tmp/yx-devtools.H7Uday4G/node-unpacked/node
+if [ -e "$root/scratch/dev" ]; then mv "$root/scratch/dev" "$root/scratch/dev-before-$(date +%H%M%S)"; fi
+mkdir -p "$root/scratch/dev" && cp -r "$root/stage/game" "$root/scratch/dev/game" || exit 1
+python3 -I "$root/src/patch.py" "$root/scratch/dev/game" || exit 1
+python3 -I "$root/src/patch-tools.py" "$root/scratch/dev/game" || exit 1
+[ "${1:-}" = no-tests ] && exit 0
+cd "$root/scratch/dev/game" || exit 1
+echo "== the drivers' self-check"
+python3 -I test/driver-check.py > "$root/scratch/dev-driver-check.out" 2>&1; echo "driver-check exit $?" >> "$root/scratch/dev-driver-check.out"
+cut -c1-400 "$root/scratch/dev-driver-check.out"
+echo "== the list of the readback"
+"$node" --no-warnings test/wrap-readback.mjs > "$root/scratch/dev-boxes.json" 2> "$root/scratch/dev-wrap-readback.err"; echo "wrap-readback.mjs exit $?"; head -c 600 "$root/scratch/dev-wrap-readback.err"
+for file in pages archives archive-storage battle rules network-client storage; do
+  "$node" --no-warnings --test --test-reporter=tap "test/$file.test.mjs" > "$root/scratch/dev-$file.tap" 2>&1; echo "$file exit $?" >> "$root/scratch/dev-$file.tap"
+  grep -n '^# tests\|^# pass\|^# fail\|exit ' "$root/scratch/dev-$file.tap" | tr '\n' ' '; echo
+done
