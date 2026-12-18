@@ -1,0 +1,301 @@
+# 山河起业 · 052 — working notes
+
+Started 2026-12-05 23:20 from 051 (`/tmp/shanhe-space-051`, finished: records written 23:06, memory 23:07).
+Next run number 377 (365–370 and 371–376 were spent in 051), next build 052.
+
+## What 052 is about
+A look at the real 051 build as a player sees it (contact sheets of the evidence, `051/scratch/look/review/`), then what that turns up.
+
+- **Found by reading the campaign screenshots (362, 390x844):** 纪事 → 征程记录 draws its last row across the three buttons
+  at the bottom (`回退检查点`, `玩法说明`, `重新开局`): the page draws `state.logs.slice(-8)` in rows of 82 from y=648, and the buttons begin at
+  y=1192 (design units) — rows 7 and 8 reach into them. `362-campaign-main-completion-guidance.png` shows it.
+  The page tests did not see it: the log lines are not "guidance" by the predicate of `assertClearOfGuidance` (x=46, y<500), and
+  nothing compares a text with a control unless it is the page subtitle, a guidance line or a feedback band.
+- **A rule that grows with it (probe first):** `scratch/look/probe-*-crosses-controls.mjs` over the 159 screens the text tests inspect:
+  - boxes against controls: 451 crossings on 67 screens — too coarse (wide centred boxes, the page behind a dialog, map tags, the window notice);
+  - the drawn lines (ink) against controls: 87 on 28 — map tags against neighbouring `site:` areas, the strength under a `battle-node:`, the window
+    notice over the page, and the chronicle's last row;
+  - the drawn width with the box's own height (what a longer text fills): 97 on 28, the same families, and the chronicle's rows 7 and 8.
+  So, apart from the map's own tags and the notice over the page, the chronicle is the only place where a text reaches into a control.
+  With `slice(-7)` the seventh row's box would still reach 16 units into the buttons (a one-line entry's ink would stop 1 unit short): the rule
+  keeps the box's height so that that, too, is a fault.
+- **Read and found right (not defects):** the lock hint reads “先攻克上一州的州城，才能进入此州。” (Rules.ts:517) — in the 4-up sheet I took
+  “上一州” for “下一州”; the code says otherwise. Lesson: small text in a 4-up sheet is easy to misread — ask the source or the receipt.
+
+## State
+- `/tmp/shanhe-space-052/stage/game`: 051's staged copy, file for file (58 files; `scratch/look/stage-052-before.sha256` = `stage-of-051.sha256`). Not patched yet.
+- `src/patch.py` written and tried twice on copies under `scratch/trial-1`, `scratch/trial-2`:
+  - the page: `slice(-8)` → `slice(-6)` (rows end at 1126; the buttons begin at 1192);
+  - `test/screen-harness.mjs`: the text recorder keeps `align`;
+  - `test/text-fit.mjs`: `drawnWidth(box)` — the widest drawn line at the drawn size, set by the alignment, with the box's height;
+  - `test/screen-scenarios.mjs`: `chronicle records late in the campaign` (snapshots.beforeFinal, the logs page);
+  - `test/pages.test.mjs`: a new test `no text reaches into a control on any checked screen` (every screen of `textScreens()`; a dialog's texts
+    only when a dialog is up; under the window notice only its texts against `window-continue`; `site:` and `battle-node:` areas are the map's own);
+    it also asks for six rows and for the newest six of nine entries; the wrap test of 049 feeds the record six entries at a time (was eight).
+  - trial 2: 051's page + 052's tests → 35 pass, 1 fail (the new rule: `chronicle records: “第110日 · 攻城工坊升至3级。” reaches into rewind`);
+    052's page + 052's tests → 36 pass. The suite goes from 232 to 233.
+- Two review agents were started in the background (23:2x) to read the rest of the 051 screenshots as a player would — one the phone-size online
+  run (`touch-*.png`, 65) and the window driver's seven, the other the desktop-size online run (`desktop-*.png`, 65) and the tall-window local run
+  (`360-390-main-*.png`) plus two 1280x900 home pages. They report findings with crops under `051/scratch/look/review/agent-touch/` and `agent-desktop/`.
+  **Nothing of theirs is known yet.** Each finding is to be looked at in its crop and against the source before it counts (see the lesson above).
+
+## Next
+1. Read the two agents' reports when they come; verify each finding (crop, source, receipt); keep what is real and visible.
+2. Fix the scope of 052: the chronicle's record + the rule, and whatever the review adds that is small and certain. The tooling candidates of
+   PROGRESS.md (exit codes of the shell and window drivers, the self-check's line for a missing file, the window and online drivers waiting for
+   notices) can be a later version.
+3. Then the usual: patch the staged copy → `checks.sh` (patch, self-check, icons, full suite 233, the control before the fix = 051's page with
+   052's tests → exactly 1 failure, mutations, strict + control, text report, `boxes-052.json` — it differs from 051's by the record's rows),
+   `verify-checks.py` → `build.sh` (Shanhe-Online-052, export 052; against 051 only `assets/main/index.js` differs) → readback on the 052 build →
+   static runs on 43150 (local 360, local 390, window, campaign twice) → stop 43150 → `land.sh` → containers 052 at 43146 and 43152 →
+   switch read-back → main runs → online 377/378 or as the numbers go → picture differences → archive → records → memory.
+   The scripts of 051 under `/tmp/shanhe-space-051/src/` are the models.
+
+## Progress 23:50
+- The desktop review agent died twice on a 502 of the gateway before it could write its report (336 Read calls, 113 crops under
+  `051/scratch/look/review/agent-desktop/`). Its working notes were read back from its transcript with `scratch/look/transcript-texts.py` and
+  `transcript-doubts.py` (text and reasoning blocks only, bounded; never open the whole file). It had looked at all 65 desktop pictures and was
+  into the 390 local ones. Its candidates, each checked by me in a crop and in the source:
+  1. **Real:** the village's villagers are drawn after the names of the buildings, and two of the three stood on them — a red body and a tan head over
+     “农田 N” and over “兵营 N” (`ShanheGame.ts`: `for (const [x, y] of [[259, 591], [445, 725], [367, 818]])` at the end of `village()`; the names
+     are 130x30 at (x-65, y+37)). On the 051 build: `360-390-main-home-initial.png`, 3x crop `scratch/look/check/village-labels-x3.png`, the touch
+     agent's 10x crop `crop-touch-player-0-connected-farm-alert-x10.png`.
+  2. Looked at, left: the third line of the expedition editor's dark band has 2 design units under it and 6 above the first line (`rect(24, 542, 732, 96)`,
+     two lines of 24 in a box of 48 at y=588). The panel is pinned “as it was” by a test of 048 (pages.test.mjs ~1647); nothing is clipped.
+  3. Looked at, left: the notice during a battle (`y = 1374`, 68 high) sits between the order buttons and the footer with about 2 CSS pixels either side —
+     it is painted as low as it can be, by design (FEEDBACK_TOP 1320; the footer at 1442); nothing overlaps.
+  4. Looked at, left: the strength under a place of the map's bottom row (“敌5” under 东铁谷) has under 1 CSS pixel to the edge of the map panel
+     (8x crop of the touch agent `crop-home-threat-map-bottom-edge-x8.png`); drawn whole, flush with the edge. The map's geometry is a later candidate.
+  5. Looked at, left: “四十二城已统一” in the band against “四十二地已统一” in the record and “N地” on the rewind button — the game says 城, 地, 领地 and 据点
+     for the same forty-two places. Wording, not a visible fault; a later candidate (say which word is the one).
+- `src/patch.py` now also moves the two villagers onto the paths between the names (`[[206, 591], [368, 725], [367, 818]]`: the gaps at x=190–222 and
+  352–384) and adds the test `no villager of the home page stands on the name of a building` (three states, three villagers, none reaching a name).
+- Trial 3 (`scratch/trial-3`): 051's page + 052's tests → 35 pass, 2 fail (the rule: `chronicle records: “第110日 · 攻城工坊升至3级。” reaches into rewind`; the
+  villagers: `first day: a villager stands on “农田 1” (255, 588)`); 052's page + 052's tests → 37 pass; the whole suite 234 of 234.
+  So for the formal checks: FULL 233 is wrong — it is 234; pages 37; BEFORE_THE_FIX is two tests.
+- The touch review agent is still running (137 crops at 23:42). Its report is not in yet.
+
+## Progress 2026-12-06 00:22 — scope of 052 fixed: four faults, four rules
+- The touch review agent finished (72 pictures, 159 crops under `051/scratch/look/review/agent-touch/`). Its findings, each checked by me in a crop, in the
+  pixels (ink rows) and in the source:
+  - **Real, in 052:** C = the villagers on the names (already in); D = the pole of the village flag through “粮仓 ＋” (`this.flag(645, 870, true)`: the
+    name box of the granary is 547–677, 831–861; the pole passes the right arm of the “＋” at 360 wide; seen from 012's village on);
+    A = the notice of a finished match (“已认输。”) painted at 1320 over the result card (1044–1354), hanging 34 below it (`touch-battle-result-b.png`
+    of 363; result-a has no toast); E = the code typed into the room-code input and its placeholder at the TOP-LEFT of the box (not centred as the page
+    asks): the built engine's EditBox sets each label at the top-left corner of the input, 2 to the right, with the input's size 2 narrower
+    (`_updateLabelPosition`), and a label with the engine's default overflow None takes the size of its text instead — so since 012 (pictures of
+    012, 014, 037, 041, 051 all show it). The page's labels never set `overflow`.
+  - **Looked at, left:** B = with the reminder up the target line is one line of 24 in a box of 34 and the status line is not drawn — by design
+    (`trouble ? 目标 : 目标\n状态`); drawn whole (8 ink rows = a 9.1px glyph; “目” keeps its bottom bar; `scratch/look/check/target-line-rows.py`);
+    F = the strength under a bottom-row place flush with the map panel's edge (1 CSS px; as before); G = a number split from its unit at a line end
+    (“…完成42 / 点…”, “…加入6 / 位码房间…”; the known candidate “词被拆在两行”); “拥有 6500” against “6,500” in the header; the hint
+    “点选建筑 · 安排建设” over the tip of a tree at (42, 456) (the first character; x=46 is the guidance line's place — left); the 296px column
+    with 32px margins at 360 (design).
+- `src/patch.py` (rewritten) now patches: the record (6 rows); the villagers; the flag (`this.flag(700, 870, true)`: pole 698.5–701.5, cloth 701–729,
+  clear of the tree at 684 and of the panel's edge 756); `label.overflow = Label.Overflow.CLAMP` and the placeholder's; the toast's y
+  (`… && this.serverView?.room?.battle ? 1374 : 1320`). The harness records lines, circles and polygons with their boxes, numbers everything
+  (`order`), keeps the nodes the page adds (`view.engine`) with their parts, and models the engine's layout of the input (`roomCodeInput(view)`).
+  Four rules in pages.test.mjs: `no text reaches into a control on any checked screen` (+ self-checks of drawnWidth and of the recorder's align),
+  `nothing the village draws after the names of its buildings stands on a name`, `the room code and its placeholder are centred in the input box`
+  (+ the model asked of itself), `the notice of a finished match lies below the result card`.
+- Trial 9 (`scratch/trial-9`): 051's page + 052's tests → pages 35 pass / 4 fail (the four rules), whole suite 232 pass / 4 fail of 236;
+  052's page + 052's tests → pages 39/39, whole suite **236/236**. So: FULL 236, APART pages 39 (archives 21, archive-storage 29, server 20),
+  BEFORE_THE_FIX = the four names above.
+- **Next:** `make-mutate.py` → `mutate.py` (051's 195 + the 052 list below; `anchors` first, then `only` for the new numbers on a trial copy),
+  `checks.sh`, `verify-checks.py`, then the build and the rest of the flow. Mutations of 052 planned (each seen on the right page): the page —
+  record 8 / 7 / oldest-first; a villager on the farm's name / the barracks' name / two units on the edge; the flag at 645 / at 678; the code
+  label / the placeholder left to the default; the notice at 1320 again. The tests — seven rows; reading the page under a dialog; reading a text
+  by its box; MAPS empty; the model's self-check asked wrongly; newest six from the oldest; eight entries at a time; the late screen left out;
+  names without their shape; shapes before the names too; without the heads / the pole; the notice's text box instead of the band; without the
+  panels; asking the placeholder alone (read === 2); tolerance 300 (the bare labels must not read centred); the self-check not stripping
+  overflow. The tools — drawnWidth from the left of the box; at the written size (232 vs 224); height of one line; the recorder without align;
+  rectangles not numbered; circles / lines / polygons not kept; nodes not kept; position not kept (input at 44, 850); anchor not kept; the model
+  always the box / always the text / without the 2 / set at the centre; a line without its width (pole 3 by 58).
+
+## Progress 2026-12-06 00:50 — tools of 052, the reading on the 051 export, the formal checks started
+- **The tools (patch-tools.py, after patch.py):** the online driver reads where the two labels of the room-code input stand
+  (`room_labels` keeps `off`: the centre of the label's box from the centre of the input, design units, y up) and asks, empty and typed,
+  `room input labels stand centred in its box (<stage>)` through `centred_faults(labels, scale)` (a label shown more than one CSS pixel
+  off the centre, either way; the code is not written out, its length is); the receipts get `roomInput`. A new reading,
+  `test/room-input-probe.py` (written by patch-tools.py from src/): one browser against a server of its own, reads the labels empty and
+  after typing UOVCRU, two pictures, a receipt; exit 0 when both readings were taken. `src/probe-input.sh <build> <tag> <WxH> [mouse]`
+  starts a container of its own on 43154 (data `/tmp/shanhe-probe-data-<tag>`, kept). The self-check reads seven tools now (the probe
+  after the window driver), asks `centred_faults` of 8 readings in the online driver and in the probe, and keeps 3 things of the
+  online driver and 1 of the probe in their sources.
+- **Read on the 051 export** (`runs/input-probe-before-051-c/receipt.json`, 360x640, scale 0.3791): the code stands (−279.94, +34.8)
+  design units from the centre = (−106.14, +13.19) CSS px — top-left; the placeholder (−228.51, +34.8) = (−86.64, 13.19). A label left to
+  the engine's default overflow (0) takes the size of its text: [128.12, 50.4] for the code, [230.98, 50.4] for the placeholder (the width
+  is what the tests' width table says, 230.99; the height 50.4 for 27 and for 32 alike). A label not shown keeps [690, 120] at (1, 0).
+  So the harness model (`roomCodeInput`) now reads 50.4; before it guessed 40. The first two attempts hung in the reading (a class the
+  build does not export: `cc.UITransform`; the class by name works) — their directories are kept (`input-probe-before-051-a`, `-b`,
+  data dirs likewise); the reading returns what it throws since.
+- **Numbers for the formal checks:** FULL 236, pages 39 (archives 21, archive-storage 29, server 20); BEFORE_THE_FIX four (the rules of the
+  record, the village, the input, the notice); text boxes 599; readback list 1235 = 051's 1233 + the two rows of the late record, 770 marked,
+  637 met, 13 listed; strict control at (533,82) TS2322 and (540,115) TS2345 (read on the trial: the notice took two lines above them);
+  **259 mutations** = 051's 195 + 51 of the page, its tests and the harness + 10 of centred_faults (5 in each of the two drivers) + 3 of what
+  the tools keep; every one seen on trial copies (`scratch/mutate-trial-9{c,d,e,f}.out`, `mutate-trial-12{b,c,d}.out`); two test-side
+  mutations that only ask less were reworded to ask wrongly (177, 190).
+- `src/verify-checks.py` rehearsed on stand-ins made of real trial outputs (`scratch/look/verify-dry.sh`, `verify-dry-mutations.py`;
+  roots `scratch/verify-dry-1..5`): 23 of 23 on the last, NOT AS where the mutations file was made to differ. The rehearsals found: the
+  runner numbers entries with two digits at least; three mutations added by `MUTATIONS.extend` were invisible to the verifier's count
+  (now a list of their own, `KEPT_OF_052`); a dropped comma; the path of the copy in a line of the patch log.
+- **Scripts ready in `src/`:** patch.py, patch-tools.py, room-input-probe.py, make-mutate.py → mutate.py, checks.sh, verify-checks.py,
+  build.sh (Shanhe-Online-052, `D:\YXBuilds\shanhe-online-web-052`), land.sh, static-runs.sh (43150: local 377–380, campaign 381, 382),
+  local.sh, campaign.sh, online.sh, switch-readback.sh, probe-input.sh. **Not yet:** archive.py, picture-differences.py, the scripts of the
+  records and of the memory (the models are `/tmp/shanhe-space-051/src/archive.py`, `picture-differences.py`, `docs-051*.py`, `memory-051.py`).
+- **Running:** the formal checks — `checks.sh` in the background (id bbnob9s0y; log `/tmp/shanhe-space-052/checks.log`; ~35 minutes for the
+  259 mutations). When they are done: `verify-checks.py` must say 23 of 23 at the end of checks.log.
+- **Then:** `build.sh` → compare the 052 export with 051's (only `assets/main/index.js` should differ) → `probe-input.sh 052 after-052-a
+  360x640` (and `1280x900 mouse`): the labels must stand at (1, 0), the receipt `centred: true` → the readback of the texts on the 052
+  build as in 051 (look up the command in `/tmp/shanhe-space-051/NOTES.md` or `logs/`) → `static-runs.sh` → stop 43150 → `land.sh` →
+  the two containers to 052 → `switch-readback.sh` → main runs → online 389 (touch), 390 (desktop) or as the numbers go → picture
+  differences → archive → records → memory. No commit.
+- Trials: `scratch/trial-12` is the copy both patches leave (pages 39/39, suite 236/236; before the fix 35/4 and 232/4).
+- **Lessons of 052 so far (for the record):** (1) screenshots read as a player reads them found four faults the page tests never saw;
+  the room-code input's text at the top-left had been so since 012 — forty versions in which no fixture laid out the input's labels and
+  no one read those pictures; (2) what a fixture imitates of the engine is to be set right by a reading on the real build (the model
+  guessed 40 for the height of a label, the engine gives 50.4); (3) a rule keeps a self-check of the model and of the recorder it reads
+  with (drawnWidth, roomCodeInput, the alignment kept), else a change to the tool that blinds the rule is seen by nothing; (4) a
+  mutation of a test that only asks less is never seen on the right page — it is written to ask wrongly; (5) a comment line in a generated
+  list must end the line (two entries were glued to their heads on a development copy and lost); (6) entries added with
+  `MUTATIONS.extend` are invisible to the verifier's count — a list of their own; (7) a reading of the page returns what it throws, or
+  its promise never settles (the probe hung twice on a class the build does not export: by name it works); (8) in a dict literal a later
+  key wins — a same-named key inserted earlier changes nothing (KEPT of the online driver stayed at one); (9) small text in a contact
+  sheet is read wrong (“上一州” for “下一州”): ask the source or the receipt before concluding; (10) “8 ink rows instead of 10” is what a
+  smaller font gives, not a clipped line: look at the glyph (“目” kept its bottom bar).
+
+## Progress 2026-12-06 01:16 — checks passed, 052 built, the input read centred on the 052 export
+- Formal checks run 1 (00:46–01:11:02): **23 of 23 steps as expected**, verify exit 0 (`checks.log`): 236/236, pages 39/39, before the
+  fix 4 of 236 (the four rules), 259 of 259 mutations seen, strict control at (533,82)/(540,115), 599 text boxes, readback list 1235 (+2),
+  self-check of seven tools.
+- Build 052 done 01:11:17–01:12:20 (`logs/build-052.out`): “Creator 36; static Web-mobile checks passed”. `build/export-052.sha256` 32 files;
+  against 051 by name only `./assets/main/index.js` differs (`build-against-051.txt`).
+- **The input on the 052 export** (`runs/input-probe-after-052-a`, 360x640 touch; `input-probe-after-052-b`, 1280x900 mouse): both labels
+  keep the box [690, 120] (overflow 1, Clamp), `off` [1, 0] design units — the placeholder when the input is empty, the code when typed;
+  `centred: true`, no fault. On the 051 export (`input-probe-before-051-c`): the code at (−279.94, +34.8), the placeholder at
+  (−228.51, +34.8), the size of their text [tw, 50.4]. Sheet: `scratch/look/check/room-input-051-against-052.png` (top-left → centred).
+- Next: static 43150 = the 052 export → the readback of the texts (`wrap-readback.py`) → static-runs.sh (377–382) → stop 43150 → land.sh →
+  containers → switch-readback → main runs → online → pictures → archive → records → memory.
+
+Progress 2026-12-06 01:25 — waiting for the campaigns of the static stage; the landing and archive scripts made.
+- The four local runs on the temporary static service of the 052 export passed (377: 11, 378: 62, 379: 62, 380: 21). The village seen in 378/379: the
+  three villagers stand in the gaps between the name plates, the flag stands right of the granary's name, by the river (crops under scratch/look/check/).
+- land.sh had one line too many (patch-tools.py asked twice: the second asking would have stopped the script on "patched already") and a comment of 051: set right
+  before it ran. Nothing of the checks depends on it (checks.sh ran with one asking).
+- archive.py written (local and online). Dry runs on a stand-in root (scratch/archive-dry-1..6): four faults of the script found before the real run — a
+  name given twice (server-tests.tap: the staged files apart now go under stage/), PREV read through the staged copy standing in for the workspace,
+  `readings` of the input read as a count (it is the list of the two readings), and the builder's own stand-ins missing for three files. The sixth dry run
+  passed everything up to the runs and stopped on campaign-381, whose receipt is not written until the run ends — as it should.
+- picture-differences.py (static | main | online) and scratch/look/campaign-repeat.py written; the sheet of the four faults (four-faults-sheet.py) is to be
+  made after the online runs, from the pictures of the evidence.
+- The review agent's report saved to scratch/look/review/agent-touch/REPORT.md (the desktop agent left none; its candidates are in the same file).
+Next: 381 and 382 read and compared → stop 43150 → land.sh → containers → switch-readback → main runs (383–388) → online (389, 390) → pictures →
+archive → records (docs-052, the model is docs-051.py: read whole) → memory.
+
+Progress 2026-12-06 01:44 — the static stage passed; landed; both entrances on 052; the runs on the main preview going; the record script written.
+- Static stage (the 052 export on 43150): 377 (11), 378 (62), 379 (62), 380 (21), 381 (153, 83 screens), 382 (153, 83). The two campaigns: 35 pictures byte for
+  byte the same, 83 screens read the same. Against 051's runs of the same kind the labels differ on one screen only (completion-guidance: 52 against 54 — the
+  two rows of the record that are not drawn); the pictures differ where the village is drawn (the same box at each width: (101, 289, 364, 435) at 390,
+  (108, 219, 309, 330) at 360, (539, 308, 821, 464) on the desktop picture), on completion-guidance ((20, 570, 365, 645)), on three of the window driver and
+  three of the shell driver's (load-3 and loaded: the village; load-2-after-500ms: the splash). Everything else is 051's bytes.
+- The numbers after the landing follow the order in which they happen (they were 383–390 in the plan): the session probe of the switch 383; the main preview
+  384 (shell), 385 (360), 386 (390), 387 (window), 388 and 389 (campaigns); online 390 (touch) and 391 (desktop). The next free number is 392.
+- 43150 stopped (01:32:44). land.sh: the restaged copy is the checked one; the workspace was 051's file for file (58 of 58); after the two patches it is the
+  staged copy; the suite on the workspace 236 of 236. Containers shanhe-online-dev-052 (43146, data -001) and shanhe-online-fresh-052 (43152, data -002);
+  switch-readback: 32 lines, all as 051's (the probe → 503).
+- main-runs.sh (new): local.sh 43146 main 384, campaign.sh 43146 main 388, campaign.sh 43146 main-again 389. 384–387 passed (11, 62, 62, 21).
+- picture-differences.py finished: of a picture of an online run it says also which one place of the page holds the whole difference (village, input, under
+  the map) or that it goes beyond. Its first reading of the static runs (same rows, other heading) is under superseded/picture-differences-tool-1/.
+- docs-052.py is made of seven parts (src/docs-052-part1, 2, 2b, 3b, 3, 4, 5; make-docs.py joins them): 1031 lines, compiles; not run yet — it reads the
+  evidence in the tree, so it runs after archive.py local and online. Its texts were written before the runs on the main preview and the online runs ended:
+  what they say of those (which pictures differ, where a notice was met) is read from the receipts, and the assertions will say if the facts are other
+  than the texts say.
+Next: 388/389 → picture-differences main → campaign-repeat main → online.sh 390 touch 052, 391 desktop 052 (one after the other) → picture-differences
+online → four-faults-sheet.py → archive.py local, then online (a dry run of each first) → docs-052.py (read), then --write → memory.
+
+Progress 2026-12-06 01:57 — the main preview passed; the local evidence archived; the online runs going; the first half of the record script read to its end.
+- Main preview: 384 (11), 385 (62), 386 (62), 387 (21), 388 (153, 83 screens), 389 (153, 83). The two campaigns: 35 pictures the same bytes, 83 screens the same.
+  Against 051's main runs the pictures differ where they did on the static service, with the same boxes (main-picture-differences.txt).
+- online-runs.sh started 01:52:50 (background b1gvm2ucd): touch 390, then desktop 391 (it resumes the contexts of 390). 051's took about 12 and 15 minutes.
+- archive.py local: rehearsed on stand-in roots nine times (scratch/archive-dry-1..9: the builder itself was wrong four times — stand-ins missing for
+  three files, the real landing outputs not copied, the ignore pattern eating src/online*.sh; the archive script wrong three times — a name given twice,
+  PREV read through the staged copy, `readings` read as a count). Then for real: 411 files under games/shanhe/evidence/online/players-eye-052/ (25 MB),
+  nothing private in it. The builder copies nothing of private-contexts nor of the online driver's logs.
+- docs-052.py, first half (part 1 + part 2) run against the archived evidence: eleven stops before it read to its end, all the script's own wording — the
+  four failing tests compared in alphabetical order; the suite's TAP is not in the order of the files (the files run at once) so the four are looked for by
+  name; `[-2]` against `[-1]` for the exit line of a reading's log; 17 lines in the hashes file; the archived names of the readings' logs; the faults of a
+  reading are the list as the probe wrote it (it computes at the scale it measured and keeps four figures; it blanks the code in the receipt and keeps its
+  length); the two rows not drawn are whole sentences; the wrappers' logs have eleven lines with the window run among them. No fact differed from what
+  the texts say. The second half (the online runs on) runs after they are archived.
+- memory-052.py written and rehearsed dry (scratch/memory-dry-1): every anchor matched.
+Next: the online runs → picture-differences.py online → four-faults-sheet.py → archive.py online (rehearsed first: scratch/look/archive-dry-online.py)
+→ docs-052.py (read) → --write → memory-052.py (dry, then real). The wake-up set for 02:14 is the fallback; the task notification comes first.
+
+Progress 2026-12-06 02:42 — the online runs passed (390 touch, 391 desktop: 271 checks each, 65 screens each); reading the pictures by eye found that
+fix ③ is half a fix and an older defect that no driver had ever pictured.
+- Online: 390 and 391 passed 271 checks (051: 269; the two more are 'room input labels stand centred in its box (empty)' and '(typed)', at 58 and 69 of the
+  list), 65 screens each, 4926 labels as 051's runs, four kinds of broken lines 0, smallest size 19, roomInput faults [[], []] with both labels off [1, 0].
+  online-picture-differences.txt: touch 28 of 65 pictures the same bytes as 051's, desktop 23 of 65. The boxes that are exactly the village are the nine home
+  screens; two screens are the input only; the small boxes on battle screens are numbers of the moment. battle-result-b is 'beyond' (numbers of the match
+  and the notice moved): docs-052-part2b's assertion 'under the map <= [battle-result-a, battle-result-b]' is wrong and has to be rewritten; so has the
+  text of part 4 (B[3], online_pictures_said).
+- Seen by eye on the 052 build (online 390 and 391, campaign 388): the notice of a finished match lies below the result card (it now ends 2 design units
+  above the segmented control: close, not touching); the chronicle shows six rows, the sixth above the three buttons; the three figures stand on the roads
+  between the names; the flag stands on the grass by the river right of the granary. All three as meant.
+- ③ IS HALF A FIX. Ink read in the pictures (ink.py: dark pixels inside the box): the placeholder is centred both ways (360x640: ink y 342..348 in a box
+  322..368; 1280x900: 480..490 in 454..516); the code typed is centred left to right (x 157..202 around 180; 608..672 around 640) but stands at the TOP
+  (y 324..332; 455..467 — the same rows as 051's top-left code). Same in the probe's pictures of after-052-a/-b, which were only read by the labels' boxes.
+  Cause, read in the engine's source (Creator 3.8.8, cocos/ui/editbox/edit-box.ts): the setter of textLabel calls _updateTextLabel at once, and that sets
+  the label TOP while the box's inputMode is still ANY (the default); the page assigns edit.textLabel before edit.inputMode = SINGLE_LINE, and the setter
+  of inputMode only turns wrapping off again. Read on the build (scratch/ink): Value verticalAlign 0 (TOP), Placeholder 1 (CENTRE); VerticalTextAlignment
+  is TOP 0, CENTRE 1, BOTTOM 2. With verticalAlign set to 1 on the live label the ink moves to the middle (1280x900: 479..491; 360x640: 341..348).
+- OLDER DEFECT, NEVER PICTURED: while the input has the focus the engine draws its own HTML <input> over the canvas, and on this page it lies far from the
+  box. Read on the 052 build: 1280x900: its rect [639.5, 59.2, 369, 64] against the box's [455.4, 453.2, 369, 64] — the letters typed show in the resource
+  bar at the top right (picture 3-typing of 052-desktop-c); 360x640 touch: [97.8, -201.7, 262, 45.5] — above the top edge, and 400 ms later the engine
+  scrolls the window to it (scrollIntoView), so the page jumps (picture t-3-typing of 052-touch-a); 360x800 at device pixel ratio 3: [40.3, -51.7, 319,
+  55.4] against [20.3, 402.3], then the window scrolls (containerRect x -192). Cause, in the engine's code (edit-box-impl.ts _updateMatrix): it adds the
+  centre of the visible rectangle (390, 844, design units) to the place of the element without scaling it by the view scale (Mat4.scale keeps the
+  translation): the element is off by centre * (1 - scale / dpr) — (182, 394) CSS pixels at 1280x900, (210, 454.5) at 360x800 dpr 3. Calling the engine's
+  own _updateMatrix by hand gives the same wrong matrix (so it is not a stale matrix). The engine's devicePixelRatio is 2 where the window's is 3.
+- Both corrections tried by hand in the live page (read-ink.py --patch; the class is not on the page's `cc`, it is taken from the instance's prototype):
+  (1) verticalAlign 1 → the code stands in the middle; (2) after the engine's _updateMatrix, centre * (scale - 1) added to its two translations → the
+  element lies over the box: 1280x900 [457.5, 453.2], 360x640 [50.7, 322.3], 360x800 dpr 3 [22.3, 402.7]; the letters typed show inside the box, the
+  window does not scroll. New inputs rebuilt by the page get the corrected method too (it is on the prototype).
+- So 053 has two fixes of the input before everything else: inputMode before textLabel (or verticalAlign set again after); the correction installed
+  once at the start of the page. Rules: ③ must read where the TEXT stands, not the label's box (the harness must model the engine's setter); a new
+  rule for the HTML input over the box while it has the focus; the probe and the online driver read the rect of that element, at dpr 1 and at dpr 3.
+- The page rebuilds the input node on every render (ids 1103, 1159, 1212 three readings in a row): a change made on a label lives only until the next.
+- A candidate seen to-day: the chronicle shows the same sentence four times (days 163, 163, 162, 161) — group identical neighbours?
+Next: keep the readings of scratch/ink as evidence (ink/ of players-eye-052) → rewrite the texts of 052's record (③ half; the HTML input; the candidates
+of 053) → archive online → docs (read, then --write) → memory → 053.
+
+Progress 2026-12-06 03:05 — 052 closed with its record as the facts are: three faults mended, the room-code input half; the memory written. Nothing committed.
+- Readings by ink (scratch/ink, read-ink.py + run.sh): twenty on the 052 export; the last six are cited (052-f-*-plain: no correction; 052-e-1280x900-patched,
+  052-e-360x640-patched, 052-e-360x800-hold: correction by hand, the last keeps verticalAlign 1 frame by frame). Three earlier ones asked for no
+  correction and had it (a dash read as "patched"); the launcher's sixth argument is now plain | patched | hold. Ink-readings.py (needs Pillow) reads the
+  receipts and the pictures again: ink-readings.json/.txt; ink-sheet.py makes ink-sheet-052.png (typing and typed, three windows, without and with).
+- archive.py has a third mode, ink (80 files: ink/readings/<tag>/receipt.json of all twenty, the pictures of the six cited, the tools, the readings,
+  the sheet); the online mode and it were rehearsed on a stand-in root (scratch/archive-dry-online-1) and ran for real: the evidence holds 636 files
+  (47 MB). The final archive.py, patch-docs-ink.py, memory-052.py, make-docs.py and the builder of the stand-in root are in tools/ as they ran last.
+- docs-052.py: part 3c added (the readings by ink, said from ink-readings.json), make-docs.py joins 1, 2, 2b, 3b, 3c, 3, 4, 5; 1139 lines. patch-docs-ink.py
+  amended the texts (it stopped at its 116th replacement — the title of the index line had been changed already by an earlier one —; the last three were
+  made by hand and are written in it). Stops before it read to its end, all the script's own: the pictures of a run compared in the order of the file's
+  names (battle-help-1.png before battle-help.png) and with the suffix; SMALL boxes — desktop locked-cavalry-panel differs under the map by the notice
+  of '准备'; the detail of the wrap reading has one entry a text box (1233 then, 1235 now), the texts the engine breaks 758 on both; INK_HALF not
+  defined (make-docs' order not yet changed); the scroll read at once is that of the browser bringing the focused input into view (the canvas at -195);
+  the stage of a change tried carries ': what was tried'; the count in PROGRESS.md is of the lines replaced (11, not 13); links to the two diffs named
+  without .py. Run read five times (the drafts under superseded/records-after-ink-1..3), then --write: 1861 links resolve; the four files in the tree
+  are byte for byte the drafts read.
+- memory-052.py: dry three times (the index line's call had lost its closing bracket by hand), then written (37 lines; MEMORY.md line 1; line 2 untouched).
+- The records say: 052 mended three faults (the villagers and the flag, the rows of the chronicle, the notice under the result card) and half of the
+  room-code input (the placeholder centred; the code typed centred from left to right and still at the top); while the input has the focus the HTML input
+  of the engine lies far from the box (from 012). Both corrections were tried by hand on the 052 export. 053 does them first.
+Next: 053. Working folder /tmp/shanhe-space-053 (scripts copied from 052's src and read line by line); staged copy from
+/tmp/shanhe-space-052/stage/game (59 files). The page: edit.inputMode = SINGLE_LINE before edit.textLabel = label; the correction of the engine's
+_updateMatrix installed once at the start (EditBox._EditBoxImpl.prototype._updateMatrix wrapped: after the engine placed its element, centre * (scale - 1)
+added to the two translations; also left = 2 design units in CSS pixels so that the element is exactly over the box). The harness: the setter of
+textLabel as the engine has it (TOP while inputMode is ANY), a fake _EditBoxImpl whose _updateMatrix follows the engine's code on given terms (scale,
+dpr, viewport, centre), the text's place read from the label's box and alignment. Rules: ③ reads the text; new: the HTML input of the engine lies over
+the room-code input while it has the focus (three windows). Online driver and probe: the rect of that element read while focused (dpr 1 and 3);
+driver-check: a rule with the readings of the 052 build (wrong) and of 053 (right); mutations; the online driver run on the 052 build before the fix.
+Run numbers from 392; build 053.

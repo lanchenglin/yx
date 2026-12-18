@@ -1,0 +1,53 @@
+"""A stand-in for the two online runs of 053, made of 052's receipts and pictures with the five checks and the two readings of 053 put in as the driver's
+source says it keeps them (the readings are those of the probe on the 053 export at the same windows): to try the part of the records script that reads the
+online runs before the runs are made. A stand-in proves the reading, not the build: the real receipts replace it.
+Usage: stand-in-online.py <draft evidence folder> <stand-in runs folder (new)>"""
+import copy
+import json
+import shutil
+import sys
+from pathlib import Path
+
+EV, RUNS = Path(sys.argv[1]), Path(sys.argv[2])
+assert EV.is_dir() and not RUNS.exists() and not (EV / 'touch-receipt-406.json').exists(), (EV, RUNS)
+PREV = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/players-eye-052')
+INK = ['what is drawn in the room-code input stands in its middle (empty)', "the engine's own input lies on the room-code input while it has the focus",
+       'what is drawn in the room-code input stands in its middle (typing)', 'the page rights the input the engine shows over the room-code input',
+       'what is drawn in the room-code input stands in its middle (typed)']
+RUNS.mkdir(parents=True)
+head = ["# Where the pictures of the runs of 053 differ from those of 052's runs of the same kind: the box of the differing pixels of each picture that",
+        '# is not the same bytes (x0, y0, x1, y1 from the top-left; the size of the pictures at the head of each run).',
+        "# The drivers of the shell, of the game and of the window are 052's, hash for hash; the online driver reads what is drawn in the room-code input from",
+        "# a picture of it (kept apart, in room-input/) and the input the engine shows while the room-code input has the focus, and takes no picture otherwise.",
+        "# Of a picture of an online run, after the box: whether it differs in the one place the page draws otherwise from 052 alone (input: the room-code",
+        "# input, where the code typed stands in the middle now) or 'beyond': the box goes further (timing: the clock of the room, the code made anew, the",
+        "# numbers of the battle as it went). What each screen was read as is in the receipts. Made with PIL's ImageChops.difference().getbbox() after the runs."]
+lines = list(head)
+for kind, number, was_number, size in (('touch', 406, 390, '360x640'), ('desktop', 407, 391, '1280x900')):
+    run = copy.deepcopy(json.loads((PREV / f'{kind}-receipt-{was_number}.json').read_text(encoding='utf-8')))
+    checks = run['checks']
+    assert len(checks) == 271 and all(name not in checks for name in INK)
+    checks.insert(checks.index('room input labels stand centred in its box (empty)') + 1, INK[0])
+    at = checks.index('nonletter room code sends no command') + 1
+    checks[at:at] = INK[1:4]
+    checks.insert(checks.index('room input labels stand centred in its box (typed)') + 1, INK[4])
+    probe = json.loads(Path(f'/tmp/shanhe-space-053/runs/input-probe-053-{kind}/receipt.json').read_text(encoding='utf-8'))
+    run['roomInputInk'] = [{key: entry[key] for key in ('stage', 'box', 'centre', 'faults')} for entry in probe['ink'] if entry['stage'] in ('empty', 'typing', 'typed')]
+    shown = next(entry for entry in probe['htmlInput'] if entry['stage'] == 'typing')
+    run['htmlInput'] = [{**{key: shown[key] for key in ('rect', 'transform', 'left', 'fontSize', 'fontFamily', 'color', 'textAlign', 'letters', 'scroll')}, 'box': shown['box'], 'faults': shown['faults']}]
+    (EV / f'{kind}-receipt-{number}.json').write_text(json.dumps(run, ensure_ascii=False), encoding='utf-8')
+    pictures = sorted(PREV.glob(kind + '-*.png'))  # the 65 of the run (the two screens of the input among them)
+    assert len(pictures) == 65, len(pictures)
+    for picture in pictures:
+        shutil.copyfile(picture, EV / picture.name)
+    (RUNS / f'online-{kind}-{number}' / 'room-input').mkdir(parents=True)
+    for stage, name in (('empty', 'room-input-empty-box.png'), ('typing', 'room-input-typing-box.png'), ('typed', 'room-input-typed-box.png')):
+        shutil.copyfile(Path(f'/tmp/shanhe-space-053/runs/input-probe-053-{kind}') / name, RUNS / f'online-{kind}-{number}' / 'room-input' / f'{stage}.png')
+        shutil.copyfile(Path(f'/tmp/shanhe-space-053/runs/input-probe-053-{kind}') / name, EV / f'input-alone-{kind}-{stage}.png')
+    said = (PREV / f'online-{kind}.log').read_text(encoding='utf-8')
+    said = said.replace(str(was_number), str(number)).replace('serving the 052 export', 'serving the 053 export').replace('passed 271 checks', 'passed 276 checks')
+    assert f'fault container shanhe-fault-dev-{number} up (HTTP 200), serving the 053 export, data /tmp/shanhe-fault-authority-{number}' in said and f'online-{kind}-{number} exit 0 passed 276 checks' in said, said
+    (EV / f'online-{kind}.log').write_text(said, encoding='utf-8')
+    lines.append(f"{kind} (053's run online-{kind}-{number} against 052's pictures of the same names, its runs 390 and 391): 65 pictures ({size}), 65 the same bytes, 0 not")
+(EV / 'online-picture-differences.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+print('the stand-in of the two online runs is in', EV, 'and', RUNS)

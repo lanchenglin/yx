@@ -1,0 +1,69 @@
+"""056 — writes tests-056.py from patch.py: the page tests and the tests of the client, from the staged copy of 055 to the development copy, as so
+many exchanges of a passage found once in the file as it is when it comes (the anchors and the replacements of the patch, by which the staged
+copy becomes the development copy: nothing here is written a second time by hand). In 055 the baseline of its script was read in the working
+folder's staged copy, which after a formal run is the patched one; from 056 it is the staged copy of 055, where it is kept.
+
+    python3 -I make-tests-script.py
+"""
+import ast
+import hashlib
+from pathlib import Path
+
+HERE = Path('/tmp/shanhe-space-056/src')
+FILES = {'test/pages.test.mjs': ('STAGED_PAGES', 'PAGES', 'the page tests'), 'test/network-client.test.mjs': ('STAGED_CLIENT', 'CLIENT', 'the tests of the client')}
+tree = ast.parse((HERE / 'patch.py').read_text(encoding='utf-8'))
+changes = {name: each for name, _, each in next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id == 'CHANGES')}
+
+
+def literal(text):
+    """A Python literal for a passage of a file, as it is: raw and between three quotes where that is exact, repr() otherwise."""
+    if text and '\r' not in text and "'''" not in text and not text.startswith('\n') and not text.endswith(("'", '\\')) and not text.endswith('\\\n'):
+        return "r'''" + text + "'''"
+    return repr(text)
+
+
+sha = hashlib.sha256((HERE / 'patch.py').read_bytes()).hexdigest()
+out = ['"""056 — the page tests and the tests of the client, from the staged copy of 055 to the development copy. Every change is an exchange of a\n'
+       'passage that is read to be in the file exactly once, as it is when the exchanges before it are made. The exchanges are those of the patch\n'
+       f'(patch.py, sha256 {sha[:16]}…): this file is written from it by make-tests-script.py, so that no copy of a passage could differ from the\n'
+       "patch's. The page tests: the sentences of the client read where it keeps them and given to the tests; the counts of thirty sentences and\n"
+       'ninety screens; the one text drawn under its size on purpose known by what it is; the rule of the poll; the tally and the sizes of the reminder;\n'
+       'and a rule of its own for the reason under the button of the server campaign, on thirty-one screens. The tests of the client: the one sentence\n'
+       'of a command whose result is not known, and a rule of its own for it.\n\n'
+       '    python3 -I tests-056.py            writes the two files of the development copy from the staged copy\n'
+       '    python3 -I tests-056.py --check    says whether the development copy is what this file would write\n'
+       '"""\n'
+       'import sys\n'
+       'from pathlib import Path\n\n'
+       "SPACE = Path('/tmp/shanhe-space-056')\n"
+       "STAGED = Path('/tmp/shanhe-space-055/stage/game/test')      # 055's checked staged copy: what the staged copy of 056 is before the patch (after a formal run the working folder's is the patched one)\n"
+       "DEVELOPED = SPACE / 'dev/game'\n"
+       "CHECK = sys.argv[1:] == ['--check']\n"
+       "assert CHECK or not sys.argv[1:], 'no argument, or --check'\n\n\n"
+       'def once(text, old, new, what):\n'
+       '    assert text.count(old) == 1, (what, text.count(old))\n'
+       '    return text.replace(old, new, 1)\n\n\n']
+for name, (staged, table, said) in FILES.items():
+    out.append(f"# {said.capitalize()}: [the name of the exchange, the passage as it is in the staged copy, the passage from 056]\n")
+    out.append(f"{table} = [\n")
+    for label, old, new in changes[name]:
+        out.append(f"    [{label!r},\n     {literal(old)},\n     {literal(new)}],\n")
+    out.append("]\n")
+LOOP = '(' + ', '.join(f"('{file}', STAGED / '{Path(file).name}', {table}, '{said}')" for file, (_, table, said) in FILES.items()) + ',)'
+out.append("""for file, staged, table, said in __LOOP__:
+    text = staged.read_text(encoding='utf-8')
+    for label, old, new in table:
+        text = once(text, old, new, label)
+    lines = text.split(chr(10))
+    if CHECK:
+        same = (DEVELOPED / file).read_text(encoding='utf-8') == text
+        print(f'{said}: the development copy is what this file would write' if same else f'{said}: THE DEVELOPMENT COPY DIFFERS from what this file would write')
+        sys.exit(0 if same else 1)
+    (DEVELOPED / file).write_text(text, encoding='utf-8')
+    before = staged.read_text(encoding='utf-8').split(chr(10))
+    print(f'written: {DEVELOPED / file} - {len(lines) - 1} lines (the staged copy has {len(before) - 1}); {sum(1 for line in lines if line.startswith("test("))} tests')
+""".replace('__LOOP__', LOOP))
+source = ''.join(out)
+compile(source, 'tests-056.py', 'exec')
+(HERE / 'tests-056.py').write_text(source, encoding='utf-8')
+print('written tests-056.py;', len(source.splitlines()), 'lines;', ', '.join(f'{len(changes[name])} in {name}' for name in FILES))

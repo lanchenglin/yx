@@ -1,0 +1,11 @@
+"""How wide four signs are in the page's font under a font configuration (the fallback font of the browser)."""
+import os
+import sys
+from playwright.sync_api import sync_playwright
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+    page = context.new_page(); page.goto('http://127.0.0.1:43146/')
+    print(os.environ['FONTCONFIG_FILE'].split('/')[-1], page.evaluate("""() => { const c = document.createElement('canvas').getContext('2d'); c.font = '1000px sans-serif'; const o = {};
+      for (const ch of '✓★◆◇■●↑±·/0 A') o[ch] = Math.round(c.measureText(ch).width) / 1000; return o; }"""))
+    browser.close()

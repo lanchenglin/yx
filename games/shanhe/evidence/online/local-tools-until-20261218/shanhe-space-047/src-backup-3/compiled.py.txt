@@ -1,0 +1,40 @@
+"""047 — read the exported script of 047 against 046's: how many times each new sentence and each piece of the new
+logic of this version is in it, and the compiled code around them. Written to compiled-strings.txt.
+
+Usage: compiled.py
+"""
+import hashlib
+from pathlib import Path
+
+NEW = Path('/mnt/d/YXBuilds/shanhe-online-web-047/build/web-mobile/assets/main/index.js')
+OLD = Path('/mnt/d/YXBuilds/shanhe-online-web-046/build/web-mobile/assets/main/index.js')
+out = new, old = NEW.read_bytes(), OLD.read_bytes()
+new, old = out[0].decode('utf-8'), out[1].decode('utf-8')
+print(f'sha256  047 assets/main/index.js  {hashlib.sha256(out[0]).hexdigest()}')
+print(f'sha256  046 assets/main/index.js  {hashlib.sha256(out[1]).hexdigest()}')
+# (what is looked for, as it is in 047, as it was in 046)
+PAIRS = (
+    ('the fourth region’s description', '苍山重关：石铁丰富；骑兵减20%，攻城车攻坚增15%。', '苍山重关：石铁采集更快；骑兵减弱20%，器械攻坚提高15%。'),
+    ('the civil policy’s description', '民生：本州粮税收集+50%，其他采集+25%；青岚政策亦影响家园。不增加储量或仓容。',
+     '民生：本州粮税收集速度+50%，其他采集+25%；青岚政策亦影响家园。不增加储量或仓容。'),
+    ('the reminder of a server that cannot create an identity', '请稍后重连。不要清除原浏览器数据，本地练习不会受影响。', '请稍后重连；不要清除原浏览器数据，本地练习不会受影响。'),
+    ('the loot on two lines, cut after a separator',
+     r'var u=c.won?this.costs(c.reward).split(" · "):[],f=Math.ceil(u.length/2);this.text(c.won?"缴获："+u.slice(0,f).join(" · ")+(u.length>f?"\n"+u.slice(f).join(" · "):""):',
+     r'this.text(c.won?"缴获："+this.costs(c.reward):'),
+    ('the note of the home card: a paragraph a reason where the four lines hold them all, one paragraph closed with full stops otherwise',
+     r'u=this.state.construction||s===o?"":s,f=!!o&&(u?1:0)+d.length<=4,v=o?f?d.join("；\n")+"。":c.map((function(t){return t.replace("：","，")})).join("。")+"。"+(l?"\n"+a+"。":""):""',
+     r'd=o?c.join("；")+(l?"；\n"+a:"")+"。":"",u=this.state.construction'),
+    ('the reason before the shortages on a line of its own', r'(f&&u?u+"\n":u)+v||"工匠待命', r'[s===o?"":s,d].join("")||"工匠待命'),
+    ('the description of the policy, a paragraph a sentence', r'this.text(Q(this.policyChoice).replace("；","；\n"),80,i+318,27,', r'this.text(Q(this.policyChoice),80,i+318,27,'),
+)
+for name, kept, gone in PAIRS:
+    print(f'{name}: 047 {new.count(kept)} times (046 {old.count(kept)}), as it was: 047 {new.count(gone)} times (046 {old.count(gone)})')
+    assert new.count(kept) == 1 and new.count(gone) == 0 and old.count(gone) == 1 and old.count(kept) == 0, name
+
+for name, text, before, after in (
+    ('the loot on two lines', 'var u=c.won?this.costs(c.reward).split(" · ")', 20, 200),
+    ('the note of the home card', 'f=!!o&&(u?1:0)+d.length<=4', 150, 330),
+    ('the description of the policy', 'this.text(Q(this.policyChoice).replace("；"', 10, 60),
+):
+    at = new.index(text)
+    print(f'\n{name} as compiled:\n{new[at - before:at + after]}')

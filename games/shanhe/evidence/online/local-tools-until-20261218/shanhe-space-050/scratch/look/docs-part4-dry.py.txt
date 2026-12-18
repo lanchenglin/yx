@@ -1,0 +1,40 @@
+"""Ask the fourth part of the record script — the four texts and their anchors — on the real records, before any evidence is archived:
+the helpers of the first part as they are written, every name the other parts define given as a placeholder of the right shape, and an empty
+file in a new draft directory for every name of the evidence the texts link to (so that the link check asks the names, not the files).
+Nothing is written in the tree: the four texts go under the draft directory, to be read for their anchors and their flow.
+
+    DRAFT=<a directory under /tmp/shanhe-space-050/scratch/ that does not exist yet> python3 -I docs-part4-dry.py
+"""
+import os
+import re
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+SRC = Path('/tmp/shanhe-space-050/src')
+DRAFT = Path(os.environ['DRAFT'])
+assert not sys.argv[1:] and not DRAFT.exists() and str(DRAFT).startswith('/tmp/shanhe-space-050/scratch/'), DRAFT
+DRAFT.mkdir(parents=True)
+parts = {part: (SRC / part).read_text(encoding='utf-8') for part in ('docs-050-part1.py', 'docs-050-part2.py', 'docs-050-part3.py', 'docs-050-part4.py')}
+names = set()
+for text in parts.values():
+    names |= set(re.findall(r'\{E\}([^})]+)\)', text))
+    names |= set(re.findall(r"\{?link\((?:f?'[^']*', |\{[^}]*\}'[^']*', )" + r"?f?'([^']+)'[^)]*\)", text))
+for name in sorted(names - {''}):
+    (DRAFT / name).parent.mkdir(parents=True, exist_ok=True)
+    (DRAFT / name).write_text('placeholder\n', encoding='utf-8')
+print(len(names), 'names of the evidence linked from the texts, as empty files in the draft')
+
+part1 = parts['docs-050-part1.py']
+head = part1[:part1.index('# ------------------------------------------------------------------ the tests')]
+assert head.count("WRITE = sys.argv[1:] == ['--write']") == 1 and head.count("assert WRITE or not sys.argv[1:]") == 1 and head.count("AFTER = ROOT / 'records-after'") == 1
+head = head.replace("WRITE = sys.argv[1:] == ['--write']", 'WRITE = False').replace("assert WRITE or not sys.argv[1:]", 'assert not sys.argv[1:]')
+head = head.replace("AFTER = ROOT / 'records-after'", f"AFTER = Path({str(DRAFT / 'records-after')!r})")
+space = {'__name__': 'record', '__file__': str(SRC / 'docs-050.py')}
+exec(compile(head, 'docs-050-part1.py (its helpers)', 'exec'), space)
+space['EVdir'] = DRAFT
+# The numbers and the passages the other parts read, each as what it is shaped like.
+space.update(E=space['EV'], MET_BREAKS=614, UNMET_INSIDE=122, FULL=232, PAGES=35, ARCHIVES=21, STORAGE=29, BATTLE=48, RULES=35, CLIENT=27, MUTATIONS=158, COUNT={'shell': 7, 'local360': 61, 'local390': 61, 'window': 21, 'campaign': 152},
+             new={'texts': 1233}, NOTICES={('main', 'campaign'): [('full-region-3', 66, 67)]}, READ_SCREEN_TEXT='READ_SCREEN_TEXT',
+             A=['最新050 A0'] + [f'A{n}' for n in range(1, 8)], B=[f'B{n}' for n in range(7)])
+exec(compile(parts['docs-050-part4.py'], 'docs-050-part4.py', 'exec'), space)

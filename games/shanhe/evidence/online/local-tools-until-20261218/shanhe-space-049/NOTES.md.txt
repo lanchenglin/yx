@@ -1,0 +1,249 @@
+# 049 — working notes (kept for continuing after a context compaction)
+
+Started 2026-12-05 14:32 CST, right after 048 was closed (records, links 1415/0 broken, memory).
+Working dir `/tmp/shanhe-space-049/`. Staged copy `stage/game` = the checked staging copy of 048
+(51 files, matches `/tmp/shanhe-space-048/checked-stage.sha256`), NOT patched yet.
+
+## Readings so far (no file of the game changed yet)
+
+- Temporary static service of the 048 export: port **43150** (background task `b40fijhvy`,
+  `python3 -I -m http.server 43150 --directory /mnt/d/YXBuilds/shanhe-online-web-048/build/web-mobile`).
+  Stop it before the online runs (TaskStop; load TaskStop with ToolSearch first).
+- Scan of every text box with the largest numbers the rules allow (by hand: capacity 11,400, army 521,
+  power 21,014): `scratch/out/scan-1.txt` (521 distinct boxes, 0 shrunk). Scan of reports and chronicle
+  entries with big numbers: `scratch/out/scan-2.txt`.
+- By rule actions from `snapshots.beforeFinal`: hall/homes/warehouse 5, others 4–5 (wood runs out),
+  capacity 9700, army 473, power 15,852, attack against the capital 23,378 (5 digits), day can be 5 digits.
+- Break survey (estimate): `scratch/out/breaks-1.txt`, notices `scratch/out/notices-1.txt`.
+- **Real engine on the 048 build** (`readings/reading-on-the-048-build.json`, 690 texts, script sha
+  936343ab…, font Noto Sans SC, 0 drawn at another size than the estimate): shrunk 47 (46 = the editor's index
+  line at 18 instead of 19; 1 = the artificial battle text with the sentence of unification appended), broken
+  elsewhere than the estimate 38 (the 8-digit cases: engine breaks after "，", estimate after "溢").
+  Uncontrolled breaks (line 1 does not end with a mark):
+  - report dialog 636x70@25: 107 of 186 bad (“利品已入|库”, “获得战利|品”, “未获得战|利品”, “入库，溢|出”).
+  - chronicle battle entries 665x68@24: many (“利品已入|库”, “9。未获|得战利品”, “6。战利|品已入库” …).
+  - chronicle policy entries: civil “%，其|他采集也” (1–4 digit days), military “4%，六|州最多” (1–2 digit days).
+  - editor line of reasons 708x56@23: “0。；出|征价值4”, “001超|过上限4” for some digit counts; never shrunk.
+  - Real screenshots of 048 confirm: `301-campaign-battle-win.png` “战利品已入 / 库，溢出…”, `301-campaign-battle-loss.png`
+    “未获得战利 / 品，可休养征兵后再战。”
+- Editor index line `第 a / b 份 · 第D日统一 · 基础战力 P · 上限为调试参数，非正式匹配标准` (700x30, 19):
+  the fixture is 681 of 700; any two more digits overflow → drawn at 18 (archive index ≥ 10, or 4-digit day
+  with 5-digit power).
+- Notices: only policy messages reach the toast as prose (controlled break at the real percentages). The long
+  “来源不足 + hint” failure messages would shrink in the toast but the build button is disabled when a reason
+  exists, so they do not reach it in the local mode.
+- Home card note (candidate ⑥): with 3–4 resources short of their reserves the merged paragraph breaks
+  uncontrolled; no split at marks fits 4 lines with the present wording (each resource's part is ~17.7 em,
+  two do not fit a 31 em line). Not solved in 049 unless a wording/layout decision is made.
+
+## Decisions
+
+- 049 = “战报与纪事在标点处折行、档案页说明行给两行”:
+  A. page helper `atMarks(text, size, width)` (private method next to `costs`): a text that does not fit one line
+     is broken after a mark (。，；：、！？) at the mark that leaves both lines the most room, measured with the
+     page's canvas in the label's font (`${size}px sans-serif`) through an injected `measureText(text, size)`;
+     needs ≥ 2% spare on both lines, ≥ 6 characters on each side; otherwise the text is given to the engine as is.
+     Applied to: the report dialog's subtitle (636, 25), the chronicle entries (665, 24), the editor's line of
+     reasons (708, 23).
+  B. the editor's index line becomes two lines (index · day · power / the disclaimer) in a 48-high box.
+  C. tests: harness injects `measureText` (NOTO widths, leaf module to avoid a cycle with text-fit.mjs) and
+     brings `atMarks` in by its lines; pages tests for every count of digits; readback list with digit variants
+     and a per-box `atMarks` flag checked by wrap-readback.py; driver checks on real screens.
+- Not in 049: candidate ⑥ (needs wording/layout decision), online driver tolerances (④ ⑤), estimator
+  equality tolerance (③: the 38 differences are exactly the 8-digit edge cases and disappear for atMarks texts).
+
+## Flow (unchanged)
+
+patch.py on the staged copy → checks.sh (driver self-check, full suite, control before the fix, mutations with
+anchors checked first, strict + control, text report, boxes for the readback) → verify-checks.py decides the exit
+status → build 049 → readback on the 049 build (static service 43151) + probe of the new driver on the 048 build
+(43150) → land.sh → if assets identical to the staged copy no rebuild → local drivers on 43146 → switch 43146 and
+43152 to 049 → online touch then desktop (new fault data dir each) → archive → records → memory.
+Next run number 310; next build 049. Keep /tmp/shanhe-space-048 untouched.
+
+## Progress (written while working — read this first after a compaction)
+
+- **15:57 checks run 2: 20 of 20 steps as expected, checks.sh exit 0** (`logs/checks-run-2.out`; 232 tests; before-fix = the
+  two expected; 124 of 124 mutations seen; strict control two TS2322; 597 boxes; 1222 texts, 770 marked, 624 met). The
+  staged copy is patched and checked; `stage-run-1/` and `superseded/run-1/` are the set-aside first run.
+- **15:58 build 049 passed** (`logs/build-049.out`, `build-049.log`, result.json: creatorExit 36, static checks passed; 64
+  seconds). Exports fingerprinted: `build/export-048.sha256`, `build/export-049.sha256` — 27 files each, only
+  `./assets/main/index.js` differs (048: 936343ab…, 049: 193eff15…).
+- **16:00 readback on the 049 build with the corrected tool PASSED** (`readback/wrap-reading-noto.json/.log`, origin 43151,
+  script sha 193eff15…, Noto Sans SC): 1222 texts, 1994 paragraphs, 2171 lines; drawn at another size 0, broken elsewhere 0,
+  shrunk 0; orphans 8 (0 met), marks 26 (0 met); of the 770 texts the page breaks at a mark **758 broken by the page**
+  (report 144 after the telling; chronicle battle 560 after the telling + 16 after the strengths' comma; policy 36 after
+  the comma of the first clause; reasons 2), **12 left to the engine** (military policy, days 1000 and 12345 × six regions:
+  the six of day 1000 the engine breaks after "，", the six of day 12345 "+4 | %"), **6 with a first line not ending with a mark
+  (0 a player can meet)**, recut 0. Index line: five variants at 19, two lines each. Reasons: as designed.
+- **The readback tool had a fault, found by the reading on the real build**: its OWN line destructured `([text, marks])`
+  — the SECOND element is the size, so page.atMarks(text, undefined, undefined) gave every text back as it was and the
+  first reading on 049 showed the numbers of 048. Asked directly on the 049 build (`scratch/probe/atmarks-on-build.py
+  <port>`) atMarks broke the lost report after its telling: the page was right. Fixed in `src/patch-tools.py`
+  (`[text, , , , marks]`) and in the staged copy in place (proved equal to what the patches make); the faulty reading is
+  kept in `superseded/readback-tool-fault/` (WHY.txt). Lesson: a reading that equals the "before" reading after a fix is a
+  fault of the reading until the page is asked directly.
+- The trial "before" reading on the 048 build (`readings/trial-on-the-048-build.*`, 689 unmarked) is not affected (no
+  page.atMarks there). Lists: `superseded/run-1|run-2/readback/boxes-049.json` and the trial's are all 2ac3173f….
+- **16:11 campaign-316 on the 049 export FAILED (kept)**: stopped at screen 79 on the driver's own check
+  `chronicle displays current completion guidance` (129 checks, 78 screens read): the chronicle's last entry after
+  unification ("第163日 · 六州四十二地尽归一统！四十二地已统一，经济已冻结；请到档案页查看成果与出征配置。") is now
+  broken by the page after "四十二地已统一，" (two lines) and the check looked for the whole sentence in one label.
+  The break is what the version wants → the DRIVER was corrected (labels read with `replaceAll('\n', '')`; folded into
+  `src/patch-tools.py`: `test/browser-smoke.py 5 replacements`; verify-checks.py expects that line). First four static runs
+  passed: shell-312 7, local360-313 61, local390-314 61, window-315 21.
+- **Run numbers (final):** probes 310 (local360) and 311 (campaign) on 43150 = 048 export, staged driver BEFORE the
+  check was corrected (its rule of the marks is the same; expected to FAIL the text check); static: 312–315, campaign
+  316 FAILED, campaign **317** (tag `static-again`, driver of `scratch/again/game` = fresh copy + both patches); session
+  probe at the switch **318**; main: shell 319, local360 320, local390 321, window 322, campaign 323; online touch
+  **324**, desktop **325**. Next run number after 049: 326.
+- checks run 3 was STOPPED on purpose at its 71st mutation (16:13; outputs kept whole in `superseded/run-3-stopped/`
+  with WHY.txt). The patched copy of it is `stage/` until re-staged. **checks run 4 must be run from a pristine copy
+  after the probes end** (move `stage` → `stage-run-3`, copy 048's again; `logs/checks-run-4.out` is the kept log).
+- **Background tasks now:** `bi6cmlt18` = static-runs chain, in its last step (probe-before: campaign-311 on 43150
+  running); `b2zlatblb` = campaign-317 on 43151. Persistent: 43150 (b40fijhvy, 048 export), 43151 (bh079lgsx, 049
+  export), 43146/43152 = 048 containers.
+- `src/archive.py` and `src/docs-049.py` (assembled from `docs-049-part1..4.py` by `src/assemble-docs.py`) are written
+  for these numbers. The docs script was tried against a draft evidence (`scratch/make-dry.py` → `scratch/ev-dry`,
+  `scratch/docs-dry.py`): part 1 passes; part 2 waits for real receipts. Try again: `python3 -I scratch/make-dry.py`,
+  re-make `scratch/docs-dry.py` (EVdir replaced), run it.
+- NEXT: read campaign-311 and campaign-317 → re-stage + checks run 4 (background, ~15 min) → while it runs nothing else
+  heavy on the staged copy; when 20/20 → stop 43150 and 43151 (TaskStop b40fijhvy, bh079lgsx) → `src/land.sh >
+  logs/land.txt` → switch (stop b5ljwv6lu, bzj01fv5d; start `shanhe-online-dev-049` on 43146 with data
+  /tmp/shanhe-online-data-001 and `shanhe-online-fresh-049` on 43152 with data-002, both serving
+  /mnt/d/YXBuilds/shanhe-online-web-049/build/web-mobile, same docker command as the 048 ones) → `switch-readback.sh 318
+  > switch-readback.txt` (check: the script writes $root/switch-readback.txt itself) → `local.sh 43146 main 319 $game`
+  + `campaign.sh 43146 main 323 $game` → `online.sh 324 touch 049 <resume> $game`, `online.sh 325 desktop 049 <resume>
+  $game` (resume = `/tmp/shanhe-space-048/runs/online-desktop-308/private-contexts`) → `archive.py local` dry run on a
+  copy of root (`cp -a /tmp/shanhe-space-049 /tmp/shanhe-space-049-dry` is big: instead pass a root copy that holds
+  what it needs) → real → docs dry run → `--write` → link count → memory-049.py → ScheduleWakeup (the 15:59 one is
+  past: set a new one when this turn ends).
+- Run 1 (15:31–15:42, kept whole in `superseded/run-1/`): 17 of 20 steps as expected; 2 of 125 mutations not seen —
+  52 `one pixel of room enough` (the rule case at a clause end was hidden by the other half of the rule, `spare > room`
+  with room starting at 2: a case at the END OF A SENTENCE was added: `'一'×10 + '。' + '一'×6` at 112 not broken, at 113
+  broken) and 76 `mark_faults with the index line allowed three lines` (equivalent: `len(lines) != 2` cannot fire alone
+  when `lines[1] != LIMITS` is the other half; dropped, said in "Left out on purpose"). mutate.py is now 124 mutations
+  (90 + 34), sha c2c73773…; the list `readback/boxes-049.json` of run 1 is byte-identical to `scratch/out/boxes-dev-2.json`
+  (2ac3173f…), the list of the trial reading on the 048 build → that trial IS the "before" reading of the record.
+- Changed plan for the runs (the 049 driver fails its new check on the 048 export by design): no probe-before on 43150.
+  After the checks: `src/build.sh` → static service 43151 with the 049 export → readback with `readback/boxes-049.json`
+  (expect unmarked = the six five-digit-day military policies, recut 0, shrunk 0) → stop 43151 (TaskStop; 43150 stopped
+  already) → `land.sh` → pre-switch five on 43146 with the landed driver (048 export: shell 312 pass, local360 313 FAIL
+  on the text check, local390 314 FAIL, window 315 pass, campaign 316 FAIL — the findings are the reading before the fix on
+  the main entrance) → switch 43146 and 43152 to the 049 export → `switch-readback.sh 317` → the five again (318–322,
+  all pass) → online touch 323, desktop 324 (new fault data dir each) → archive (dry run first) → records (dry run first)
+  → link check → memory-049.py → ScheduleWakeup.
+- `src/patch.py` (page + page tests + the tests of the archives): … as below, plus `test/archives.test.mjs 3 replacements`
+  (the tests of the archives slice the page's `archives()` and run it with their own context: it needed `atMarks` — a page
+  without it is given one that returns the text —; without it 6 archive tests threw "this.atMarks is not a function").
+- `src/patch-tools.py` (NEW, run after patch.py): `test/wrap-readback.mjs 9 replacements`, `test/wrap-readback.py 11`,
+  `test/browser-smoke.py 4`, `test/driver-check.py 3`. Lists of the readback tool: `unmarked` (first line not ending with a
+  mark) and `recut` (page-broken, wrapped again by the engine), `met` on every record. Driver: `mark_faults`, entry
+  `elsewhere`, one more final check (+1 check in every passing local/campaign run). Self-check: `MARK_CASES` (10).
+- `src/make-mutate.py` → `src/mutate.py`: 048's 90 carried whole + 35 of 049 = **125** (6 asked of the driver self-check).
+  Trial on the dev copy found three the tests could not see → fixed before the run: the rule case "a text broken already"
+  now has a mark with room (`'一二三四五六，\n一二三四五六七八九十。'`, 10, 150); the narrower widths are 550 (report)
+  and 540 (reasons) — at 600/690/640 the cuts were the same.
+- `src/checks.sh` + `src/verify-checks.py` (PATCH lines include `test/archives.test.mjs 3 replacements`; FULL 232; APART
+  pages 35; BEFORE_THE_FIX = the two new tests; control apart: pages 2 fail, archives 0 fail; 125 mutations; strict control
+  = two TS2322 at ShanheGame.ts(47,3) and (398,64); TEXT_BOXES 597; BOXES 1222, MARKED 770, MET 624).
+- Run scripts written by `src/make-scripts.py`: `build.sh` (project from 048's), `land.sh` (patches twice), `local.sh`,
+  `campaign.sh`, `switch-readback.sh`, `online.sh`, `probe-before.sh <port> <first> [second: campaign]` (the 049 driver on
+  the 048 build is expected to FAIL its last check of the text: that is the reading).
+- Readings so far with the NEW list and tool: `readings/trial-on-the-048-build.json/.log` (048 export on 43150, script sha
+  936343ab…): 1222 texts, 1236 paragraphs, 2171 lines; shrunk 0; orphans 8 (0 met); marks 26 (0 met); of the 770 texts the
+  page breaks at a mark: 0 broken by the page, **689 with a first line not ending with a mark (557 met)**: chronicle battle
+  540, report 118, policy 30, reasons 1; recut 0. (The list used was `scratch/out/boxes-dev-2.json`; the record's copy must be
+  read with the list of the checks, `readback/boxes-049.json`, if its sha differs.)
+- Rule cases added to the page tests: most room among clauses (not the first nor the last: `'一'×11 + '，二，' + '三'×4 +
+  '，' + '四'×11 + '。'`, 10, 200); a semicolon ends a clause (`'一'×12 + '；' + '二'×5 + '。' + '三'×6`, 10, 200).
+- Dev copy: full suite 232/232 (`scratch/out/dev-full-2.tap`); control (048 page) 230/232, exactly the two new fail.
+- STILL TO DO: read the result of checks.sh → build 049 (`src/build.sh`) → static service 43151 with the 049 export → readback
+  with `readback/boxes-049.json` (expect: unmarked = the 6 five-digit-day military policies, recut 0, shrunk 0) → `probe-before.sh
+  43150 310 [311]` (driver of the staged copy on the 048 export; expected to fail on the text check; read `elsewhere` in the
+  receipts) → stop 43150 and 43151 (TaskStop) → `land.sh` → local runs on 43146 (`local.sh 43146 landed 312 $game`; the
+  campaign `campaign.sh 43146 landed 316 $game`; numbers from 312 if the probe used 310/311) → switch 43146 and 43152 to the
+  049 export → `switch-readback.sh <session probe run number>` → local runs again → online touch then desktop (new fault data
+  dir each; `online.sh <n> touch|desktop 049 <resume contexts> $game`) → archive (dry run first) → records (dry run first) →
+  link check → memory-049.py → ScheduleWakeup (overdue since 15:03!).
+- Measure numbers with the estimator (lineWidth), not by hand: my mental arithmetic was ~1 em off several times.
+- Small lessons of 049 so far: the tests of the archives slice the page too (always run the WHOLE suite on the dev copy
+  before launching checks.sh — I launched none, but the full dev run caught 6 failures the page tests alone could not);
+  `FONTS` is a list of entries, `FONTS[0][1]` is the Map (not `const [, NOTO] = FONTS`); a probe helper needs `'--mount'`
+  as the last element of RUN or docker says "invalid reference format" and every mutation looks "NOT SEEN — 0 failed";
+  expected values of self-check cases are to be computed by the same expression as the rule (I wrote '2 lines' where the
+  reading had 3).
+
+## Progress (continued) — written 16:33
+
+- **16:31 checks run 4: 20 of 20 steps as expected, checks.sh exit 0** (`logs/checks-run-4.out` → the kept log; 232 tests; before-fix = the two expected; 124 of 124 mutations
+  seen; strict control two TS2322; 597 boxes; 1222 texts, 770 marked, 624 met). The outputs of run 4 are at the root (`full-stage.tap`, `mutations.txt`, …); the staged
+  copy `stage/game` is the one the checks ran on.
+- Pictures of the runs against 048's (looked at, pixel diff `scratch/probe/picturediff.py`, lists `scratch/probe/changed-pictures.py`):
+  - shell 312 vs 297: 4 of 5 same; `load-2-after-500ms.png` differs (the engine's splash half faded in: timing, same picture as 048 vs 047). On the main preview `icon.png`
+    may differ too (the driver waits a fixed 200 ms; candidate 8 of 048).
+  - local 313/314 vs 298/299: 19 of 22 same; differ `battle-loss`, `battle-win`, `first-battle` (the report's subtitle broken after the telling). `chronicle.png` is identical.
+  - window 315: 7 of 7 same. campaign 317 vs 301: 26 of 35 same; by the change: battle-loss, battle-win, completion-guidance, first-battle, overbudget-expedition,
+    saved-expedition; by a notice: full-region-3, -5, -6 (048's picture still shows “5名攻城车入列；驻军无日耗，出征另需粮草。”, toastTime 3.5 s; the driver
+    screenshots first and reads the labels two frames later). Readings: 317 reads 66 labels at full-region-3/-5 where 301 read 67 (full-region-6 66 both).
+  - probe 311 (048 export, 049 driver): 32 of 36 same; differ failure + full-region-3/-5/-6 → the notice is timing, not the change. Readings 66 vs 67 at -3/-5.
+  - probe 310: 22 of 23 same; differ failure only. Failed run 316 has 30 pictures (not 36).
+- docs script: `local_run` now returns (run, notices); RUNS[group][kind] = (run, pictures tuple, notices); `apart()` = more than one label apart; BY_CHANGE / TIMING
+  tables (TIMING for the main runs to be set after looking at the real pictures); `LOOKED`; text = READ_SCREENS + PICTURES_RUN + CHANGE_SAID + NOTICE_SAID + SHELL_SAID.
+  Still to fix when the draft stopped: `pictures_against` for the probes (the extra picture `failure.png`).
+- NEXT: land.sh (background) → switch containers → switch-readback.sh 318 → main runs 319–323 → online 324, 325 → archive → records → memory → ScheduleWakeup.
+
+## Progress (continued) — written 16:44
+
+- **16:34 landed** (`logs/land.txt`): restaged copy = checked copy (0 differ); workspace = staged copy (0 differ); workspace suite 232/232, pages 35, battle 48,
+  rules 35. `land.sh exit 0`.
+- **Containers switched** (TaskStop b5ljwv6lu, bzj01fv5d): `shanhe-online-dev-049` (43146, data-001) = task **`b4qw01mbm`**; `shanhe-online-fresh-049` (43152,
+  data-002) = task **`by67tgb49`**. `switch-readback.sh 318` done: both entrances serve 049 (index.js 193eff15…), old previews up, POST /api/session → 503.
+- **Main runs** (tasks bwye2orrv, b9vm7s3be — both finished): shell-319 7, local360-320 61, local390-321 61, window-322 21, campaign-323 152/83 screens, all passed,
+  0 shrunk. Against 048's main runs (302–306): readings the same but campaign full-region-3 and full-region-6 (048 67, 049 66); pictures: shell 4/5 same
+  (load-2-after-500ms differs), local 19/22 (battle-loss, battle-win, first-battle), window 7/7, campaign 29/35 (the six of the change; NO notice picture
+  differs: 323's full-region-3/-5/-6 pictures are byte-identical to 306's and 301's — the toast is in both versions' pictures on the main preview).
+- **Online** running: task **`bla7yqolq`** = `online.sh 324 touch 049 <048 desktop-308 contexts> $game && online.sh 325 desktop 049 <same> $game` (sequential;
+  ~15 min each). No docker node tests while it runs.
+- Staged copies of main receipts for comparison: `scratch/main-now-a/` (319–322), `scratch/main-now-b/` (323); tools `scratch/probe/changed-pictures2.py`,
+  `stage-main.py` (new folder each time, never removes), `picturediff.py`, `same-boxes.py`.
+- A cleanup command with `rm -f *` after `cd` was blocked by the safety check: do not remove; use a new folder name each time.
+- docs: part2 TIMING must become {static shell: load-2, static campaign: full-region-3/-5/-6, main shell: load-2} (no main campaign); NOTICES has
+  (main, campaign) = full-region-3, full-region-6; NOTICE_SAID to be generated per group (static: toast gone in 049's pictures; main: pictures identical,
+  toast gone by the reading). `src/memory-049.py` written as a draft (online numbers to confirm: 324/325, 269 checks).
+- NEXT: wait for bla7yqolq → read receipts (screens vs 307/308, pictures) → `archive.py local` dry run → real → `archive.py online` → docs dry → `--write` →
+  link check → memory-049.py (with the time) → ScheduleWakeup (now set to 17:32; re-arm at the end of the turn).
+
+## Progress (continued) — written 16:49
+
+- The record script runs whole against a draft evidence (`scratch/docs-dry.py`, 1507 links resolve; texts in `records-after/`, read and corrected):
+  per-group notice sentence (static: toast gone in 049's pictures at full-region-3/-5/-6, readings 66 vs 67 at -3/-5; main: pictures identical, readings
+  66 vs 67 at -3/-6); probe findings aggregated by screen; run number of the session probe is 318; `online_pictures()`; SHORT_READ per group; the
+  second-entrance line of ONLINE-ACCEPTANCE.md is now really updated (acc was not re-joined).
+- **Archive dry run passed**: `python3 -I src/archive.py local /tmp/shanhe-space-049 /tmp/shanhe-space-049/scratch/ev-archive-dry-1` → 791 files
+  (archive.py now allows a dry-run evidence dir under /tmp/shanhe-space-049/ when a root is given). The record script against that draft stops only at
+  `touch-receipt-324.json` (online not archived yet).
+- After the online runs: compare receipts with 307/308 (`scratch/probe/changed-pictures2.py`, stage receipts with `stage-main.py` into a NEW folder) →
+  `archive.py online /tmp/shanhe-space-049 /tmp/shanhe-space-049/scratch/ev-archive-dry-1` (dry) → docs dry2 against it → REAL: `archive.py local`,
+  `archive.py online` (no args; the evidence dir must not exist) → `cd /tmp && python3 -I src/docs-049.py` (dry) → `--write` → memory-049.py
+  `<status.md> <MEMORY.md> <UTC time>` → ScheduleWakeup.
+- Looked at main campaign 323 screenshots `completion-guidance.png` and `overbudget-expedition.png`: the chronicle entries break after the telling,
+  the index line is two lines at 19.
+
+## 049 CLOSED — 17:19 (written after the records and the memory)
+
+- Online 324 (touch) and 325 (desktop) PASSED, 269 checks each, 65 screens, readings identical to 048's 307/308, 0 shrunk. Pictures against 048: touch 33 of 65
+  the same bytes (8 = the archive editor's index line, the change; 24 = timers, a notice, the live battle), desktop 36 of 65 (8 + 21). 048 vs 047 had 28 and
+  15 such timing pictures. Boxes per picture: `online-picture-differences.txt` (archived; tool `scratch/probe/picture-differences.py`, PIL).
+- Archive REAL: `games/shanhe/evidence/online/text-at-marks-049/` 911 files (401 png). Dry runs first: `scratch/ev-archive-dry-1/2/3`.
+- Records WRITTEN once (`docs-049.py --write`, 17:16): ONLINE-ACCEPTANCE.md, README.md, PROGRESS.md, docs/yx/new-game-workflow.zh-CN.md; 1511 local links,
+  0 broken (independent re-check after the writing). Copies before: `records-before/`, `records-before-write.sha256`.
+- Memory updated 17:18:52 local (`memory-049.py`, dry-run on copies first: `scratch/memory-dry-2/`); MEMORY.md's line of this game replaced, the other game's untouched.
+- Services: 43143/43144/43145 (historical previews), 43146 `shanhe-online-dev-049` (task b4qw01mbm), 43152 `shanhe-online-fresh-049` (task by67tgb49) all HTTP 200;
+  43147/43150/43151 closed; no fault container. Fault data dirs -324, -325 kept. Nothing committed or pushed.
+- Today's working crops/outputs were moved from `scratch/out` (the scans folder the archive copies whole) to `scratch/look/` — put new scratch outputs THERE.
+- NEXT VERSION 050: copy the staged copy from `/tmp/shanhe-space-049/stage/game` (fingerprint `checked-stage.sha256`, 52 files); next run number 326; next
+  build 050; latest resume contexts `/tmp/shanhe-space-049/runs/online-desktop-325/private-contexts`. Candidates are in PROGRESS.md “下一轮（050，未动手）”.
+  My plan to start with: (a) measure candidate 6 (home card “来源不足” paragraph of four lines) on the 049 build — player-facing, needs wording/layout;
+  (b) with it or alone: local driver records every screen's texts in the receipt / waits for the notice to clear (candidate 9), a self-check for the readback
+  tool (candidate 7), the shell driver's icon picture (candidate 8).

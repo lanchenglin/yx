@@ -1,0 +1,22 @@
+"""Put the new part into patch.py: from ADVANCE_NEW to the edit of test/text-fit.mjs, keeping the OLD
+blocks that were defined in that range. Usage: splice.py <patch.py> <section.py>"""
+import re
+import sys
+from pathlib import Path
+
+patch, section = Path(sys.argv[1]), Path(sys.argv[2])
+text = patch.read_text(encoding='utf-8')
+start = text.index('ADVANCE_NEW = r"""')
+closing = "edit('test/text-fit.mjs', ["
+at = text.index(closing)
+end = text.index('])\n', at) + 3
+removed = text[start:end]
+kept = []
+for name in ('BREAKING_OLD', 'LINES_OLD', 'RENDERED_OLD', 'PHONE_OLD', 'REPORT_OLD', 'HEADER_OLD'):
+    found = re.search(r'^%s = (?:""".*?"""|r""".*?"""|".*?")\n' % name, removed, re.S | re.M)
+    assert found, name
+    kept.append(found.group(0))
+assert text.count('BREAKING_OLD = ') == 1 and text.count('HEADER_OLD = ') == 1
+Path(str(patch) + '.before-fonts').write_text(text, encoding='utf-8')
+patch.write_text(text[:start] + ''.join(kept) + section.read_text(encoding='utf-8') + text[end:], encoding='utf-8')
+print('spliced: removed', removed.count('\n'), 'lines, kept', len(kept), 'old blocks, added', section.read_text(encoding='utf-8').count('\n'), 'lines')

@@ -1,0 +1,14 @@
+import { BATTLE_NODES, createBattle, submitOrder, advanceBattle } from '/game/assets/Battle.ts';
+import { BUILDINGS, UNITS } from '/game/assets/Rules.ts';
+const army = values => Object.assign(Object.fromEntries(UNITS.map(u => [u.id, 0])), values);
+const input = units => ({ army: army(units), resources: { food: 3000, wood: 3000, stone: 100, iron: 3000, gold: 3000 },
+  buildings: Object.fromEntries(BUILDINGS.map(b => [b.id, 4])), policies: {} });
+const state = createBattle(input({ archer: 20, militia: 10 }), input());
+const show = label => console.log(label, JSON.stringify(state.squads.filter(s => s.side === 'a').map(s => [s.id, s.nodeId, s.units, !!s.moving])));
+show('start');
+console.log('split@start', JSON.stringify(submitOrder(structuredClone(state), 'a', { type: 'split', squadId: 'a1', unit: 'archer', count: 5 })));
+console.log('move', JSON.stringify(submitOrder(state, 'a', { type: 'move', squadId: 'a1', to: 'food-a' })));
+show('marching');
+while (state.squads.find(s => s.id === 'a1').moving) advanceBattle(state);
+show('arrived');
+console.log('split@arrived', JSON.stringify(submitOrder(structuredClone(state), 'a', { type: 'split', squadId: 'a1', unit: 'archer', count: 5 })));

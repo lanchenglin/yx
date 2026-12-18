@@ -1,0 +1,61 @@
+"""Ask the part of the record script that reads the local runs, against the run folders as they are (before anything is archived):
+the receipts and the pictures of the runs that exist are linked under a new draft directory by the names the archive gives them,
+the helpers of the first part and the loop over the runs of the second part are run as they are written, and what the loop read is printed.
+
+    python3 -I docs-runs-dry.py <a draft directory that does not exist yet>
+"""
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+SRC = Path('/tmp/shanhe-space-050/src')
+DRAFT = Path(os.environ['DRAFT'])
+root = Path('/tmp/shanhe-space-050')
+assert not DRAFT.exists() and str(DRAFT).startswith('/tmp/shanhe-space-050/scratch/'), DRAFT
+DRAFT.mkdir(parents=True)
+PROBES = (('local360-331', 'probe-360-receipt-331.json', 'before-331-'), ('campaign-332', 'probe-campaign-receipt-332.json', 'before-332-campaign-'))
+STATIC = (('shell-326', 'shell-receipt-326.json', '326-'), ('local360-327', 'local-360-receipt-327.json', '327-360-'), ('local390-328', 'local-receipt-328.json', '328-390-'),
+          ('window-329', 'window-receipt-329.json', '329-'), ('campaign-330', 'campaign-receipt-330.json', '330-campaign-'))
+MAIN = (('shell-334', 'shell-receipt-334.json', '334-'), ('local360-335', 'main-local-360-receipt-335.json', '335-360-main-'), ('local390-336', 'main-local-receipt-336.json', '336-390-main-'),
+        ('window-337', 'window-receipt-337.json', '337-'), ('campaign-338', 'main-campaign-receipt-338.json', '338-campaign-main-'))
+present = []
+for run, name, prefix in PROBES + STATIC + MAIN:
+    folder = root / 'runs' / run
+    if not (folder / 'receipt.json').is_file():
+        print('not yet:', run)
+        continue
+    (DRAFT / name).symlink_to(folder / 'receipt.json')
+    for picture in sorted(folder.glob('*.png')):
+        (DRAFT / (prefix + picture.name)).symlink_to(picture)
+    present.append(name)
+print('linked:', len(present), 'runs')
+
+part1 = (SRC / 'docs-050-part1.py').read_text(encoding='utf-8')
+head = part1[:part1.index('# ------------------------------------------------------------------ the tests')]
+assert head.count("WRITE = sys.argv[1:] == ['--write']") == 1 and head.count("assert WRITE or not sys.argv[1:]") == 1
+head = head.replace("WRITE = sys.argv[1:] == ['--write']", 'WRITE = False').replace("assert WRITE or not sys.argv[1:]", 'assert not sys.argv[1:]')
+space = {'__name__': 'record', '__file__': str(SRC / 'docs-050.py')}
+exec(compile(head, 'docs-050-part1.py (its helpers)', 'exec'), space)
+space['EVdir'] = DRAFT
+space['receipt'] = lambda name: json.loads((DRAFT / name).read_text(encoding='utf-8'))
+
+part2 = (SRC / 'docs-050-part2.py').read_text(encoding='utf-8')
+loop = "for group, table in (('probe', PROBES), ('static', STATIC), ('main', MAIN)):"
+assert part2.count(loop) == 1
+part2 = part2.replace(loop, "for group, table in ((g, tuple(r for r in t if (EVdir / r[1]).exists())) for g, t in (('probe', PROBES), ('static', STATIC), ('main', MAIN))):")
+cut = part2.index("# What the launchers wrote")
+assert part2.count(cut_marker := "# What the launchers wrote") == 1
+space['read'] = lambda name: (DRAFT / name).read_text(encoding='utf-8') if (DRAFT / name).exists() else (root / 'logs' / {'probe-before.log': 'probe-before.txt', 'local-static.log': 'local-static.txt',
+                                                                                                                 'campaign-static.log': 'campaign-static.txt', 'local-main.log': 'local-main.txt',
+                                                                                                                 'campaign-main.log': 'campaign-main.txt'}[name]).read_text(encoding='utf-8')
+end = part2.index('\n\n# ------------------------------------------------------------------ the online runs')
+exec(compile(part2[:cut], 'docs-050-part2.py (its runs)', 'exec'), space)
+for (group, kind), (run, name, before_name, same, total, changed, found) in space['RUNS'].items():
+    print(f"{group:6} {kind:9} {run:13} pictures {same}/{total} same; changed {changed}; read {found}")
+try:
+    exec(compile(part2[cut:end], 'docs-050-part2.py (its launchers)', 'exec'), space)
+    print('the launcher block as written: holds')
+except AssertionError as found:
+    print('the launcher block as written, not yet:', found)

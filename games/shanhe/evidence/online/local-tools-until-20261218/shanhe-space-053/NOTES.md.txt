@@ -1,0 +1,287 @@
+# 053 — working notes
+
+Working folder `/tmp/shanhe-space-053` (ROOT for the record scripts: they find it from `__file__`). Stage: `stage/game`, a copy of
+052's checked staged copy (`stage-before-the-patch.sha256`, 59 files). Run numbers start at 392; build 053.
+
+## Progress 2026-12-06 03:40 — the page and the tools patched, page tests 40 of 40
+
+What 053 mends (the two halves of the input for the room code that 052 left; PROGRESS.md of 052, candidates one and two):
+
+1. The code typed stood at the top of the input: the engine's `set textLabel` sets a text label TOP while the edit box's input mode is
+   still ANY (the mode it is made with), and `set inputMode` later only turns wrapping off (`edit-box.ts` 140–148, 236–242, 600–625,
+   759–780). 052's rule read the label's box and passed. The page sets `label.verticalAlign = CENTER` again after the mode.
+2. While the input has the focus the engine shows its own HTML input over the canvas and places it by `_updateMatrix`
+   (`edit-box-impl.ts` 320–383): the translation becomes the centre of the view, the rows are scaled, the translation is not; so
+   the element lies off the box by centre × (1 − unit). The page wraps `EditBox._EditBoxImpl.prototype._updateMatrix` once in
+   `onLoad` (`rightHtmlInputsOfTheEngine`): after the engine sets the matrix, centre × (unit − 1) is added, and `left` becomes
+   one design unit (where the engine's labels have their text: their box is 2 narrower and 2 to the right), so the code does not
+   move when the focus comes and goes. Snapshot key `htmlInputRighted`.
+
+Done:
+- `src/patch.py` — the page (two exported functions, the field, the call in onLoad, the snapshot key, the label set again), the
+  harness (`RoomCodeBox` with the engine's setters; `HtmlInput`, the engine's arithmetic; `ENGINE_TERMS` at three windows read on
+  052; `htmlInputOf`; the page's two functions taken from the script), the tests (rule 3 reads the text; new rule calibrated
+  with 052's readings `READ_ON_052`: the engine's arithmetic as left comes out as the readings did, within 0.01–0.02).
+- `src/patch-tools.py` — online driver (ink of the input empty / typing / typed from a clipped picture in `room-input/`; the engine's
+  element against the box while typing; `htmlInputRighted` asked), probe (`--dpr`; stages focused / typing; ink and htmlInput in the
+  receipt; the alignment the labels hold), driver-check (`ink_faults` 10 cases, `ink_of` 11 pictures, `html_input_faults` 11 cases;
+  KEPT: online 9, probe 7). The ink cases' numbers are `ink_of` on the pictures of the evidence of 052
+  (`scratch/ink-calibration/readings.txt`): typed at the top −16.02 (360x640), −23.19 (1280x900), −19.46 (360x800 at 3).
+- Page tests 40 of 40 on the patched stage; the control (052's page + 053's harness and tests) fails exactly the two rules (the code
+  read 34.8 above the middle; the page has no righter). strict: tsc exit 0. driver-check exit 0.
+- `src/probe-input.sh <build> <tag> <WxH> [touch|mouse] [dpr]`. Dry runs of the new probe on the 052 export (three windows, in
+  `superseded/` when the official ones are taken): it reads both halves of the defect — typed 16.2 / 23.5 / 19.5 CSS px above the
+  middle while `centred` says true; the engine's element 184 and 394 off at 1280x900, 244 and 524 off with the window scrolled 195
+  at 360x640, 212 and 454.5 off scrolled 192 at 360x800 at 3; nothing drawn in the box while typing.
+
+Mistakes made on the way (each caught by a check): the harness's fake kept its element as `style` and not as the engine does
+(`_edTxt.style`), so the page's righter did nothing in the model; the righter was installed with the first window's unit and then
+ran for the others (the page asks the view each time: the model asks the window too now); the phone's as-left rect was read while
+the window was scrolled 192 (added back); the expected strings of two self-checks were written tidier than the function writes;
+`this` type of the wrapper in strict; the inset of `ink_of` moved the right edge out instead of in (found by the picture with ink
+at the very edge); the probe's ROOM_INPUT was first put inside another string.
+
+Helper: `scratch/repatch.sh <name>` — restores the stage from 052's copy, checks it against the list before the patch, applies
+`patch.py`, runs the page tests into `scratch/<name>/`. Then `patch-tools.py` by hand (it must come after the page patch).
+
+(03:40 — done since: see below.)
+
+## Progress 2026-12-06 03:55 — every script of 053 written; the trial of the mutations running
+
+- `src/make-mutate.py` → `src/mutate.py`: 052's 259 as they were + 37 of 053 (page 13, tests 11, harness 13) + 14 of the ink and of the
+  engine's input in each of the two drivers (28) + 12 of what the drivers must keep = **336**; every anchor found once (`anchors`).
+- `src/verify-checks.py`: 23 steps; FULL 237; pages 40, archives 21, archive-storage 29, server 20; two checks fail before the fix
+  (`the engine’s HTML input lies on the input for the room code while it has the focus`, `the room code and its placeholder are centred
+  in the input box`); ink 10 lines and 11 pictures; html 11 lines; KEPT online 9, probe 7; boxes 1235 / 770 / 637 / 13.
+- `src/checks.sh` (as 052's, the names and the numbers changed; the output files are in its header).
+- `src/make-flow.py` → `local.sh`, `campaign.sh`, `build.sh`, `static-runs.sh`, `main-runs.sh`, `online.sh`, `online-runs.sh`,
+  `switch-readback.sh`, `land.sh` (each `bash -n` clean; made from 052's with every anchor found as often as said).
+- `src/online-control.sh 392` — the staged copy's online driver against 43146 while it still serves the 052 export (no fault container,
+  the common flow only; resumes 052's `online-desktop-391/private-contexts`); it must fail on the check of the engine's input.
+- `src/picture-differences.py static|main|online`, `src/input-sheet.py` (Pillow), `src/archive.py` (draft; to be corrected against the real
+  files when it runs).
+- The trial of the 336 mutations on a copy of the patched stage (`scratch/mutate-trial-1/`, background; 110 seen, 0 not seen at 03:50).
+  Its copy has the online driver as it was before its snapshot check was moved ahead of `end_room_input` (the stage was patched again
+  after that change): the official run in `checks.sh` patches afresh.
+
+**Before `checks.sh`: the stage must be put back to 052's original** (it holds the patched copy now; checks.sh compares it with 052's
+`checked-stage.sha256` first): `mv stage/game superseded/stage-patched-trial-was-game; cp -a /tmp/shanhe-space-052/stage/game stage/game`.
+
+Run numbers: 392 online control; on the temporary static service (43150): shell 393, local360 394, local390 395, window 396, campaign
+397, 398; 399 the public session probe of the switch; on the main preview (43146): shell 400, local360 401, local390 402, window 403,
+campaign 404, 405; online touch 406, desktop 407. Next unused 408.
+
+Evidence folder: `games/shanhe/evidence/online/room-input-053`.
+
+Next: the trial ends (if a mutation is not seen: the rule or its self-check first, then again) → stage back to the original → `checks.sh`
+in the background (`checks.log`, about 45 minutes; 23 of 23) → `build.sh` and the comparison of the exports → the six readings of the
+input (`probe-input.sh 052 input-052-touch 360x640 touch 1`, `… 052 input-052-desktop 1280x900 mouse 1`, `… 052 input-052-phone 360x800
+touch 3`, then the three on 053) → `online-control.sh 392` → the static service on 43150, `wrap-readback.py`, `static-runs.sh` → `land.sh`
+→ the two containers changed to the 053 export, the probe 399 and `switch-readback.sh 399` → `main-runs.sh` → `online-runs.sh` → the
+pictures read as a player would (the three of `room-input/`, the readings at three windows, the online pictures), `input-sheet.py` →
+`archive.py local`, `archive.py online` → `docs-053.py` (four records; dry run first), `memory-053.py`.
+
+## Progress 2026-12-06 04:08 — the trial of the mutations left one unseen; the self-check mended; the formal checks running
+
+- The trial (`scratch/mutate-trial-1/`, about 25 minutes): 335 of 336 seen. Not seen: `the rule of the HTML input with room for 300` — the
+  tolerance helper of the new rule (`near`, a hundredth of a pixel by default) could have been made 300 wide without a test failing.
+  The cause was in the test: its self-check `assert.throws(() => near(0, 0.02, …))` stood **before** `const near`, so it threw a
+  ReferenceError (the name not defined yet), which `assert.throws` takes for the expected throw. The check was hollow.
+- Mended in `src/patch.py`: the self-check is asked after the definition and of what it says
+  (`/near of itself: 0 against 0\.02$/`). Page tests 40 of 40 (`scratch/rules-3/`); the one mutation applied by hand on a copy
+  (`scratch/mutant-300/`, `scratch/mutant-300.tap`) fails the sixth test with "Missing expected exception: near of itself: a fiftieth
+  of a pixel is not near". A scan of the two `assert.throws` of the file finds no other asked before its function is defined.
+- `src/patch-tools.py`: the reading of the engine's input says `focused: true` when the element is shown (it said nothing before; the
+  receipt showed null). Tried once more on the 052 export with a freshly patched copy (`runs/input-probe-dry-052-touch-3`): the same
+  readings as before.
+- 04:07: the stage put back to 052's original (the patched copies are kept under `superseded/`: `rules-3-was-game` the one the trial's copy was made after;
+  `stage-patched-7-was-game` the one with both patches and the mended self-check), and `checks.sh` started in the background (`checks.log`; about 45
+  minutes; the mutations step about 25).
+
+## Progress 2026-12-06 04:36 — the first formal run 22 of 23 (a slip in checks.sh); the build of 053 running
+
+- The first formal run (`superseded/formal-run-1/`, 04:05–04:32): 22 of 23 steps as expected; 336 of 336 mutations seen; before-fix exactly the two. The step
+  not as expected: the control of the strict check reported four type errors where two were expected — in `checks.sh`, as written for 053, the line the
+  control writes wrongly read `said, kind, kind: 5, count: 1` (052's: `said, kind: 5, count: 1`): a slip of the pen in copying the script.
+- Mended in `checks.sh`; the control tried by hand on a copy (`scratch/strict-control-2/`, output kept with the first run): the two errors expected.
+- The whole of the checks to run again once the build is done (it reads the patched stage): stage back to 052's original first, then `checks.sh` in the
+  background again into `checks.log`.
+- 04:33: `build.sh` started (project `D:\YXGames\Shanhe-Online-053`, export `D:\YXBuilds\shanhe-online-web-053`, `logs/build-053.out`).
+
+## Progress 2026-12-06 04:44 — the build of 053 made; the input read on the two exports at three windows; the second formal run going
+
+- `build.sh` (04:33–04:34): `D:\YXGames\Shanhe-Online-053` from 052's configuration; Creator 36, passed; the export
+  `D:\YXBuilds\shanhe-online-web-053\build\web-mobile`: 32 files against 052's 32, only `assets/main/index.js` differs
+  (`build/export-052.sha256`, `build/export-053.sha256`, `build-against-052.txt`). The stage the build used is the patched copy of the first
+  formal run (`scratch/stage-the-build-used.sha256`; the copy itself under `superseded/stage-built-053-was-game/`).
+- The stage put back to 052's original at 04:35 and the second formal run started (`checks.log`; about 27 minutes).
+- Six readings of the input with the final probe (`probe-input.sh <build> <tag> <WxH> [touch|mouse] [dpr]`, tags `052-touch`,
+  `052-desktop`, `052-phone`, `053-touch`, `053-desktop`, `053-phone`; `runs/input-probe-<tag>/`, `logs/input-probe-<tag>.log`,
+  `logs/input-probe.txt`; the data directories `/tmp/shanhe-probe-data-<tag>` are kept; the containers are stopped).
+  - 052 export: the code typed {16.24, 23.47, 19.52} CSS px above the middle (360x640, 1280x900, 360x800 at 3) while `centred`
+    says true; the engine's element off the box by (244, −524) with the window scrolled 195, (184, −394), (212, −454.5) scrolled
+    192; nothing drawn in the box while a code is typed. The same numbers as the dry runs.
+  - 053 export: the ink in the middle at the three readings (empty, typing, typed; within 1 px); the element on the box, to the
+    right of the box's left edge by 0.24 / 0.47 / 0.45 px (`left` = the unit: 0.379 / 0.533 / 0.462), up or down by at most
+    0.04; no scroll; the label's `verticalAlign` read 1 (middle); `htmlInputRighted` true.
+  - A thing learned from the numbers: the element is short of the unit by 0.14 / 0.06 / 0.00 px because the engine rounds the
+    origin of its viewport to whole device pixels (`view.ts`, the strategies' apply: `Math.round((containerW - contentW) / 2)`),
+    so its own arithmetic and the canvas differ by that much. The code drawn while typing and the code drawn after are then
+    apart by 0.14 / 0.06 / 0.01 px (by ink, a device pixel at most). Left as it is: not visible; a small candidate for 054.
+- `input-052-against-053.png` (the sheet of the input alone, typing above and typed below, three windows on each export) made with
+  `src/input-sheet.py`; looked at: on 053 the code is in the middle of the box while it is typed and after, the same size and colour;
+  on 052 the box is empty while a code is typed and the code hugs the top afterwards.
+- The probe-reading part of the records script tried alone on the six receipts (`scratch/try-part2.py`, a draft evidence folder
+  `scratch/ev-probes/`): three assertions were written wrong (the order of the picture names, the name of the pictures, the place of the
+  element taken for the unit) and mended against the real readings.
+- A reviewer agent is reading 052's desktop-size pictures (65 of run 391 and the 7 of the window driver) for the next version's first
+  candidate (the desktop half of the review of the screenshots): notes and report under `/tmp/shanhe-space-054/review-desktop/`.
+
+## Progress 2026-12-06 05:15 — the formal checks as expected (second run 23/23); the control of the online driver on the 052 build; the review of 052's desktop pictures in
+
+- The second formal run of the checks (`checks.log`, 04:35–05:02): 23 of 23 steps as expected; 237 tests of the full suite on the staged copy,
+  235 of 237 on the page before the fix (the two of 053 fail: 127, 128); 336 of 336 mutations seen. The first run (22 of 23) is kept whole under
+  `superseded/formal-run-1/`: a slip of the pen in `checks.sh` (a property written twice in the line the control of the strict check writes).
+- The control of the online driver, with the reads of 053, on the 052 build (the main preview before the switch):
+  - First attempt (run 392): the launcher `online-control.sh` had no `--full`, and the room code is typed in the flow of `--full` alone. The run
+    connected the two players, passed three checks and stopped at the end on the count of the screens read. A slip of the launcher, not of the
+    build. Kept whole under `superseded/online-control-392/`; the number was not used again.
+  - Run 408 (the launcher with `--full`): `status failed`, `failure` = "the engine's own input lies on the room-code input while it has the
+    focus", 31 checks passed before it (the reading of the empty input among them: the placeholder is in the middle on 052 too). A check that
+    fails is not counted among the checks: the driver raises before it appends. The engine's element: off the box by (244, −524), the window
+    scrolled 195. Exactly the first of the checks of 053 that does not hold on 052.
+  - Run numbers from here: 393–398 the six on the temporary static service (43150), 399 the public session probe of the switch, 400–405 the six on
+    the main preview, 406–407 the two online runs; next unused 409. (`online-runs.sh`, `make-flow.py`, `archive.py` and the parts of the records
+    script say 408 for the control.)
+- `archive.py` asked of the real receipts before its real run (`scratch/try-archive-readings.py`): two assertions were written wrong — the order of
+  the ink readings (`sorted` gives `typed` before `typing`; the probe keeps `typing` first) and the count of the checks of 053 the control passed
+  (`[:2]` where the failing one is not counted). Both mended; a no-op assertion (`… or True`) taken out.
+- The records script's readings-and-control part (`docs-053-part2.py`) tried on a draft evidence folder (`scratch/draft-ev.py` builds it from what is
+  on disk under the names of `archive.py`; `scratch/try-docs.py <folder> <first part> <last part>` runs any run of parts with the script's own head):
+  without a failed assertion. `scratch/try-part1.py` / `try-part2.py` are superseded by `try-docs.py`.
+- The reviewer agent finished: 72 pictures opened (65 `desktop-*.png`, 7 `387-main-*.png`), 17 candidates F1–F17. It could not write `REPORT.md`
+  (the harness refuses report files from subagents); the session saved its answer, translated, as `/tmp/shanhe-space-054/review-desktop/REPORT.md`
+  (NOTES.md and the 69 crops are the agent's own). Read again by pixels on the archived pictures before the records spoke of it: F1 (the retry
+  button over the notice card: x 446–727 the white notice, 731–823 the green button, 826–834 white again, in the band y 706–766 of three pictures),
+  F3 (the marker under the last pill: ink y 538–548, two rows of the panel below it, the panel ending at y=550), F5 (the loadout banner y 289–339,
+  its third line's ink to y=337). The rest wait for 054. The report, the notes and the three helpers go into the evidence of 053 under
+  `review-of-052-desktop/` (`archive.py local`); the records (PROGRESS.md "下一轮" candidate one, ONLINE-ACCEPTANCE.md "没解决的") say of it.
+- The 43150 static service (background shell `b1imockk5`) serves the 053 export; the reading of the texts on it: 1235 texts, `readback exit 0`
+  (`readback/wrap-reading-noto.{json,log}`). `static-runs.sh` started 05:07 (background shell `bw1r9gdrg`): shell 393 passed 11 checks,
+  local360 394 passed 62, local390 395 passed 62, window 396 passed 21; campaign 397 and 398 to come.
+- Next: the two campaigns → stop 43150 → `picture-differences.py static` and `campaign-repeat.py 397 398` → `land.sh` → `switch.sh` and the two
+  `docker run -d` → `switch-readback.sh 399` → `main-runs.sh` → the picture differences and the second campaign comparison → `online-runs.sh`
+  (406, 407) → look at the pictures of the input → dry run of `archive.py local` on a draft folder, the records script on it → the real archive →
+  `--write` → the memory → these notes.
+
+## Progress 2026-12-06 05:27 — the six runs on the temporary static service passed; the landing started
+
+- `static-runs.sh` (05:07–05:24, exit 0): shell 393 passed 11 checks, local360 394 passed 62, local390 395 passed 62, window 396 passed 21, the campaigns 397 and
+  398 passed 153 each (83 screens). The counts are 052's.
+- `static-picture-differences.txt`: 127 pictures against 052's of the same names; all the same bytes but one — the shell's `load-2-after-500ms` (the
+  splash, by when it was taken), as in 052. The 053 export draws every local screen as 052 does.
+- `campaign-repeat-static.txt` (397 against 398): 35 pictures byte for byte the same; 83 entries read alike; the final state differs in the four keys of
+  the ids. **The notices are not on the same screens in the two runs**: 398 came in time for the notice of the policy on `full-region-2` (120 ms left of it),
+  397 did not; the three of siege engines and the four a campaign always meets are as before. The driver and the page are 052's here, hash for hash: timing
+  (052's two comparisons happened to read True). The records script no longer asserts that the two lists are the same: it reads what the tool wrote of it
+  (`REPEAT_SAME`), asks that the screens always met are met in both with the same words and that the others are among the notices that last a moment
+  (`TIMELY`). `try-docs.py` takes an optional stand-in folder and a cut marker; `scratch/try-static-half.py` read the static half of the local runs on the
+  draft evidence without a failed assertion.
+- The pictures of the input alone, in the evidence: `input-alone-<kind>-<stage>.png`. The first name thought of (`<kind>-room-input-…`) was the name of a
+  screen of the run under the prefix of all its pictures: the archive would have stopped on the second file of that name, and the records script would
+  have counted three pictures more than 052's. Seen on the stand-in of the two online runs (`scratch/stand-in-online.py`: 052's receipts with the five
+  checks and the two readings put in as the driver's source says it keeps them) — the stand-in proves the reading, not the build.
+- `docs-053-part4.py` mended from the driver's source before the runs: `htmlInputRighted` is asked of the snapshot in the fourth check and is not kept in
+  the receipt; the fifth check stands four after the fourth (the input is left, the code survives a redraw, the labels are asked); the element falls
+  short of the unit by the rounding of the engine's viewport (0 < left − dx ≤ 0.16).
+- 43150 stopped (`b1imockk5`). `land.sh` started 05:26 (background shell `b1uol7fvc`): the staged copy staged once more apart is the same, file for file.
+
+## Progress 2026-12-06 05:29 — landed; the two containers on the 053 build; the main runs going
+
+- `land.sh` (05:26–05:28, exit 0): the staged copy staged once more apart is the same, file for file (`restage-difference.txt` empty); the 59 files of the
+  pristine copy were 052's in the workspace before the patch (`workspace-before/not-052.txt` empty; the four folders as they were are copied under
+  `workspace-before/`); the workspace patched is the staged copy, file for file (`workspace-against-stage.txt` empty); the driver self-check, the icons
+  and the whole suite on the workspace: 237 passed (pages 40, server 20, battle 48, rules 35, network client 27), every exit 0 (`workspace-*.tap`).
+- `switch.sh` verified the two containers of 052 (image, user, read-only root, capabilities, no new privileges, working directory, three mounts, command),
+  stopped them, and **printed the two commands of the new containers wrongly**: in the here-document the array of the common options came out quoted into
+  one word, and the data mount and the port stood after the image (they would have gone to the program). Not run as printed. The two containers were
+  started by hand with the commands rightly ordered; their settings read back from the containers: the six, the three mounts (the data read-write at
+  /data), the command and the binding of the port — the same as 052's. `switch.sh` mended to print exactly those two commands (what it first printed is
+  kept as `superseded/switch-as-first-printed.txt`, archived); the records say of it.
+- `switch-readback.sh 399`: 32 lines; the two entrances serve the 053 export file for file (10 files each, `same`), the three historical previews 200,
+  401 without a bearer, the one public session probe (run 399, 43146 alone) 503 — no identity was created; the library of 43152 not probed.
+- `main-runs.sh` started 05:29 (background shell `bx0kgbsfy`): shell 400, local360 401, local390 402, window 403, the campaigns 404 and 405.
+- The background shells of the two containers of 052 (`bhet2mchk`, `bjct3vs9o`) ended when they were stopped; the containers of 053 were started
+  detached (no background shell of the harness holds them).
+
+## Progress 2026-12-06 05:54 — the main runs passed; the archive's local mode dry-run; the first three parts of the records script read on its output; the online runs going
+
+- `main-runs.sh` (05:29–05:46, exit 0): shell 400 passed 11, local360 401 passed 62, local390 402 passed 62, window 403 passed 21, the campaigns 404 and
+  405 passed 153 each (83 screens). `main-picture-differences.txt`: 127 pictures against 052's, all the same bytes but the shell's `load-2-after-500ms`.
+  `campaign-repeat-main.txt` (404 against 405): 35 pictures the same, 83 entries alike, the notices on the same screens saying the same (both met the
+  policy notice on `full-region-2`, as 052's two main campaigns did).
+- `archive.py local` dry-run (`scratch/ev-dry-local/`, the staged copy standing in for the workspace): 462 files, without a failed assertion — after
+  two mends: the single `put` calls I had put inside the list of pairs (a `None` among the pairs) moved out of it, and a sentence looked for among the
+  lines of a list (`in first` where `any(… in line …)` was meant).
+- The records script, parts 1 to 3, tried on that draft evidence (`scratch/try-docs.py <folder> 1 3`): without a failed assertion after these mends —
+  every one a thing written before the files it reads were there:
+  - `oks` asked before it was defined (as 053's own lesson of the self-checks says: asked before its definition); the lines that need `MUTATIONS`
+    moved after it; `was_numbered` never defined (now read of 052's `mutations.txt`, as text).
+  - the first formal run against the second: 18 steps alike, then its four after the one it failed as the second's twentieth to twenty-third (the
+    indices were out by one); the corrected control's output has no `tsc exit` line (it is the output of tsc alone).
+  - 052's evidence keeps no copy of the page of the shell, the manifest and the pictures: they are compared with the bytes 052's export serves (the same,
+    all six); the page of 052 already set the label to the middle when the label was made (053 sets it a second time, after the mode: 2 against 1).
+  - the page's diff: five places in four hunks (the field and the call in onLoad four lines apart), 47 lines added, none taken out.
+  - the trial of the mutations kept its numbered lines in `out/mutations.txt` and its sum in `run.out` (`mutate exit 1`): read from the two files.
+  - the list of hashes: 18 lines, 10 of comment (I wrote 9 non-comment lines without counting first; then 15 and 7 — the count is 8 and 10).
+  - the wrapper's log: the local launcher's five lines, then two and two, then the exit status (11 lines).
+  - the final state of a campaign: one key more than 052's (`htmlInputRighted`, true) besides the four keys of the ids.
+  - the main preview against the static service: what is read of a screen differs only by `noticeWaitMs` (from 051 on); compared without it.
+  - the receipt of 052's campaign taken by 053's run name (now by the position in the table); the notices compared as (screen, words), not with the wait.
+- The online runs (`online-runs.sh`, background shell `bgzmbgxa5`, started 05:46): the touch run 406 is in its battle; the three pictures of the
+  input alone are there. Looked at them enlarged (`scratch/look/online/touch-input-alone-x4.png`) and at `room-input-filled.png`: the placeholder, the
+  code being typed and the code typed all stand in the middle of the box — and **the code being typed is shown as typed**: the driver types it in
+  lowercase on purpose, and the box shows “xkhudh” until the input is left, then the label shows “XKHUDH” (the page keeps the code in capitals from
+  `text-changed` on, the engine's input shows the string as it is). A player typing in lowercase sees the letters turn to capitals at the end. Not
+  measurable by the readings; seen in the picture. A small candidate of 054 (twelfth), written into the drafts of the records and of the memory.
+- A `DeprecationWarning` of Pillow in the online driver's log (`Image.getdata`, to be removed in Pillow 14): harmless with the Pillow of the
+  environment; to mend before that version.
+- Next: the desktop run 407 → `picture-differences.py online` → look at the six pictures of the input and the two screens → the dry run of
+  `archive.py online` on the draft → the parts 4 to 9 of the records script on it → the real archive (local, online) → `docs-053.py` (no argument) →
+  `--write` → the memory → these notes.
+
+## Progress 2026-12-06 06:27 — 053 accepted and written down
+
+- The online runs (`online-runs.sh`, 05:46–06:15): touch 406 passed 276 checks, desktop 407 passed 276 (65 screens each; the five more are those of
+  the input). `online-picture-differences.txt`: touch 44 of 65 pictures the same bytes as 052's, 21 not; desktop 40 and 25; of those that differ,
+  one in each run differs in the input alone (`room-input-filled`: the code in the middle now), the rest beyond (the clock, the code made anew, the
+  numbers of the battle as it went).
+- The touch run's first screen differs from 052's run in the count of its labels: `player-0-connected` 41 against 61. It resumed the contexts of the
+  control run (408), which stopped in the room; the page came back on the tab of the online game and found the room ended — it says the match was
+  interrupted, both gone, no terminal record, no victory given (seven words of the tab and of the notice for twenty-seven of the home tab in 052's run,
+  which resumed the contexts of a run that had ended). A state the page is made to show; the records say of it. No run met the notice of “准备” on a
+  screen in this version (the records said so now, where they assumed it).
+- Looked at, as a player would: the six pictures of the input alone (both runs), the whole page with the code typed (touch), and the input of 052's
+  picture above 053's for each run (`scratch/look/online/`). All three readings in the middle of the box on 053; on 052 the code hugs the top. Seen in
+  the pictures and not in the readings: **the code being typed is shown as typed** — the driver types it in lowercase, the box shows “xkhudh” /
+  “uhedat” until the input is left, then the label shows the capitals. A small candidate of 054 (the eleventh), in the records and the memory.
+- `archive.py online` dry-run on the draft (605 files), then the records script whole on the draft (`scratch/try-docs.py <folder> 1 9`), mending
+  what was written before the files existed: the assertion on the ink (two CSS pixels by the rule; at most 1.5 read, at 1280x900); the touch run's
+  first screen; the words of the “准备” notice (none met); a count taken on both sides of a pair (`abs(s)` of a tuple); `BROKEN` not defined (758);
+  the link to the review (`R`) defined where the texts use it; the old candidates renumbered by the number alone (some carry a word in brackets);
+  the lessons go into the workflow document alone (after those of 052), not into the README; the list of the next version says each candidate once
+  (the third of 052 — the review of the screenshots — is the first now; the sixth was done in 053): eleven.
+- The four texts as they would be were read whole before the writing (the top and the bullets of 053 of the acceptance record, the progress record's
+  current run and next round, the README's passages, the three lessons): three things mended in the wording — two small candidates numbered alike,
+  a sentence left from the case of the “准备” notice, a key named among those new in the receipt that the receipt does not keep.
+- The real archive: `archive.py local` (462 files) and `archive.py online` (143 more; 605 in all, 39 MB) under
+  `games/shanhe/evidence/online/room-input-053/`. The records script on the real evidence: the four texts byte for byte those read in the draft; then
+  `--write`: ONLINE-ACCEPTANCE.md, README.md, PROGRESS.md and `docs/yx/new-game-workflow.zh-CN.md`; 1964 local links resolve; `docs-053.py.txt`
+  copied into the evidence. Nothing is committed (56 entries in `git status`, as before).
+- The memory (`memory-053.py`, dry run first): the description, the time, the latest pass, the flow, the services (containers of 053; next run
+  number 409; next build 054), the candidates of 054 (eleven, as in PROGRESS.md), thirteen things 053 taught, the first line of the index; the line of
+  the other game untouched.
+- A last sweep of the evidence: 605 files, none with a credential-like string, nothing of the browsers' private contexts.
+- The 053 containers were started detached; no background shell of the harness holds them. 43150 and the fault containers of 406 and 407 are stopped.
+- Next: 054, from `/tmp/shanhe-space-053/stage/game` (59 files). First: the review of the screenshots as a player would — the seventeen candidates
+  of the review of 052's desktop pictures, each read again in an enlarged crop, by pixels and in the source, before deciding what to mend.

@@ -1,0 +1,23 @@
+import sys; sys.path.insert(0, '/tmp/shanhe-space-054/verify/geometry')
+from map import *
+def colruns(name, im, dx, dy0, dy1, colour, tol=8):
+    s, ox, oy = geo(name)
+    col = int(round(X(name, dx)))
+    vals = [y for y in range(int(round(Y(name, dy0))), int(round(Y(name, dy1)))) if diff(im.getpixel((col, y)), colour) < tol]
+    return ' '.join('d%.1f-%.1f' % (a / s, (b + 1) / s) for a, b in runs(vals))
+def prow(name, im, dx, dy0, dy1):
+    s, ox, oy = geo(name)
+    col = int(round(X(name, dx)))
+    return ' '.join('%d(d%.1f):%s' % (y, y / s, nearest(im.getpixel((col, y))) or '#%02x%02x%02x' % im.getpixel((col, y))) for y in range(int(round(Y(name, dy0))), int(round(Y(name, dy1)))))
+for n in ['desktop-room-waiting', 'touch-room-waiting']:
+    im = load(n)
+    print('==', n)
+    print('  deep rows at x=40 (d1250..1560):', colruns(n, im, 40, 1250, 1562, HEX['deep']))
+    print('  green rows at x=100:', colruns(n, im, 100, 1250, 1562, HEX['green']))
+    print('  last Page ink above the bar (x 40..720, d1200..1319) vs bg:', ' '.join('px%d-%d d%.1f-%.1f' % t for t in bands_in(n, im, 40, 720, 1200, 1319.5, HEX['bg'], 40)))
+for n in ['desktop-battle-a-start', 'touch-battle-a-start']:
+    im = load(n)
+    print('==', n)
+    print('  event line ink (x 40..720, d1360..1441) vs bg:', ' '.join('px%d-%d d%.1f-%.1f' % t for t in bands_in(n, im, 40, 720, 1360, 1441.5, HEX['bg'], 40)))
+    print('  rows at x=100 d1366..1380:', prow(n, im, 100, 1366, 1380))
+    print('  rows at x=100 d1434..1448:', prow(n, im, 100, 1434, 1448))

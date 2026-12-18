@@ -1,0 +1,54 @@
+from pathlib import Path
+p = Path('/tmp/shanhe-space-051/src/docs-051-part2.py'); t = p.read_text(encoding='utf-8')
+
+
+def swap(old, new):
+    global t
+    assert t.count(old) == 1, (t.count(old), old[:90])
+    t = t.replace(old, new)
+
+
+swap("        assert all(wait > 2500 for screen, _, wait in met if (screen, notice for notice, _ in []) and (screen, dict(met)[screen]) in CAMPAIGN_SURE), (name, met)\n",
+     "        # The notices a run always meets had more than 2.5 seconds to run when the driver came (3.5 is what the page gives them); none took longer than they have.\n"
+     "        assert all(wait > 2500 for screen, _, wait in met if screen in dict(CAMPAIGN_SURE)) and all(wait < 3600 for _, _, wait in met), (name, met)\n")
+swap("        assert (EVdir / mine[dict(met)['army'] + '.png']).read_bytes() != (PREVdir / theirs['army.png']), name\n", "")
+swap("            changed = bytes_apart(mine, prefix, theirs, before_prefix) if sorted(mine) != sorted(theirs) else None\n", "")
+a = t.index("# ...and on the main preview after the switch: the same pictures as on the static service, the same labels.")
+b = t.index("# The shell driver two ways:")
+t = t[:a] + '''# ...and on the main preview after the switch: the same pictures as on the static service, the same labels.
+PREFIX = {run: prefix for run, _, prefix, _, _ in STATIC + MAIN}
+for kind in ('local360', 'local390', 'campaign'):
+    main_run, static_run = RUNS['main', kind], RUNS['static', kind]
+    assert screens(receipt(main_run[1])) == screens(receipt(static_run[1])) and not texts_apart(receipt(main_run[1]), receipt(static_run[1])), kind
+    assert not bytes_apart(pictures(EVdir, PREFIX[main_run[0]]), '', pictures(EVdir, PREFIX[static_run[0]]), '', EVdir), kind
+    assert [(screen, notice) for screen, notice, _ in NOTICES['main', kind] if screen in dict(LOCAL_NOTICES)] == LOCAL_NOTICES, kind
+
+''' + t[b:]
+swap("    assert (root_ := ROOT / 'mutated-build' / copy / 'web').is_dir(), copy\n", "    assert (ROOT / 'mutated-build' / copy / 'web').is_dir(), copy\n")
+swap("assert len(said) == 8 and said[0].startswith('mutate-build.py ') and said[-1] == '6 of 6 changed builds and drivers stopped the driver on the check they were made for' + said[-1][-10:] and said[-1].startswith('6 of 6 changed builds and drivers stopped the driver on the check they were made for'), said[-1]\n",
+     "assert len(said) == 8 and said[0].startswith('mutate-build.py ') and said[-1].startswith('6 of 6 changed builds and drivers stopped the driver on the check they were made for; '), said[-1]\n")
+a = t.index("SERVED = ['index.html'")
+new_tail = '''SERVED = ['index.html', 'favicon.svg', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'cocos-js/_virtual_cc-Bp5iGE8z.js', 'assets/main/index.js', 'application.js']
+switch = read('switch-readback.txt').splitlines()
+assert len(switch) == 32 and not SECRET.search(read('switch-readback.txt')), (len(switch),)
+assert switch[0] == '# Read back from the main preview (127.0.0.1:43146, container shanhe-online-dev-051) after the switch, compared with the 051 export on disk: sha256 of what is served and of the file.', switch[0]
+assert switch[18] == '# The second entrance (127.0.0.1:43152, container shanhe-online-fresh-051), the same 051 export; its identity library is not probed.', switch[18]
+# What each entrance serves is the export, file for file: the page, the tab icon, the manifest and the four pictures among them.
+assert [line.split('  ')[2] for line in switch[1:11]] == SERVED and [line.split('  ')[2] for line in switch[19:29]] == SERVED, switch[1:11] + switch[19:29]
+assert all(line.startswith('same  ') and line.split('  ')[1] == sha(EXPORT / line.split('  ')[2]) for line in switch[1:11] + switch[19:29]), 'what is served is not the export'
+assert switch[11:18] == ['historical preview 43143 → HTTP 200', 'historical preview 43144 → HTTP 200', 'historical preview 43145 → HTTP 200', 'GET /api/state without a bearer → HTTP 401',
+                         'DELETE /api/session without a bearer → HTTP 401', 'GET / without query (the same-version local practice) → HTTP 200',
+                         f"POST /api/session (the one public session probe of this switch, run number {PROBE}) → HTTP 503; no identity was created and the answer's body was not read"], switch[11:18]
+assert switch[29:31] == ['GET /api/state without a bearer → HTTP 401', 'GET / without query (the same-version local practice) → HTTP 200'], switch[29:31]
+# What the game server says of the kinds of file 051 adds.
+assert switch[31].startswith('# What the game server says of the kinds of file 051 adds (the main preview): manifest.json → 200 application/json; ') \\
+    and 'apple-touch-icon.png → 200 image/png ' in switch[31] and 'icon-maskable-512.png → 200 image/png; ' in switch[31] \\
+    and switch[31].endswith('the 192 picture comes with the nosniff header (1 is expected): 1'), switch[31]
+landed = read('land.log').rstrip().splitlines()
+assert landed[-1].startswith('landed ') and "the workspace before the patch: 52 of 52 files of the pristine copy are 050's; others: []" in landed, landed[-1]
+assert all(any(line.startswith(what) for line in landed) for what in ('driver-check exit 0', 'icons exit 0', 'workspace-full exit 0', 'workspace-pages exit 0', 'workspace-server exit 0')), landed[-14:]
+assert read('workspace-against-stage.txt').strip() == '' and read('restage-difference.txt').strip() == '' and read('workspace-before-the-patch.txt').strip() == ''
+assert read('workspace-driver-check.txt') == read('driver-check.txt') and read('workspace-icons-check.txt') == read('icons-check.txt')
+'''
+t = t[:a] + new_tail
+p.write_text(t, encoding='utf-8')

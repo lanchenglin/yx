@@ -1,0 +1,31 @@
+"""057 — the new reading tried on the fourteen pictures of the room-code input that 056 read (runs 453, 454, 476, 477, 478), each with the box of the input
+its receipt keeps; beside each, the reading of 056 as its receipt says it."""
+import json, sys
+from pathlib import Path
+from PIL import Image
+source = Path(sys.argv[1]).read_text(encoding='utf-8')
+space = {'Image': Image}
+start = source.index('def ink_pixels_of(')
+end = source.index('\n\n\n', source.index('def ink_faults('))
+space['INK_OFF'] = 2
+exec(source[start:end], space)
+WAS = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-055')
+RUNS = (('055', 'online-touch-453', WAS / 'touch-receipt-453.json', Path('/tmp/shanhe-space-055')), ('055', 'online-desktop-454', WAS / 'desktop-receipt-454.json', Path('/tmp/shanhe-space-055')),
+        ('056', 'online-touch-476', Path('/tmp/shanhe-space-056/runs/online-touch-476/receipt.json'), Path('/tmp/shanhe-space-056')),
+        ('056', 'online-desktop-477', Path('/tmp/shanhe-space-056/runs/online-desktop-477/receipt.json'), Path('/tmp/shanhe-space-056')),
+        ('056', 'online-desktop-478', Path('/tmp/shanhe-space-056/runs/online-desktop-478/receipt.json'), Path('/tmp/shanhe-space-056')))
+worst = 0
+for version, run, receipt, where in RUNS:
+    inks = {entry['stage']: entry for entry in json.loads(receipt.read_text(encoding='utf-8'))['roomInputInk']}
+    for stage in ('empty', 'typing', 'typed'):
+        path = where / 'runs' / run / 'room-input' / f'{stage}.png'
+        if not path.is_file():
+            continue
+        image = Image.open(path); image.load()
+        x, y, w, h = inks[stage]['box']
+        pixels = list(image.convert('RGB').getdata())
+        centre, span = space['ink_of'](pixels, image.width, [0, 0, w, h], image.width / w), space['ink_span_of'](pixels, image.width, [0, 0, w, h], image.width / w)
+        was = inks[stage]
+        worst = max(worst, abs(centre[0]), abs(centre[1]))
+        print(f'{version} {run} {stage}: 057 reads {centre} {span}; 056 read {was["centre"]} {was["span"]}; faults 057: {space["ink_faults"](centre, stage != "typing")}')
+print('the farthest from the middle, either way, of the fourteen:', worst)

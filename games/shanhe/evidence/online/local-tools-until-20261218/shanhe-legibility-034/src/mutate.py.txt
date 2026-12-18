@@ -1,0 +1,64 @@
+"""Mutation check for the legibility pass: each deliberate defect must make the node tests fail."""
+import shutil, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+root = Path('/tmp/shanhe-legibility-034')
+stage, mutants = root / 'stage/game', root / 'mutants'
+file = 'assets/ShanheGame.ts'
+NOTE = "    this.text(note, 48, 1190, 22, shortage && !done ? C.red : C.muted, 684, 'left', 114);"
+BUILD = "    this.button('build', level ? `升级${b.name}` : `修建${b.name}`, 48, 1062, 684, 120,"
+SHORTAGE = "    const shortage = budget ? [...new Set(parts.filter(part => part !== hint)), ...(parts.includes(hint) ? [hint] : [])].join('；') + '。' : '';"
+NOTE_RULE = "    const note = work ? shortage || `施工期间不开新工程 · 竣工后可${verb}${b.name}`"
+mutations = [
+    ('line height is always the natural one, whatever the box', "    return Math.min(natural, Math.floor(h / lines));", "    return natural;"),
+    ('lines may crowd the glyphs', "    while (lines > 1 && h / lines < size * 1.15) lines--; // two lines never crowd the glyphs\n", ""),
+    ('lines of a box counted with floor instead of rounding', "let lines = Math.max(1, Math.round(h / natural));", "let lines = Math.max(1, Math.floor(h / natural));"),
+    ('line height not capped at the natural line', "    return Math.min(natural, Math.floor(h / lines));", "    return Math.floor(h / lines);"),
+    ('label line height taken for a default box, not its own', "l.lineHeight = this.lineHeight(size, h);", "l.lineHeight = this.lineHeight(size, size * 1.5);"),
+    ('home card keeps a second status line above the button', BUILD, "    this.text(reason || '工匠待命 · 资源充足，可开工', 48, 1120, 20, C.muted, 684, 'left', 34);\n" + BUILD),
+    ('home card button moved back down', BUILD, BUILD.replace("48, 1062, 684, 120,", "48, 1118, 684, 120,")),
+    ('home note box back to three lines', NOTE, NOTE.replace("'left', 114);", "'left', 93);")),
+    ('checkpoint hint repeated after every resource', SHORTAGE, "    const shortage = budget;"),
+    ('one short resource left out of the note', SHORTAGE, SHORTAGE.replace("part !== hint)", "part !== hint && !part.startsWith('铁锭'))")),
+    ('work in progress not named beside the title', "    if (work) this.text(`施工中：", "    if (work && this.paused) this.text(`施工中："),
+    ('the busy crew said twice', NOTE_RULE, "    const note = work ? reason + (shortage || `施工期间不开新工程 · 竣工后可${verb}${b.name}`)"),
+    ('a shortage drawn as plain text', NOTE, NOTE.replace("shortage && !done ? C.red : C.muted", "C.muted")),
+    ('the hall reason dropped in front of the shortage', "[reason === budget ? '' : reason, shortage].join('')", "[shortage].join('')"),
+    ('card says the crew is free while it is busy', "`施工期间不开新工程 · 竣工后可${verb}${b.name}`", "'工匠待命 · 资源充足，可开工'"),
+    ('shortage added to the completed-campaign note', ": done ? reason :", ": done ? [reason, shortage].join('') :"),
+    ('owned count back to 17 pixels', "this.text(`拥有 ${owned}`, x + 12, y + 87, 20, C.muted, 104, 'left', 28);", "this.text(`拥有 ${owned}`, x + 12, y + 87, 17, C.muted, 104, 'left', 28);"),
+    ('map site status back to 17 pixels', "x - 70, y + 52, 19, C.muted, 144, 'center', 26);", "x - 70, y + 52, 17, C.muted, 144, 'center', 26);"),
+    ('daily income back to 18 pixels', "x + 5, 255, 20, C.muted, 130, 'center', 26);", "x + 5, 255, 18, C.muted, 130, 'center', 26);"),
+    ('save-mode box shorter than its glyphs', "this.text(this.saveMode(), 110, 122, 21, '#c5d2bd', 640, 'left', 28);", "this.text(this.saveMode(), 110, 122, 21, '#c5d2bd', 640, 'left', 22);"),
+    ('description box shorter than its glyphs', "this.text(b.description, 48, 986, 22, C.muted, 680, 'left', 34);", "this.text(b.description, 48, 986, 22, C.muted, 680, 'left', 24);"),
+]
+tests = ['test/rules.test.mjs', 'test/storage.test.mjs', 'test/archives.test.mjs', 'test/archive-storage.test.mjs', 'test/battle.test.mjs',
+         'test/network-client.test.mjs', 'test/server.test.mjs', 'test/pages.test.mjs']
+
+
+def run(index):
+    name, old, new = mutations[index]
+    mutant = mutants / f'm{index:02d}/game'
+    if mutant.exists(): shutil.rmtree(mutant.parent)
+    shutil.copytree(stage, mutant)
+    target = mutant / file
+    text = target.read_text(encoding='utf-8')
+    assert text.count(old) == 1, (name, text.count(old))
+    target.write_text(text.replace(old, new), encoding='utf-8')
+    run = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=128m',
+        '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--mount', f'type=bind,src={mutant},dst=/game,readonly', '-w', '/game',
+        'node:22.19.0-bookworm-slim', 'node', '--test', *tests], capture_output=True, text=True)
+    out = run.stdout + run.stderr
+    failed = [line[7:] for line in out.splitlines() if line.startswith('not ok')]
+    reason = next((line.strip()[:150] for line in out.splitlines() if 'error: ' in line), '')
+    return index, name, run.returncode != 0, failed, reason
+
+
+with ThreadPoolExecutor(2) as pool:
+    results = sorted(pool.map(run, range(len(mutations))))
+for index, name, killed, failed, reason in results:
+    print(('KILLED   ' if killed else 'SURVIVED ') + name + ' | ' + '; '.join(failed[:3]) + (' | ' + reason if reason else ''), flush=True)
+survivors = [name for _, name, killed, _, _ in results if not killed]
+print('survivors:', survivors)
+sys.exit(1 if survivors else 0)

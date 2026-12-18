@@ -1,0 +1,100 @@
+from pathlib import Path
+base = Path('/tmp/shanhe-space-051/src')
+
+
+def swap(name, old, new, many=1):
+    p = base / name; t = p.read_text(encoding='utf-8')
+    assert t.count(old) == many, (name, t.count(old), old[:90])
+    p.write_text(t.replace(old, new), encoding='utf-8')
+
+
+# ---------------------------------------------------------------- picture-differences.py
+swap('picture-differences.py', ", 21)", ", 22)", 5)
+swap('picture-differences.py', """         "# was taken; the picture of the home-screen icon, which is new. What each screen was read as is in the receipts. Made with PIL's",\n""",
+     """         "# was taken; the picture of the home-screen icon, which is new. Every run of the local and of the shell driver is listed; the runs of the window driver",\n         "# are not. What each screen was read as is in the receipts. Made with PIL's",\n""")
+
+# ---------------------------------------------------------------- part 2
+P = 'docs-051-part2.py'
+swap(P, """# The rule writes the notice as "{count}名{unit.name}入列；…"; the page shows a notice for 3.5 seconds (the loading of a save: 5, a catch-up: 4), and draws it only
+# while no modal is open, the page is not paused, no save is refused and no reminder is up: that is when the driver does not wait for one either.
+""", """# The rule writes the notice as "{count}名{unit.name}入列；…"; the page shows a notice for 3.5 seconds (a message read with a loaded save: 5; the answer of a retried online
+# action: 4), and draws it only while no modal is open, the page is not paused, no save is refused and no reminder is up. The driver waits for one unless a modal is open,
+# the page is paused, a save is refused, auto is on or a battle is on: the page does not draw the notice in the first three, and changes by itself in the last two.
+""")
+swap(P, "            assert set(changed) <= {'load-2-after-500ms.png'}, (name, changed)\n", "            assert set(changed) <= {'load-2-after-500ms'}, (name, changed)\n")
+swap(P, "            RUNS[group, kind] = (run, name, len(mine), changed)\n            continue\n",
+     "            RUNS[group, kind] = (run, name, len(mine), changed)\n            PICTURES_APART[run] = (changed, ['home-screen-icon'])\n            continue\n")
+swap(P, "RUNS, NOTICES = {}, {}\n", "RUNS, NOTICES, PICTURES_APART = {}, {}, {}  # of each run: its pictures that are not 050's bytes (by screen), and those 050's run had not\n")
+swap(P, "            RUNS[group, kind] = (run, name, len(mine), 0, changed, [], [])\n            continue\n",
+     "            RUNS[group, kind] = (run, name, len(mine), 0, changed, [], [])\n            PICTURES_APART[run] = (changed, [])\n            continue\n")
+swap(P, "        RUNS[group, kind] = (run, name, len(mine), len(changed), changed, found, met)\n        NOTICES[group, kind] = met\n",
+     "        RUNS[group, kind] = (run, name, len(mine), len(changed), changed, found, met)\n        NOTICES[group, kind] = met\n        PICTURES_APART[run] = (changed, [])\n")
+swap(P, "set(RUNS['static', 'shell'][3] + RUNS['main', 'shell'][3]) <= {'load-2-after-500ms.png'}", "set(RUNS['static', 'shell'][3] + RUNS['main', 'shell'][3]) <= {'load-2-after-500ms'}")
+swap(P, "    NOTICES['again' if run == AGAIN[0] else 'probe', kind] = met\n", "    NOTICES['again' if run == AGAIN[0] else 'probe', kind] = met\n    PICTURES_APART[run] = PICTURES_APART[RUNS['static', kind][0]]\n")
+swap(P, """for kind in ('local360', 'local390', 'campaign'):
+    main_run, static_run = RUNS['main', kind], RUNS['static', kind]
+    assert screens(receipt(main_run[1])) == screens(receipt(static_run[1])) and not texts_apart(receipt(main_run[1]), receipt(static_run[1])), kind
+    assert not bytes_apart(pictures(EVdir, PREFIX[main_run[0]]), '', pictures(EVdir, PREFIX[static_run[0]]), '', EVdir), kind
+    assert [(screen, notice) for screen, notice, _ in NOTICES['main', kind] if screen in dict(LOCAL_NOTICES)] == LOCAL_NOTICES, kind
+""", """for kind in ('shell', 'local360', 'local390', 'window', 'campaign'):
+    main_run, static_run = RUNS['main', kind], RUNS['static', kind]
+    assert screens(receipt(main_run[1])) == screens(receipt(static_run[1])) and not texts_apart(receipt(main_run[1]), receipt(static_run[1])), kind
+    apart = bytes_apart(pictures(EVdir, PREFIX[main_run[0]]), '', pictures(EVdir, PREFIX[static_run[0]]), '', EVdir)
+    # The splash of the shell driver is the engine's own, fading in: by when it was taken. Nothing else may be apart.
+    assert not apart or (kind == 'shell' and set(apart) <= {'load-2-after-500ms.png'}), (kind, apart)
+    assert [(screen, notice) for screen, notice, _ in NOTICES.get(('main', kind), []) if screen in dict(LOCAL_NOTICES)] == LOCAL_NOTICES, kind
+""")
+swap(P, """assert not [screen for screen in pictures(EVdir, '348-shell-050-') if screen != 'load-2-after-500ms.png'
+            and (EVdir / pictures(EVdir, '348-shell-050-')[screen]).read_bytes() != (PREVdir / pictures(PREVdir, '326-')[screen]).read_bytes()], 'the shell driver of 050 drew the 051 export as it drew the 050 export'
+""", """assert sorted(pictures(EVdir, '348-shell-050-')) == sorted(pictures(PREVdir, '326-')), 'the shell driver of 050 took the same five pictures'
+APART_348 = [screen[:-4] for screen in pictures(EVdir, '348-shell-050-') if (EVdir / pictures(EVdir, '348-shell-050-')[screen]).read_bytes() != (PREVdir / pictures(PREVdir, '326-')[screen]).read_bytes()]
+assert set(APART_348) <= {'load-2-after-500ms'}, 'the shell driver of 050 drew the 051 export as it drew the 050 export'
+PICTURES_APART['shell-050driver-348'] = (APART_348, [])
+""")
+swap(P, """where = read('online-picture-differences.txt').splitlines()
+assert len(where) > 6 and all(line.startswith('# ') for line in where[:6]) and len([line for line in where if not line.startswith('# ')]) == len(TOUCH[7]) + len(DESKTOP[7]), (len(where), len(TOUCH[7]) + len(DESKTOP[7]))
+""", """# What picture-differences.py read straight from the pictures in the folders of the runs, after the runs, says of every run of the local and the shell driver
+# what the loops above read in the evidence; of the online runs it is read in the texts (part 3).
+where = read('online-picture-differences.txt').splitlines()
+assert len(where) > 8 and all(line.startswith('# ') for line in where[:8]) and not any(line.startswith('# ') for line in where[8:]), len(where)
+rows, head = {}, None
+for line in where[8:]:
+    if line.startswith('  '):
+        assert head is not None, line
+        rows[head].append(line[2:])
+    else:
+        head = line.split(' ')[0]
+        assert head not in rows, head
+        rows[head] = []
+LOCAL_RUNS = sorted([item[0] for item in STATIC + MAIN if not item[0].startswith('window')] + [AGAIN[0]] + [item[0] for item in PROBES] + ['shell-050driver-348'])
+assert sorted(rows) == sorted(['touch', 'desktop'] + LOCAL_RUNS), sorted(rows)
+for run in LOCAL_RUNS:
+    changed, new = PICTURES_APART[run]
+    assert [row.split('  ')[0] for row in rows[run] if not row.endswith('new in 051')] == changed and [row.split('  ')[0] for row in rows[run] if row.endswith('new in 051')] == new, (run, rows[run], changed, new)
+""")
+swap(P, """assert sorted(set(was('touch-receipt-339.json')) ^ set(TOUCH[0])) == [] and sorted(set(was('desktop-receipt-340.json')) ^ set(DESKTOP[0])) == []
+""", """assert sorted(set(was('touch-receipt-339.json')) ^ set(TOUCH[0])) == [] and sorted(set(was('desktop-receipt-340.json')) ^ set(DESKTOP[0])) == []
+
+
+def tick_apart(now, before, path=''):
+    # The keys that end in a tick of the clock and say another tick.
+    found = []
+    if isinstance(now, dict) and isinstance(before, dict):
+        for key, value in now.items():
+            if key.endswith('Tick'):
+                if value != before.get(key):
+                    found.append(key if not path else path + '.' + key)
+            else:
+                found += tick_apart(value, before.get(key), key if not path else path + '.' + key)
+    elif isinstance(now, list) and isinstance(before, list):
+        for mine, theirs in zip(now, before):
+            found += tick_apart(mine, theirs, path)
+    return found
+
+
+ONLINE_RUNS = (('touch', TOUCH[0], 'touch-receipt-339.json'), ('desktop', DESKTOP[0], 'desktop-receipt-340.json'))
+TICKS_APART = {kind: tick_apart(run, was(name)) for kind, run, name in ONLINE_RUNS}
+# The log of the battle and the input timing are not compared (they are in milliseconds, of the battle as it went); whether each is apart is read, for the texts.
+LOG_APART = {kind: [run[key] != was(name)[key] for key in ('battleLog', 'inputTiming')] for kind, run, name in ONLINE_RUNS}
+""")
+print('picture-differences.py and part 2: 14 edits made')

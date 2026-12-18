@@ -1,0 +1,51 @@
+from pathlib import Path
+import ast
+PH = '@@C@@'   # stands for the literal text """ + CLOSING + r""" inside patch.py
+p = Path('/tmp/shanhe-space-046/src/patch.py')
+t = p.read_text(encoding='utf-8')
+
+start = t.index("edit('test/text-fit.mjs', [")
+end = t.index("# Every message the rules hand back while a campaign is played")
+section = Path('/tmp/shanhe-space-046/probe2/textfit-section.py').read_text(encoding='utf-8')
+t = t[:start] + section + t[end:]
+
+old = r"""  const stranded = [];
+  for (const [name, view] of textScreens()) {
+    for (const box of view.texts) {
+      const value = String(box.value ?? '');
+      if (!value.trim()) continue;
+      const size = drawnSize(value, box.w, box.h, box.size, box.lineHeight);
+      for (const paragraph of value.split('\n')) {
+        const lines = wrappedLines(paragraph, size, box.w);
+        const last = lines.at(-1).replace(/@@C@@/, '');
+        if (lines.length > 1 && lineWidth(last, size) < size * 2 - 0.01) stranded.push(`${name}: “${paragraph}” at ${box.size}→${size} in ${box.w}x${box.h} ends with “${lines.at(-1)}”`);
+      }
+    }
+  }
+  assert.deepEqual(stranded, []);
+"""
+new = r"""  // Read three times: as measured here, and with every Latin letter, digit and sign a tenth narrower and a
+  // tenth wider, for a device whose font runs that far from the one measured.
+  const stranded = [];
+  for (const [name, view] of textScreens()) {
+    for (const box of view.texts) {
+      const value = String(box.value ?? '');
+      if (!value.trim()) continue;
+      for (const latin of [1, 0.9, 1.1]) {
+        const size = drawnSize(value, box.w, box.h, box.size, box.lineHeight, latin);
+        for (const paragraph of value.split('\n')) {
+          const lines = wrappedLines(paragraph, size, box.w, latin);
+          const last = lines.at(-1).replace(/@@C@@/, '');
+          if (lines.length > 1 && lineWidth(last, size, latin) < size * 2 - 0.01)
+            stranded.push(`${name}: “${paragraph}” at ${box.size}→${size} in ${box.w}x${box.h}${latin === 1 ? '' : ` (Latin ${latin < 1 ? 'narrower' : 'wider'} by a tenth)`} ends with “${lines.at(-1)}”`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(stranded, []);
+"""
+old, new = old.replace(PH, '""" + CLOSING + r"""'), new.replace(PH, '""" + CLOSING + r"""')
+assert t.count(old) == 1, t.count(old)
+t = t.replace(old, new)
+p.write_text(t, encoding='utf-8')
+ast.parse(t); print('patch ok')

@@ -1,0 +1,21 @@
+"""The first part of the records script (the tests and the mutations) tried alone on a draft evidence folder.
+Usage: try-part1.py <draft evidence folder>"""
+import sys
+from pathlib import Path
+root = Path('/tmp/shanhe-space-053')
+src = (root / 'src/docs-053-part1.py').read_text(encoding='utf-8')
+head_end = src.index('# ------------------------------------------------------------------ the tests')
+head = src[:head_end].replace("EVdir = game / 'evidence/online/room-input-053'", "EVdir = Path(sys.argv[1])")
+body_end = src.index('# ------------------------------------------------------------------ the types, the build, the reading on the build')
+code = head + src[head_end:body_end] + "\nprint('MINUTES', MINUTES, '| MUTATIONS', MUTATIONS, '| asked', dict(asked))\n"
+# The head of the part imports the real sys and reads its argv (no argument but --write, it says); the argv of this
+# script's own call is put aside for the time of the call, and the evidence folder goes in through the code itself.
+import sys as the_sys
+folder = the_sys.argv[1]
+assert the_sys.argv[1:] and (Path(folder) / 'full-stage.tap').is_file(), 'the draft evidence folder, with the raw outputs in it'
+kept = the_sys.argv
+the_sys.argv = []
+try:
+    exec(compile(code.replace('Path(sys.argv[1])', f'Path({folder!r})'), 'part1-alone', 'exec'), {'__name__': 'x', '__file__': str(root / 'src/docs-053.py')})
+finally:
+    the_sys.argv = kept

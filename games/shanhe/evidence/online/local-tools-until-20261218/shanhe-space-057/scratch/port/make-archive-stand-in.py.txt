@@ -1,0 +1,78 @@
+"""Makes the stand-in root under scratch/port/aroot, by which the three modes of archive-057.py are tried with `--check` while the formal runs are not there yet:
+the real working folder by symlinks (its files, its logs, its run folders, its sources under scratch/), and the runs of the formal part that are not made yet
+by the stand-ins of the picture tools' try (scratch/port/root/runs/<run>, with the receipt of the run of 056 of the same kind). Writes beside it a copy of the
+archive whose root line names the stand-in root: scratch/port/archive-stand-in.py (the twelve tools of the reading are looked for under scratch/tools/ there).
+Run again as often as needed: what is there is kept. Read only for everything outside scratch/port/.
+
+    python3 -I make-archive-stand-in.py
+"""
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-057')
+R = root / 'scratch/port/aroot'
+E = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-056')
+stand = root / 'scratch/port/root/runs'
+TOOLS = ('try-the-band.py', 'compare-readings.py', 'compare-readings-2.py', 'compare-readings-3.py', 'nine-pictures.py', 'what-056-read-on-the-new-pictures.py', 'shape-of-letters.py',
+         'runs-of-a-picture.py', 'stems-of-a-picture.py', 'places-057.mjs', 'places-057.py', 'rebuild.sh')
+OF_056 = {'shell-504': 'shell-receipt-463.json', 'local360-505': 'local-360-receipt-464.json', 'local390-506': 'local-receipt-465.json', 'window-507': 'window-receipt-466.json',
+          'campaign-508': 'campaign-receipt-467.json', 'campaign-509': 'campaign-again-receipt-468.json', 'shell-511': 'main-shell-receipt-470.json', 'local360-512': 'main-local-360-receipt-471.json',
+          'local390-513': 'main-local-receipt-472.json', 'window-514': 'main-window-receipt-473.json', 'campaign-515': 'main-campaign-receipt-474.json', 'campaign-516': 'main-campaign-again-receipt-475.json'}
+
+
+def link(target, name):
+    target, name = Path(target), Path(name)
+    if name.is_symlink():
+        assert name.readlink() == target, (name, name.readlink(), target)
+        return
+    assert not name.exists(), name
+    name.symlink_to(target)
+
+
+(R / 'logs').mkdir(parents=True, exist_ok=True)
+(R / 'runs').mkdir(exist_ok=True)
+for name in ('src', 'stage'):
+    link(root / name, R / name)
+for path in sorted(root.iterdir()):
+    if path.is_file():
+        link(path, R / path.name)
+for path in sorted((root / 'runs').iterdir()):
+    if path.name not in OF_056 and not path.name.startswith('online-'):
+        link(path, R / 'runs' / path.name)
+link(root / 'logs/dev', R / 'logs/dev')
+for path in sorted((root / 'logs').iterdir()):
+    if path.is_file():
+        link(path, R / 'logs' / path.name)
+# The runs of the formal part that are not made yet: the stand-ins of the picture tools' try, with a receipt.
+for run, receipt in OF_056.items():
+    link(E / receipt, stand / run / 'receipt.json')
+for run in ('online-touch-517', 'online-desktop-518'):
+    link(root / 'scratch/port/runs' / run / 'receipt.json', stand / run / 'receipt.json')
+    (stand / run / 'room-input').mkdir(exist_ok=True)
+    for stage in ('empty', 'typing', 'typed'):
+        link(root / 'runs/online-trial-touch-484/room-input' / f'{stage}.png', stand / run / 'room-input' / f'{stage}.png')
+for run in (*OF_056, 'online-touch-517', 'online-desktop-518'):
+    link(stand / run, R / 'runs' / run)
+    assert (R / 'runs' / run / 'receipt.json').is_file(), run
+# The sources under scratch/, by symlink: one by one, never a whole folder of the parent's.
+(R / 'scratch').mkdir(exist_ok=True)
+for name in ('measure', 'canary-try', 'mutant-try'):
+    link(root / 'scratch' / name, R / 'scratch' / name)
+(R / 'scratch/tools').mkdir(parents=True, exist_ok=True)
+for name in TOOLS:
+    link(root / 'scratch' / name, R / 'scratch/tools' / name)
+link(root / 'scratch/block-trial.sh', R / 'scratch/block-trial.sh')
+(R / 'rehearsal').mkdir(exist_ok=True)
+text = (root / 'src/archive-057.py').read_text(encoding='utf-8')
+text = text.replace("root = Path('/tmp/shanhe-space-057')", "root = Path('/tmp/shanhe-space-057/scratch/port/aroot')")
+assert text.count("root = Path('/tmp/shanhe-space-057/scratch/port/aroot')") == 1
+kept = text
+for name in TOOLS:
+    old = f"root / 'scratch/{name}'"
+    assert text.count(old) == 1, (name, text.count(old))
+    text = text.replace(old, f"root / 'scratch/tools/{name}'")
+import re
+named = re.findall(r"root / 'scratch/([^']*)", text)
+assert len(named) == 12 + 5 and all(name.startswith(('measure/', 'canary-try/', 'mutant-try/', 'tools/', 'block-trial.sh')) for name in named), named   # twelve tools, five other sources
+compile(text, 'archive-stand-in.py', 'exec')
+(R.parent / 'archive-stand-in.py').write_text(text, encoding='utf-8')
+print('the stand-in root is whole; the copy of the archive is written with another root;', len(TOOLS), 'tools of the reading under scratch/tools/ there')

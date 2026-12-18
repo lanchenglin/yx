@@ -1,0 +1,557 @@
+"""047 — four faults of line breaking that a real campaign shows and no scenario drew, and the reading of every
+screen's line breaking made a routine check of the drivers.
+
+What the 046 build showed. The drivers of this version read, on every screen they capture, the lines the engine
+broke each label into. Against the 046 build (runs 275 and 276 — the game driver's short campaign — and 278, its
+campaign through all 42 sites) two texts did not hold, and the rule they judge by, widened to count words, found
+two more among the scenarios once the page tests held it:
+  • the loot of the report of a won battle (assets/ShanheGame.ts, the result panel): written as one paragraph,
+    it held with the amounts of every scenario (five of two digits, or four of four: one line at 24) and not with
+    those of a campaign of the game's own — with three digits an amount the list was wider than its box, and the
+    engine left the last amount alone on the second line ("… 铁锭 10 · 银两" / "65") or cut the name of its
+    resource ("… 铁锭 100 · 银" / "两 160"): 26 of the 42 reports of run 278, 5 of the 5 of runs 275 and 276;
+  • the description of the fourth region (assets/Rules.ts), in the box of the map: three lines at 20, the last
+    "15%。" — two em and a trifle wide, so it passed the rule by width; one word. No scenario drew that map;
+  • the note of the home card that says why the build button is grey (assets/ShanheGame.ts), with three
+    resources short: one paragraph of three lines whose last was the last reserve alone ("… 现有0，可采" /
+    "7048。", and "16000。" on the first day of a campaign with its stock spent);
+  • the description of the civil policy in the policy dialog: its second line began with the semicolon, which
+    the engine does not carry down (its list has "。" and "，"), as its first line ran a third of an em past the
+    box in Noto Sans SC. The same happened in the home card's longest note, where a line began with "；" or "：",
+    and in the reminder of a server that cannot create an identity (assets/NetworkClient.ts): "请稍后重连" /
+    "；不要清除原浏览器数据…", in both fonts.
+
+The page. The loot goes on two lines cut after a separator, as what five soldiers cost does on the army cards
+(3 + 2 of five resources, 2 + 2 of four, and so on; one line when there is one). The description of the fourth
+region is said in fewer words, as the capital's was in 046: "苍山重关：石铁丰富；骑兵减20%，攻城车攻坚增15%。"
+— two lines at 20, the second with an em and a quarter to spare, in both fonts and in each of the six readings.
+The note of the home card gives a paragraph to each reason where the four lines hold them all (three resources
+short: three lines at 23), and where there are more reasons than lines — four resources and the checkpoint hint —
+stays one paragraph closed with "。" and "，", the marks the engine carries down. The reminder of the 503 is two
+sentences ("…请稍后重连。不要清除…"). The policy dialog gives a
+paragraph to each sentence of the description, and the civil policy's first sentence loses two characters ("粮税
+收集速度+50%" is "粮税收集+50%"), so that it fits its line at 28.
+
+The page tests. The rule of a lone last line counts words as well as width (pages.test.mjs: wordCount), a
+paragraph's lines are read for an amount broken between them, and for a line begun with a closing mark the engine
+does not carry down (faultsOf). The route's campaign is observed once more: after its first capture of the fourth
+region (campaign-helper.mjs: after; screen-harness.mjs: snapshots.fourthRegion, whose last battle is the report
+of 石鹰寨 with loot of three digits an amount). Three maps, a home card late in a campaign with the stock spent,
+two reports of won battles and the policy dialog with the other choice are added to the scenarios, so the text
+tests read them. Four tests are added: the six descriptions in the box of the map; the loot of the reports the
+route reaches and of reports of every magnitude (one to five resources, one to eight digits an amount), drawn by
+the page itself; the note of the home card for every building the route can raise, in every state it reaches, with
+the stock as it is, spent, and spent with every reserve collected; the two descriptions of the policy dialog.
+
+The drivers. browser-smoke.py, online-smoke.py and window-smoke.py read with the sizes the lines the engine
+keeps (textLayoutData.parsedString) and the width the page measures for each line without its closing marks (a
+canvas of the page, in the label's own font, weight and drawn size), judge them by the same rule in
+wrapped_faults(), keep what they find under `alone`, `split` and `marks` in the entry of the screen, and fail a
+run on it: "no wrapped text leaves one word alone on its last line, breaks an amount or starts a line with a
+closing mark on any captured screen". driver-check.py runs each driver's wrapped_faults on the lines the rule is
+known by and wants one reading from the three; wrap-readback.py, the one-off tool, judges by the same rule.
+
+Usage: patch.py <game directory>   (the 046 tree; rule.py sits beside this script)
+Exact, single-match replacements; an anchor that is missing or ambiguous stops the script.
+"""
+import sys
+from pathlib import Path
+
+# ----------------------------------------------------------------------------- the page
+RULES = [
+    ("  { id: 3, name: '苍岳州', description: '苍山重关：石铁采集更快；骑兵减弱20%，器械攻坚提高15%。' },\n",
+     "  { id: 3, name: '苍岳州', description: '苍山重关：石铁丰富；骑兵减20%，攻城车攻坚增15%。' },\n"),
+    ("  return policy === 'civil' ? '民生：本州粮税收集速度+50%，其他采集+25%；青岚政策亦影响家园。不增加储量或仓容。'\n",
+     "  return policy === 'civil' ? '民生：本州粮税收集+50%，其他采集+25%；青岚政策亦影响家园。不增加储量或仓容。'\n"),
+]
+LOOT_OLD = "      this.text(battle.won ? `缴获：${this.costs(battle.reward)}` : '兵败非终局。建设农田、补充兵员，再择战术出征。', 80, y + 416, 23, C.ink, 620, 'center', 80);\n"
+LOOT_NEW = (
+    "      // The loot on two lines cut after a separator, as what five soldiers cost is on the recruit page: with\n"
+    "      // amounts of three digits the one line was wider than its box, and the engine left the last amount alone\n"
+    "      // on the second line (\"… 铁锭 10 · 银两\" / \"65\") or cut the name of its resource (\"… 铁锭 100 · 银\" / \"两 160\").\n"
+    "      const loot = battle.won ? this.costs(battle.reward).split(' · ') : [], cut = Math.ceil(loot.length / 2);\n"
+    "      this.text(battle.won ? `缴获：${loot.slice(0, cut).join(' · ')}${loot.length > cut ? `\\n${loot.slice(cut).join(' · ')}` : ''}` : '兵败非终局。建设农田、补充兵员，再择战术出征。', 80, y + 416, 23, C.ink, 620, 'center', 80);\n")
+NOTE_OLD = (
+    "    // The hint is a paragraph at the end: the rules write it only behind a resource that is short, never alone.\n"
+    "    const shortage = budget ? named.join('；') + (hinted ? '；\\n' + hint : '') + '。' : '';\n")
+NOTE_NEW = (
+    "    // The hint is a paragraph at the end: the rules write it only behind a resource that is short, never alone.\n"
+    "    // What comes before the shortage: a reason of one line, by the rules — not under work in progress, where\n"
+    "    // the crew is named beside the title.\n"
+    "    const listed = [...named, ...(hinted ? [hint] : [])], lead = this.state.construction || reason === budget ? '' : reason;\n"
+    "    // A paragraph a reason where the four lines of the note hold them all: three resources short were one\n"
+    "    // paragraph, and the engine left its last reserve alone on a third line (\"… 现有0，可采\" / \"7048。\"). More\n"
+    "    // reasons than lines — four resources and the hint — stay one paragraph, its reasons closed with the marks\n"
+    "    // the engine carries down to the next line (\"，\" and \"。\"), not with \"；\" and \"：\", which it leaves at the\n"
+    "    // start of one.\n"
+    "    const apart = !!budget && (lead ? 1 : 0) + listed.length <= 4;\n"
+    "    const shortage = budget ? apart ? listed.join('；\\n') + '。'\n"
+    "      : named.map(part => part.replace('：', '，')).join('。') + '。' + (hinted ? '\\n' + hint + '。' : '') : '';\n")
+NOTE_LINE_OLD = "      : done ? reason : [reason === budget ? '' : reason, shortage].join('') || '工匠待命 · 资源充足，可开工';\n"
+NOTE_LINE_NEW = "      : done ? reason : (apart && lead ? lead + '\\n' : lead) + shortage || '工匠待命 · 资源充足，可开工';\n"
+POLICY_DRAW_OLD = "    this.text(policyDescription(this.policyChoice), 80, y + 318, 27, C.ink, 620, 'left', 120);\n"
+POLICY_DRAW_NEW = (
+    "    // A paragraph a sentence: as one paragraph the civil policy's first line ran a third of an em past its box in\n"
+    "    // the font the game is played in, and its second began with the semicolon, which the engine does not carry down.\n"
+    "    this.text(policyDescription(this.policyChoice).replace('；', '；\\n'), 80, y + 318, 27, C.ink, 620, 'left', 120);\n")
+PAGE = [(LOOT_OLD, LOOT_NEW), (NOTE_OLD, NOTE_NEW), (NOTE_LINE_OLD, NOTE_LINE_NEW), (POLICY_DRAW_OLD, POLICY_DRAW_NEW)]
+# The reminder of a 503 on creating an identity: two sentences, for the engine carries “。” down and leaves “；” at the start of a line.
+CLIENT = [("failure = new Error('服务器暂时无法创建联机身份，请稍后重连；不要清除原浏览器数据，本地练习不会受影响。');",
+          "failure = new Error('服务器暂时无法创建联机身份，请稍后重连。不要清除原浏览器数据，本地练习不会受影响。');")]
+
+# ------------------------------------------------------------------------- the scenarios
+HELPER = [
+    ("export function completeCampaign({ route = 'siege', observe = () => {}, mineLast = false, seed = 4242 } = {}) {",
+     "export function completeCampaign({ route = 'siege', observe = () => {}, mineLast = false, seed = 4242, after = () => {} } = {}) {"),
+    ("    assert.equal(state.lastBattle.won, true);\n  }\n  ok(choosePolicy(state, 0,",
+     "    assert.equal(state.lastBattle.won, true);\n    after(state, site);\n  }\n  ok(choosePolicy(state, 0,"),
+    ("    assert.equal(state.lastBattle.won, true, `${route}: ${site.id}`);\n",
+     "    assert.equal(state.lastBattle.won, true, `${route}: ${site.id}`);\n    after(state, site);\n"),
+    ("// observe is called immediately before each attack, so callers can clone 41/42.\n",
+     "// observe is called immediately before each attack, so callers can clone 41/42; after, once it is won.\n"),
+]
+HARNESS = [
+    ("  let firstRegion, beforeFinal, opened;\n", "  let firstRegion, beforeFinal, opened, fourthRegion;\n"),
+    ("    if (owned === 41) beforeFinal = clone(state);\n  } });\n  return { start: rules.newGame(4242), opened, firstRegion, beforeFinal, won };\n",
+     "    if (owned === 41) beforeFinal = clone(state);\n  }, after(state, site) { if (site.region === 3 && !fourthRegion) fourthRegion = clone(state); } });\n"
+     "  // fourthRegion: after the first capture of the fourth region — the report of a battle whose loot has amounts\n"
+     "  // of three digits, on the map of that region.\n"
+     "  return { start: rules.newGame(4242), opened, firstRegion, fourthRegion, beforeFinal, won };\n"),
+]
+HOME_POOR = "    ['home without resources', poor, { selected: 'hall' }, ['help', 'build'], 4],\n"
+OWN_SITE = "    ['world own site', snapshots.firstRegion, { tab: 'world', region: 0, siteId: 'r1-city' }, ['pacify'], 3],\n"
+DEFEAT = "    ['defeat report', lostBattle(), { modal: 'result' }, ['close-result']],\n"
+POLICY_DECIDED = "    ['policy decided', snapshots.firstRegion, { modal: 'policy', region: 0 }, ['policy:civil', 'policy:military', 'confirm-policy', 'cancel-policy']],\n"
+SCENARIOS = [
+    ("  drained.buildings.hall = 2;\n  return { poor, building, stocked, drained, maxed: clone(snapshots.won) };\n",
+     "  drained.buildings.hall = 2;\n"
+     "  // The stock spent before the last region, where the amounts have a digit more.\n"
+     "  const spent = clone(snapshots.beforeFinal); for (const key of rules.RESOURCE_KEYS) spent.resources[key] = 0;\n"
+     "  // Work in progress and four resources short: the note keeps its lines for the shortage alone.\n"
+     "  const buildingShort = clone(snapshots.firstRegion); buildingShort.construction = { id: 'lumber', remaining: 2 };\n"
+     "  for (const key of rules.RESOURCE_KEYS) buildingShort.resources[key] = 0;\n"
+     "  return { poor, building, stocked, drained, spent, buildingShort, maxed: clone(snapshots.won) };\n"),
+    ("  const { poor, building, stocked, drained, maxed } = campaignStates;\n", "  const { poor, building, stocked, drained, spent, buildingShort, maxed } = campaignStates;\n"),
+    (HOME_POOR, HOME_POOR + "    ['home without resources late in a campaign', spent, { selected: 'workshop' }, ['help', 'build'], 4],\n"),
+    ("    ['home under construction', building, { selected: 'lumber' }, ['help', 'build'], 4],\n",
+     "    ['home under construction', building, { selected: 'lumber' }, ['help', 'build'], 4],\n"
+     "    ['home under construction with four resources short', buildingShort, { selected: 'archery' }, ['help', 'build'], 4],\n"),
+    (OWN_SITE, OWN_SITE +
+     "    // The maps no scenario drew to 046: the third, the fourth and the fifth region, with their descriptions.\n"
+     "    ['world third region', snapshots.beforeFinal, { tab: 'world', region: 2, siteId: 'r3-city' }, ['pacify', 'region:2', 'region:3'], 3],\n"
+     "    ['world fourth region', snapshots.fourthRegion, { tab: 'world', region: 3, siteId: 'r4-bandit' }, ['pacify', 'region:3', 'region:4'], 3],\n"
+     "    ['world fifth region', snapshots.beforeFinal, { tab: 'world', region: 4, siteId: 'r5-city' }, ['pacify', 'region:4', 'region:5'], 3],\n"),
+    (DEFEAT, DEFEAT +
+     "    // Reports of won battles: the last fort of the first region, and the first capture of the fourth.\n"
+     "    ['won report', snapshots.firstRegion, { modal: 'result' }, ['close-result']],\n"
+     "    ['report of the fourth region', snapshots.fourthRegion, { modal: 'result' }, ['close-result']],\n"),
+    (POLICY_DECIDED, POLICY_DECIDED +
+     "    ['policy military', snapshots.start, { modal: 'policy', policyChoice: 'military' }, ['policy:civil', 'policy:military', 'confirm-policy', 'cancel-policy']],\n"),
+]
+
+# ------------------------------------------------------------------------- the page tests
+HELPERS_OLD = "const withoutClosing = line => line.replace(/[!,.:;'}\\]%\\?>、‘“》？。，！]+$/, '');\n"
+HELPERS_NEW = HELPERS_OLD + r"""// The words of such an end: a number with its percent sign is one word, as a run of letters and digits is with
+// those signs; any other character is one. “15%” is two em and a trifle wide in Noto Sans SC, and one word: by
+// width alone it passed, and the fourth region's description ended with “15%。” on the 046 build.
+const wordCount = line => (line.match(/[\dA-Za-z,.%]+|\S/g) ?? []).length;
+// Closing marks the engine does not carry down to the line before — its list has “。” and “，”, not “；” or “：” —
+// so that a line may begin with one of these; the rule wants none to.
+const LINE_START = /^[；：）】”’〕〉」』]/;
+// What the rule finds on the lines a paragraph was broken into: nothing where it holds.
+const faultsOf = (lines, size, widths) => [
+  ...(lines.length > 1 && (wordCount(withoutClosing(lines.at(-1))) < 2 || lineWidth(withoutClosing(lines.at(-1)), size, widths) < size * 2 - 0.01)
+    ? [`ends with “${lines.at(-1)}”`] : []),
+  // Where two lines meet inside an amount: the engine takes a run of digits for one word and the separator, or the
+  // dot, for another, so a line may break after either.
+  ...lines.flatMap((line, i) => i < lines.length - 1 && /[\d,.]$/.test(line) && /^[\d,]/.test(lines[i + 1]) ? [`broken between “${line}” and “${lines[i + 1]}”`] : []),
+  ...lines.slice(1).filter(line => LINE_START.test(line)).map(line => `a line starts with “${line}”`),
+];
+"""
+STRANDED_OLD = (
+    "      for (const paragraph of value.split('\\n')) {\n"
+    "        const lines = wrappedLines(paragraph, size, box.w, widths), last = withoutClosing(lines.at(-1));\n"
+    "        if (lines.length > 1 && lineWidth(last, size, widths) < size * 2 - 0.01)\n"
+    "          stranded.push(`${name}: “${paragraph}” at ${box.size}→${size} in ${box.w}x${box.h} (in ${reading(read)}) ends with “${lines.at(-1)}”`);\n"
+    "      }\n")
+STRANDED_NEW = (
+    "      for (const paragraph of value.split('\\n')) {\n"
+    "        for (const fault of faultsOf(wrappedLines(paragraph, size, box.w, widths), size, widths))\n"
+    "          stranded.push(`${name}: “${paragraph}” at ${box.size}→${size} in ${box.w}x${box.h} (in ${reading(read)}) ${fault}`);\n"
+    "      }\n")
+COMMENT_OLD = (
+    "  // A paragraph that wraps keeps two characters at least on its last line, in every box it is drawn in, in\n"
+    "  // every reading. The engine never starts a line with a closing mark: it carries the character before it,\n")
+COMMENT_NEW = (
+    "  // A paragraph that wraps keeps two words at least on its last line — a number with its percent sign is one\n"
+    "  // word — and two em at least, in every box it is drawn in, in every reading; no amount is broken between its\n"
+    "  // lines, and no line begins with a closing mark the engine does not carry down. The engine never starts a\n"
+    "  // line with a closing mark of its own list: it carries the character before it,\n")
+EVIDENCE_AT = "  assert.deepEqual(wrappedLines('一二三四五。\\n六七八。', 10, 52), ['一二三四', '五。', '六七八。'], 'paragraph by paragraph');\n"
+EVIDENCE = EVIDENCE_AT + r"""  // The words of an end, a line break inside an amount, and a closing mark the engine leaves at the start of a line.
+  assert.deepEqual(['15%', '置', '65', '两 160', '45人', '1,652', '第5'].map(wordCount), [1, 1, 1, 2, 2, 1, 2], 'a number with its percent sign is one word; a digit run and the character beside it are two');
+  assert.deepEqual(wrappedLines('一二三四五6', 10, 52), ['一二三四五', '6'], 'a run of digits is one word: it goes to the next line whole, and alone');
+  assert.deepEqual(wrappedLines('粮食 1,652 · 木材 2,000', 10, 50), ['粮食 1,652 ', '· 木材 2,', '000'], 'the engine takes a run of digits for one word and the separator for another');
+  assert.deepEqual(wrappedLines('一二三四五；六七八。', 10, 52), ['一二三四五', '；六七八。'], 'and carries “。” down to a line, but no “；”: a line may begin with it');
+  assert.deepEqual([faultsOf(['一二三四', '五。'], 10), faultsOf(['一二三四五', '；六七八。'], 10), faultsOf(['粮食 1,652 ', '· 木材 2,', '000'], 10)],
+    [['ends with “五。”'], ['a line starts with “；六七八。”'], ['ends with “000”', 'broken between “· 木材 2,” and “000”']], 'what the rule finds, and finds nothing of a paragraph that holds');
+  assert.deepEqual([faultsOf(['一二三四五'], 10), faultsOf(['一二三四', '五。六七八。'], 10), faultsOf(['一二三四五，', '六七八。'], 10)], [[], [], []], 'a line of one, a full stop carried down, a comma that ends a line');
+  assert.deepEqual(wrappedLines('服务器暂时无法创建联机身份，请稍后重连；不要清除原浏览器数据，本地练习不会受影响。', 26, 508).slice(1), ['；不要清除原浏览器数据，本地练习不会受', '影响。'],
+    'and the reminder of a server that cannot create an identity began its second line with the semicolon, as the 046 build showed');
+"""
+CARD_AT = "  fits(text, 'three resources short');\n"
+CARD = CARD_AT + r"""  // A paragraph a resource (047): as one paragraph the note took three lines and ended with the last reserve
+  // alone (“… 现有0，可采” / “7048。”), in every reading, by the rule that counts words.
+  assert.deepEqual(text.value.split('\n'), ['木材库存不足：需2250，现有0，可采6056；', '石料库存不足：需1625，现有0，可采5452；', '银两库存不足：需1250，现有0，可采7048。'], 'a paragraph a resource');
+  for (const [font, widths] of FONTS) {
+    const size = drawnSize(text.value, text.w, text.h, text.size, text.lineHeight, widths);
+    assert.deepEqual([size, ...text.value.split('\n').map(line => wrappedLines(line, size, text.w, widths).length)], [23, 1, 1, 1], `three lines, one a resource, at 23 (in ${font})`);
+  }
+"""
+LONG_AT = "  assert.equal(mentions(view, /来源不足/).length, 1);\n"
+LONG = LONG_AT + r"""  // More reasons than the note has lines stay one paragraph, closed with the marks the engine carries down: as it
+  // was, a line of it began with “；”.
+  assert.deepEqual(text.value.split('\n').map(part => part.split('。').length - 1), [5, 1], 'the hall’s reason and four shortages closed with full stops in one paragraph, the hint in another');
+  assert.equal(/[；：]/.test(text.value), false, 'no semicolon or colon in it: the engine leaves those at the start of a line');
+"""
+NEXT_TEST = "test('the latest event fits the lines that show it, whatever the clock says', () => {\n"
+NEW_TESTS = r"""test('every region’s description keeps two lines in the box of the map', () => {
+  // The six descriptions (assets/Rules.ts) are drawn in the header of the map, 266 wide and 86 high, written at
+  // 20: two lines at 21 where they fit so, at 20 otherwise. To 046 no scenario drew the map of the third, the
+  // fourth or the fifth region, and the fourth's description did not hold: three lines at 20, the last “15%。”,
+  // as the 046 build showed once a campaign of the game's own reached that region (run 278). By width alone
+  // “15%。” passed the rule, two em and a trifle; the rule counts words from 047.
+  const screens = [...textScreens()];
+  const maps = ['world first target', 'world after first region', 'world third region', 'world fourth region', 'world fifth region', 'world before the capital'];
+  for (const [region, name] of maps.entries()) {
+    const box = screens.find(([screen]) => screen === name)[1].texts.find(box => box.layer === 'Page' && box.x === 44 && box.y === 550);
+    assert.ok(box, `${name}: the description of the region is drawn in the box of the map`);
+    assert.equal(box.value, rules.REGIONS[region].description, `${name}: the description of ${rules.REGIONS[region].name}`);
+    assert.deepEqual([box.w, box.h, box.size], [266, 86, 20], `${name}: the box of the map`);
+    for (const read of READINGS) {
+      const [, widths] = read, size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths);
+      const lines = wrappedLines(box.value, size, box.w, widths);
+      assert.deepEqual([size, lines.length], [region < 2 ? 21 : 20, 2], `${name}: two lines (in ${reading(read)})`);
+      assert.deepEqual(faultsOf(lines, size, widths), [], `${name} (in ${reading(read)})`);
+      if (region === 3) assert.ok(lineWidth(lines[1], size, widths) <= box.w - size, `${name}: the second line has an em to spare (in ${reading(read)})`);
+    }
+  }
+  // As it was, in the font the game is played in.
+  const wasFourth = '苍山重关：石铁采集更快；骑兵减弱20%，器械攻坚提高15%。';
+  assert.deepEqual(wrappedLines(wasFourth, 20, 266), ['苍山重关：石铁采集更快；骑', '兵减弱20%，器械攻坚提高', '15%。'], 'the fourth region’s description took three lines, the last “15%。”');
+  assert.deepEqual([drawnSize(wasFourth, 266, 86, 20, 28), Math.round(lineWidth('15%', 20) * 100) / 100, wordCount('15%')], [20, 40.62, 1], 'drawn at 20; “15%” is two em and a trifle wide, and one word');
+});
+
+test('the loot of a won battle keeps every amount with its resource on two lines, whatever the amounts', () => {
+  // The report of a won battle (and of a unified land) lists the loot on two lines cut after a separator, as the
+  // army cards list what five soldiers cost. To 046 it was one paragraph. It held with the amounts of the states
+  // the scenarios drew — five of two digits, or four of four — and not with those of a campaign of the game's own:
+  // with three digits an amount the list was wider than its box, and the engine left the last amount alone on the
+  // second line (“… 铁锭 10 · 银两” / “65”) or cut the name of its resource (“… 铁锭 100 · 银” / “两 160”), as runs
+  // 275 and 278 read on the 046 build. Here the reports of two states the route reaches, and reports the page
+  // draws of every magnitude: one to five resources, one to eight digits an amount.
+  const items = reward => rules.RESOURCE_KEYS.filter(key => reward[key]).map(key => `${RESOURCE_NAMES[key]} ${reward[key].toLocaleString('en-US')}`);
+  const lootBox = (state, reward = state.lastBattle.reward) => {
+    const draft = clone(state); draft.lastBattle = { ...draft.lastBattle, won: true, reward };
+    const box = screen(draft, { modal: 'result' }).texts.find(box => box.layer === 'Overlay' && box.value.startsWith('缴获：'));
+    assert.ok(box, 'the loot is drawn in the report');
+    return box;
+  };
+  for (const [name, state] of [['won report', snapshots.firstRegion], ['report of the fourth region', snapshots.fourthRegion]]) {
+    const box = lootBox(state), list = items(state.lastBattle.reward), half = Math.ceil(list.length / 2);
+    assert.equal(list.length, 5, `${name}: the loot lists five resources`);
+    assert.ok(list.filter(item => / \d{3}$/.test(item)).length >= 3, `${name}: and three amounts of three digits at least (${list.join(', ')})`);
+    assert.deepEqual(box.value.split('\n'), [`缴获：${list.slice(0, half).join(' · ')}`, list.slice(half).join(' · ')], `${name}: two lines cut after a separator`);
+    // The same list as one paragraph, in the box, in the font the game is played in: the second line held no whole item.
+    const was = wrappedLines(`缴获：${list.join(' · ')}`, 24, 620);
+    assert.equal(was.length, 2, `${name}: as one paragraph the list took two lines`);
+    assert.ok(!list.some(item => was[1].endsWith(item)), `${name}: and the second line held no whole item (“${was[1]}”)`);
+  }
+  // The hook that hands the harness the state of the fourth region (test/campaign-helper.mjs) is called after each
+  // of the route's attacks is won, with the state and the site.
+  let taken = 0;
+  completeCampaign({ route: 'siege', after: (state, site) => { taken++; assert.equal(state.lastBattle.siteId, site.id, 'the report is of the site just taken'); } });
+  assert.equal(taken, 42, 'called after each of the 42 attacks of the route');
+  for (let count = 1; count <= 5; count++) for (let digits = 1; digits <= 8; digits++) {
+    const reward = Object.fromEntries(rules.RESOURCE_KEYS.slice(0, count).map((key, i) => [key, 10 ** digits - 1 - i]));
+    const box = lootBox(snapshots.firstRegion, reward), list = items(reward), half = Math.ceil(count / 2), lines = box.value.split('\n');
+    const amounts = `${count} ${count === 1 ? 'resource' : 'resources'} of ${digits} digit${digits === 1 ? '' : 's'}`;
+    assert.deepEqual(lines, count > 1 ? [`缴获：${list.slice(0, half).join(' · ')}`, list.slice(half).join(' · ')] : [`缴获：${list[0]}`], `${amounts}: cut after a separator`);
+    for (const read of READINGS) {
+      const [, widths] = read, size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths);
+      assert.deepEqual(lines.map(line => wrappedLines(line, size, box.w, widths)), lines.map(line => [line]), `${amounts}: each line whole (in ${reading(read)})`);
+      if (digits <= 6) assert.equal(size, 24, `${amounts}: drawn one above the written size (in ${reading(read)})`);
+      else assert.ok(size >= (digits === 7 ? 23 : 21), `${amounts}: no campaign reaches such amounts, and the box draws them at ${size} (in ${reading(read)})`);
+    }
+  }
+  // As it was, in the font the game is played in: the report of run 275, and the list of a scenario, which held.
+  assert.deepEqual(wrappedLines('缴获：粮食 120 · 木材 100 · 石料 130 · 铁锭 100 · 银两 160', 24, 620), ['缴获：粮食 120 · 木材 100 · 石料 130 · 铁锭 100 · 银', '两 160'],
+    'as one paragraph the engine cut the name of the resource');
+  assert.deepEqual(wrappedLines('缴获：粮食 90 · 木材 60 · 石料 15 · 铁锭 7 · 银两 75', 24, 620), ['缴获：粮食 90 · 木材 60 · 石料 15 · 铁锭 7 · 银两 75'],
+    'and the list of the first state the route reaches was one line, which is why no scenario saw it');
+});
+
+test('the note of the home card keeps every reason whole at the magnitudes a campaign reaches', () => {
+  // Why the build button is grey is said below it, in four lines at full size. Read for every building the route
+  // can still raise, in each state it reaches, with the stock as it is, spent, and spent with every reserve
+  // collected: nothing shrunk, no word alone on a line's end, no amount broken, no line begun with a closing mark.
+  // To 046 three resources short were one paragraph, and with the stock spent it ended with the last reserve
+  // alone (“… 现有0，可采” / “7048。”, and “16000。” on the first day), as the rule that counts words found.
+  const shapes = new Set();
+  for (const [label, base] of Object.entries(snapshots)) for (const [stock, spent] of [['as it is', ''], ['stock spent', 'stock'], ['reserves spent', 'all']]) {
+    const state = clone(base);
+    for (const key of rules.RESOURCE_KEYS) {
+      if (spent) state.resources[key] = 0;
+      if (spent === 'all') for (const source of Object.values(state.ledger.sources)) source.remaining[key] = 0;
+    }
+    for (const building of rules.BUILDINGS) {
+      if (state.construction || state.buildings[building.id] >= building.maxLevel) continue;
+      const box = screen(state, { selected: building.id }).texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 1190);
+      if (!box.value.includes('不足')) continue;
+      shapes.add(box.value.replace(/\d+/g, '#'));
+      const how = `${label}, ${stock}, ${building.id}`;
+      for (const read of READINGS) {
+        const [, widths] = read, size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths);
+        assert.ok(size >= box.size, `${how}: drawn at ${size}, under its ${box.size} (in ${reading(read)})`);
+        assert.deepEqual(box.value.split('\n').flatMap(paragraph => faultsOf(wrappedLines(paragraph, size, box.w, widths), size, widths)), [], `${how} (in ${reading(read)})`);
+      }
+    }
+  }
+  assert.ok(shapes.size >= 12, `${shapes.size} shapes of note were read`);
+  assert.ok(shapes.has('木材库存不足：需#，现有#，可采#；\n石料库存不足：需#，现有#，可采#；\n银两库存不足：需#，现有#，可采#。'), 'three resources short: a paragraph a resource');
+  assert.ok([...shapes].some(shape => (shape.match(/来源不足/g) ?? []).length === 4 && !/[；：]/.test(shape)), 'four resources short even with the reserves: one paragraph closed with full stops');
+  assert.ok([...shapes].some(shape => /^需要议事厅#级。\n/.test(shape)), 'a reason before the shortages has a line of its own');
+  assert.ok(shapes.has('需要议事厅#级。\n木材库存不足：需#，现有#，可采#；\n石料库存不足：需#，现有#，可采#；\n铁锭库存不足：需#，现有#，可采#。'), 'a reason and three resources: four lines');
+  // Under work in progress the crew is named beside the title, and the note keeps its lines for the shortage alone.
+  const under = screen(campaignStates.buildingShort, { selected: 'archery' }).texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 1190);
+  assert.equal(under.value.split('\n').length, 4, 'four resources short under work in progress: four lines, a paragraph a resource');
+  assert.equal(under.value.startsWith('需要'), false, 'and the reason of the crew is not one of them');
+});
+
+test('each policy is described in two lines, a sentence each, none begun with a semicolon', () => {
+  // The description under the two buttons of the policy dialog, 620 wide and 120 high, written at 27: a paragraph
+  // a sentence, cut at the description's semicolon. As one paragraph the civil policy's first line ran a third of
+  // an em past the box in Noto Sans SC, and its second began with the semicolon, on the 046 build. Its first
+  // sentence is two characters shorter as well: with the cut and the old words the semicolon stood alone on a line.
+  const screens = [...textScreens()];
+  for (const [name, policy] of [['policy open', 'civil'], ['policy military', 'military']]) {
+    const box = screens.find(([screen]) => screen === name)[1].texts.find(box => box.layer === 'Overlay' && box.value.startsWith(policy === 'civil' ? '民生：' : '军备：'));
+    assert.ok(box, `${name}: the description of the policy is drawn`);
+    assert.deepEqual(box.value.split('\n'), rules.policyDescription(policy).replace('；', '；\n').split('\n'), `${name}: the rule's description, a paragraph a sentence`);
+    assert.deepEqual([box.w, box.h, box.size], [620, 120, 27], `${name}: the box of the dialog`);
+    for (const read of READINGS) {
+      const [, widths] = read, size = drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, widths);
+      const lines = box.value.split('\n').flatMap(paragraph => wrappedLines(paragraph, size, box.w, widths));
+      assert.deepEqual([size, lines.length], [28, 2], `${name}: two lines at 28 (in ${reading(read)})`);
+      assert.deepEqual(faultsOf(lines, size, widths), [], `${name} (in ${reading(read)})`);
+    }
+  }
+  // As it was, in the font the game is played in.
+  const was = '民生：本州粮税收集速度+50%，其他采集+25%；青岚政策亦影响家园。不增加储量或仓容。';
+  assert.deepEqual(wrappedLines(was, 28, 620), ['民生：本州粮税收集速度+50%，其他采集+25%', '；青岚政策亦影响家园。不增加储量或仓容。'], 'the second line began with the semicolon');
+  assert.deepEqual(wrappedLines(was.replace('；', '；\n'), 28, 620).length, 3, 'and with the cut alone the semicolon stood alone on the second line');
+});
+
+"""
+HELPER_IMPORT = ("import { campaignMessages } from './campaign-helper.mjs';\n", "import { campaignMessages, completeCampaign } from './campaign-helper.mjs';\n")
+TESTS = [HELPER_IMPORT, (HELPERS_OLD, HELPERS_NEW), (COMMENT_OLD, COMMENT_NEW), (EVIDENCE_AT, EVIDENCE), (STRANDED_OLD, STRANDED_NEW), (CARD_AT, CARD), (LONG_AT, LONG), (NEXT_TEST, NEW_TESTS + NEXT_TEST)]
+
+# ---------------------------------------------------------------------------- the drivers
+OLD_COMMENT = ("# [text, fontSize, actualFontSize] of every label on screen; SHRINK mode draws a label whose lines do\n"
+               "# not fit its box at a smaller actualFontSize than the one written in the source.\n")
+NEW_COMMENT = ("# [text, fontSize, actualFontSize, the lines the engine broke the text into, the width of each line without\n"
+               "# its closing marks as the page measures it in the label's own font] of every label on screen; SHRINK mode\n"
+               "# draws a label whose lines do not fit its box at a smaller actualFontSize than the one written in the source.\n")
+OLD_READING = 'TEXT_SIZES = """() => cc.director.getScene().getComponentsInChildren(cc.Label).filter(l => l.node.activeInHierarchy && l.string && l.actualFontSize > 0).map(l => [l.string.slice(0, 40), l.fontSize, l.actualFontSize])"""\n'
+READING = r'''TEXT_SIZES = r"""() => {
+  const context = document.createElement('canvas').getContext('2d'), closing = /[!,.:;'}\]%\?>、‘“》？。，！]+$/;
+  return cc.director.getScene().getComponentsInChildren(cc.Label).filter(l => l.node.activeInHierarchy && l.string && l.actualFontSize > 0).map(l => {
+    context.font = `${l.isBold ? 'bold ' : ''}${l.actualFontSize}px ${l.fontFamily}`;
+    const lines = l.textLayoutData ? l.textLayoutData.parsedString : [];
+    return [l.string, l.fontSize, l.actualFontSize, lines, lines.map(line => context.measureText(line.replace(closing, '').trim()).width)];
+  });
+}"""
+'''
+FAULTS = r'''CLOSING = re.compile(r"[!,.:;'}\]%\?>、‘“》？。，！]+$")
+WORD = re.compile(r"[\dA-Za-z,.%]+|\S")
+LINE_START = re.compile(r"^[；：）】”’〕〉」』]")
+
+
+def wrapped_faults(sizes):
+    # What the engine's own line breaking did to the wrapped labels of a screen, by the rule the page tests hold
+    # (pages.test.mjs, "no wrapped text leaves one character alone on its last line"), read from the lines the
+    # engine keeps and the widths the page measures for them (the fourth and the fifth of each reading). A
+    # paragraph of two lines or more keeps two words at least on its last line — a number with its percent sign
+    # is one word — and two em at least; no amount is broken between two of its lines, at its thousands separator
+    # or its dot, where the engine takes a run of digits for one word and any other character for another; and no
+    # line begins with a closing mark the engine does not carry down ("；", "：", …). The lines spell the label's
+    # string without its line breaks, which is how the last line of a paragraph is told from a line break inside
+    # one; a label whose lines spell something else is not read.
+    # Each finding is [the text's first forty characters, the line, and for a broken amount the start of the next].
+    alone, split, marks = [], [], []
+    for text, _, size, lines, widths in sizes:
+        paragraphs, current, at = [], [], 0  # the places of the lines of each paragraph; where the text is spelled to
+        for index, line in enumerate(lines):
+            current.append(index)
+            for char in line:
+                if char.isspace():
+                    continue
+                while text[at:at + 1].isspace():
+                    at += 1
+                if text[at:at + 1] != char:
+                    current = None
+                    break
+                at += 1
+            if current is None:
+                break
+            while text[at:at + 1].isspace() and text[at] != '\n':
+                at += 1
+            if text[at:at + 1] == '\n':
+                at += 1
+                paragraphs.append(current)
+                current = []
+        if current is None:
+            continue
+        paragraphs.append(current)
+        for group in paragraphs:
+            if len(group) < 2:
+                continue
+            last = CLOSING.sub('', lines[group[-1]]).strip()
+            if len(WORD.findall(last)) < 2 or widths[group[-1]] < 2 * size - 0.01:
+                alone.append([text[:40], lines[group[-1]]])
+            for index in group[1:]:
+                if LINE_START.match(lines[index]):
+                    marks.append([text[:40], lines[index][:12]])
+            for index in group[:-1]:
+                if re.search(r'[\d,.]$', lines[index]) and re.match(r'[\d,]', lines[index + 1]):
+                    split.append([text[:40], lines[index][-12:], lines[index + 1][:12]])
+    return alone, split, marks
+
+
+'''
+CHECK = 'no wrapped text leaves one word alone on its last line, breaks an amount or starts a line with a closing mark on any captured screen'
+SHOTS = {
+    'test/browser-smoke.py': (
+        "                entry = {'screen': name, 'labels': len(sizes), 'smallest': min(s[2] for s in sizes) if sizes else None,\n"
+        "                         'shrunk': [s for s in sizes if s[2] < s[1]]}\n"
+        "                if reads > 1:\n"
+        "                    entry['reads'] = reads\n",
+        "                alone, split, marks = wrapped_faults(sizes)\n"
+        "                entry = {'screen': name, 'labels': len(sizes), 'smallest': min(s[2] for s in sizes) if sizes else None,\n"
+        "                         'shrunk': [[s[0][:40], *s[1:3]] for s in sizes if s[2] < s[1]]}\n"
+        "                if reads > 1:\n"
+        "                    entry['reads'] = reads\n"
+        "                if alone:\n"
+        "                    entry['alone'] = alone\n"
+        "                if split:\n"
+        "                    entry['split'] = split\n"
+        "                if marks:\n"
+        "                    entry['marks'] = marks\n"),
+    'test/window-smoke.py': (
+        "                         'shrunk': [s for s in sizes if s[2] < s[1]]}\n"
+        "                if reads > 1:\n"
+        "                    entry['reads'] = reads\n",
+        "                         'shrunk': [[s[0][:40], *s[1:3]] for s in sizes if s[2] < s[1]]}\n"
+        "                if reads > 1:\n"
+        "                    entry['reads'] = reads\n"
+        "                alone, split, marks = wrapped_faults(sizes)\n"
+        "                if alone:\n"
+        "                    entry['alone'] = alone\n"
+        "                if split:\n"
+        "                    entry['split'] = split\n"
+        "                if marks:\n"
+        "                    entry['marks'] = marks\n"),
+    'test/online-smoke.py': (
+        "                entry={'screen':name,'labels':len(sizes),'smallest':min(s[2] for s in sizes) if sizes else None,\n"
+        "                    'shrunk':[s for s in sizes if s[2]<s[1]]}\n"
+        "                if reads>1:entry['reads']=reads\n",
+        "                alone,split,marks=wrapped_faults(sizes)\n"
+        "                entry={'screen':name,'labels':len(sizes),'smallest':min(s[2] for s in sizes) if sizes else None,\n"
+        "                    'shrunk':[[s[0][:40],*s[1:3]] for s in sizes if s[2]<s[1]]}\n"
+        "                if reads>1:entry['reads']=reads\n"
+        "                if alone:entry['alone']=alone\n"
+        "                if split:entry['split']=split\n"
+        "                if marks:entry['marks']=marks\n"),
+}
+SHRUNK = 'no text is shrunk by its box on any captured screen'
+CHECKS = [
+    ('test/browser-smoke.py', f"            check('{SHRUNK}', all(not entry['shrunk'] for entry in receipt['text']))\n", 'entry', 'receipt', True),
+    ('test/window-smoke.py', f"            check('{SHRUNK}', all(not t.get('shrunk') for t in receipt['text']))\n", 't', 'receipt', True),
+    ('test/online-smoke.py', f"            check('{SHRUNK}',all(not entry['shrunk'] for entry in report['text']))\n", 'entry', 'report', False),
+]
+
+
+def edit(root, name, pairs):
+    path = root / name
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert old != new and text.count(old) == 1, (name, text.count(old), old[:80])
+        text = text.replace(old, new)
+    path.write_text(text, encoding='utf-8')
+
+
+root = Path(sys.argv[1])
+for name in ('assets/Rules.ts', 'assets/ShanheGame.ts', 'assets/NetworkClient.ts', 'test/campaign-helper.mjs', 'test/screen-harness.mjs', 'test/screen-scenarios.mjs',
+             'test/pages.test.mjs', 'test/browser-smoke.py', 'test/online-smoke.py', 'test/window-smoke.py', 'test/wrap-readback.py', 'test/driver-check.py'):
+    assert '047' not in (root / name).read_text(encoding='utf-8'), name
+
+edit(root, 'assets/Rules.ts', RULES)
+edit(root, 'assets/ShanheGame.ts', PAGE)
+edit(root, 'assets/NetworkClient.ts', CLIENT)
+edit(root, 'test/campaign-helper.mjs', HELPER)
+edit(root, 'test/screen-harness.mjs', HARNESS)
+edit(root, 'test/screen-scenarios.mjs', SCENARIOS)
+edit(root, 'test/pages.test.mjs', TESTS)
+
+for name, (shot_old, shot_new) in SHOTS.items():
+    spaced = not name.endswith('online-smoke.py')
+    old_check, item, receipt = next(check[1:4] for check in CHECKS if check[0] == name)
+    reading = [(OLD_COMMENT, NEW_COMMENT), (OLD_READING, READING)] if spaced else [('\n' + OLD_READING, '\n' + NEW_COMMENT + READING)]
+    returned = '    return sizes, reads\n\n\ndef main():\n' if spaced else '    return sizes,reads\n\n\ndef main():\n'
+    joined = f"            check('{CHECK}', all(not {item}.get('alone') and not {item}.get('split') and not {item}.get('marks') for {item} in {receipt}['text']))\n" if spaced \
+        else f"            check('{CHECK}',all(not {item}.get('alone') and not {item}.get('split') and not {item}.get('marks') for {item} in {receipt}['text']))\n"
+    pairs = ([("import json\nfrom pathlib import Path\n", "import json\nimport re\nfrom pathlib import Path\n")] if name.endswith('window-smoke.py') else [])
+    edit(root, name, pairs + reading + [(returned, returned[:-len('def main():\n')] + FAULTS + 'def main():\n'), (shot_old, shot_new), (old_check, old_check + joined)])
+
+ORPHAN_OLD = (
+    "                    if len(lines) > 1 and sum(em(c) for c in CLOSING.sub('', lines[-1])) * drawn < drawn * 2 - 0.01:\n"
+    "                        result['orphans'].append({**record, 'lastLine': lines[-1]})\n")
+ORPHAN_NEW = (
+    "                    # The rule of pages.test.mjs: two words at least on a wrapped paragraph's last line — a number with\n"
+    "                    # its percent sign is one — and two em at least; and no line begun with a closing mark the engine\n"
+    "                    # does not carry down.\n"
+    "                    last = CLOSING.sub('', lines[-1]).strip()\n"
+    "                    if len(lines) > 1 and (len(WORD.findall(last)) < 2 or sum(em(c) for c in last) * drawn < drawn * 2 - 0.01):\n"
+    "                        result['orphans'].append({**record, 'lastLine': lines[-1]})\n"
+    "                    for line in lines[1:]:\n"
+    "                        if LINE_START.match(line):\n"
+    "                            result['marks'].append({**record, 'line': line})\n")
+CLOSING_OLD = 'CLOSING = re.compile(r"[!,.:;\'}\\]%\\?>、‘“》？。，！]+$")\n'
+edit(root, 'test/wrap-readback.py', [
+    (CLOSING_OLD, CLOSING_OLD + 'WORD = re.compile(r"[\\dA-Za-z,.%]+|\\S")\nLINE_START = re.compile(r"^[；：）】”’〕〉」』]")\n'),
+    ("'drawnDiffer': [], 'linesDiffer': [], 'orphans': [], 'shrunk': [], 'detail': []}", "'drawnDiffer': [], 'linesDiffer': [], 'orphans': [], 'marks': [], 'shrunk': [], 'detail': []}"),
+    (ORPHAN_OLD, ORPHAN_NEW),
+    ("f\"one character alone on the last line of a paragraph in {len(result['orphans'])}\")\n",
+     "f\"one word alone on the last line of a paragraph in {len(result['orphans'])}, a line begun with a closing mark in {len(result['marks'])}\")\n"),
+])
+
+# ------------------------------------------------------------------------ the driver self-check
+RULE = (Path(__file__).with_name('rule.py')).read_text(encoding='utf-8')
+DOC_OLD = "arguments than its definitions take (run 184 stopped on such a call), so an edit that\ndrops or misuses a helper fails here instead of minutes into a run.\n"
+DOC_NEW = DOC_OLD + ("\nFrom 047 the drivers read the lines the engine breaks a label into on every screen they capture and judge them\n"
+                     "(wrapped_faults); that rule is run here on the lines it is known by, and a driver that keeps it must read\n"
+                     "each of them as written.\n")
+MAIN_OLD = ("        if not missing and not misused:\n"
+            "            print(f'{driver.name}: every loaded name is defined and every call to a function of this file fits its definition')\n")
+MAIN_NEW = ("        rule = rule_faults(driver.read_text(encoding='utf-8'))\n"
+            "        for message in rule:\n"
+            "            print(f'{driver.name}: {message}')\n"
+            "            failed = True\n"
+            "        if not missing and not misused and not rule:\n"
+            "            print(f'{driver.name}: every loaded name is defined and every call to a function of this file fits its definition'\n"
+            "                  + (f'; wrapped_faults reads the {len(RULE_CASES)} lines it is known by as written' if 'wrapped_faults' in driver.read_text(encoding='utf-8') else ''))\n")
+edit(root, 'test/driver-check.py', [
+    ("import ast\nimport builtins\nimport sys\n", "import ast\nimport builtins\nimport re\nimport sys\n"),
+    (DOC_OLD, DOC_NEW), ("def main() -> int:\n", RULE + "def main() -> int:\n"), (MAIN_OLD, MAIN_NEW),
+])
+print('047 patched')

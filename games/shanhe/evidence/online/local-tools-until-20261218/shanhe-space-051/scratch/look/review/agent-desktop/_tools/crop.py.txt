@@ -1,0 +1,21 @@
+# Read-only helper: crop a region of an evidence picture, enlarge it, save under the scratch folder.
+# usage: crop.py NAME x y w h SCALE [SUFFIX]
+import os, sys
+from PIL import Image
+SRC = '/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/home-screen-051'
+OUT = '/tmp/shanhe-space-051/scratch/look/review/agent-desktop'
+args = sys.argv[1:]
+i = 0
+while i < len(args):
+    name = args[i]; x, y, w, h, s = args[i+1], args[i+2], args[i+3], args[i+4], args[i+5]
+    suffix = args[i+6] if i + 6 < len(args) and not args[i+6].endswith('.png') else ''
+    im = Image.open(os.path.join(SRC, name)).convert('RGB')
+    box = (int(x), int(y), int(x) + int(w), int(y) + int(h))
+    c = im.crop(box)
+    c = c.resize((c.width * int(s), c.height * int(s)), Image.LANCZOS)
+    base = name[:-4] + ('-' + suffix if suffix else '') + f'-x{s}.png'
+    p = os.path.join(OUT, base)
+    c.save(p)
+    print(p, c.size)
+    step = 7 if suffix else 6
+    i += step

@@ -1,0 +1,111 @@
+"""2026-12-18 — what lies under /tmp/shanhe-* that is in no committed file: scripts, tools, lists and notes (the things a later
+resumption of the work would need and could not write again), told apart from the output of the runs and from the data of servers.
+Read only. Nothing of the browsers' private contexts or of the servers' data folders is opened.
+
+    python3 -I local-only.py            prints the summary and the list; writes local-only.json next to itself
+"""
+import collections
+import hashlib
+import json
+import os
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+R = '/home/lan/projects/yx-shanhe-pvp'
+OUT = Path('/tmp/shanhe-wrap-20261218/local-only.json')
+SCRIPTS = {'.py', '.sh', '.mjs', '.js', '.ts', '.conf', '.md'}
+TEXTS = {'.txt', '.json', '.tap', '.out', '.log', '.diff', '.sha256', '.html', '.css', '.svg', '.err', ''}
+NEVER_OPEN = ('private-contexts', 'fault-authority', 'probe-data', 'ink-data', 'trial-authority', 'trial-main', 'trial-fault', 'trial-probe', 'trial-block',
+              'shanhe-online-data', '/state.json')
+
+
+def git(*a):
+    return subprocess.run(['git', '-C', R, *a], capture_output=True, text=True).stdout
+
+
+assert not git('status', '--porcelain').strip(), 'the tree is not clean'
+committed = set()
+for name in git('ls-files', '-z').split('\0'):
+    path = os.path.join(R, name)
+    if name and os.path.isfile(path) and not os.path.islink(path):
+        with open(path, 'rb') as f:
+            committed.add(hashlib.sha256(f.read()).hexdigest())
+print(f'committed files by the sha256 of their bytes: {len(committed)} distinct')
+
+
+def place(rel):
+    """Where a file lies inside its folder under /tmp: the kind of thing it is."""
+    parts = rel.split('/')
+    if len(parts) == 2:
+        return 'top level of the folder'
+    second = parts[1]
+    if second in ('src', 'scratch', 'tools'):
+        return second
+    if second in ('runs', 'run', 'logs', 'out', 'output'):
+        return 'output of the runs'
+    if second in ('mutations', 'trials', 'stage', 'control', 'control-game', 'variant', 'variant-banner', 'variant-reasons', 'dev', 'base', 'game', 'review', 'records-before',
+                  'memory-before', 'memory-preview', 'records-after', 'records-after-cleanup-preview', 'preview', 'preview-final', 'preview-first-dry', 'preview-third-dry',
+                  'preview-second-dry', 'dry-run-plan', 'archive-first-copies', 'heavy-flow-not-run', 'rehearsal', 'trial', 'trials-*'):
+        return 'copies of the game, of the trials and of the records (' + second + ')'
+    return 'elsewhere'
+
+
+kinds = collections.Counter()
+sizes = collections.Counter()
+local = collections.defaultdict(list)          # (top folder) -> [(rel, size, binary?)]
+seen = set()
+opened = files = 0
+entries = sorted(e for e in os.listdir('/tmp') if e.startswith('shanhe-'))
+for e in entries:
+    p = os.path.join('/tmp', e)
+    paths = [p] if os.path.isfile(p) else (os.path.join(d, f) for d, subs, fs in os.walk(p, followlinks=False) for f in fs)
+    for fp in paths:
+        try:
+            st = os.lstat(fp)
+        except OSError:
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            continue
+        files += 1
+        rel = os.path.relpath(fp, '/tmp')
+        low = rel.lower()
+        ext = os.path.splitext(fp)[1].lower()
+        if any(mark in low for mark in NEVER_OPEN):
+            kinds['data of a server or of a browser (never opened)'] += 1
+            continue
+        where = place(rel) if os.path.isdir(p) else 'a loose file under /tmp'
+        kinds[where] += 1
+        sizes[where] += st.st_size
+        if ext not in SCRIPTS and not (ext in TEXTS and where in ('src', 'scratch', 'tools', 'top level of the folder')):
+            continue
+        if st.st_size > 3_000_000:
+            continue
+        with open(fp, 'rb') as f:
+            data = f.read()
+        opened += 1
+        binary = b'\0' in data[:8000]
+        where2 = where if ext in SCRIPTS or ext == '.md' else where + ' / ' + (ext or '(none)')
+        if binary:
+            kinds['binary among them'] += 1
+            continue
+        h = hashlib.sha256(data).hexdigest()
+        if h in seen:
+            continue
+        seen.add(h)
+        if h not in committed:
+            local[(rel.split('/')[0], where2)].append((rel, len(data)))
+print(f'folders and loose files under /tmp: {len(entries)}; regular files: {files}; text files opened: {opened}; distinct among them: {len(seen)}')
+print('by place (files, MiB):')
+for k, v in kinds.most_common():
+    print(f'   {v:7d}  {sizes.get(k, 0)/1048576:9.1f}  {k}')
+print('distinct text files whose bytes are in no committed file, by folder and place:')
+rows = []
+for (top, where), lst in sorted(local.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+    scripts = [x for x in lst if os.path.splitext(x[0])[1].lower() in SCRIPTS]
+    print(f'   {len(lst):5d} ({len(scripts):3d} scripts/notes)  {top:46s} {where}')
+    for rel, size in lst:
+        rows.append({'path': '/tmp/' + rel, 'folder': top, 'place': where, 'bytes': size, 'script': os.path.splitext(rel)[1].lower() in SCRIPTS})
+OUT.write_text(json.dumps({'summary': {'entries': len(entries), 'files': files, 'opened': opened, 'distinct': len(seen), 'local_only': len(rows)}, 'files': rows}, ensure_ascii=False, indent=1), encoding='utf-8')
+print(f'the list ({len(rows)} files) is in {OUT}')

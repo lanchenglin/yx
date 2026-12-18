@@ -1,0 +1,18 @@
+import { screen, snapshots, overlaps } from '/home/lan/projects/yx-shanhe-pvp/games/shanhe/test/screen-harness.mjs';
+import * as rules from '/home/lan/projects/yx-shanhe-pvp/games/shanhe/assets/Rules.ts';
+for (const [name, state] of [['start', snapshots.start], ['firstRegion', snapshots.firstRegion]]) {
+  const view = screen(state, { tab: 'world', region: 0 });
+  const desc = view.texts.find(box => box.layer === 'Page' && box.x === 44 && box.y === 550);
+  const near = view.controls ? [...view.controls.values()].filter(hit => hit.id.startsWith('site:')).map(hit => hit.id.slice(5)) : [];
+  const tags = view.rectangles.filter(r => r.layer === 'Page' && r.w === 146 && r.h === 50).map(r => `${Math.round(r.x)},${Math.round(r.y)}`);
+  const treeLines = view.lines.filter(l => l.layer === 'Page' && l.color !== '#c6b58d' && l.color !== '#eee3c7' && overlaps(l, desc));
+  const polys = view.polygons.filter(p => p.layer === 'Page' && overlaps(p, desc)).map(p => p.fill);
+  const hits = [...view.ctx.hits].filter(h => h.id.startsWith('site:') && overlaps(h, desc)).map(h => h.id);
+  console.log(name, '| description', JSON.stringify(desc.value), '| size', desc.size, 'h', desc.h, '| tags', tags.join(' '), '| lines under it', treeLines.length, [...new Set(treeLines.map(l => l.color))].join(','), '| polys under it', polys.length, [...new Set(polys)].join(','), '| site hits under it', hits.join(','));
+  const flags = view.polygons.filter(p => p.layer === 'Page' && (p.fill === '#red' || p.fill === '#owned') && p.w === 28).map(p => `x${Math.round(p.x)} y${Math.round(p.y)}..${Math.round(p.y + p.h)}`);
+  console.log('   pennants', flags.join(' | '));
+}
+const won = screen(snapshots.won, { tab: 'world', region: 5 });
+console.log('unified:', won.texts.find(box => box.layer === 'Page' && box.x === 44 && box.y === 550).value);
+const ledger = screen(snapshots.won, { modal: 'ledger', ledgerRegion: -1 });
+console.log('ledger:', ledger.texts.filter(t => t.layer === 'Overlay' && /尚存储量|当前库存|^资源$/.test(t.value)).map(t => `${t.value}@${t.align},${t.x},${t.w}`).join(' | '));

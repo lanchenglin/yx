@@ -1,0 +1,89 @@
+"""055 — part A of the record script: the comparisons of pictures of the six local runs on the export and of the six on the main preview (both made now), and what the twice-run
+campaign's comparison says of the notices waited for (on the export the first run read a notice with 82 ms left that the second no longer saw)."""
+from pathlib import Path
+
+path = Path('/tmp/shanhe-space-055/src/docs-055-part-a.py')
+
+
+def swap(old, new):
+    text = path.read_text(encoding='utf-8')
+    assert text.count(old) == 1, (text.count(old), old[:90])
+    path.write_text(text.replace(old, new), encoding='utf-8')
+
+
+swap("""CAMPAIGN_PICTURES = None
+for name in ('campaign-repeat-static.txt', 'campaign-repeat-main.txt'):
+    again = read(name).rstrip().splitlines()
+    found = [re.fullmatch(r'pictures: (\\d+) of (\\d+) byte for byte the same; different: \\[\\]', line) for line in again]
+    assert again[-1] == 'campaign-repeat exit 0' and len([line for line in found if line]) == 1 and found[1], (name, again[-2:])
+    many = int(found[1].group(1))
+    assert many == int(found[1].group(2)) and CAMPAIGN_PICTURES in (None, many), (name, many)
+    CAMPAIGN_PICTURES = many
+""", """# The full campaign run twice on each of the two: against each other, the pictures byte for byte the same, what was read of every screen the same, and the notices waited for.
+# On the export the first run read the labels of full-region-3 while the notice “5名攻城车入列…” still had 82 ms; the second read them after it was gone — the receipts differ in
+# that one notice waited for, not in a label nor in a picture.
+CAMPAIGN_PICTURES = None
+for name in ('campaign-repeat-static.txt', 'campaign-repeat-main.txt'):
+    again = read(name).rstrip().splitlines()
+    found = [re.fullmatch(r'pictures: (\\d+) of (\\d+) byte for byte the same; different: \\[\\]', line) for line in again]
+    assert again[-1] == 'campaign-repeat exit 0' and len([line for line in found if line]) == 1 and found[1], (name, again[-2:])
+    many = int(found[1].group(1))
+    assert many == int(found[1].group(2)) and CAMPAIGN_PICTURES in (None, many), (name, many)
+    CAMPAIGN_PICTURES = many
+    assert again[2] == 'entries whose labels and sizes read the same: 83 of 83' and not [line for line in again if line.startswith('   differ:')] and \\
+        again[5] == "final: keys that differ: ['activeCampaignId', 'archives', 'savedLoadouts', 'selectedArchiveId']", (name, again[2], again[5])
+    first, second_ = [ast.literal_eval(line[len('notices A: '):]) for line in again if line.startswith(('notices A: ', 'notices B: '))]
+    assert [(screen, said_) for screen, said_, _ in first] == [(screen, said_) for screen, said_, _ in second_] and len(first) == len(second_) >= 1, name
+    read_late = [(screen, waited) for (screen, _, waited), (_, _, waited_after) in zip(first, second_) if (screen, waited) != (screen, waited_after)]
+    left = {(screen, said_): waited for screen, said_, waited in first + second_}
+    if name == 'campaign-repeat-static.txt':
+        assert read_late == [('full-region-3', 82)] and left[('full-region-3', '5名攻城车入列；驻军无日耗，出征另需粮草。')] == 358, (read_late, left)
+    else:
+        assert read_late == [('full-region-3', 358)] and left[('full-region-3', '5名攻城车入列；驻军无日耗，出征另需粮草。')] == 322, (read_late, left)
+""")
+
+swap("""STORAGE_SCREENS = ['invalid-save-with-legacy', 'invalid-save', 'save-refused']        # the three screens where a message of the storage is drawn, as the tool lists them
+STORAGE_PLACES = {'the notice', 'the reminder in the band', 'the band of a failed save above the footer'}
+STATIC_PICTURES = pictures('static-picture-differences.txt')
+assert [run[0] for run in STATIC_PICTURES] == ['shell-440', 'local360-441', 'local390-442', 'window-443', 'campaign-444', 'campaign-445']
+assert [(run[1], run[2], run[3]) for run in STATIC_PICTURES] == [(6, 5, 1), (22, 19, 3), (22, 19, 3), (7, 7, 0), (35, 32, 3), (35, 32, 3)], [run[1:4] for run in STATIC_PICTURES]
+assert [[picture[0] for picture in run[6]] for run in STATIC_PICTURES] == [['load-2-after-500ms'], STORAGE_SCREENS, STORAGE_SCREENS, [], STORAGE_SCREENS, STORAGE_SCREENS]
+for run in (STATIC_PICTURES[1], STATIC_PICTURES[2], STATIC_PICTURES[4], STATIC_PICTURES[5]):
+    for screen, pixels, places, outside in run[6]:
+        assert set(places) == STORAGE_PLACES and pixels == sum(places.values()) and outside == 0, (run[0], screen, pixels, places, outside)
+assert STATIC_PICTURES[0][6] == [('load-2-after-500ms', 15242, {}, 15242)] and counted(STATIC_PICTURES) == [127, 114, 13, 1, 15242], counted(STATIC_PICTURES)
+""", """STORAGE_SCREENS = ['invalid-save-with-legacy', 'invalid-save', 'save-refused']        # the three screens where a message of the storage is drawn, as the tool lists them
+STORAGE_PLACES = {'the notice', 'the reminder in the band', 'the band of a failed save above the footer'}
+# The six local runs on the export and the six on the main preview, each against 054's of the same kind: of 127 pictures 114 the same bytes; the thirteen others are the shell
+# driver's loading picture — the engine's own splash at another moment of its fading, every pixel outside the places the patch touched — and, in each of the four local runs,
+# the three screens of the storage, every pixel in a place the patch touched. The two comparisons count the same in every screen but the loading picture.
+LOCAL_PICTURES = (('static-picture-differences.txt', ['shell-440', 'local360-441', 'local390-442', 'window-443', 'campaign-444', 'campaign-445'], 15242),
+                  ('main-picture-differences.txt', ['shell-447', 'local360-448', 'local390-449', 'window-450', 'campaign-451', 'campaign-452'], 15243))
+read_local = []
+for name, runs_, splash in LOCAL_PICTURES:
+    picture_runs = pictures(name)
+    assert [run[0] for run in picture_runs] == runs_, [run[0] for run in picture_runs]
+    assert [(run[1], run[2], run[3]) for run in picture_runs] == [(6, 5, 1), (22, 19, 3), (22, 19, 3), (7, 7, 0), (35, 32, 3), (35, 32, 3)], [run[1:4] for run in picture_runs]
+    assert [[picture[0] for picture in run[6]] for run in picture_runs] == [['load-2-after-500ms'], STORAGE_SCREENS, STORAGE_SCREENS, [], STORAGE_SCREENS, STORAGE_SCREENS], [[picture[0] for picture in run[6]] for run in picture_runs]
+    for run in (picture_runs[1], picture_runs[2], picture_runs[4], picture_runs[5]):
+        for screen, pixels, places, outside in run[6]:
+            assert set(places) == STORAGE_PLACES and pixels == sum(places.values()) and outside == 0, (run[0], screen, pixels, places, outside)
+    assert picture_runs[0][6] == [('load-2-after-500ms', splash, {}, splash)] and counted(picture_runs) == [127, 114, 13, 1, splash], (name, counted(picture_runs))
+    read_local.append(picture_runs)
+STATIC_PICTURES, MAIN_PICTURES = read_local
+assert [run[6] for run in MAIN_PICTURES[1:]] == [run[6] for run in STATIC_PICTURES[1:]]       # the same screens, the same counts, pixel for pixel as 054's runs of each kind
+# What the twelve pictures of the storage count, screen by screen (the 360x640 runs and the runs of the default size).
+assert [(picture[0], picture[1], tuple(picture[2].items())) for picture in STATIC_PICTURES[1][6]] == [
+    ('invalid-save-with-legacy', 2825, (('the notice', 2736), ('the reminder in the band', 70), ('the band of a failed save above the footer', 19))),
+    ('invalid-save', 1177, (('the notice', 1131), ('the reminder in the band', 36), ('the band of a failed save above the footer', 10))),
+    ('save-refused', 1698, (('the notice', 1652), ('the reminder in the band', 36), ('the band of a failed save above the footer', 10)))]
+assert [(picture[0], picture[1], tuple(picture[2].items())) for picture in STATIC_PICTURES[2][6]] == [
+    ('invalid-save-with-legacy', 4906, (('the notice', 4733), ('the reminder in the band', 118), ('the band of a failed save above the footer', 55))),
+    ('invalid-save', 2016, (('the notice', 1928), ('the reminder in the band', 56), ('the band of a failed save above the footer', 32))),
+    ('save-refused', 2800, (('the notice', 2715), ('the reminder in the band', 59), ('the band of a failed save above the footer', 26)))]
+# Where the pixels outside every place lie on the main preview's loading picture: one band, the engine's logo in the middle of the page. (The tool that finds the bands makes the
+# difference grey before it asks whether a pixel differs, so it counts fewer pixels than the comparison does: the place is what it is read for.)
+outside = read('main-outside-where.txt').rstrip().splitlines()
+assert outside == ['shell-447 load-2-after-500ms 390x844: 15101 px outside, in 1 band(s): rows 546..858 cols 280..498 (157x110 px, 15101 px)'], outside
+""")
+print('ok')

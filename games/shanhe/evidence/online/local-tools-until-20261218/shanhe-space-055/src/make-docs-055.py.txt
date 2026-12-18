@@ -1,0 +1,28 @@
+"""055 — makes docs-055.py of its parts: the evidence read and asserted (a), the records as they are and the entry of the acceptance record (b, b2), PROGRESS.md,
+README.md and the workflow document (b3), the STATUS.md of the evidence (b4), the writing (c).
+
+    python3 -I make-docs-055.py             writes src/docs-055.py of all the parts
+    python3 -I make-docs-055.py --check     says whether src/docs-055.py is what the parts make
+    python3 -I make-docs-055.py a b b2      compiles those parts alone and writes nothing (while the others are not written yet)
+"""
+import hashlib
+import sys
+from pathlib import Path
+
+here = Path(__file__).resolve().parent
+PARTS = ['a', 'b', 'b2', 'b3', 'b4', 'c']
+text_of = lambda parts: ''.join((here / f'docs-055-part-{part}.py').read_text(encoding='utf-8') for part in parts)
+out = here / 'docs-055.py'
+if sys.argv[1:] == ['--check']:
+    same = out.is_file() and out.read_text(encoding='utf-8') == text_of(PARTS)
+    print('the same as the parts make' if same else 'NOT the same as the parts make')
+    sys.exit(0 if same else 1)
+if sys.argv[1:]:
+    assert all(part in PARTS for part in sys.argv[1:]), sys.argv[1:]
+    compile(text_of(sys.argv[1:]), 'docs-055.py', 'exec')
+    print('compiles: ' + ' '.join(sys.argv[1:]))
+    sys.exit(0)
+text = text_of(PARTS)
+compile(text, 'docs-055.py', 'exec')
+out.write_text(text, encoding='utf-8')
+print(f'docs-055.py: {text.count(chr(10))} lines; sha256 {hashlib.sha256(text.encode("utf-8")).hexdigest()}')

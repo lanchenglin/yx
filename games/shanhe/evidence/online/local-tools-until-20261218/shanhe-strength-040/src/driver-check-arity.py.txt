@@ -1,0 +1,77 @@
+"""Add an argument-count rule to the driver self-check (040): a call to a function defined in
+the same file must not pass more positional arguments than any of its definitions take.
+
+Usage: driver-check-arity.py <game directory>   (and the same edit is written into patch.py
+by hand afterwards, so that 039 + patch.py still equals the workspace)
+"""
+import sys
+from pathlib import Path
+
+game = Path(sys.argv[1])
+path = game / 'test/driver-check.py'
+text = path.read_bytes().decode('utf-8')
+pairs = [
+    ('''A browser acceptance run takes about 25 minutes and Python only notices a missing helper
+name when the flow reaches it. This reports every name a driver loads that is defined
+nowhere in its file (imports, defs, parameters, assignments, comprehension targets or
+builtins), so an edit that drops a helper fails here instead of minutes into a run.
+''',
+     '''A browser acceptance run takes about 25 minutes and Python only notices a missing helper
+name when the flow reaches it. This reports every name a driver loads that is defined
+nowhere in its file (imports, defs, parameters, assignments, comprehension targets or
+builtins), and every call to a function of the same file that passes more positional
+arguments than its definitions take (run 184 stopped on such a call), so an edit that
+drops or misuses a helper fails here instead of minutes into a run.
+'''),
+    ('''def main() -> int:
+''',
+     '''def argument_count_faults(source: str) -> list[tuple[str, int, str]]:
+    """Calls by bare name to a function of this file whose arguments fit none of its definitions."""
+    tree = ast.parse(source)
+    signatures: dict[str, list[tuple[int, bool, int]]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            positional = len(node.args.posonlyargs) + len(node.args.args)
+            signatures.setdefault(node.name, []).append((positional, node.args.vararg is not None, positional - len(node.args.defaults)))
+    faults = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in signatures):
+            continue
+        if any(isinstance(argument, ast.Starred) for argument in node.args):
+            continue  # a splat can stand for any number
+        given, named = len(node.args), len(node.keywords)
+        fits = any((variadic or positional >= given) and (any(keyword.arg is None for keyword in node.keywords) or given + named >= required)
+                   for positional, variadic, required in signatures[node.func.id])
+        if not fits:
+            shapes = ', '.join(f'{positional} positional' + ('*' if variadic else '') for positional, variadic, _ in signatures[node.func.id])
+            faults.append((f'{node.func.id}() is called with {given} positional argument(s); it takes {shapes}', node.lineno, node.func.id))
+    return sorted(set(faults))
+
+
+def main() -> int:
+'''),
+    ('''        for name, line in missing:
+            print(f'{driver.name}:{line}: {name} is loaded but never defined in this file')
+            failed = True
+        if not missing:
+            print(f'{driver.name}: every loaded name is defined')
+''',
+     '''        for name, line in missing:
+            print(f'{driver.name}:{line}: {name} is loaded but never defined in this file')
+            failed = True
+        try:
+            misused = argument_count_faults(driver.read_text(encoding='utf-8'))
+        except SyntaxError:
+            misused = []
+        for message, line, _ in misused:
+            print(f'{driver.name}:{line}: {message}')
+            failed = True
+        if not missing and not misused:
+            print(f'{driver.name}: every loaded name is defined and every call to a function of this file fits its definition')
+'''),
+]
+for old, new in pairs:
+    assert text.count(old) == 1, (text.count(old), old[:60])
+    text = text.replace(old, new)
+path.write_bytes(text.encode('utf-8'))
+print('driver-check.py: argument-count rule added in', game)

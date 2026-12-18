@@ -1,0 +1,56 @@
+"""056 — the harness brings connectNote in; the scenarios read the client's sentence kept in a name of its own, and draw every sentence of the
+reminder under the button of the server campaign too. A line is found by a part of it that is in its file alone; a file is written when all its
+edits are found."""
+from pathlib import Path
+
+game = Path('/tmp/shanhe-space-056/dev/game')
+
+
+class File:
+    def __init__(self, name):
+        self.name, self.path = name, game / name
+        self.lines = self.path.read_text(encoding='utf-8').split('\n')
+
+    def at(self, part):
+        found = [i for i, line in enumerate(self.lines) if part in line]
+        assert len(found) == 1, (self.name, part, len(found))
+        return found[0]
+
+    def replace_line(self, part, content):
+        i = self.at(part)
+        line = self.lines[i]
+        self.lines[i] = line[:len(line) - len(line.lstrip(' '))] + content
+
+    def edit_line(self, part, old, new):
+        i = self.at(part)
+        assert self.lines[i].count(old) == 1, (self.name, old, self.lines[i].count(old))
+        self.lines[i] = self.lines[i].replace(old, new)
+
+    def after(self, part, contents):
+        i = self.at(part)
+        line = self.lines[i]
+        indent = line[:len(line) - len(line.lstrip(' '))]
+        self.lines[i + 1:i + 1] = [indent + content.lstrip(' ') if content.startswith(' ') is False and False else content for content in contents]
+
+    def save(self):
+        self.path.write_text('\n'.join(self.lines), encoding='utf-8')
+
+
+harness = File('test/screen-harness.mjs')
+harness.replace_line('// atClauses, byClauses and reminder, where a text breaks by its clauses).', '// atClauses, byClauses and reminder, where a text breaks by its clauses; from 056 with connectNote, where the page breaks the')
+harness.after('// atClauses, byClauses and reminder, where a text breaks by its clauses; from 056 with connectNote', ['// reason under the button of the server campaign).'])
+harness.edit_line('source.match(/  private (?:atClauses|byClauses|reminder)', '(?:atClauses|byClauses|reminder)', '(?:atClauses|byClauses|reminder|connectNote)')
+harness.save()
+
+scenes = File('test/screen-scenarios.mjs')
+scenes.replace_line("// client's (what it throws), read from their sources, each in the band as the page draws it.", "// client's (what it throws), read from their sources, each in the band as the page draws it. From 056 the sentence of a command whose result")
+scenes.after("// client's (what it throws), read from their sources, each in the band as the page draws it. From 056", ["// is not known is one — the client's, in a name of its own, which the page shows from its poll —: read where the client keeps it."])
+scenes.edit_line('...[...clientSource.matchAll(/new Error\\(([^;]*?)\\);/g)].flatMap(([, argument]) => literals(argument)),',
+                 "literals(argument)),", "literals(argument)),\n      ...[...clientSource.matchAll(/^export const \\w+ = ('[^']*');$/gm)].map(([, text]) => text),")
+scenes.after('yield [`network reminder on the archive editor ${index + 1}`', [
+    '      // From 056: and where the page stands before it is connected — under the button of the server campaign, in the box the page gives them',
+    '      // there —, as the page breaks them there. Where the client has given no reason the page writes its own sentence there: that is the',
+    '      // screen “network before connecting” among the pages of the network.',
+    "      yield [`network connect reason ${index + 1}`, screen(snapshots.won, { tab: 'network', netError: message }), false];"])
+scenes.save()
+print('ok')

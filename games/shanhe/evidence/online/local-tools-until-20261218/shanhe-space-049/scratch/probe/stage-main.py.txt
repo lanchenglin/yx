@@ -1,0 +1,18 @@
+"""Copy the receipts and the pictures of the runs of 049 that are on disk into one folder, under the names the archive gives them
+(the receipt, and the prefix of the pictures before each picture's name), into a folder that does not exist yet: nothing is removed.
+
+    python -I stage-main.py <new folder> <run> <receipt name> <picture prefix> [<run> <receipt name> <picture prefix> ...]
+"""
+import shutil, sys
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-049')
+out = Path(sys.argv[1])
+assert not out.exists() and str(out).startswith('/tmp/shanhe-space-049/scratch/'), out
+out.mkdir()
+rest = sys.argv[2:]
+for run, receipt, prefix in zip(rest[::3], rest[1::3], rest[2::3]):
+    shutil.copyfile(root / 'runs' / run / 'receipt.json', out / receipt)
+    for picture in sorted((root / 'runs' / run).glob('*.png')):
+        shutil.copyfile(picture, out / (prefix + picture.name))
+print(len(sorted(p.name for p in out.iterdir())), 'files in', out)

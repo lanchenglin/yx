@@ -1,0 +1,37 @@
+"""The readings of the input (docs-053-part2.py up to the control) tried alone on a draft evidence folder that holds the six probe receipts and their pictures.
+Usage: try-part2.py <draft evidence folder>"""
+import sys
+from pathlib import Path
+root = Path('/tmp/shanhe-space-053')
+EV = Path(sys.argv[1])
+head = r'''
+import hashlib, json, re, sys
+from collections import Counter
+from pathlib import Path
+EVdir = Path(sys.argv[1]); EV = 'evidence/online/room-input-053/'; PREV = 'evidence/online/players-eye-052/'; PREVdir = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe') / PREV
+def receipt(name): return json.loads((EVdir / name).read_text(encoding='utf-8'))
+def was(name): return json.loads((PREVdir / name).read_text(encoding='utf-8'))
+def read(name): return (EVdir / name).read_text(encoding='utf-8')
+def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+def differences(now, before): return []
+def once(text, was_, now, where):
+    assert text.count(was_) == 1, (where, text.count(was_), was_[:70])
+    return text.replace(was_, now)
+def line_at(text, begins, where):
+    lines = text.split('\n'); found = [at for at, line in enumerate(lines) if line.startswith(begins)]
+    assert len(found) == 1, (where, begins, len(found)); return lines, found[0]
+def pictures(folder, prefix): return {name[len(prefix):]: name for name in sorted(p.name for p in folder.glob(prefix + '*.png'))}
+def num(value): return f'{round(value, 2):.2f}'.rstrip('0').rstrip('.')
+'''
+part2 = (root / 'src/docs-053-part2.py').read_text(encoding='utf-8')
+cut = part2.index('# The control: the online driver of the staged copy')
+tail = r'''
+print('ABOVE', {w: num(v) for w, v in ABOVE.items()})
+print('engine_off 052', {w: engine_off[w] for w in engine_off if w[0] == '052'})
+print('engine_off 053', {w: engine_off[w] for w in engine_off if w[0] == '053'})
+print('scrolled 052', {w: scrolled[w] for w in scrolled if w[0] == '052'})
+print('UNIT', UNIT, '| SHIFT', SHIFT, '| INK_SHIFT', INK_SHIFT, '| VIEWPORT_ROUNDED', VIEWPORT_ROUNDED)
+print('ink_centres 053', {w[1]: v for w, v in ink_centres.items() if w[0] == '053'})
+print('typed_ink 052', {w[1]: v for w, v in typed_ink.items() if w[0] == '052'})
+'''
+exec(compile(head + part2[:cut] + tail, 'part2-alone', 'exec'), {'__name__': 'x', '__file__': str(root / 'src/docs-053.py'), 'sys': sys})

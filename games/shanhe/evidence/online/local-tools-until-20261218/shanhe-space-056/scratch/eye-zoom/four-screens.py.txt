@@ -1,0 +1,35 @@
+# 056 — read, for the four desktop screens whose pictures differ from 055's while their labels are the same, what the receipts say
+# (the toast among the labels read, the reading taken again or not) and where the pictures differ. Usage: python -I four-screens.py
+import json, sys
+from PIL import Image, ImageChops
+W = '/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-055/'
+R = '/tmp/shanhe-space-056/runs/'
+old = json.load(open(W + 'desktop-receipt-454.json', encoding='utf-8'))
+new = json.load(open(R + 'online-desktop-478/receipt.json', encoding='utf-8'))
+ot = json.load(open(W + 'touch-receipt-453.json', encoding='utf-8'))
+nt = json.load(open(R + 'online-touch-476/receipt.json', encoding='utf-8'))
+NAMES = ('prepared-loadout-locked', 'locked-cavalry-panel', 'detached-squad-details', 'marching-squad-details')
+def find(r, name):
+    for x in r['text']:
+        if x['screen'] == name:
+            return x
+for name in NAMES:
+    for tag, r in (('055 desktop 454', old), ('056 desktop 478', new), ('055 touch 453', ot), ('056 touch 476', nt)):
+        x = find(r, name)
+        extra = {k: v for k, v in x.items() if k not in ('texts', 'screen', 'labels', 'smallest', 'shrunk')}
+        print(name, '|', tag, '| labels', x['labels'], '| the toast among the labels read:', any('等待对手' in t for t, s in x['texts']), '|', extra)
+for kind, a, b in (('desktop', 'desktop-', 'online-desktop-478'), ('touch', 'touch-', 'online-touch-476')):
+    for name in NAMES:
+        p = Image.open(W + a + name + '.png').convert('RGB')
+        q = Image.open(R + b + '/' + name + '.png').convert('RGB')
+        d = ImageChops.difference(p, q)
+        box = d.getbbox()
+        n = sum(1 for px in d.getdata() if px != (0, 0, 0))
+        print(kind, name, p.size, 'differing box', box, 'pixels', n)
+        if name.endswith('squad-details') and kind == 'desktop':
+            w, h = d.size
+            px, qx, dx = p.load(), q.load(), d.load()
+            for y in range(box[1], box[3]):
+                for x in range(box[0], box[2]):
+                    if dx[x, y] != (0, 0, 0):
+                        print('    (%d, %d) 055 %s  056 %s' % (x, y, px[x, y], qx[x, y]))

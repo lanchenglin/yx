@@ -1,0 +1,25 @@
+"""048 — every link of the four records resolves from the folder of its document, and nothing of the tree was
+committed. Read alone; writes nothing.
+Usage: check-links.py
+"""
+import re
+import subprocess
+from pathlib import Path
+
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+workflow = Path('/home/lan/projects/yx-shanhe-pvp/docs/yx/new-game-workflow.zh-CN.md')
+total, broken = 0, []
+for path in (game / 'ONLINE-ACCEPTANCE.md', game / 'README.md', game / 'PROGRESS.md', workflow, game / 'PVP-DESIGN.md', game / 'server/README.md'):
+    text = path.read_text(encoding='utf-8')
+    links = re.findall(r'\]\(([^)\s]+)\)', text)
+    local = [target for target in links if not re.match(r'^[a-z]+://', target)]
+    total += len(local)
+    for target in local:
+        if not (path.parent / target.split('#')[0]).exists():
+            broken.append((path.name, target))
+    print(f'{path.name}: {len(text)} characters, {len(links)} links ({len(local)} local)')
+print(f'{total} local links; broken: {len(broken)}', broken[:8])
+status = subprocess.run(['git', '-C', '/home/lan/projects/yx-shanhe-pvp', 'status', '--short'], capture_output=True, text=True).stdout.splitlines()
+print('git status --short:', len(status), 'lines; the first commit on the branch:', subprocess.run(['git', '-C', '/home/lan/projects/yx-shanhe-pvp', 'log', '--oneline', '-n', '3'],
+                                                                                                   capture_output=True, text=True).stdout.strip().replace('\n', ' | '))
+print('unpushed or pushed is not asked here: nothing was committed in this round')

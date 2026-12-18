@@ -1,0 +1,284 @@
+
+# ------------------------------------------------------------------ the online runs: the touch run, the desktop run, and the one that stopped
+def online_run(name, many, screens, viewport):
+    """An online run as its receipt tells it: passed, so many checks, so many screens read, at that viewport; no page error, no request off the origin, no text shrunk, no fault of the text
+    the driver's rules read; every screen taken again taken twice; [the receipt, the screens taken again]."""
+    r = receipt(name)
+    text = r['text']
+    assert r['status'] == 'passed' and not r.get('failure') and len(r['checks']) == many and len(text) == screens and r['viewport'] == viewport, (name, r['status'], r.get('failure'), len(r['checks']), len(text))
+    assert not r['errors'] and not r['offOrigin'] and not any(screen['shrunk'] for screen in text) and not any(screen.get(kind) for screen in text for kind in ('alone', 'split', 'marks')), name
+    again = [screen['screen'] for screen in text if screen.get('retaken')]
+    assert all(screen.get('retaken') in (None, 2) for screen in text), again
+    return r, again
+
+
+TOUCH, TOUCH_RETAKEN = online_run('touch-receipt-476.json', 277, 65, {'width': 360, 'height': 640})
+DESKTOP, DESKTOP_RETAKEN = online_run('desktop-receipt-478.json', 277, 65, {'width': 1280, 'height': 900})
+assert TOUCH_RETAKEN == ['battle-help-3', 'recruitment-unknown-panel', 'recruitment-retry-confirmed', 'opponent-away-map', 'battle-contact-b', 'supply-cutoff-panel', 'home-threat-map'], TOUCH_RETAKEN
+assert DESKTOP_RETAKEN == ['prepared-loadout-locked', 'battle-help-1', 'map-targets-verified', 'pending-quantity-blocked', 'opponent-away-orders', 'battle-contact-b', 'supply-cutoff-panel', 'supply-detour-restored',
+                           'locked-cavalry-panel', 'single-rebuild-ready', 'single-rebuild-completed'], DESKTOP_RETAKEN
+TOUCH_055 = json.loads((WAS / 'touch-receipt-453.json').read_text(encoding='utf-8'))
+DESKTOP_055 = json.loads((WAS / 'desktop-receipt-454.json').read_text(encoding='utf-8'))
+for now, old in ((TOUCH, TOUCH_055), (DESKTOP, DESKTOP_055)):
+    assert old['status'] == 'passed' and now['checks'] == old['checks'] and len(now['checks']) == 277 and [screen['screen'] for screen in now['text']] == [screen['screen'] for screen in old['text']]
+    assert not any('retaken' in screen for screen in old['text']) and old['viewport'] == now['viewport']
+    assert not any(screen.get(kind) for screen in old['text'] for kind in ('alone', 'split', 'marks')) and not any(screen['shrunk'] for screen in old['text'])
+TOUCH_LABELS, DESKTOP_LABELS = sum(screen['labels'] for screen in TOUCH['text']), sum(screen['labels'] for screen in DESKTOP['text'])
+assert (TOUCH_LABELS, DESKTOP_LABELS) == (4926, 4906) and all(screen['smallest'] >= 19 for run in (TOUCH, DESKTOP, TOUCH_055, DESKTOP_055) for screen in run['text']) \
+    and all(min(screen['smallest'] for screen in run['text']) == 19 for run in (TOUCH, DESKTOP, TOUCH_055, DESKTOP_055)), (TOUCH_LABELS, DESKTOP_LABELS)
+# The one screen that reads otherwise than 055's: player-0-connected of the desktop run, of two pages.
+assert [(screen['screen'], screen['labels'], was['labels']) for screen, was in zip(DESKTOP['text'], DESKTOP_055['text']) if screen['labels'] != was['labels']] == [('player-0-connected', 41, 61)]
+assert all((screen['smallest'], screen.get('shrunk')) == (was['smallest'], was.get('shrunk')) == (was['smallest'], []) for screen, was in zip(TOUCH['text'], TOUCH_055['text']))
+for screen, was in zip(DESKTOP['text'], DESKTOP_055['text']):
+    if screen['screen'] != 'player-0-connected':
+        assert (screen['labels'], screen['smallest'], screen.get('shrunk')) == (was['labels'], was['smallest'], was.get('shrunk')) == (was['labels'], was['smallest'], []), screen['screen']
+
+
+def texts_of(run, screen):
+    """The texts of a screen as a run read them: [the text, the size]."""
+    return [tuple(t) for t in next(screen_ for screen_ in run['text'] if screen_['screen'] == screen)['texts']]
+
+
+INTERRUPTED = '对局已中断：双方断线，对局中止\n没有可恢复的终局记录，不自动授予胜利。'
+assert [t for t in texts_of(DESKTOP, 'player-0-connected') if t[1] in (30, 33)] == [(INTERRUPTED, 30), ('返回房间大厅', 33)] and ('返回共享战场', 31) in texts_of(DESKTOP, 'player-0-connected') \
+    and ('菜单', 29) in texts_of(DESKTOP, 'player-0-connected') and ('双人逐鹿', 34) in texts_of(DESKTOP, 'player-0-connected') and not [t for t in texts_of(DESKTOP, 'player-0-connected') if t[0] in ('青禾村', '玩法')]
+HOME = texts_of(DESKTOP_055, 'player-0-connected')
+assert ('青禾村', 34) in HOME and ('玩法', 25) in HOME and not [t for t in HOME if t[1] in (30, 33)] and texts_of(TOUCH, 'player-0-connected') == texts_of(TOUCH_055, 'player-0-connected') == HOME
+# The desktop run that stopped, kept: 69 checks passed, then the reading of the room-code input; its first 20 screens are 055's first 20, the home page among them.
+STOPPED_RUN = receipt('desktop-stopped-477-receipt.json')
+assert STOPPED_RUN['status'] == 'failed' and STOPPED_RUN['checks'] == DESKTOP_055['checks'][:69] and STOPPED_RUN['failure'] == 'what is drawn in the room-code input stands in its middle (typing)'
+assert [screen['screen'] for screen in STOPPED_RUN['text']] == [screen['screen'] for screen in DESKTOP_055['text'][:20]] + ['failure-0', 'failure-1']
+assert sum(screen['labels'] for screen in STOPPED_RUN['text'][:20]) == sum(screen['labels'] for screen in DESKTOP_055['text'][:20]) == 1266 and not STOPPED_RUN['errors'] and not STOPPED_RUN['offOrigin'] \
+    and texts_of(STOPPED_RUN, 'player-0-connected') == HOME and not any('retaken' in screen for screen in STOPPED_RUN['text'])
+# The room code the server made, in each run: six capitals.
+code = lambda run: [t for t, _ in texts_of(run, 'room-waiting') if re.fullmatch(r'[A-Z]{6}', t)]
+ROOM_CODES = {'touch-476': code(TOUCH), 'desktop-477': code(STOPPED_RUN), 'desktop-478': code(DESKTOP), 'touch-453': code(TOUCH_055), 'desktop-454': code(DESKTOP_055)}
+assert ROOM_CODES == {'touch-476': ['GYWZFT'], 'desktop-477': ['QMTKCB'], 'desktop-478': ['VJMIVG'], 'touch-453': ['HDUEZV'], 'desktop-454': ['DNPLLE']}, ROOM_CODES
+ink = lambda run, stage: next(entry for entry in run['roomInputInk'] if entry['stage'] == stage)
+STAGES = ('empty', 'typing', 'typed')
+assert [ink(DESKTOP, stage)['centre'] for stage in STAGES] == [[0.5, 0.09], [0.5, 0.59], [0.0, 0.59]] and [ink(TOUCH, stage)['centre'] for stage in STAGES] == [[0.5, 0.28], [0.0, 0.78], [0.5, 0.28]]
+assert all(not ink(run, stage)['faults'] for run in (DESKTOP, TOUCH) for stage in STAGES)
+assert ink(STOPPED_RUN, 'typing')['centre'] == [1.0, 2.1] and ink(STOPPED_RUN, 'typing')['faults'] == [[1.0, 2.1]] and ink(STOPPED_RUN, 'typing')['span'] == [68.18, 16.04] \
+    and [entry['stage'] for entry in STOPPED_RUN['roomInputInk']] == ['empty', 'typing'] and not ink(STOPPED_RUN, 'empty')['faults']
+assert (ink(DESKTOP, 'typing')['span'], ink(DESKTOP, 'typed')['span']) == ([57.15, 13.03], [56.15, 13.03]) and (ink(DESKTOP_055, 'typing')['span'], ink(DESKTOP_055, 'typed')['span']) == ([61.16, 13.03], [62.16, 13.03])
+assert all(run['capitals']['textTransform'] == 'uppercase' and not run['capitals']['faults'] for run in (DESKTOP, TOUCH)) and 'capitals' not in STOPPED_RUN       # the run that stopped did not come to the capitals
+# What the launchers wrote.
+assert [line for line in read('online-runs.log').splitlines() if ' exit ' in line or 'done' in line] == [
+    'online-touch-476 exit 0 passed 277 checks ', 'online.sh 476 exit 0', 'online-desktop-477 exit 1 failed 69 checks what is drawn in the room-code input stands in its middle (typing)', 'online.sh 477 exit 1', 'online runs done 06:40:51'], read('online-runs.log')
+again = read('online-desktop-again.out').rstrip().splitlines()
+assert again[-2:] == ['online.sh 478 exit 0', 'desktop again done 06:59:53'] and 'online-desktop-478 exit 0 passed 277 checks ' in again, again
+DESKTOP_DONE, RUNS_DONE = again[-1][len('desktop again done '):], read('online-runs.log').rstrip().splitlines()[-1][len('online runs done '):]
+desktop_log = read('online-desktop.log').splitlines()
+assert [line.split(' up (HTTP')[0] for line in desktop_log if ' up (HTTP 200)' in line] == ['fault container shanhe-fault-dev-477', 'fault container shanhe-fault-dev-478'] and sum(line.endswith(' stopped') for line in desktop_log) == 2 \
+    and all('serving the 056 export' in line for line in desktop_log if ' up (HTTP' in line) and 'fault container shanhe-fault-dev-476 up (HTTP 200), serving the 056 export' in read('online-runs.log')
+# The texts that are not the time's: the version's two sentences, on two screens of each run; and on one screen of the touch run the reminder of a command whose result is not known — the client's
+# sentence in 055's run, the one sentence of 056 in this one. Everything else that differs is a number of the battle as it went.
+CAPACITY_055 = '本机联机身份容量已满，暂不能创建新身份。已有身份请保留原浏览器数据后连接。也可返回家园进行本地练习。'
+CAPACITY_056 = '本机联机身份容量已满，暂不能创建新身份。\n已有身份请保留原浏览器数据后连接。\n也可返回家园进行本地练习。'
+STORAGE_055 = '联机身份无法确认保存；未进入服务器战役。请检查浏览器存储后重新连接。'
+STORAGE_056 = '联机身份无法确认保存；未进入服务器战役。\n请检查浏览器存储后重新连接。'
+CLIENT, PAGE = '上一条指令结果未知，请先重试同一指令。', '上一条指令结果未知，请重试原指令确认。'
+HEAD = '上一条指令结果未知，'
+CLIENT_2, PAGE_2 = HEAD + '\n' + CLIENT[len(HEAD):], HEAD + '\n' + PAGE[len(HEAD):]      # the same, broken by the page after the comma
+N = r'\d+'
+TIME = re.compile('|'.join([N, r'\d?\d:\d\d / 30分', r'[A-Z]{6}', N + r'秒 · [^\n]+', r'目标：[^\n]+ · (?:储量|城防) ' + N + r'\n行军 ' + N + r'秒，可选择出发地撤回', r'行军：[^\n]+ · ' + N + r'秒\n[^\n]+',
+                         r'战场库存：粮' + N + r' 木' + N + r' 铁' + N + r' 银' + N, r'积分 ' + N + r' : ' + N, r'[AB]' + N + r' · ' + N + r'兵\n[^\n]+', r'我' + N + r'/敌' + N,
+                         r'乡勇 ' + N + r' · 弓手 ' + N + r'\n骑兵 ' + N + r' · 攻城车 ' + N, r'我' + N]))
+VERSIONS = {'session-capacity-rejected': (CAPACITY_055, CAPACITY_056), 'identity-write-rejected': (STORAGE_055, STORAGE_056)}
+for kind, now, old in (('touch', TOUCH, TOUCH_055), ('desktop', DESKTOP, DESKTOP_055)):
+    for screen, was in zip(now['text'], old['text']):
+        if kind == 'desktop' and screen['screen'] == 'player-0-connected':
+            continue
+        mine, theirs = set(map(tuple, screen['texts'])), set(map(tuple, was['texts']))
+        if screen['screen'] in VERSIONS:
+            was_, now_ = VERSIONS[screen['screen']]
+            assert (theirs - mine, mine - theirs) == ({(was_, 25)}, {(now_, 25)}), (kind, screen['screen'], theirs - mine, mine - theirs)
+        elif (kind, screen['screen']) == ('touch', 'pending-quantity-blocked'):
+            assert (CLIENT_2, 26) in theirs - mine and (PAGE_2, 26) in mine - theirs and all(TIME.fullmatch(t[0]) for t in (theirs ^ mine) - {(CLIENT_2, 26), (PAGE_2, 26)}), (kind, screen['screen'], theirs ^ mine)
+        else:
+            assert all(TIME.fullmatch(t[0]) for t in theirs ^ mine), (kind, screen['screen'], sorted(theirs ^ mine))
+    assert [(screen['screen'], t[0].count('\n') + 1) for screen in now['text'] for t in screen['texts'] if t[0] in (CAPACITY_056, STORAGE_056)] == [('session-capacity-rejected', 3), ('identity-write-rejected', 2)]
+    assert not any('请先重试同一指令' in t[0] for screen in now['text'] for t in screen['texts']) and any(PAGE in t[0] for screen in now['text'] for t in screen['texts']), kind       # the client's old sentence is gone from the page
+# The sentence of the reminder is one in the code: the client exports it and throws it; the page takes it from the client and sets it at its poll.
+client, page = (game / 'assets/NetworkClient.ts').read_text(encoding='utf-8'), (game / 'assets/ShanheGame.ts').read_text(encoding='utf-8')
+assert client.count(PAGE) == 2 and CLIENT not in client and page.count(PAGE) == 0 and CLIENT not in page and "PENDING_REMINDER } from './NetworkClient';" in page \
+    and "this.netError = this.network!.hasPending ? PENDING_REMINDER : '';" in page and client.count("throw new Error(PENDING_REMINDER)") == 1 \
+    and "this.netError = this.network.hasPending ? '已恢复待确认指令，请重试原指令确认；不会自动执行。' : '';" in page and page.count('请重试原指令确认') == 1, (client.count(PAGE), page.count(PAGE))
+# The receipts against 055's, as the tool wrote it.
+against_online = read('online-against-055.txt')
+ROWS = re.findall(r"texts not the same: (\d+) on (\d+) screens are the version's \(broken by the page where 055 left it\); (\d+) on (\d+) screens are timing .*?; (\d+) on (\d+) screens are the reminder of a command whose result is not known .*?; (\d+) otherwise", against_online)
+assert [tuple(int(value) for value in row) for row in ROWS] == [(2, 2, 168, 33, 1, 1, 0), (2, 2, 182, 34, 0, 0, 0)], ROWS
+assert re.findall(r"^(touch|desktop): 056's run (online-(?:touch|desktop)-\d+) against 055's (touch|desktop)-receipt-(\d+): passed and passed; the 277 checks the same one by one \(none more, none gone\); viewport (\d+x\d+)$", against_online, re.M) == \
+    [('touch', 'online-touch-476', 'touch', '453', '360x640'), ('desktop', 'online-desktop-478', 'desktop', '454', '1280x900')]
+assert re.findall(r'screens 65 and 65, in the same order; on every screen(?: but player-0-connected)? the labels \((\d+) in all\), the smallest size \((\d+)\) and the shrunk texts \(none\): the same; no fault of the text read on any screen', against_online) == [(str(TOUCH_LABELS), '19'), (str(DESKTOP_LABELS - 41), '19')]
+TOLD = [line for line in against_online.splitlines() if line.startswith("  player-0-connected is read otherwise, and is not the version's: 41 labels where 055's run read 61. ")]
+assert len(TOLD) == 1 and '“对局已中断：双方断线，对局中止 ⏎ 没有可恢复的终局记录，不自动授予胜利。”' in TOLD[0] and "055's on the home page." in TOLD[0] \
+    and 'The touch run (476) and the stopped run (477) read this screen on the home page, as the runs of 055 do.' in TOLD[0] and 'on the reading of a room code with a Q in it' in TOLD[0], TOLD
+READ_AGAIN = "  read again as in 055's run: status, viewport, physicalDevice, capitals, roomInputInk, htmlInput, windowNotice, noFrames, mapTargets, roomTargets, archiveTargets, faultAuthority; not the same: capitals, roomInputInk"
+assert against_online.count(READ_AGAIN) == 2 and against_online.rstrip().endswith(READ_AGAIN), against_online[-300:]
+against_log = read('online-against.log').rstrip().splitlines()
+assert against_log[-1] == 'online-against.out exit 0' and against_log[-2] == "{'touch': (2, 2, 168, 33, 0, ['capitals', 'roomInputInk'], 1), 'desktop': (2, 2, 182, 34, 0, ['capitals', 'roomInputInk'], 0)}", against_log[-2:]
+said_again = re.findall(r'the picture taken again on (\d+) of 65 screens, the labels having changed across it and the picture taken again until two readings agreed: (.*?)\. 055\'s run: none', against_online)
+assert [int(many) for many, _ in said_again] == [len(TOUCH_RETAKEN), len(DESKTOP_RETAKEN)] and [said.split(', ') for _, said in said_again] == [[screen + ' (2)' for screen in TOUCH_RETAKEN], [screen + ' (2)' for screen in DESKTOP_RETAKEN]], said_again
+assert [line for line in read('compare-online.log').rstrip().splitlines()] == ['what the page makes: 2993 bytes, of 2 receipts of 055', '== runs-against-main.out: runs-against-main.out exit 0', '== runs-against-static.out: runs-against-static.out exit 0',
+                                                                             '== online-against.out: online-against.out exit 0', '== picture-differences-online.out: picture-differences-online.out exit 0',
+                                                                             '== outside-where-online.out: outside-where-online.out exit 0', 'compare-056.sh online exit 0'], read('compare-online.log')
+assert read('what-the-page-makes-online.err') == ''
+# What the page makes of the sentences, read on the staged copy by the tool's own ask (what the comparison tells the version's texts by).
+MADE = json.loads(read('what-the-page-makes-online.json'))
+assert (MADE['sentences'], MADE['messages'], MADE['readings']) == (30, 239, 21) and MADE['made'][CAPACITY_055]['the reason under the button'] == [[CAPACITY_056, 25]] \
+    and MADE['made'][STORAGE_055]['the reason under the button'] == [[STORAGE_056, 25]] and MADE['made'][PAGE]['the panel of orders'] == [['上一条指令结果未知，\n请重试原指令确认。', 26]] \
+    and MADE['made'][CAPACITY_055]['the panel of orders'][0][0] == CAPACITY_056, (MADE['sentences'], MADE['messages'], MADE['readings'])
+# The two starts of the comparison that stopped, kept: the two pages, then a name misspelt in the lines that tell them apart.
+for number, name, launcher, last, code in ((1, 'online-against-stopped-1.out', 'compare-online-launcher-stopped-1.out', "AssertionError: ('online-desktop-478', 'player-0-connected', 41, 61)", 'online-against.out exit 1'),
+                                           (2, 'online-against.out', 'compare-online-launcher.out', "NameError: name 'mine__' is not defined. Did you mean: 'mine_'?", 'online-against.out exit 1')):
+    stopped = read(f'comparison-stopped-{number}/{name}').rstrip().splitlines()
+    assert stopped[-2:] == [last, code] and read(f'comparison-stopped-{number}/{launcher}').rstrip().splitlines()[-1] == 'compare-056.sh online exit 1', (number, stopped[-2:])
+    assert sorted(path.name for path in (EVdir / f'comparison-stopped-{number}').iterdir()) == sorted([name, launcher, 'online-picture-differences.txt', 'online-outside-where.txt', 'picture-differences-online.out', 'outside-where-online.out',
+                                                                                                        'what-the-page-makes-online.json', 'what-the-page-makes-online.err']), number
+
+# ------------------------------------------------------------------ the pictures of the online runs against 055's
+def online_pictures(name):
+    """Of the two online runs: {touch or desktop: [the run, its pictures, those of the same bytes as 055's, the others; the others that differ outside every place the patch touched, their pixels
+    outside; {the screen: [the pixels that differ, {the place: its pixels}, the pixels outside every place]}]}; and [the pictures, the same, the others; those outside, their pixels]."""
+    text = read(name)
+    heads = re.findall(r"^(touch|desktop) \(056's run (online-(?:touch|desktop)-\d+) against 055's pictures of the same names, its runs 453 and 454\): (\d+) pictures \([^)]*\), (\d+) the same bytes, (\d+) not\n"
+                       r"  differing outside every place the patch touched: (\d+) of (\d+) pictures \((\d+) pixels in all\)\n((?:  .*\n)*)", text, re.M)
+    assert len(heads) == 2 and len(re.findall(r'^(?:touch|desktop) \(056.s run ', text, re.M)) == 2, name
+    out = {}
+    for kind, run, many, same, other, out_many, of_many, out_pixels, detail in heads:
+        found = re.findall(r'^  (\S+)  056/055 \([^)]*\)  (\d+) pixels: (.*?)(?:; outside every place (\d+))?$', detail, re.M)
+        assert len(found) == int(other) == len([line for line in detail.splitlines() if line.strip()]) and int(many) == int(same) + int(other), (kind, len(found), other)
+        rows = [(screen, int(pixels), {place: int(many_) for place, many_ in re.findall(r'([^,]+?) (\d+)(?:, |$)', places)}, int(outside or 0)) for screen, pixels, places, outside in found]
+        assert int(out_many) == sum(1 for row in rows if row[3]) and int(of_many) == int(other) and int(out_pixels) == sum(row[3] for row in rows), kind
+        out[kind] = (run, int(many), int(same), int(other), int(out_many), int(out_pixels), {row[0]: row[1:] for row in rows})
+    return out, [sum(run[at] for run in out.values()) for at in (1, 2, 3, 4, 5)]
+
+
+ONLINE_PICTURES, COUNTED_ONLINE = online_pictures('online-picture-differences.txt')
+assert list(ONLINE_PICTURES) == ['touch', 'desktop'] and [run[:6] for run in ONLINE_PICTURES.values()] == [('online-touch-476', 65, 34, 31, 25, 5032), ('online-desktop-478', 65, 32, 33, 29, 198696)], [run[:6] for run in ONLINE_PICTURES.values()]
+assert COUNTED_ONLINE == [130, 66, 64, 54, 203728], COUNTED_ONLINE
+# The pictures with pixels in a place the patch touched: 15 of the touch run and 17 of the desktop run — thirty-two; twenty-nine of them are in the five montages, the other three were looked at whole.
+IN_A_PLACE = {'touch': ['battle-contact-a', 'battle-contact-b', 'connected-capture-supplied', 'home-threat-map', 'home-threat-panel', 'identity-write-rejected', 'pending-cleanup-rejected', 'pending-quantity-blocked', 'recruitment-cost-preview',
+                        'retreat-food-tick', 'session-capacity-rejected', 'supply-cutoff-attrition', 'supply-cutoff-panel', 'supply-detour-camp-enabled', 'supply-detour-restored'],
+              'desktop': ['battle-contact-a', 'battle-contact-b', 'connected-capture-supplied', 'detached-squad-details', 'identity-write-rejected', 'locked-cavalry-panel', 'marching-squad-details', 'pending-cleanup-rejected', 'player-0-connected',
+                          'prepared-loadout-locked', 'recruitment-cost-preview', 'retreat-food-tick', 'session-capacity-rejected', 'supply-cutoff-attrition', 'supply-cutoff-panel', 'supply-detour-camp-enabled', 'supply-detour-restored']}
+WHOLE = ['locked-cavalry-panel', 'prepared-loadout-locked', 'player-0-connected']
+assert {kind: sorted(screen for screen, row in run[6].items() if row[1]) for kind, run in ONLINE_PICTURES.items()} == IN_A_PLACE, {kind: sorted(screen for screen, row in run[6].items() if row[1]) for kind, run in ONLINE_PICTURES.items()}
+MONTAGED = [(kind, screen) for kind in IN_A_PLACE for screen in IN_A_PLACE[kind] if not (kind == 'desktop' and screen in WHOLE)]
+assert len(MONTAGED) == 29 and sum(kind == 'touch' for kind, _ in MONTAGED) == 15, len(MONTAGED)
+assert {kind: sorted(screen for screen, row in run[6].items() if not row[2]) for kind, run in ONLINE_PICTURES.items()} == {
+    'touch': ['home-threat-panel', 'identity-write-rejected', 'pending-cleanup-rejected', 'pending-quantity-blocked', 'retreat-food-tick', 'session-capacity-rejected'],
+    'desktop': ['identity-write-rejected', 'pending-cleanup-rejected', 'retreat-food-tick', 'session-capacity-rejected']}
+PICTURE = {kind: run[6] for kind, run in ONLINE_PICTURES.items()}
+assert PICTURE['desktop']['locked-cavalry-panel'] == (20790, {'the reminder in the orders panel': 15372, 'the reason under the button of the server campaign': 798}, 4620)
+assert PICTURE['desktop']['prepared-loadout-locked'] == (14102, {'the band of a failed save': 12912, 'the reason under the button of the server campaign': 1098}, 92)
+assert PICTURE['desktop']['player-0-connected'] == (219870, {'the reminder in the orders panel': 15372, 'the band of a failed save': 17480, 'the reason under the button of the server campaign': 3612}, 183406)
+assert PICTURE['desktop']['detached-squad-details'] == (51, {'the reminder in the band': 37, 'the band of a failed save above the footer': 8}, 6) and PICTURE['desktop']['marching-squad-details'] == (51, {'the reminder in the band': 36, 'the band of a failed save above the footer': 10}, 5)
+ROOM_SCREENS = ('room-waiting', 'frames-back-room', 'opponent-away-room')
+assert all(PICTURE[kind][screen] == (many, {}, many) for kind, many in (('touch', 897), ('desktop', 1974)) for screen in ROOM_SCREENS)      # the room code made anew, and the clock of the room
+assert max(row[2] for screen, row in PICTURE['desktop'].items() if screen not in ('player-0-connected', 'locked-cavalry-panel')) == 1974 and max(row[2] for row in PICTURE['touch'].values()) == 897
+THE_THREE = ['prepared-loadout-locked', 'locked-cavalry-panel', 'player-0-connected']
+OUTSIDE_THREE = sum(PICTURE['desktop'][screen][2] for screen in THE_THREE)
+# Where the pixels outside every place lie (outside-where.py; it makes the difference grey first, so it counts a few fewer).
+bands = read('online-outside-where.txt').rstrip().splitlines()
+read_bands = re.findall(r'(touch|desktop) (\S+) (\d+)x(\d+): (\d+) px outside, in (\d+) band\(s\): (.*)', '\n'.join(bands), re.M)
+assert len(read_bands) == COUNTED_ONLINE[3] == len(bands) and sorted((kind, screen) for kind, screen, *_ in read_bands) == sorted((kind, screen) for kind, run in ONLINE_PICTURES.items() for screen, row in run[6].items() if row[2]) \
+    and all(int(outside) == sum(int(many) for _, _, many in re.findall(r'\((\d+)x(\d+) px, (\d+) px\)', said)) and int(outside) <= PICTURE[kind][screen][2] for kind, screen, width, height, outside, many_, said in read_bands)
+outside_of = {(kind, screen): int(outside) for kind, screen, width, height, outside, many_, said in read_bands}
+assert [outside_of[('desktop', screen)] for screen in ('player-0-connected', 'locked-cavalry-panel', 'prepared-loadout-locked')] == [183406, 4620, 92] and outside_of[('desktop', 'detached-squad-details')] == 6 and outside_of[('desktop', 'marching-squad-details')] == 5
+assert sorted(screen for kind, screen, width, height, outside, many_, said in read_bands if any(int(w) > 60 and int(h) > 60 for w, h, _ in re.findall(r'\((\d+)x(\d+) px, (\d+) px\)', said))) == ['player-0-connected']
+assert all(outside_of[('touch', screen)] == 897 and outside_of[('desktop', screen)] == 1974 for screen in ('room-waiting', 'frames-back-room', 'opponent-away-room')) \
+    and [outside_of[(kind, 'room-input-filled')] for kind in ('touch', 'desktop')] == [314, 613]
+for name in ('picture-differences-online.log', 'outside-where-online.log'):
+    assert read(name).rstrip().splitlines()[-1].endswith(' exit 0'), name
+
+# ------------------------------------------------------------------ what the eye read of the four desktop screens, and the pictures of the input row by row
+NAMES4 = ('prepared-loadout-locked', 'locked-cavalry-panel', 'detached-squad-details', 'marching-squad-details')
+LABELS4 = dict(zip(NAMES4, (75, 90, 93, 92)))
+TOAST = '已准备，等待对手。'
+# The notice of 3.5 seconds is among the labels of one screen of each full run — window-notice-during-match, where the driver hides the window just after the ready and the page's clock stands — and of none of the four.
+assert [[screen['screen'] for screen in run['text'] if any(TOAST in t[0] for t in screen['texts'])] for run in (TOUCH, DESKTOP, TOUCH_055, DESKTOP_055)] == [['window-notice-during-match']] * 4 \
+    and all((TOAST, 24) in texts_of(run, 'window-notice-during-match') for run in (TOUCH, DESKTOP, TOUCH_055, DESKTOP_055)), [screen['screen'] for run in (TOUCH, DESKTOP) for screen in run['text'] if any(TOAST in t[0] for t in screen['texts'])]
+four = read('four-screens.txt').rstrip().splitlines()
+assert [line for line in four if line.startswith(tuple(NAMES4))] == [f'{name} | {tag} | labels {LABELS4[name]} | the notice among the labels read: no | {end}' for name in NAMES4 for tag, end in (
+    ('055 desktop 454', 'nothing else'), ('056 desktop 478', 'retaken 2' if name in ('prepared-loadout-locked', 'locked-cavalry-panel') else 'nothing else'), ('055 touch 453', 'nothing else'), ('056 touch 476', 'nothing else'))], [line for line in four if line.startswith(tuple(NAMES4))]
+assert [line for line in four if line.startswith(('desktop ', 'touch '))] == [
+    'desktop prepared-loadout-locked 1280x900: differing box (449, 649, 831, 686), 14102 pixels', 'desktop locked-cavalry-panel 1280x900: differing box (475, 583, 805, 646), 20790 pixels',
+    'desktop detached-squad-details 1280x900: differing box (449, 740, 455, 750), 51 pixels', 'desktop marching-squad-details 1280x900: differing box (449, 740, 455, 750), 51 pixels',
+    'touch prepared-loadout-locked 360x640: differing box None, 0 pixels', 'touch locked-cavalry-panel 360x640: differing box None, 0 pixels', 'touch detached-squad-details 360x640: differing box None, 0 pixels',
+    'touch marching-squad-details 360x640: differing box (199, 182, 206, 190), 34 pixels'], [line for line in four if line.startswith(('desktop ', 'touch '))]
+assert len(four) == 131 and sum(line.startswith('    (') for line in four) == 102 and all(re.match(r'^    \(\d+, \d+\) 055 \(\d+, \d+, \d+\)  056 \(\d+, \d+, \d+\)$', line) for line in four if line.startswith('    ('))
+# Why the two pictures differ: the notice lives 3.5 seconds and is drawn in the band, and in the orders panel as its line of feedback; the server ends a room whose members are all away after the grace.
+assert "private notice(message: string) { this.toast = message; this.toastTime = 3.5; this.render(); }" in page and "this.toast = this.serverMessage(reply.message); this.toastTime = 3.5;" in page and "'Ready': '已准备，等待对手。'" in page \
+    and "this.text(this.toast || foeAwayNotice(room.players, room.side) || battle.events.slice(-1).join(''), 80, y + ORDER_FEEDBACK_Y, 28, C.muted, 620, 'left', 120);" in page \
+    and page.count('没有可恢复的终局记录，不自动授予胜利。') == 1 and "'both-disconnected': '双方断线，对局中止'" in page
+server = (game / 'server/game-server.mjs').read_text(encoding='utf-8')
+assert "const bothGone = disconnected.length === room.members.length;" in server and "bothGone ? 'both-disconnected' : 'disconnect'" in server and 'disconnectGraceMs = 60000' in server
+rows = read('review/crops-of-056/online/room-input-rows.txt').rstrip().splitlines()
+PICTURED = [line for line in rows if re.match(r'^05[56] online-\S+ (?:empty|typing|typed): \d+x\d+ pixels for an input of [\d.]+x[\d.]+ CSS pixels; the middle of the smallest box around the ink \[[-\d.]+, [-\d.]+\], how wide and how high \[[\d.]+, [\d.]+\], as the driver read them; the letters from row \d+ to \d+ of the picture; the band most columns share: its middle -?[\d.]+ CSS pixels from the middle of the input; (?:\d+:\d+ ?)+$', line)]
+assert len(PICTURED) == 14 and '056 online-desktop-477 typed: no picture (the run stopped before it)' in rows and PICTURED[0].startswith('055 online-touch-453 empty: ') and len(rows) == 21 and all(line.startswith('#') for line in rows[:5]) and rows[5] == '', (len(PICTURED), len(rows))
+ROW_OF = {line.split(':', 1)[0]: line for line in PICTURED}
+TAIL = ROW_OF['056 online-desktop-477 typing']
+assert TAIL.startswith('056 online-desktop-477 typing: 368x63 pixels for an input of 368.96x63.98 CSS pixels; the middle of the smallest box around the ink [1.0, 2.1], how wide and how high [68.18, 16.04], as the driver read them; the letters from row 26 to 41 of the picture; the band most columns share: its middle 0.59 CSS pixels from the middle of the input;') \
+    and TAIL.endswith(' 38:29 39:2 40:3 41:5') and all(ROW_OF[run + ' typing'].split('; the letters from row ')[1].startswith('26 to 38 of the picture; the band most columns share: its middle 0.59 ') for run in ('055 online-desktop-454', '056 online-desktop-478'))
+ONLINE_EYE = sorted(path.name for path in (EVdir / 'review/crops-of-056/online').glob('*.png'))
+assert ONLINE_EYE == sorted([f'in-place-montage-{n}.png' for n in (1, 2, 3, 4, 5)] + ['detached-squad-details.png', 'locked-cavalry-panel.png', 'locked-cavalry-panel-zoomed.png', 'marching-squad-details.png', 'player-0-connected.png', 'prepared-loadout-locked.png',
+                              'prepared-loadout-locked-zoomed.png', 'room-input-typing-sheet.png'] + [f'room-input-of-{run}-{stage}.png' for run in ('453', '454', '476', '477', '478') for stage in ('empty', 'typing', 'typed') if (run, stage) != ('477', 'typed')]), ONLINE_EYE
+assert sorted(path.name for path in (EVdir / 'review/crops-of-056/online').iterdir()) == sorted(ONLINE_EYE + ['room-input-rows.txt'])
+L = lambda words, name: f'[{words}]({E}{name})'                                   # a file of the evidence of 056 (defined again, the same, at the head of part b)
+RUN = lambda words, kind, screen: f'[{words}]({E}{kind}-{screen}.png)'            # a picture of a run
+NAMED = {'pages': '页面测试', 'driver': '驱动的自检', 'list': '读回清单', 'icons': '图标', 'client': '网络客户端测试', 'client+pages': '网络客户端测试与页面测试一起', 'pages+icons': '页面测试与图标', 'pages+storage': '页面测试与存档',
+         'archives': '档案测试', 'battle': '战斗测试', 'server': '服务端测试', 'storage': '存档测试'}
+assert set(NAMED) == set(OF)
+OF_SAID = '、'.join(f'{NAMED[name]} {many} 条' for name, many in sorted(OF.items(), key=lambda item: (-item[1], list(NAMED).index(item[0]))))
+RUNNING_LATEST = ("联机验收：主预览上小屏与桌面各通过一次（各277项、65屏，与055的对应运行逐条相同；" + L('小屏', 'touch-receipt-476.json') + "、" + L('桌面', 'desktop-receipt-478.json') + "）。"
+                  "桌面那一次的第一次停在驱动一项读数的毛病上——房间码里有Q，字母的尾巴把“输入中的房间码在输入框里居中”那一项读成偏下2.1个CSS像素——量法没有改，同一驱动、同一构建重跑通过（" + L('停下的那一次', 'desktop-stopped-477-receipt.json') + "）。")
+RUNNING_ONLINE = ("（2026-12-11，主预览上，接续055的运行留下的测试身份）：小屏" + L('476', 'touch-receipt-476.json') + f"：{len(TOUCH['checks'])}项、65屏，通过；桌面" + L('478', 'desktop-receipt-478.json') +
+                  f"：{len(DESKTOP['checks'])}项、65屏，通过（" + DESKTOP_DONE + "跑完，" + L('日志', 'online-desktop-again.out') + "）")
+RUNNING_SAID = ("重拍过的屏：小屏" + str(len(TOUCH_RETAKEN)) + "屏、桌面" + str(len(DESKTOP_RETAKEN)) + "屏，各两次——截图前后的两次读数不同（这些屏多在对局里，时钟与秒数每秒在变），重拍之后截图与读数是同一刻。"
+                "桌面那一次的`player-0-connected`读在另一页上，不是这一版造成的：478接续的是477停下时留下的浏览器状态——玩家a当时一个人在房间里等，主预览的服务器过了六十秒的宽限把房间结束掉；"
+                "478连上时页面在逐鹿页告诉他“对局已中断：双方断线，对局中止”换行“没有可恢复的终局记录，不自动授予胜利。”，驱动照接续的规矩退出了房间。055的运行与056的小屏那一次、477读到的都是家园页。"
+                "对照工具起初不认这一屏、停了两次（" + L('第一次', 'comparison-stopped-1/online-against-stopped-1.out') + "、" + L('第二次', 'comparison-stopped-2/online-against.out') + "），把055的工具里按名说明“两页”的办法加回去之后通过。"
+                "**桌面那一次的第一次（477）**停在“what is drawn in the room-code input stands in its middle (typing)”，前69项通过：服务器给的房间码是`QMTKCB`，Arial的大写Q有一条尾巴垂到基线以下；"
+                "驱动取所有墨迹的最小外框的中点，读成偏下2.1个CSS像素（允许2），而字身在截图的第26到38行，与055的那一次（`DNPLLE`）相同——第39到41行只有2、3、5个像素，是尾巴（" +
+                L('逐行读数', 'review/crops-of-056/online/room-input-rows.txt') + "、" + L('五张截图', 'review/crops-of-056/online/room-input-typing-sheet.png') + "）。这是量法的毛病、不是页面的，053起就在；房间码是26个字母里取6个，约每五个有一个含Q。"
+                "056没有改它（驱动在暂存副本里，改它要走一遍完整的流程），同一驱动、同一构建重跑（478）通过，排在057的第一件事；477的回执、截图与日志都留着。"
+                "顺带读到一处措辞，留给以后（见进度文件“下一轮”的候选五）：没人加入过的等待房间，玩家回来时页面也说“对局已中断：双方断线，对局中止…不自动授予胜利。”。")
+PICTURES_SAID = ("联机两次运行对055的对应运行（" + L('比截图', 'online-picture-differences.txt') + "、" + L('位置之外的差落在哪', 'online-outside-where.txt') + "）：小屏65张里34张逐字节相同、31张不同，其中25张在改过的位置之外也有差（5032个像素）；"
+                 "桌面65张里32张相同、33张不同，其中29张在位置之外有差（198696个像素——183406个在两页的`player-0-connected`上、4620个在`locked-cavalry-panel`上，其余每屏不到2000个）。"
+                 "位置之外的差是对局走到的时间：时钟、战报的秒数、库存与兵力、另给的房间码（`room-waiting`、`frames-back-room`、`opponent-away-room`三屏各1974个像素）。"
+                 f"落在改过的位置里的差（小屏{len(IN_A_PLACE['touch'])}张、桌面{len(IN_A_PLACE['desktop'])}张）是这一版改的两句、“指令结果未知”并成的一句，和画在那些位置上的数字。")
+EYE_SAID = ("联机的两次运行另与055的对应运行对了34对（`review/crops-of-056/online/`，左055、右056）：落在改过的位置里的差29对，放在五张放大的拼图里（`in-place-montage-1.png`到`-5.png`），都看过——"
+            "按钮下那句提示055是引擎断的两行、断在子句中间，056按子句断成两三行；小屏`pending-quantity-blocked`的订单面板里“指令结果未知”055是客户端那句、056是并成的一句；其余都是对局走到的数字（时钟、战报的秒数、库存、兵力）。"
+            "另看五对整屏或局部的：`player-0-connected`是两页（见上）；`prepared-loadout-locked`与`locked-cavalry-panel`上，055的截图里还画着3.5秒的提示“已准备，等待对手。”而055的回执里没有它——截图与读数是两刻，正是056改掉的那个毛病；"
+            "056的截图里提示已经走了，回执里也没有它，这两屏都重拍过；两个部队详情屏（`detached-squad-details`、`marching-squad-details`）各差51个像素，都在面板左缘6×10个像素的一小块里，没有文字（" + L('四屏的读数', 'four-screens.txt') + "）。没有把两次运行各65屏逐张通读。")
+RUNNING_LINE_ONLINE = ("小屏[277项](" + E + "touch-receipt-476.json)与桌面[277项](" + E + "desktop-receipt-478.json)通过（桌面那一次的第一次[停在驱动一项读数的毛病上](" + E + "desktop-stopped-477-receipt.json)，同一驱动重跑通过）")
+RUNNING_LINE_SAME = "（桌面那一次的`player-0-connected`一屏是两页，读在逐鹿页上，见验收记录里056的一条）"
+RUNNING_LINE_TEXT = "——只有这一版改的两句与“指令结果未知”并成的一句除外——"
+PROGRESS_ONLINE = ("联机验收：小屏[277项](" + E + "touch-receipt-476.json)与桌面[277项](" + E + "desktop-receipt-478.json)各通过一次（桌面那一次的第一次[停在驱动一项读数的毛病上](" + E + "desktop-stopped-477-receipt.json)，同一驱动重跑通过，" + DESKTOP_DONE + "跑完）；")
+PROGRESS_EYE = ("联机的两次运行与055的对应运行另对了34对（[证据](" + E + "review/crops-of-056/online/)）：这一版改的两句055断在子句中间、056按子句断开，其余的差是对局走到的数字；"
+                "055的两张截图里还画着提示而回执里没有，056重拍之后截图与读数是同一刻。")
+PROGRESS_UNDONE = ("- 056的联机截图按玩家的眼光看了与055不同的64张里落在改过的位置里的29张（拼成五张放大的对照图），和两页的那一屏、差得最多的两屏与两个部队详情屏；没有把两次运行各65屏逐张通读。"
+                   "其余靠与055截图的像素差对照（位置之外的差是对局走到的时间与两页的那一屏）和回执逐屏对照。桌面联机验收那一次停下之后，是同一驱动重跑通过的；读数的毛病（房间码里有Q）还没有改。")
+README_ONLINE = "联机验收小屏与桌面各通过一次（桌面那一次的第一次停在驱动一项读数的毛病上，重跑通过）；与055的对应运行比截图，130张里66张逐字节相同，其余的差是这一版改的两句、并成的一句与对局走到的时间。"
+STATUS_ONLINE = '\n'.join([
+    f'- 联机验收（主预览43146上；驱动是落地后的工作区里的，导出是056的；各在自己的一次性权威上跑故障场景，每次运行一个新的数据目录；接续的是055两次运行留下的测试身份，凭据不进证据）。小屏{len(TOUCH["checks"])}项、65屏，通过（`touch-receipt-476.json`）；'
+    f'桌面{len(DESKTOP["checks"])}项、65屏，通过（`desktop-receipt-478.json`，{DESKTOP_DONE}跑完；启动输出 `online-runs.log`、`online-desktop.log`、`online-desktop-again.out`）。'
+    '与055的453、454按回执逐项对照（`online-against-055.txt`）：检查项逐条相同、次序相同，屏数与次序相同；除桌面那一次的`player-0-connected`一屏外，每屏的标签数、最小字号（19）、缩字（没有）相同；'
+    f'文字里不是时间的只有这一版改的两句（`session-capacity-rejected`、`identity-write-rejected`）与小屏那一回里“指令结果未知”并成的一句（`pending-quantity-blocked`），其余是时钟、战报的秒数、库存、兵力与房间码。重拍过的屏：小屏{len(TOUCH_RETAKEN)}屏、桌面{len(DESKTOP_RETAKEN)}屏，各两次（回执里记`retaken`）。'
+    '`player-0-connected`在478里读在另一页上（逐鹿页，带“对局已中断…”的提示，41个标签；055的与056的小屏、477读在家园页，61个）：478接续的是477停下时留下的浏览器状态，主预览的服务器过了宽限已经把玩家a一个人等着的那间房间结束掉了——不是这一版造成的，对照工具按名说明它。',
+    '- **桌面那一次的第一次（477）停下**，回执、截图与日志都留着（`desktop-stopped-477-receipt.json`、`stopped-477-*.png`、`online-desktop-stopped-477.log`）：69项通过后停在“what is drawn in the room-code input stands in its middle (typing)”。'
+    '服务器给的房间码是`QMTKCB`：Arial的大写Q有一条尾巴垂到基线以下，驱动取所有墨迹的最小外框的中点，读成偏下2.1个CSS像素（允许2）；字身在截图的第26到38行，与055的那一次相同，第39到41行只有2、3、5个像素'
+    '（`review/crops-of-056/online/room-input-rows.txt`：用落地驱动自己的三个函数、按回执里的输入框读五次运行的14张截图，读出的数与各回执相同；`room-input-typing-sheet.png`：五张放在一起）。量法的毛病，053起就在，056没有改；同一驱动、同一构建重跑（478）通过。',
+    f'- 比截图（`online-picture-differences.txt`、`online-outside-where.txt`）：小屏65张里34张逐字节相同，不同的31张里25张在改过的位置之外也有差（5032个像素）；桌面65张里32张相同，不同的33张里29张在位置之外有差（198696个像素，其中183406个在两页的`player-0-connected`上、4620个在`locked-cavalry-panel`上、92个在`prepared-loadout-locked`上）。'
+    '位置之外的差是对局走到的时间与另给的房间码。',
+])
+STATUS_EYE = ('- 按玩家眼光看过（`review/crops-of-056/online/`）：落在改过的位置里的差29对放在五张放大的拼图里（`in-place-montage-1.png`到`-5.png`，左055、右056），都看过；另有五对整屏或局部的（`locked-cavalry-panel`、`prepared-loadout-locked`、`player-0-connected`、'
+              '`detached-squad-details`、`marching-squad-details`，前两对另有放大到两倍的`-zoomed.png`）与`four-screens.txt`。读到的：这一版改的两句之外都是对局走到的数字；`prepared-loadout-locked`与`locked-cavalry-panel`上，055的截图里还画着3.5秒的提示“已准备，等待对手。”而055的回执里没有它'
+              '（截图与读数是两刻），056的截图与回执是同一刻（两屏都重拍过）；两个部队详情屏各51个像素在面板左缘的一小块里，没有文字。没有把两次运行各65屏逐张通读。')
+STATUS_WRONG = '\n'.join([
+    '- 联机回执的对照工具（`online-against.py`）在桌面那一次重跑之后停了两次：先是撞上`player-0-connected`的两页（41个标签对61个）——056的生成器没有带上055工具里“这一屏在另一页上”的按名说明；加回去的时候锚点写错过几处，其中一处把一个名字多写了一个下划线（`mine__`）。'
+    '两次的输出都留着（`comparison-stopped-1/`、`comparison-stopped-2/`），第三次通过。拿掉又加回一个机制之前，先拿它当初为之写下的那个例子（055自己的两次运行之间那一屏）试一遍。',
+    '- 把输入框截图逐行读出来的工具（`room-input-rows.py`）第一版把整张截图当作输入框、把像素当作CSS像素来读，中点的数与回执里的对不上（477的那一张读成2.5，回执是2.1）；改成按回执里的输入框、与驱动同样的取法来读，读出的数与五次运行的回执逐一核对过。第一版的输出没有进证据。',
+])

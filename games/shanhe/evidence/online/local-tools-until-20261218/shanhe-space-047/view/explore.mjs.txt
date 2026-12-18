@@ -1,0 +1,16 @@
+import * as rules from '/game/assets/Rules.ts';
+import { snapshots, screen, clone } from '/game/test/screen-harness.mjs';
+const shapes = new Map();
+for (const [label, base] of Object.entries(snapshots)) for (const [stock, spent] of [['as it is', ''], ['stock spent', 'stock'], ['reserves spent', 'all']]) {
+  const state = clone(base);
+  for (const key of rules.RESOURCE_KEYS) { if (spent) state.resources[key] = 0; if (spent === 'all') for (const source of Object.values(state.ledger.sources)) source.remaining[key] = 0; }
+  for (const building of rules.BUILDINGS) {
+    if (state.construction || state.buildings[building.id] >= building.maxLevel) continue;
+    const box = screen(state, { selected: building.id }).texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 1190);
+    if (!box.value.includes('不足')) continue;
+    const shape = box.value.replace(/\d+/g, '#');
+    if (!shapes.has(shape)) shapes.set(shape, `${label}/${stock}/${building.id}`);
+  }
+}
+console.log(shapes.size, 'shapes');
+for (const [shape, where] of shapes) if (/来源不足/.test(shape)) console.log(where, JSON.stringify(shape), /来源不足.*来源不足.*来源不足.*来源不足。/.test(shape), /[；：]/.test(shape));

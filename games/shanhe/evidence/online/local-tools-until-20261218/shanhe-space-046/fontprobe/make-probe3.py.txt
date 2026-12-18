@@ -1,0 +1,33 @@
+"""A page that renders the same two strings in every installed font name and hashes the pixels, to find the
+face the browser's page font draws with. Usage: make-probe3.py <installed-fonts.txt> <probe3.html>"""
+import json
+import re
+import sys
+from pathlib import Path
+
+STYLE = re.compile(r'\s+(Bold|Italic|Bold Italic|Light|Regular|Semibold|Semilight|Black|Medium|Thin|ExtraLight|ExtraBold|Ultra|Heavy|Oblique|Bold Oblique|Condensed|SemiBold|Semilight|Light Italic)$')
+names = [line.strip() for line in Path(sys.argv[1]).read_text(encoding='utf-8-sig').splitlines() if line.strip()]
+families = set()
+for name in names:
+    base = re.sub(r'\s*\((TrueType|OpenType|All res)\)$', '', name).strip()
+    families.add(base)
+    families.add(STYLE.sub('', base).strip())
+families = sorted(families)
+html = """<!doctype html>
+<meta charset="utf-8">
+<title>which font</title>
+<pre id="out"></pre>
+<script>
+const c = document.createElement('canvas').getContext('2d');
+const hash = (font, text) => { c.font = font; c.clearRect(0, 0, 400, 300); c.fillStyle = '#000'; c.textBaseline = 'top'; c.fillText(text, 10, 10); const d = c.getImageData(0, 0, 400, 300).data; let h = 2166136261, ink = 0; for (let i = 3; i < d.length; i += 4) { ink += d[i]; h = Math.imul(h ^ d[i], 16777619) >>> 0; } return [h, ink]; };
+const widths = font => { c.font = font; const t = {}; for (const ch of ' 0159 /%+A1WmIa·，。中—“') t[ch] = Math.round(c.measureText(ch).width) / 10; return t; };
+const FONTS = @FONTS@;
+const out = { language: navigator.language, fonts: {} };
+const page = { han: hash('200px sans-serif', '永国'), latin: hash('200px sans-serif', 'Av Wi 108'), widths: widths('1000px sans-serif') };
+for (const f of FONTS) out.fonts[f] = { han: hash('200px "' + f + '"', '永国'), latin: hash('200px "' + f + '"', 'Av Wi 108'), widths: widths('1000px "' + f + '"') };
+out.page = page;
+document.getElementById('out').textContent = JSON.stringify(out);
+</script>
+""".replace('@FONTS@', json.dumps(families, ensure_ascii=False))
+Path(sys.argv[2]).write_text(html, encoding='utf-8')
+print(len(families), 'family names')

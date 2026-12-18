@@ -1,0 +1,18 @@
+import { wrappedLines, lineWidth, drawnSize } from '/game/test/text-fit.mjs';
+const CLOSING = /[!,.:;'}\]%\?>、‘“》？。，！]+$/;
+const stranded = (text, size, w, latin) => { const lines = wrappedLines(text, size, w, latin); const last = lines.at(-1).replace(CLOSING, ''); return lines.length > 1 && lineWidth(last, size, latin) < size * 2 - 0.01 ? lines.at(-1) : ''; };
+const capital = '玄京重防：银税征收更快，城防提高10%；须占全部42点。';
+const ledger = '粮食 15,774 / 木材 6,056 / 石料 5,452 / 铁锭 4,279 / 银两 7,048';
+for (const [name, text, size, w, h, line] of [['capital', capital, 20, 266, 86, 20], ['ledger', ledger, 23, 620, 75, 33]]) {
+  const row = [];
+  for (let percent = -14; percent <= 14; percent += 1) { const latin = 1 + percent / 100; const drawn = drawnSize(text, w, h, size, line, latin); row.push(`${percent >= 0 ? '+' : ''}${percent}%:${stranded(text, drawn, w, latin) || 'ok'}`); }
+  console.log(name); console.log('  ' + row.join('  '));
+  console.log('  lines at +0:', JSON.stringify(wrappedLines(text, drawnSize(text, w, h, size, line), w)));
+  console.log('  lines at +10:', JSON.stringify(wrappedLines(text, drawnSize(text, w, h, size, line, 1.1), w, 1.1)));
+  console.log('  lines at -10:', JSON.stringify(wrappedLines(text, drawnSize(text, w, h, size, line, 0.9), w, 0.9)));
+}
+console.log('--- candidates for the capital');
+for (const text of ['玄京重防：银税征收更快，城防提高10%；须占全部42点。', '玄京重防：银税更快，城防提高10%；须占全部42点。', '玄京重防：银税征收更快，城防提高10%；须占42点。', '玄京重防：银税更快，城防提高10%；须占42点。', '玄京重防：征税更快，城防提高10%；须占全部42点。', '玄京重防：银税征收更快，城防加10%；须占全部42点。', '玄京重防：银税征收更快，城防提高10%，须占全部42点。']) {
+  const worst = [-0.14, -0.12, -0.1, -0.08, -0.06, -0.04, -0.02, 0, 0.02, 0.04, 0.06, 0.08, 0.1, 0.12, 0.14].map(l => stranded(text, drawnSize(text, 266, 86, 20, 20, 1 + l), 266, 1 + l) || '-').join(' ');
+  console.log(`  ${worst} | ${JSON.stringify(wrappedLines(text, 20, 266))} | ${text}`);
+}

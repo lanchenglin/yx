@@ -1,0 +1,133 @@
+from pathlib import Path
+path = Path('/tmp/shanhe-space-055/src/docs-055-part-a.py')
+text = path.read_text(encoding='utf-8')
+def swap(old, new):
+    global text
+    assert text.count(old) == 1, (text.count(old), old[:90])
+    text = text.replace(old, new)
+
+swap('''"""Write the records of 055 as a version accepted (2026-12-10): Online-055''', '''"""Write the records of 055 as a version accepted (2026-12-11): Online-055''')
+swap('''assert checks[-3:] == [f'{STEPS} of {STEPS} steps as expected', 'verify exit 0', 'checks.sh exit 0'], checks[-3:]
+''', '''assert checks[-3:] == [f'{STEPS} of {STEPS} steps as expected', 'verify exit 0', 'checks.sh exit 0'], checks[-3:]
+assert re.fullmatch(r'checks done \\d\\d:\\d\\d:\\d\\d', checks[15]), checks[15]
+THIRD_DONE = checks[15][len('checks done '):]
+''')
+swap('''assert mutations[1] == f'{MUTATIONS} mutations; every anchor found once'
+''', '''assert mutations[1] == f'{MUTATIONS} mutations; every anchor found once'
+# The checks ran three times. The first (22:05 to 22:33) missed one mutation of the old list; the second (23:08 to 23:40) was as expected, with a patch of seven files — it
+# had not the two drivers, which are 055's from the first six local runs on —; the third is the one the staged copy was landed from. Each is kept whole under superseded/formal-run-<n>/.
+SECOND = read('superseded/formal-run-2/checks.out').rstrip().splitlines()
+assert SECOND[15] == 'checks done 23:40:35' and SECOND[-3:] == [f'{STEPS} of {STEPS} steps as expected', 'verify exit 0', 'checks.sh exit 0'], SECOND[15:16] + SECOND[-3:]
+assert read('superseded/formal-run-2/mutations.txt').rstrip().splitlines()[-2] == f'{MUTATIONS} of {MUTATIONS} mutations seen ({MUTATIONS} in the list); not seen: []'
+PATCH = '055 patch: 5 in the page; 2 in the harness; 6 in the tests of the archives; 24 in the tests of the pages; 7 in the list of the readback; 11 in the tool of the readback; 2 in the self-check of the drivers'
+for name, last in (('patch.txt', PATCH + '; 5 in the local driver; 1 in the online driver'), ('superseded/formal-run-2/logs/patch.txt', PATCH)):
+    lines = read(name).rstrip().splitlines()
+    assert lines[-2:] == [last, 'patch exit 0'], (name, lines[-2:])
+''')
+swap('''assert sizes(NEW) == (1344, 0, 0, 0, 0, 1, 11, 0, 0), sizes(NEW)
+CAPACITY = '本机联机身份容量已满，暂不能创建新身份。'
+# The one text drawn under its written size, on purpose: the reminder of the full library in the panel of orders, 25 written and 23 drawn.
+drawn_under = NEW['shrunk'][0]
+assert drawn_under['text'].startswith(CAPACITY) and drawn_under['drawn'] == 23 and drawn_under['where'] == ['network reminder as the page breaks it in the orders panel'] and drawn_under['met'], drawn_under
+# What is left to the engine's filling: no sentence of the reminder; six entries of the chronicle a player does not meet (a day of five digits), and the one
+# sentence the storage gives for a campaign's id, in its five places — the same eleven as were left in 054's reading.
+CHRONICLE = [entry for entry in NEW['unmarked'] if entry['where'][0].startswith('an entry of the chronicle')]
+IDENTITY = [entry for entry in NEW['unmarked'] if not entry['where'][0].startswith('an entry of the chronicle')]
+assert len(CHRONICLE) == 6 and not any(entry['met'] for entry in CHRONICLE) and len(IDENTITY) == 5 and len({entry['text'] for entry in IDENTITY}) == 1 and 'ASCII' in IDENTITY[0]['text'], (len(CHRONICLE), len(IDENTITY))
+assert not [entry for entry in NEW['unmarked'] if entry['where'][0].startswith('network reminder')]
+LEFT_IN_054 = [entry for entry in OLD['unmarked'] if not entry['where'][0].startswith('network reminder')]
+assert sorted(entry['text'] for entry in LEFT_IN_054) == sorted(entry['text'] for entry in NEW['unmarked']) and len(OLD['unmarked']) == len(LEFT_IN_054) + 12
+''', '''assert sizes(NEW) == (1344, 0, 0, 0, 0, 2, 9, 0, 0), sizes(NEW)
+CAPACITY_LINES = ['本机联机身份容量已满，暂不能创建新身份。', '已有身份请保留原浏览器数据后连接。', '也可返回家园进行本地练习。']
+# The one text drawn under its written size, on purpose: the reminder of the full library in the panel of orders, 25 written and 23 drawn, in three lines. The reading keeps
+# it twice — of the list (the sixteenth sentence of the panel of orders) and of the sweep's screen —: it is one sentence in one box.
+assert len(NEW['shrunk']) == 2 and all(len(entry['where']) == 1 for entry in NEW['shrunk'])
+assert {entry['where'][0] for entry in NEW['shrunk']} == {'network reminder in the orders panel 16', 'network reminder as the page breaks it in the orders panel'}
+assert all(entry['drawn'] == 23 and entry['box'] == '470x112, 25 written, line height 35' and entry['real'] == CAPACITY_LINES for entry in NEW['shrunk'])
+listed, drawn_under = sorted(NEW['shrunk'], key=lambda entry: len(entry['text']))
+assert listed['text'] == '\\n'.join(CAPACITY_LINES) and drawn_under['text'] == ''.join(CAPACITY_LINES) and drawn_under['met'] is True and drawn_under['brokenBy'] == 'reminder'
+# What is left to the engine's filling: no sentence of the reminder; six entries of the chronicle a player does not meet (a day of five digits) — the same six as in 054's reading —;
+# and the reason the storage gives for a campaign's id that is not one, three messages in five places (“数字、” has three characters: no line can be made to end there), which a
+# player meets only when a save has been changed by hand. In 054's reading the three were in no list: nothing was asked of them then that they did not hold.
+CHRONICLE = [entry for entry in NEW['unmarked'] if entry['where'][0].startswith('an entry of the chronicle')]
+IDENTITY = [entry for entry in NEW['unmarked'] if not entry['where'][0].startswith('an entry of the chronicle')]
+REASON = '本地档案或编队无效：战役标识须为1至64位ASCII字母、数字、下划线或连字符，且以字母或数字开头'
+assert len(CHRONICLE) == 6 and not any(entry['met'] for entry in CHRONICLE)
+assert len(IDENTITY) == 3 and sorted(len(entry['where']) for entry in IDENTITY) == [1, 2, 2] and sum(len(entry['where']) for entry in IDENTITY) == 5
+assert all(entry['text'].endswith(REASON) and entry['met'] is False and entry['given'] == entry['text'] and entry['brokenBy'] == 'clauses' for entry in IDENTITY)
+assert sorted(entry['where'][0] for entry in IDENTITY) == ['a notice of the storage', 'the warning of a failed save', 'the warning of a failed save'] and len({entry['where'][1] for entry in IDENTITY if len(entry['where']) == 2}) == 1
+assert all(entry['real'][-2:] == [entry['text'][:-len('ASCII字母、数字、下划线或连字符，且以字母或数字开头')], 'ASCII字母、数字、下划线或连字符，且以字母或数字开头'] for entry in IDENTITY)
+assert not [entry for entry in NEW['unmarked'] if entry['where'][0].startswith('network reminder')]
+LEFT_IN_054 = [entry for entry in OLD['unmarked'] if not entry['where'][0].startswith('network reminder')]
+assert sorted(entry['text'] for entry in LEFT_IN_054) == sorted(entry['text'] for entry in CHRONICLE) and len(OLD['unmarked']) == len(LEFT_IN_054) + 12
+assert not [entry for key in ('orphans', 'marks', 'unmarked', 'shrunk', 'amounts') for entry in OLD[key] if entry['text'].endswith(REASON)]
+''')
+swap('''assert 'the page does not break them by its clauses' in before_tool and before_tool.rstrip().splitlines()[-1] == 'readback exit 1', before_tool[-300:]
+''', '''assert 'the page does not break them by its clauses' in before_tool and before_tool.rstrip().splitlines()[-1] == 'readback exit 1', before_tool[-300:]
+
+# ------------------------------------------------------------------ the first six local runs, the trials with the two drivers changed, and what tail-b.sh read before the runs were made again
+# The first six local runs on the 055 export (425 to 430), made after the second run with the drivers as they were until 054. The shell driver and the window driver
+# passed, their checks the same as 054's. The local driver stopped at its fourteenth check three times: it looked for the text of the band whole in the label, and the
+# label now carries the lines the page made (the page is right: the band says the message in two lines).
+REFUSED = 'a save the browser refuses is said in the band'
+REFUSED_BAND = '本机存储写入失败；战役、统一档案与草案均未提交。\\n请勿关闭页面，可重试保存；旧存档未更改，已有备份会保留。'
+FIRST_RUNS = (('first-shell-receipt-425.json', 'shell-receipt-409.json', 'passed', 11), ('first-local-360-receipt-426.json', 'local-360-receipt-410.json', 'failed', 13),
+              ('first-local-receipt-427.json', 'local-receipt-411.json', 'failed', 13), ('first-window-receipt-428.json', 'window-receipt-412.json', 'passed', 21),
+              ('first-campaign-receipt-429.json', 'campaign-receipt-413.json', 'failed', 13), ('first-campaign-again-receipt-430.json', 'campaign-again-receipt-414.json', 'failed', 13))
+for name, was_name, status, many in FIRST_RUNS:
+    now, old = receipt(name), json.loads((WAS / was_name).read_text(encoding='utf-8'))
+    assert now['status'] == status and now['runtimeErrors'] == [] and now['offOrigin'] == [] and len(now['checks']) == many, name
+    if status == 'passed':
+        assert now['checks'] == old['checks'] and not now.get('error'), name
+    else:
+        assert now['checks'] == old['checks'][:many] and old['checks'][many] == REFUSED and now['error'] == REFUSED and len(now['text']) == 12 and [e['screen'] for e in now['text']] == [e['screen'] for e in old['text'][:12]], name
+        assert [text for text, _ in now['text'][-1]['texts'] if text.startswith('本机存储写入失败')] == [REFUSED_BAND], name
+# The trials, on the 055 export, with the two drivers changed (the development copy's, which are the staged copy's once patched: tail-b.sh says so): five local runs that pass,
+# their checks and their screens the same as 054's.
+TRIALS = (('trial-shell-receipt-431.json', 'shell-receipt-409.json', 11), ('trial-local-360-receipt-432.json', 'local-360-receipt-410.json', 62), ('trial-local-receipt-433.json', 'local-receipt-411.json', 62),
+          ('trial-window-receipt-434.json', 'window-receipt-412.json', 21), ('trial-campaign-receipt-435.json', 'campaign-receipt-413.json', 153))
+for name, was_name, many in TRIALS:
+    now, old = receipt(name), json.loads((WAS / was_name).read_text(encoding='utf-8'))
+    assert now['status'] == 'passed' and not now.get('error') and now['runtimeErrors'] == [] and now['offOrigin'] == [] and now['checks'] == old['checks'] and len(now['checks']) == many, name
+    assert [e['screen'] for e in now['text']] == [e['screen'] for e in old['text']], name
+# The trial of the online driver's one check that 055 changes (the guidance of a full library): on a disposable authority of its own, filled to its cap by the public
+# session request alone, the four checks of the scenario passed; then the run stopped, as it was to — the players' pages cannot connect to a full library.
+CAPACITY_CHECKS = ['full main authority explains identity capacity without entering campaign', 'capacity rejection sends only one session request and stores no bearer',
+                   'capacity guidance is actually rendered', 'local practice remains accessible after capacity rejection']
+trial = receipt('trial-online-capacity-receipt-436.json')
+assert trial['status'] == 'failed' and trial['checks'] == CAPACITY_CHECKS, (trial['status'], trial['checks'])
+trial_log = read('trials/online-capacity-trial.log').rstrip().splitlines()
+assert [line for line in trial_log if line.startswith('  passed: ')] == ['  passed: ' + name for name in CAPACITY_CHECKS], trial_log
+assert 'identities made by POST /api/session, bodies not read: 64; the next request answered 503' in trial_log and trial_log[-1].startswith('shanhe-trial-authority-436 stopped; its data directory /tmp/shanhe-trial-authority-436 is kept'), trial_log[-3:]
+# What tail-b.sh read before the six local runs were made again: the staged copy the third run checked is the second run's — which the build was made from — but for the two
+# drivers; the inputs of the build are the same files by hash; the export on disk is the one that was read back and photographed; the list of the readback is the same file.
+TAIL_B = read('tail-b.log').rstrip().splitlines()
+assert TAIL_B[-1].endswith(' tail-b done'), TAIL_B[-1]
+assert TAIL_B[0].endswith("; only there then: []; only there now: []; different: ['./test/browser-smoke.py', './test/online-smoke.py']"), TAIL_B[0]
+assert sum(line.endswith('the two drivers are the files the trials ran (431 to 436), and every other file is the one the build was made from') for line in TAIL_B) == 1
+for said in ("the assets the project was made from are the staged copy's, file for file:", "the web template the project was made from is the staged copy's, file for file:",
+             'the export on disk is the one that was read back and photographed:', "the list of the readback of the third run is the second's file"):
+    assert sum(said in line for line in TAIL_B) == 1, said
+assert re.findall(r'^[+-] [0-9a-f]{64}  (\\S+)$', read('stage-against-built.txt'), re.M) == ['./test/browser-smoke.py'] * 2 + ['./test/online-smoke.py'] * 2
+assert read('stage-assets.sha256') == read('stage-assets-third-run.sha256') == read('project-assets.sha256') and read('stage-template.sha256') == read('stage-template-third-run.sha256') == read('project-template.sha256')
+assert read('export-055.sha256') == read('export-055-again.sha256') and read('wrap-boxes.json') == read('superseded/formal-run-2/readback/boxes-055.json')
+''')
+swap('''run number 431) → HTTP 503''', '''run number 446) → HTTP 503''')
+swap('''RUNS = (('shell-receipt-425.json', 'shell-receipt-409.json', 11, None), ('local-360-receipt-426.json', 'local-360-receipt-410.json', 62, 29), ('local-receipt-427.json', 'local-receipt-411.json', 62, 29),
+        ('window-receipt-428.json', 'window-receipt-412.json', 21, 7), ('campaign-receipt-429.json', 'campaign-receipt-413.json', 153, 83), ('campaign-again-receipt-430.json', 'campaign-again-receipt-414.json', 153, 83),
+        ('main-shell-receipt-432.json', 'main-shell-receipt-417.json', 11, None), ('main-local-360-receipt-433.json', 'main-local-360-receipt-418.json', 62, 29), ('main-local-receipt-434.json', 'main-local-receipt-419.json', 62, 29),
+        ('main-window-receipt-435.json', 'main-window-receipt-420.json', 21, 7), ('main-campaign-receipt-436.json', 'main-campaign-receipt-421.json', 153, 83), ('main-campaign-again-receipt-437.json', 'main-campaign-again-receipt-422.json', 153, 83))''',
+     '''RUNS = (('shell-receipt-440.json', 'shell-receipt-409.json', 11, None), ('local-360-receipt-441.json', 'local-360-receipt-410.json', 62, 29), ('local-receipt-442.json', 'local-receipt-411.json', 62, 29),
+        ('window-receipt-443.json', 'window-receipt-412.json', 21, 7), ('campaign-receipt-444.json', 'campaign-receipt-413.json', 153, 83), ('campaign-again-receipt-445.json', 'campaign-again-receipt-414.json', 153, 83),
+        ('main-shell-receipt-447.json', 'main-shell-receipt-417.json', 11, None), ('main-local-360-receipt-448.json', 'main-local-360-receipt-418.json', 62, 29), ('main-local-receipt-449.json', 'main-local-receipt-419.json', 62, 29),
+        ('main-window-receipt-450.json', 'main-window-receipt-420.json', 21, 7), ('main-campaign-receipt-451.json', 'main-campaign-receipt-421.json', 153, 83), ('main-campaign-again-receipt-452.json', 'main-campaign-again-receipt-422.json', 153, 83))''')
+swap('''for first, second_ in (('campaign-receipt-429.json', 'campaign-again-receipt-430.json'), ('main-campaign-receipt-436.json', 'main-campaign-again-receipt-437.json')):''',
+     '''for first, second_ in (('campaign-receipt-444.json', 'campaign-again-receipt-445.json'), ('main-campaign-receipt-451.json', 'main-campaign-again-receipt-452.json')):''')
+swap('''ONLINE = (('touch-receipt-438.json', 'touch-receipt-423.json', 'online-touch-438'), ('desktop-receipt-439.json', 'desktop-receipt-424.json', 'online-desktop-439'))''',
+     '''ONLINE = (('touch-receipt-453.json', 'touch-receipt-423.json', 'online-touch-453'), ('desktop-receipt-454.json', 'desktop-receipt-424.json', 'online-desktop-454'))''')
+swap('''print('read: the checks, the build, the reading on the build, the landing, the switch, the twelve local runs, the two online runs and their readings against 054\\'s are in the evidence; '
+      'the workspace is as it was landed; 43146 and 43152 serve the 055 script')''',
+     '''print('read: the three runs of the checks, the build, the reading on the build, the first six local runs, the trials, what tail-b.sh read, the landing, the switch, the twelve local runs, '
+      'the two online runs and their readings against 054\\'s are in the evidence; the workspace is as it was landed; 43146 and 43152 serve the 055 script')''')
+path.write_text(text, encoding='utf-8')
+print('ok')

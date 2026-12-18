@@ -1,0 +1,35 @@
+"""057 — the runs of columns of one picture of the input (of a probe's folder), and of each run its columns' highest and lowest rows.
+Read only.
+
+    /home/lan/projects/bhsp/.venv/bin/python -I -W ignore runs-of-a-picture.py <driver> <run folder of a probe> <stage>
+"""
+import ast
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+from PIL import Image
+
+space = {'Image': Image}
+tree = ast.parse(Path(sys.argv[1]).read_text(encoding='utf-8'))
+exec(compile(ast.Module(body=[node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'ink_pixels_of'], type_ignores=[]), '<ink>', 'exec'), space)
+folder, stage = Path(sys.argv[2]), sys.argv[3]
+entry = next(item for item in json.loads((folder / 'receipt.json').read_text(encoding='utf-8'))['ink'] if item['stage'] == stage)
+image = Image.open(folder / f'room-input-{stage}-box.png')
+image.load()
+w, h = entry['box'][2], entry['box'][3]
+ratio = image.width / w
+dark = space['ink_pixels_of'](list(image.convert('RGB').getdata()), image.width, [0, 0, w, h], ratio)
+top, bottom = {}, {}
+for column, row in dark:
+    top[column] = min(top.get(column, row), row)
+    bottom[column] = max(bottom.get(column, row), row)
+letters, before = [], None
+for column in sorted(top):
+    if before is None or column != before + 1:
+        letters.append([])
+    letters[-1].append(column)
+    before = column
+print(f'{folder.name} {stage} ({image.width} by {image.height} pixels, ratio {ratio:.4f}): {len(letters)} runs over columns {min(top)}..{max(top)}, rows {min(top.values())}..{max(bottom.values())}')
+for letter in letters:
+    print(f'  columns {letter[0]}..{letter[-1]} ({len(letter)} wide): highs {dict(sorted(Counter(top[c] for c in letter).items()))}; lows {dict(sorted(Counter(bottom[c] for c in letter).items()))}')

@@ -1,0 +1,72 @@
+"""056 — the three drivers that read labels: the labels are read before the picture and again after it, and where the two readings
+differ the picture is taken again (the picture and the receipt of one moment; until 055 the picture came first and the reading two
+frames later). The receipt is made of the reading taken after the picture — the one that was compared. The self-check of the drivers
+keeps the two lines each does it with (edit-drivers-2.py)."""
+from pathlib import Path
+
+TEST = Path('/tmp/shanhe-space-056/dev/game/test')
+
+
+class File:
+    def __init__(self, name):
+        self.path = TEST / name
+        self.lines = self.path.read_text(encoding='utf-8').split('\n')
+
+    def one(self, part):
+        found = [i for i, line in enumerate(self.lines) if line == part]
+        assert len(found) == 1, (self.path.name, part, found)
+        return found[0]
+
+    def save(self):
+        self.path.write_text('\n'.join(self.lines), encoding='utf-8')
+        print('written', self.path.name, len(self.lines), 'lines')
+
+
+def do(name, page, picture, read, loop, comment, reads, again):
+    f = File(name)
+    at = f.one(picture)                 # the picture that came first, in shot(): gone
+    del f.lines[at]
+    at = f.one(read)                    # the reading in the try: before the picture, the picture, and the reading the receipt is made of
+    f.lines[at:at + 1] = comment + loop
+    at = f.one(reads)
+    f.lines[at + 1:at + 1] = again
+    f.save()
+
+
+I = ' ' * 12       # shot()'s own lines
+J = ' ' * 16       # in its try
+K = ' ' * 20       # in the loop
+NOTE = ['From 056: the labels are read before the picture and again after it, and while the two readings differ the picture is',
+        'taken again, so that the picture and the receipt are of one moment. Until 055 the picture came first and the reading',
+        'two frames later: on a screen that changed in between the picture showed one moment and the receipt another.']
+
+# browser-smoke.py (shot_on) and window-smoke.py (shot), written with spaces
+for name, page in (('browser-smoke.py', 'on'), ('window-smoke.py', 'page')):
+    picture = I + f"{page}.screenshot(path=str(args.out / f'{{name}}.png'))"
+    do(name, page,
+       picture,
+       J + f'sizes, reads = read_label_sizes({page})',
+       [J + 'for taken in range(1, 4):',
+        K + f'first, _ = read_label_sizes({page})',
+        picture.replace(I, K, 1),
+        K + f'sizes, reads = read_label_sizes({page})',
+        K + 'if sizes == first:',
+        K + '    break'],
+       [J + '# ' + line for line in NOTE],
+       J + "if reads > 1:",
+       [J + "if taken > 1:            # From 056: the labels changed across the picture, and it was taken again.",
+        K + "entry['retaken'] = taken"])
+
+# online-smoke.py (shot), written close
+picture = I + "page.screenshot(path=str(args.out/f'{name}.png'))"
+do('online-smoke.py', 'page',
+   picture,
+   J + 'sizes,reads=read_label_sizes(page)',
+   [J + 'for taken in range(1,4):',
+    K + 'first,_=read_label_sizes(page)',
+    picture.replace(I, K, 1),
+    K + 'sizes,reads=read_label_sizes(page)',
+    K + 'if sizes==first:break'],
+   [J + '# ' + line for line in NOTE],
+   J + "if reads>1:entry['reads']=reads",
+   [J + "if taken>1:entry['retaken']=taken    # From 056: the labels changed across the picture, and it was taken again."])

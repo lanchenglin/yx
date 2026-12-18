@@ -1,0 +1,32 @@
+# A stand-in root for the verdict script, made of real outputs: what the formal run will write from the staged copy is made here from the
+# development copy (the same seven files) with the commands of checks.sh. Only to rehearse the verdict script's later steps.
+set -u
+root=/tmp/shanhe-space-055
+R=$root/scratch/rehearsal-1
+game=$root/dev/game
+image=node:22.19.0-bookworm-slim
+run='docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges'
+declarations='--mount type=bind,src=/mnt/d/CocosEditors/Creator-3.8.8/resources/resources/3d/engine/bin/.declarations,dst=/engine,readonly --mount type=bind,src=/mnt/d/YXGames/Shanhe-Online-039/temp/declarations,dst=/decl,readonly'
+tsc='node /opt/yx/node_modules/typescript/bin/tsc --noEmit --strict --allowImportingTsExtensions --experimentalDecorators --skipLibCheck --target ES2020 --module ESNext --moduleResolution node /engine/cc.d.ts /decl/cc.env.d.ts /decl/cc.custom-macro.d.ts /decl/jsb.d.ts /src/ShanheGame.ts /src/Rules.ts /src/Archives.ts /src/ArchiveStorage.ts /src/CampaignStorage.ts /src/NetworkClient.ts /src/Battle.ts /src/BattleStatus.ts'
+$run --mount "type=bind,src=$game,dst=/game,readonly" -w /game $image node test/text-fit.mjs > "$R/text-fit-report.txt" 2>&1
+echo "text-fit exit $?" >> "$R/text-fit-report.txt"
+$run --mount "type=bind,src=$game,dst=/game,readonly" -w /game $image node --no-warnings test/wrap-readback.mjs > "$R/readback/boxes-055.json" 2> "$R/readback/boxes-055.err"
+echo "boxes exit $?" >> "$R/readback/boxes-055.err"
+# The control of strict, with the two deliberate errors of checks.sh.
+mv "$R/strict-control/assets/ShanheGame.ts" "$R/strict-control/ShanheGame.ts-of-a-wrong-stand-in"
+cp "$game/assets/ShanheGame.ts" "$R/strict-control/assets/ShanheGame.ts"
+python3 -I - "$R/strict-control/assets/ShanheGame.ts" <<'PY'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1]); text = path.read_text(encoding='utf-8')
+for old, new in (("else rows.push({ text: (row?.kind === kind ? '' : HEADING[kind]) + said, kind, count: 1 });", "else rows.push({ text: (row?.kind === kind ? '' : HEADING[kind]) + said, kind: 5, count: 1 });"),
+                 ("const drawn = count * line * (size + 1) / size <= height ? size + 1 : size;", "const drawn = count * line * (size + 1) / size <= height ? size + 1 : '';")):
+    assert text.count(old) == 1, old
+    text = text.replace(old, new)
+path.write_text(text, encoding='utf-8')
+PY
+docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,src=$R/strict-control/assets,dst=/src,readonly" $declarations \
+  sha256:12e9cae9d69693260f8943377473c4a89d29ff0da412ac44a0b4e806a565f150 $tsc > "$R/strict-control.out" 2>&1
+echo "tsc exit $?" >> "$R/strict-control.out"
+cp "$root/mutations.txt" "$R/mutations.txt.partial-copy"
+echo "stand-ins made: $(date '+%H:%M:%S')"

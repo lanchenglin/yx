@@ -1,0 +1,26 @@
+import sys; sys.path.insert(0, '/tmp/shanhe-space-054/verify/geometry')
+from map import *
+def inkbox(name, im, dx0, dy0, dx1, dy1, bg, thr=40):
+    s, ox, oy = geo(name)
+    b = ink_box(im, int(round(X(name, dx0))), int(round(Y(name, dy0))), int(round(X(name, dx1))), int(round(Y(name, dy1))), bg, thr)
+    return 'px(x%d-%d, y%d-%d) d(x%.1f-%.1f, y%.1f-%.1f)' % (b[0], b[2], b[1], b[3], (b[0] - ox) / s, (b[2] + 1 - ox) / s, b[1] / s, (b[3] + 1) / s)
+for n in ['desktop-archive-save-confirmed', 'desktop-battle-a-start', 'desktop-identity-write-rejected', 'desktop-room-waiting', 'touch-archive-save-confirmed', 'touch-battle-a-start', 'touch-identity-write-rejected', 'touch-room-waiting']:
+    im = load(n); s, ox, oy = geo(n)
+    print('==', n, 's=%.5f strip x %.2f..%.2f' % (s, ox, ox + 780 * s))
+    # header bottom: last deep row at x=700 (no text there in the header)
+    col = int(round(X(n, 700)))
+    ys = [y for y in range(0, int(Y(n, 200))) if diff(im.getpixel((col, y)), HEX['deep']) < 6]
+    print('  header deep rows %d-%d (bottom edge px %.2f = d158 expected)' % (ys[0], ys[-1], Y(n, 158)))
+    red = ink_box(im, int(round(X(n, 20))), int(round(Y(n, 20))), int(round(X(n, 100))), int(round(Y(n, 115))), HEX['deep'], 30)
+    print('  logo (red) px(x%d-%d, y%d-%d) d(x%.1f-%.1f, y%.1f-%.1f)  [design 30..88, 32..104]' % (red[0], red[2], red[1], red[3], (red[0] - ox) / s, (red[3] + 1 - ox) / s, red[1] / s, (red[3] + 1) / s))
+    print('  title ink    ', inkbox(n, im, 100, 20, 470, 86, HEX['deep']))
+    print('  subtitle1 ink', inkbox(n, im, 100, 87, 500, 119, HEX['deep']))
+    print('  subtitle2 ink', inkbox(n, im, 100, 120, 780, 156, HEX['deep']))
+    print('  right row1   ', inkbox(n, im, 500, 22, 780, 74, HEX['deep']))
+    print('  right row2   ', inkbox(n, im, 500, 76, 780, 116, HEX['deep']))
+    print('  right block  ', inkbox(n, im, 500, 0, 780, 156, HEX['deep']))
+    # card edges in the body: right-most/left-most paper of the main card on its row, to compare side margins
+    # resource cards row (design 236): first and last paper col
+    row = int(round(Y(n, 236)))
+    xs = [x for x in range(im.size[0]) if diff(im.getpixel((x, row)), HEX['paper']) < 6 or diff(im.getpixel((x, row)), HEX['bg']) < 6]
+    print('  body margins: first non-outside col %d (d%.1f), last %d (d%.1f)' % (xs[0], (xs[0] - ox) / s, xs[-1], (xs[-1] + 1 - ox) / s))

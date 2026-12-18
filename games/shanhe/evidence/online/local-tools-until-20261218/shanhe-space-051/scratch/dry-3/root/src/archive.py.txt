@@ -1,0 +1,288 @@
+"""Copy the 051 evidence into the workspace, under the names the records use. Never overwrites.
+
+Usage: archive.py local   — after the local drivers on the main preview: the scripts of the version and the tools made
+                            for it alone, the trial on a mock of the export, the sources, the diffs, the node tests, the
+                            mutations as they ran, the types, the build and its comparison with 050's, the reading of the
+                            engine on the 051 build, the switch read-back and the local runs (the six on the temporary
+                            static service of the 051 export, 050's shell driver on it, the three probes on the 050
+                            export with the staged drivers, the six of the changed builds and of the changed driver, the
+                            five on the main preview after the switch).
+       archive.py online  — after the online runs: the two runs (touch and desktop) with what the launcher wrote of them.
+       Optional arguments after the mode: a copy of the root and a draft evidence directory (under /tmp/shanhe-space-051/, not existing yet), for a dry run.
+Every receipt is scanned for a credential before it is copied; nothing of the browsers' private contexts is read or
+copied. docs-051.py is not copied here: docs-051.py copies itself as it ran.
+"""
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else Path('/tmp/shanhe-space-051')  # a copy of it, for a dry run
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else game / 'evidence/online/home-screen-051'
+OLD = Path('/tmp/shanhe-space-050/stage/game')
+PREV = game / 'evidence/online/shortage-list-050'
+PLAYTEST = Path('/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest')
+EXPORT = Path('/mnt/d/YXBuilds/shanhe-online-web-051/build/web-mobile')
+EXPORT_050 = Path('/mnt/d/YXBuilds/shanhe-online-web-050/build/web-mobile')
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')  # a credential after "Bearer"; the read-back says "without a bearer → HTTP 401"
+NAMES = ': every loaded name is defined and every call to a function of this file fits its definition'
+WRAPPED = '; wrapped_faults reads the 23 lines it is known by as written'
+MARKS = '; mark_faults reads the 10 lines it is known by as written'
+KEPT = {name: f'; keeps the {count} thing{"s" if count > 1 else ""} asked of its source'
+        for name, count in (('browser-smoke.py', 6), ('online-smoke.py', 1), ('window-smoke.py', 1), ('shell-smoke.py', 5), ('wrap-readback.py', 2)).items()}
+TOOLS = ('browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'shell-smoke.py', 'wrap-readback.py', 'make-icons.py')
+PATHS = {'make-icons.py': 'web-template/make-icons.py'}  # the tools of the test folder, and the maker of the pictures beside the template
+TOOL = {name: PATHS.get(name, 'test/' + name) for name in TOOLS}
+CHANGED_TOOLS = ('browser-smoke.py', 'shell-smoke.py', 'driver-check.py')
+SAME_TOOLS = ('online-smoke.py', 'window-smoke.py', 'wrap-readback.py')
+mode = sys.argv[1]
+# The evidence goes into the tree; on a dry run (a root and a draft directory are given) it goes under this version's working folder outside the tree.
+assert str(root).startswith('/tmp/shanhe-space-051') and (str(EV).startswith(str(game)) or (len(sys.argv) > 3 and str(EV).startswith('/tmp/shanhe-space-051/'))), (root, EV)
+# The files of the change as accepted: six changed, six added (the manifest, the maker of the pictures, and the four pictures).
+CHANGED = ('web-template/web-mobile/index.html', 'test/pages.test.mjs', 'test/server.test.mjs', 'test/browser-smoke.py', 'test/shell-smoke.py', 'test/driver-check.py')
+ADDED = ('web-template/web-mobile/manifest.json', 'web-template/make-icons.py')
+PICTURES = ('apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png')
+DIFFS = (('web-template/web-mobile/index.html', 'index-html.diff'), ('test/pages.test.mjs', 'pages.test.mjs.diff'), ('test/server.test.mjs', 'server.test.mjs.diff'),
+         ('test/browser-smoke.py', 'browser-smoke.diff'), ('test/shell-smoke.py', 'shell-smoke.diff'), ('test/driver-check.py', 'driver-check.diff'))
+# The runs: the six on the temporary static service of the 051 export with the staged drivers, 050's shell driver on the same export (the tree's, before the landing),
+# the three probes on the 050 export with the staged drivers, the six of the changed builds and of the changed driver, the five on the main preview after the switch.
+STATIC = (('shell-341', 'shell-receipt-341.json', '341-'), ('local360-342', 'local-360-receipt-342.json', '342-360-'), ('local390-343', 'local-receipt-343.json', '343-390-'),
+          ('window-344', 'window-receipt-344.json', '344-'), ('campaign-345', 'campaign-receipt-345.json', '345-campaign-'), ('campaign-346', 'campaign-again-receipt-346.json', '346-campaign-again-'))
+OLD_TOOL = (('shell-050driver-348', 'shell-by-050-receipt-348.json', '348-shell-050-'),)
+PROBES = (('shell-347', 'probe-shell-receipt-347.json', '347-'), ('local360-349', 'probe-360-receipt-349.json', '349-360-'), ('campaign-350', 'probe-campaign-receipt-350.json', '350-campaign-'))
+MUTATED_FIRST = 371  # asked three times: the two first askings (351 to 356, 365 to 370) are kept under superseded/ — the asking was wrong twice, not what it asked
+MUTATED = tuple((f'shell-{MUTATED_FIRST + at}', f'mutated-shell-receipt-{MUTATED_FIRST + at}.json', f'{MUTATED_FIRST + at}-') for at in range(5)) + ((f'local360-{MUTATED_FIRST + 5}', f'mutated-driver-receipt-{MUTATED_FIRST + 5}.json', f'{MUTATED_FIRST + 5}-360-'),)
+MAIN = (('shell-358', 'main-shell-receipt-358.json', '358-main-'), ('local360-359', 'main-local-360-receipt-359.json', '359-360-main-'), ('local390-360', 'main-local-receipt-360.json', '360-390-main-'),
+        ('window-361', 'main-window-receipt-361.json', '361-main-'), ('campaign-362', 'main-campaign-receipt-362.json', '362-campaign-main-'))
+TRIAL = ('shell-901', 'local360-902', 'local390-903', 'window-904', 'campaign-905', 'campaign-906')
+
+
+def put(source, name):
+    source, target = Path(source), EV / name
+    assert source.is_file() and not target.exists(), name
+    if source.suffix in ('.json', '.txt', '.out', '.tap', '.log', '.conf', '.html', '.ps1', '.py', '.sh', '.sha256', '.diff', '.mjs', '.err', '.md'):
+        assert not SECRET.search(source.read_text(encoding='utf-8', errors='strict')), f'credential in {source}'
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+
+
+def run_of(run):
+    # The receipt and the picture names of one driver run; only the public files of the folder are looked at.
+    folder = root / 'runs' / run
+    names = sorted(p.name for p in folder.glob('*.png'))
+    assert names and (folder / 'receipt.json').is_file() and not SECRET.search((folder / 'receipt.json').read_text(encoding='utf-8')), run
+    return folder, names
+
+
+def runs(list_):
+    for run, receipt, prefix in list_:
+        folder, names = run_of(run)
+        put(folder / 'receipt.json', receipt)
+        for name in names:
+            put(folder / name, prefix + name)
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def files_of(folder, roots=None):
+    # The files of a folder by their path from it; with `roots`, those under the folders named alone.
+    return sorted(p.relative_to(folder) for start in ([folder] if not roots else [folder / name for name in roots])
+                  for p in start.rglob('*') if p.is_file() and '__pycache__' not in p.parts)
+
+
+if mode == 'local':
+    EV.mkdir(parents=True, exist_ok=False)
+    for source, name in (
+        # The scripts of the version, in the order they were made, and the two texts the first patch and the patch of the tools are written from.
+        (root / 'src/patch.py', 'patch.py.txt'), (root / 'src/make-icons.txt', 'make-icons-source.txt'), (root / 'src/patch-tools.py', 'patch-tools.py.txt'), (root / 'src/shell-smoke.txt', 'shell-smoke-source.txt'),
+        (root / 'src/make-mutate.py', 'make-mutate.py.txt'), (root / 'src/mutate.py', 'mutate.py.txt'), (root / 'src/verify-checks.py', 'verify-checks.py.txt'),
+        (root / 'src/checks.sh', 'checks.sh.txt'), (root / 'src/checks-again.sh', 'checks-again.sh.txt'), (root / 'src/static-runs.sh', 'static-runs.sh.txt'), (root / 'src/mutate-build.py', 'mutate-build.py.txt'),
+        (root / 'src/land.sh', 'land.sh.txt'), (root / 'src/local.sh', 'local.sh.txt'), (root / 'src/campaign.sh', 'campaign.sh.txt'),
+        (root / 'src/build.sh', 'build.sh.txt'), (root / 'src/online.sh', 'online.sh.txt'),
+        (root / 'src/switch-readback.sh', 'switch-readback.sh.txt'), (root / 'src/archive.py', 'archive.py.txt'),
+        # The tools made for this version alone: the trial's readings against the runs of 050, and two campaigns of the new driver against each other.
+        (root / 'scratch/look/trial-vs-050.py', 'tools/trial-vs-050.py.txt'), (root / 'scratch/look/campaign-repeat.py', 'tools/campaign-repeat.py.txt'),
+        # The self-check of 051 on the tools of 050: what the old tools do not keep, and that the maker of the pictures is not there.
+        (root / 'scratch/look/self-check-control.txt', 'tools/readings/self-check-control.txt.txt'),
+        # The trial on a mock of the export (the export of 050 with the template of 051 over it), by the drivers of a draft copy: receipts alone — the
+        # pictures are what the six runs on the real export drew; not the evidence of the version.
+        *[(root / 'runs' / run / 'receipt.json', f'trial/receipt-{run.split("-")[1]}.json') for run in TRIAL],
+        # The checks of the staged copy as they ran: what every step said, and the verdict the verifier read from it.
+        (root / 'logs/checks-run-2.out', 'checks.log'), (root / 'logs/checks-again-2.out', 'checks-again.log'), (root / 'full-stage.tap', 'full-stage.tap'), (root / 'before-fix.tap', 'before-fix.tap'),
+        (root / 'control/pages-tests.tap', 'before/pages-tests.tap'), (root / 'control/server-tests.tap', 'before/server-tests.tap'),
+        # The four files apart, on the staged copy.
+        (root / 'stage-pages-tests.tap', 'stage-pages-tests.tap'), (root / 'stage-archives-tests.tap', 'archives-tests.tap'),
+        (root / 'stage-archive-storage-tests.tap', 'archive-storage-tests.tap'), (root / 'stage-server-tests.tap', 'stage-server-tests.tap'),
+        (root / 'mutations.txt', 'mutations.txt'), (root / 'strict.out', 'strict.out'), (root / 'strict-control.out', 'strict-control.out'),
+        (root / 'text-fit-report.txt', 'text-fit-report.txt'), (root / 'logs/driver-check.txt', 'driver-check.txt'), (root / 'logs/patch.txt', 'patch.txt'),
+        (root / 'logs/icons.txt', 'icons-check.txt'),
+        (root / 'stage-before-the-patch.sha256', 'stage-before-the-patch.sha256'), (root / 'stage-of-050.sha256', 'stage-of-050.sha256'),
+        (root / 'readback/boxes-051.json', 'wrap-boxes.json'),
+        # The staged copy the checks ran on, staged once more apart at the landing; the workspace before the patch, against it after; the suite on the workspace.
+        (root / 'restage-difference.txt', 'restage-difference.txt'), (root / 'checked-stage.sha256', 'checked-stage.sha256'), (root / 'restaged.sha256', 'restaged.sha256'),
+        (root / 'workspace-before/not-050.txt', 'workspace-before-the-patch.txt'), (root / 'workspace-against-stage.txt', 'workspace-against-stage.txt'), (root / 'logs/land.txt', 'land.log'),
+        (root / 'workspace-full.tap', 'rule-tests.tap'), (root / 'workspace-pages.tap', 'pages-tests.tap'), (root / 'workspace-server.tap', 'server-tests.tap'),
+        (root / 'workspace-battle.tap', 'battle-tests.tap'),
+        (root / 'workspace-rules.tap', 'rules-tests.tap'), (root / 'workspace-network-client.tap', 'network-client-tests.tap'),
+        (root / 'workspace-driver-check.txt', 'workspace-driver-check.txt'), (root / 'workspace-icons.txt', 'workspace-icons-check.txt'),
+        # The build of 051 and what it is against 050's.
+        (root / 'build/export-050.sha256', 'export-050.sha256'), (root / 'build/export-051.sha256', 'export-051.sha256'),
+        (Path('/mnt/d/YXBuilds/shanhe-online-web-051/result.json'), 'creator-build.json'), (root / 'build-051.log', 'build-051.log'), (root / 'logs/build-051.out', 'build-051.out'),
+        (root / 'project-assets.sha256', 'project-assets.sha256'), (root / 'stage-assets.sha256', 'stage-assets.sha256'),
+        (root / 'project-template.sha256', 'project-template.sha256'), (root / 'stage-template.sha256', 'stage-template.sha256'),
+        # What the engine drew, on the 051 build.
+        (root / 'readback/wrap-reading-noto.json', 'wrap-reading-noto.json'), (root / 'readback/wrap-reading-noto.log', 'wrap-reading-noto.log'),
+        (root / 'switch-readback.txt', 'switch-readback.txt'),
+        # The logs of the launchers of the local runs.
+        (root / 'logs/local-static.txt', 'local-static.log'), (root / 'logs/campaign-static.txt', 'campaign-static.log'), (root / 'logs/campaign-static-again.txt', 'campaign-static-again.log'),
+        (root / 'logs/static-apart.txt', 'static-apart.log'), (root / 'logs/mutate-build.txt', 'mutate-build.log'),
+        (root / 'logs/local-main.txt', 'local-main.log'), (root / 'logs/campaign-main.txt', 'campaign-main.log'),
+    ):
+        put(source, name)
+    # The first asking of the mutations, the whole list on a development copy (a part of it was meant): kept as it ran.
+    put(root / 'scratch/look/mutations-on-a-development-copy.txt', 'superseded/mutations-on-a-development-copy.txt')
+    # The first run of the checks, kept whole under superseded/: its verdict said 21 of 23 — two expectations of verify-checks.py were worded otherwise than the tools say;
+    # the raw output of every step was right (the verdict script set right says 23 of 23 of the same output: kept beside it). Run 2 is the one the records are written from.
+    for source, name in (('logs/checks-run-1.out', 'verdict.txt'), ('mutations.txt', 'mutations.txt'), ('logs/driver-check.txt', 'driver-check.txt'), ('logs/patch.txt', 'patch.txt'), ('logs/icons.txt', 'icons.txt'),
+                         ('full-stage.tap', 'full-stage.tap'), ('before-fix.tap', 'before-fix.tap'), ('strict.out', 'strict.out'), ('strict-control.out', 'strict-control.out'), ('text-fit-report.txt', 'text-fit-report.txt')):
+        put(root / 'superseded/checks-run-1' / source, 'superseded/checks-run-1/' + name)
+    put(root / 'scratch/look/verdict-on-run-1-after-the-fix.txt', 'superseded/checks-run-1/verdict-replayed.txt')
+    # The two first askings of the changed builds and of the changed driver, kept: runs 351 to 356 and 365 to 370. In both the five copies stopped the shell driver as expected, and in
+    # both the changed driver was marked not as expected by the asking itself, though its receipt shows the refusal at work: the first asking looked for a stop at the first screen with
+    # a notice (the driver keeps the screen and goes on) and read the last line of the self-check as its first; the second required exit status 0 of a failed run of the local driver,
+    # which ends by raising (1). The verdicts set right were replayed on both receipts before the third asking (runs 371 to 376).
+    for asking, numbers in (('mutate-build-1', range(351, 357)), ('mutate-build-2', range(365, 371))):
+        put(root / f'superseded/{asking}/mutate-build.txt', f'superseded/{asking}/mutate-build.log')
+        for number in numbers:
+            put(root / f'superseded/{asking}/receipt-{number}.json', f'superseded/{asking}/receipt-{number}.json')
+    put(root / 'scratch/look/replay-mutate-build.py', 'superseded/replay-of-the-askings.py.txt')
+    put(root / 'scratch/look/replay-of-the-askings.txt', 'superseded/replay-of-the-askings.txt')
+    # The comparison of the two exports: 050's 27 files, and five more.
+    was, now = (root / 'build/export-050.sha256').read_text(encoding='utf-8').splitlines(), (root / 'build/export-051.sha256').read_text(encoding='utf-8').splitlines()
+    names_was, names_now = [line.split()[1] for line in was], [line.split()[1] for line in now]
+    assert len(was) == 27 and len(now) == 32 and [name for name in names_now if name not in {f'./{picture}' for picture in PICTURES} | {'./manifest.json'}] == names_was, 'the exports do not list the files expected'
+    # By name: the five new files are sorted in among the old ones, and line against line would set other files against each other.
+    line_of = [{line.split()[1]: line for line in lines} for lines in (was, now)]
+    changed = [name for name in names_was if line_of[0][name].split()[0] != line_of[1][name].split()[0]]
+    assert changed == ['./index.html'], changed
+    # ...and each list is what is on disk now, file for file.
+    for lines, folder in ((was, EXPORT_050), (now, EXPORT)):
+        assert all(line.split()[0] == sha(folder / line.split()[1]) for line in lines), f'the export in {folder} is not the one that was fingerprinted'
+    # The five files more of the export are the template's, byte for byte.
+    assert all(sha(EXPORT / name) == sha(game / 'web-template/web-mobile' / name) for name in ('manifest.json',) + PICTURES)
+    (EV / 'build-against-050.txt').write_text('# The 051 export against the 050 export: 27 files then, 32 now; the same names but for five; the lines that differ,\n'
+                                              '# and the five that are new.\n'
+                                              + '\n'.join(f'- {line_of[0][name]}\n+ {line_of[1][name]}' for name in changed) + '\n'
+                                              + ''.join(f'+ {line}\n' for line in now if line.split()[1] in {f"./{picture}" for picture in PICTURES} | {'./manifest.json'}), encoding='utf-8')
+    # The sources as accepted, and what the six changed from 050's; the six added.
+    for name in CHANGED:
+        put(game / name, name + '.txt')
+    for name in ADDED:
+        put(game / name, name + '.txt')
+    for name in PICTURES:
+        put(game / 'web-template/web-mobile' / name, 'web-template/web-mobile/' + name)
+    for name, diff in DIFFS:
+        result = subprocess.run(['diff', '-u', str(OLD / name), str(game / name)], capture_output=True, text=True)
+        assert result.returncode == 1, name
+        (EV / diff).write_text(result.stdout, encoding='utf-8')
+    # What did not change since 050: every other file of 050's staged copy, and no file more in the tree than in it but the six added
+    # (the staged copy holds the four folders of the game's code alone: assets, server, test, web-template).
+    old_files, now_files = [str(p) for p in files_of(OLD)], [str(p) for p in files_of(game, ('assets', 'server', 'test', 'web-template'))]
+    assert {p.parts[0] for p in files_of(OLD)} == {'assets', 'server', 'test', 'web-template'}
+    assert set(now_files) == set(old_files) | set(CHANGED + ADDED + tuple('web-template/web-mobile/' + picture for picture in PICTURES)), \
+        (sorted(set(now_files) - set(old_files)), sorted(set(old_files) - set(now_files)))
+    same = [name for name in old_files if name not in CHANGED]
+    assert all((game / name).read_bytes() == (OLD / name).read_bytes() for name in same), [name for name in same if (game / name).read_bytes() != (OLD / name).read_bytes()]
+    (EV / 'unchanged-since-050.txt').write_text('# The files of the workspace that are byte for byte what they were in 050\'s staged copy (the copy the patches of 050 made\n'
+                                               '# of 049\'s; it holds the four folders of the game\'s code: assets, server, test, web-template): every file of it but the six\n'
+                                               '# of the change. Six files were added in 051 (the manifest, make-icons.py and four pictures).\n'
+                                               + ''.join(f'{sha(game / name)}  {name}\n' for name in same), encoding='utf-8')
+    # The self-check on the workspace: every tool, then each alone.
+    check = subprocess.run([sys.executable, '-I', str(game / 'test/driver-check.py')], capture_output=True, text=True)
+    lines = check.stdout.splitlines()
+    assert check.returncode == 0 and len(lines) == len(TOOLS), check.stdout + check.stderr
+    assert [line.split(':')[0] for line in lines] == list(TOOLS), lines
+    # Every tool: its names and its calls. The three that read labels: their rule of wrapped text on the 23 lines it is known by; the browser
+    # driver also its rule of the texts broken at a mark on the 10 lines it is known by. What each must keep in its source: six things for the
+    # browser driver, one for the other two drivers of labels, five for the shell driver, two for the readback tool, none for the maker of the pictures.
+    assert lines[0].endswith(WRAPPED + MARKS + KEPT['browser-smoke.py']) and all(line.endswith(WRAPPED + KEPT[name]) for line, name in zip(lines[1:3], TOOLS[1:3])), lines
+    assert lines[3].endswith(NAMES + KEPT['shell-smoke.py']) and lines[4].endswith(NAMES + KEPT['wrap-readback.py']) and lines[5] == 'make-icons.py' + NAMES, lines
+    assert (EV / 'workspace-driver-check.txt').read_text(encoding='utf-8') == check.stdout + 'driver-check exit 0\n', (EV / 'workspace-driver-check.txt').read_text(encoding='utf-8')
+    for tool in TOOLS:
+        alone = subprocess.run([sys.executable, '-I', str(game / 'test/driver-check.py'), str(game / TOOL[tool])], capture_output=True, text=True)
+        # Said of one tool alone, what it keeps follows the colon: without the semicolon.
+        ending = KEPT[tool].split('; ', 1)[1] if tool in KEPT else NAMES
+        assert alone.returncode == 0 and len(alone.stdout.splitlines()) == 1 and alone.stdout.splitlines()[0].endswith(ending), alone.stdout + alone.stderr
+        assert ('wrapped_faults reads the 23 lines it is known by as written' in alone.stdout) == (tool in ('browser-smoke.py', 'online-smoke.py', 'window-smoke.py')), alone.stdout
+        assert ('mark_faults reads the 10 lines it is known by as written' in alone.stdout) == (tool == 'browser-smoke.py'), alone.stdout
+    hashes = [(sha(game / TOOL[name]), TOOL[name]) for name in ('shell-smoke.py', 'window-smoke.py', 'online-smoke.py', 'browser-smoke.py', 'driver-check.py', 'wrap-readback.py', 'make-icons.py')]
+    old_hashes = (PREV / 'after-acceptance-driver-hashes.txt').read_text(encoding='utf-8')
+    # Three tools changed in 051 (the browser driver, the shell driver and the self-check): their hashes are not in 050's list. The other three are 050's,
+    # hash for hash; the maker of the pictures was not in 050's list.
+    for digest, name in hashes:
+        was_there = old_hashes.count(f'{digest}  {name}') == 1
+        assert was_there == (Path(name).name in SAME_TOOLS), (name, was_there)
+    (EV / 'after-acceptance-driver-hashes.txt').write_text(
+        '# Hashes after the 051 acceptance. The browser driver changed: on a management screen a notice the page is still showing is read, waited out\n'
+        '# (never in a battle or with auto on, never while a modal is open, the page is paused or a save is refused) and kept in the entry of the screen\n'
+        '# (notice, noticeWaitMs); a notice still among the labels when they are read stops the run. The shell driver changed: it fetches the web app\n'
+        '# manifest and decodes every home-screen picture the page names, and reads four places of each (11 checks; 7 in 050). The self-check of the\n'
+        '# drivers changed with them (what the browser driver must keep grew from one thing to six; the shell driver keeps five; make-icons.py is read\n'
+        '# too). The window driver, the online driver and the readback tool are 050\'s, hash for hash. make-icons.py is new: it makes the four pictures\n'
+        '# from the tab icon, and --check says whether the files are what it makes.\n'
+        '# Every driver runs with tools/yx/playtest/wsl-device-fonts.conf, so that the page is drawn in the font of the Windows machine the game is\n'
+        '# played on (Noto Sans SC):\n'
+        f'# {sha(PLAYTEST / "wsl-device-fonts.conf")}  tools/yx/playtest/wsl-device-fonts.conf\n'
+        + ''.join(f'{digest}  {name}\n' for digest, name in hashes), encoding='utf-8')
+    files = ['web-template/web-mobile/index.html', 'web-template/web-mobile/manifest.json', 'web-template/web-mobile/favicon.svg', 'web-template/make-icons.py',
+             *('web-template/web-mobile/' + picture for picture in PICTURES),
+             'test/pages.test.mjs', 'test/server.test.mjs', 'test/browser-smoke.py', 'test/shell-smoke.py', 'test/driver-check.py', 'server/http.mjs']
+    (EV / 'source-sha256.json').write_text('# SHA-256 of the workspace files of the 051 change, as accepted (sha256sum format)\n'
+                                           + ''.join(f'{sha(game / name)}  {name}\n' for name in files), encoding='utf-8')
+    windows = Path('/mnt/d/YXGames/Shanhe-Online-051/assets')
+    assert all(p.read_bytes() == (game / 'assets' / p.relative_to(windows)).read_bytes() for p in windows.rglob('*') if p.is_file())
+    template = Path('/mnt/d/YXGames/Shanhe-Online-051/build-templates/web-mobile')
+    assert files_of(template) == files_of(game / 'web-template/web-mobile') and all(p.read_bytes() == (game / 'web-template/web-mobile' / p.relative_to(template)).read_bytes() for p in template.rglob('*') if p.is_file())
+    strict = (root / 'strict.out').read_text(encoding='utf-8')
+    control = (root / 'strict-control.out').read_text(encoding='utf-8')
+    assert strict == 'tsc exit 0\n' and control.rstrip().endswith('tsc exit 2') and control.count('error TS2322') == 1 and control.count('error TS2345') == 1 and control.count('error TS') == 2, control
+    (EV / 'strict-check.json').write_text(json.dumps({
+        'typescript': '5.9.2',
+        'image': 'sha256:12e9cae9d69693260f8943377473c4a89d29ff0da412ac44a0b4e806a565f150',
+        'exit': 0, 'diagnostics': 0,
+        'flags': '--noEmit --strict --allowImportingTsExtensions --experimentalDecorators --skipLibCheck --target ES2020 --module ESNext --moduleResolution node',
+        'files': ['ShanheGame.ts', 'Rules.ts', 'Archives.ts', 'ArchiveStorage.ts', 'CampaignStorage.ts', 'NetworkClient.ts', 'Battle.ts', 'BattleStatus.ts', 'SheetFit.ts'],
+        'declarations': ['engine bin/.declarations/cc.d.ts', 'Shanhe-Online-039/temp/declarations/cc.env.d.ts', 'cc.custom-macro.d.ts', 'jsb.d.ts'],
+        'windowsAssetsIdentical': True, 'sourceIdenticalToWindows': True, 'assetsAre050s': True,
+        'control': 'the same command on a copy of the staged assets with two deliberate type errors in two lines 050 touched (a number where a string is — the '
+                   'kind of a row of the list —, and a string where a number is — the size the list is measured at) exits 2 and reports TS2322 and TS2345',
+        'note': 'the assets are 050\'s, file for file (051 changes no TypeScript): strict is asked as every version, and its control is 050\'s. Run on the staged '
+                'sources before they were copied into the workspace; the workspace files were then verified byte-identical to the staged copy, and the Windows project assets to the workspace',
+    }, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    # The 21 local runs.
+    runs(STATIC + OLD_TOOL + PROBES + MUTATED + MAIN)
+    print('local evidence archived:', len([p for p in EV.rglob('*') if p.is_file()]), 'files')
+elif mode == 'online':
+    assert EV.is_dir()
+    runs((('online-touch-363', 'touch-receipt-363.json', 'touch-'), ('online-desktop-364', 'desktop-receipt-364.json', 'desktop-')))
+    # What the launcher wrote of each run.
+    touch = (root / 'logs/online-touch.txt').read_text(encoding='utf-8')
+    assert touch.count('fault container shanhe-fault-dev-') == 1 and 'online-touch-363 exit 0 passed' in touch, touch
+    assert touch.count(' stopped\n') == 1 and 'serving the 051 export, data /tmp/shanhe-fault-authority-363' in touch, touch
+    desktop = (root / 'logs/online-desktop.txt').read_text(encoding='utf-8')
+    assert desktop.count('fault container shanhe-fault-dev-') == 1 and 'online-desktop-364 exit 0 passed' in desktop and desktop.count(' stopped\n') == 1, desktop
+    assert 'serving the 051 export, data /tmp/shanhe-fault-authority-364' in desktop and not re.search(r'(?i)bearer\s+\S{16,}', desktop + touch), 'a credential in a log'
+    put(root / 'logs/online-touch.txt', 'online-touch.log')
+    put(root / 'logs/online-desktop.txt', 'online-desktop.log')
+    # Where each picture of the two runs that is not 050's bytes differs, read from the pictures after the runs.
+    put(root / 'online-picture-differences.txt', 'online-picture-differences.txt')
+    put(root / 'src/picture-differences.py', 'tools/picture-differences.py.txt')
+    print('online evidence archived:', len([p for p in EV.rglob('*') if p.is_file()]), 'files')
+else:
+    sys.exit('local or online')

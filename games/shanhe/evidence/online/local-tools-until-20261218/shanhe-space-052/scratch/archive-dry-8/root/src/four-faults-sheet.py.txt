@@ -1,0 +1,47 @@
+"""The four faults as 051 drew them and as 052 draws them: four rows, 051 on the left and 052 on the right, each a crop of a picture of a run at
+2x (Lanczos). Read from the pictures of 051's evidence and from those of the runs of 052, after the runs; the words are in the record.
+
+    <interpreter with Pillow> -I four-faults-sheet.py <output file> [<the working folder, for a dry run on a copy of it>]
+"""
+import sys
+from pathlib import Path
+from PIL import Image, ImageDraw
+
+root = Path(sys.argv[2]).resolve() if len(sys.argv) == 3 else Path('/tmp/shanhe-space-052')
+was = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/home-screen-051')
+out = Path(sys.argv[1])
+assert not out.exists() and len(sys.argv) in (2, 3), out
+# [what is seen, the picture of 051, the picture of 052 (in the folder of a run: a picture has its screen's name alone), the crop (x, y, w, h) in CSS pixels]
+ROWS = (
+    ('1. the villagers stood on the names of the farm and of the barracks; the flag pole ran through the name of the granary',
+     was / '360-390-main-home-initial.png', root / 'runs/local390-386/home-initial.png', (0, 200, 390, 245)),
+    ('2. the record of the chronicle drew eight rows: the last two reached into the three buttons under the list',
+     was / '362-campaign-main-completion-guidance.png', root / 'runs/campaign-388/completion-guidance.png', (0, 300, 390, 370)),
+    ('3. the room code and its placeholder stood at the top-left corner of the input',
+     was / 'touch-room-input-filled.png', root / 'runs/online-touch-390/room-input-filled.png', (30, 300, 300, 90)),
+    ('4. the notice of a finished match ("已认输。") lay over the bottom of the result card and hung out below it',
+     was / 'touch-battle-result-b.png', root / 'runs/online-touch-390/battle-result-b.png', (30, 440, 300, 110)),
+)
+ZOOM, GAP, MARGIN, HEAD = 2, 24, 24, 34
+tiles = []
+for said, before, now, (x, y, w, h) in ROWS:
+    pictures = []
+    for path in (before, now):
+        with Image.open(path) as opened:
+            assert opened.size in ((360, 640), (390, 844)), (path, opened.size)
+            pictures.append(opened.convert('RGB').crop((x, y, x + w, y + h)).resize((w * ZOOM, h * ZOOM), Image.LANCZOS))
+    tiles.append((said, pictures))
+width = MARGIN * 2 + tiles[0][1][0].width * 2 + GAP
+height = sum(HEAD + tile[1][0].height + MARGIN for tile in tiles) + MARGIN
+sheet = Image.new('RGB', (width, height), (250, 247, 240))
+draw = ImageDraw.Draw(sheet)
+top = MARGIN
+for said, (before, now) in tiles:
+    draw.text((MARGIN, top - 22), said, fill=(40, 40, 36))
+    draw.text((MARGIN, top - 10), '051', fill=(160, 40, 30))
+    draw.text((MARGIN + before.width + GAP, top - 10), '052', fill=(30, 90, 60))
+    sheet.paste(before, (MARGIN, top))
+    sheet.paste(now, (MARGIN + before.width + GAP, top))
+    top += HEAD + before.height + MARGIN
+sheet.save(out)
+print('the sheet of the four faults:', out, sheet.size)

@@ -1,0 +1,18 @@
+"""Which installed font the Windows browser draws a page without a lang in: the glyph hashes of the page's
+font against every candidate's. Usage: identify.py <out-probe2.txt>"""
+import json
+import re
+import sys
+from pathlib import Path
+
+reading = json.loads(re.search(r'<pre id="out">(.*?)</pre>', Path(sys.argv[1]).read_text(encoding='utf-8'), re.S).group(1))
+sans = reading['fonts']['sans-serif']
+print('browser language', reading['language'], '; known fonts:', len(reading['fonts']) - 1)
+for part in ('han', 'latin'):
+    same = [name for name, f in reading['fonts'].items() if name != 'sans-serif' and f[part] == sans[part]]
+    near = sorted(((abs(f[part][1] - sans[part][1]), name) for name, f in reading['fonts'].items() if name != 'sans-serif'))[:4]
+    print(f'{part}: identical pixels in {same}; nearest by ink {near}')
+print('sample          :', ' '.join(f'{sans["widths"][ch]:>5}' for ch in ' 0159 /%+A1WmIa·，。中—“'))
+for name in ('Microsoft Sans Serif', 'Tahoma', 'Segoe UI', 'DengXian', 'Microsoft YaHei', 'Arial'):
+    if name in reading['fonts']:
+        print(f'{name[:15]:15}:', ' '.join(f'{reading["fonts"][name]["widths"][ch]:>5}' for ch in ' 0159 /%+A1WmIa·，。中—“'))

@@ -1,0 +1,280 @@
+"""Write the 050 acceptance into the three records (and passages into the workflow document), once its runs
+have been archived.
+
+Every number the text carries is read here from the archived receipts, and what the text says is asserted before a
+word is written. The replacements are exact: a passage is found by the way its line begins, and must be found once;
+the records are written only after all four texts are ready and every link in them resolves.
+
+    python -I docs-050.py           reads everything and writes nothing in the tree: what it would write is kept
+                                     under /tmp/shanhe-space-050/records-after/, to be read before the writing.
+    python -I docs-050.py --write   writes the records, then copies this file into the evidence as it ran.
+
+To be run with --write exactly once, after the local and the online evidence is archived.
+"""
+import hashlib
+import json
+import re
+import shutil
+import sys
+from collections import Counter
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EVdir = game / 'evidence/online/shortage-list-050'
+EV = 'evidence/online/shortage-list-050/'
+PREV = 'evidence/online/text-at-marks-049/'
+PREVdir = game / PREV
+EXPORT = Path('/mnt/d/YXBuilds/shanhe-online-web-050/build/web-mobile')
+AFTER = ROOT / 'records-after'
+WRITE = sys.argv[1:] == ['--write']
+assert WRITE or not sys.argv[1:], 'no argument, or --write'
+RULE = 'no wrapped text leaves one word alone on its last line, breaks an amount or starts a line with a closing mark on any captured screen'
+LAST = ['no text is shrunk by its box on any captured screen', RULE, 'no runtime errors', 'no external requests']
+SECRET = re.compile(r'(?i)bearer\s+[a-f0-9]{64}|eyJ[A-Za-z0-9_-]{10,}')  # a session of this server is 64 hex characters
+TOAST = '5名攻城车入列；驻军无日耗，出征另需粮草。'
+LISTED_WHERE = 'the note of the home card as the page lists it'
+
+
+def link(text, name):
+    assert (EVdir / name).is_file(), name
+    return f'[{text}]({EV}{name})'
+
+
+def receipt(name):
+    return json.loads((EVdir / name).read_text(encoding='utf-8'))
+
+
+def was(name):
+    return json.loads((PREVdir / name).read_text(encoding='utf-8'))
+
+
+def read(name):
+    return (EVdir / name).read_text(encoding='utf-8')
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def tap(name, tests, passing=None):
+    # The counts at the end of a TAP file: as many tests as `tests`, as many passing as `passing` (all by default).
+    lines = read(name).splitlines()
+    counts = {line.split()[1]: int(line.split()[2]) for line in lines if line.startswith(('# tests ', '# pass ', '# fail '))}
+    assert counts == {'tests': tests, 'pass': tests if passing is None else passing, 'fail': 0 if passing is None else tests - passing}, (name, counts)
+    return lines
+
+
+def failures(lines):
+    return {int(line.split()[2]): line.split(' - ', 1)[1] for line in lines if line.startswith('not ok ')}
+
+
+def said_alike(now_name, was_name):
+    # Two runs of a test file said the same, but for the durations and the number of the node process.
+    clean = lambda name: [re.sub(r'\(node:\d+\)', '(node)', line) for line in read(name).splitlines() if 'duration_ms' not in line]
+    return clean(now_name) == clean(was_name)
+
+
+def findings(entry):
+    return [kind for kind in ('alone', 'split', 'marks', 'elsewhere') if entry.get(kind)]
+
+
+def screens(run):
+    # What is read of every screen, in order: its name, how many labels, the smallest size among them.
+    return [(entry['screen'], entry['labels'], entry['smallest']) for entry in run.get('text', [])]
+
+
+def texts_kept(run):
+    # From 050 the entry of a screen keeps what the page gave each label and the size the engine drew it at: as many as labels, and the smallest
+    # of them is the smallest the entry names.
+    return all(len(entry.get('texts', [])) == entry['labels'] and (not entry['labels'] or min(size for _, size in entry['texts']) == entry['smallest'])
+               for entry in run.get('text', []))
+
+
+def passed(run):
+    # A run that passed, drew no text shrunk by its box, was read once, shows no fault of the rules, ran without an
+    # error and asked nothing outside its origin.
+    return (run['status'] == 'passed' and not run.get('errors') and not run.get('runtimeErrors') and not run['offOrigin']
+            and all(not entry.get('shrunk') and 'reads' not in entry and not findings(entry) for entry in run.get('text', [])))
+
+
+def differences(now, before):
+    # The screens on which `now` and the run it is set against do not read the same: the screen, what that run read, what `now` read.
+    return [(t['screen'], o['labels'], t['labels']) for t, o in zip(now.get('text', []), before.get('text', []))
+            if (t['screen'], t['labels'], t['smallest']) != (o['screen'], o['labels'], o['smallest'])]
+
+
+def apart(now, before):
+    # Of the screens where two runs of 050 read another count of labels, what one has on the screen and the other has not.
+    found = []
+    for t, o in zip(now.get('text', []), before.get('text', [])):
+        mine, theirs = Counter(text for text, _ in t['texts']), Counter(text for text, _ in o['texts'])
+        if t['labels'] != o['labels']:
+            found.append((t['screen'], sorted((mine - theirs).elements()), sorted((theirs - mine).elements())))
+    return found
+
+
+def once(text, was_, now, where):
+    assert text.count(was_) == 1, (where, text.count(was_), was_[:70])
+    return text.replace(was_, now)
+
+
+def line_at(text, begins, where):
+    # The one line that begins so, and its place.
+    lines = text.split('\n')
+    found = [at for at, line in enumerate(lines) if line.startswith(begins)]
+    assert len(found) == 1, (where, begins, len(found))
+    return lines, found[0]
+
+
+def pictures(folder, prefix):
+    # The pictures of a run in a folder of evidence, by the name the driver gave them.
+    return {name[len(prefix):]: name for name in sorted(p.name for p in folder.glob(prefix + '*.png'))}
+
+
+def run_number(name):
+    return re.search(r'-(\d+)\.json$', name).group(1)
+
+
+# ------------------------------------------------------------------ the tests
+FULL, PAGES, ARCHIVES, STORAGE, BATTLE, RULES, CLIENT = 232, 35, 21, 29, 48, 35, 27
+NEW_ASSERTIONS = ['a sentence the rules write is broken after its mark, whatever its numbers weigh', 'no wrapped text leaves one character alone on its last line',
+                  'the home card says once, at full size, why an upgrade is blocked', 'the note of the home card keeps every reason whole at the magnitudes a campaign reaches']
+tap('rule-tests.tap', FULL)
+pages = tap('stage-pages-tests.tap', PAGES)
+tap('archives-tests.tap', ARCHIVES); tap('archive-storage-tests.tap', STORAGE); tap('battle-tests.tap', BATTLE); tap('rules-tests.tap', RULES); tap('network-client-tests.tap', CLIENT)
+before = tap('before-fix.tap', FULL, FULL - len(NEW_ASSERTIONS))
+assert sorted(failures(before).values()) == sorted(NEW_ASSERTIONS) and len(failures(before)) == 4, failures(before)
+before_pages = tap('before/pages-tests.tap', PAGES, PAGES - 4)
+assert sorted(failures(before_pages).values()) == sorted(NEW_ASSERTIONS), failures(before_pages)
+tap('before/archives-tests.tap', ARCHIVES)
+tap('rule-tests.tap', FULL)
+# The tests of the page and of the archives as the landing ran them on the workspace are those of the staged copy, word for word.
+assert said_alike('pages-tests.tap', 'stage-pages-tests.tap'), 'the page tests of the workspace and of the staged copy differ'
+verdict = read('checks.log').rstrip().splitlines()
+assert verdict[-4:-1] == ['20 of 20 steps as expected', 'verify exit 0', 'checks.sh exit 0'] and verdict[-1].startswith('checks-run-1 done '), verdict[-4:]
+oks = [line for line in verdict if line.startswith('ok       ')]
+assert len(oks) == 20 and not any(line.startswith('NOT AS') for line in verdict) and oks[0].endswith('file for file'), (len(oks), oks[:1])
+driver = read('driver-check.txt').splitlines()
+TOOLS = ['browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'shell-smoke.py', 'wrap-readback.py']
+assert len(driver) == 6 and [line.split(':')[0] for line in driver[:5]] == TOOLS and driver[5] == 'driver-check exit 0', driver
+assert all('keeps the ' in line for line in driver[:5]) and all('wrapped_faults reads the 23 lines it is known by as written' in line for line in driver[:3]), driver
+assert 'mark_faults reads the 10 lines it is known by as written' in driver[0] and 'wrapped_faults' not in driver[3] and 'wrapped_faults' not in driver[4], driver
+# The self-check of 050 on the tools of 049: every tool fails it, by what it does not keep or does not read.
+control = read('tools/readings/self-check-control.txt.txt').splitlines()
+assert len(control) == 13 and all(line.split(':')[0] in TOOLS for line in control), control[:2]
+KEPT_SAID = ['the entry of a screen does not keep what each label says and the size it was drawn at'] * 3 + ['the page of the tab icon is not of the server\'s own origin',
+                                                   'the picture of the tab icon is not taken after the image is decoded', 'the readback tool does not ask itself first',
+                                                   'the readback tool keeps no rule of an amount pushed off its measure']
+assert [line.split(': ', 1)[1] for line in control if 'reads "' not in line] == KEPT_SAID and sum('reads "' in line for line in control) == 6, control
+
+# ------------------------------------------------------------------ the mutations
+text = read('mutations.txt')
+lines = text.rstrip().splitlines()
+numbered = [line for line in lines if re.match(r'^\d+ .+: (?:NOT SEEN|seen) by ', line)]
+MUTATIONS = 158
+assert len(numbered) == MUTATIONS and not any('NOT SEEN' in line for line in numbered) and lines[-2:] == [f'{MUTATIONS} of {MUTATIONS} mutations seen; not seen: []', 'mutations exit 0'], lines[-2:]
+assert lines[1] == f'{MUTATIONS} mutations; every anchor found once' and lines[0] == f'mutate.py {sha(EVdir / "mutate.py.txt")}', lines[:2]
+asked = Counter(re.search(r': seen by ([a-z+]+)(?: — |$)', line).group(1) for line in numbered)
+assert asked == {'pages': 110, 'pages+storage': 2, 'storage': 1, 'driver': 45} and sum(asked.values()) == MUTATIONS, asked
+OF_050 = {
+    'the list': ['the list never offered', 'the reason before the list written into its first line', 'a third resource on a row of the list',
+                 'the heading of a kind before every row of it', 'no heading before the list', 'the rows of the list closed with full stops',
+                 'the last row of the list closed with a semicolon though no hint follows', 'measured at the written size where the note is drawn one size larger',
+                 'measured one size larger where the note is drawn at the written size', 'more lines than the box has offered', 'the reason before not counted',
+                 'the reason before not measured', 'the lines not measured', 'the list offered with no resource short as the rule knows it',
+                 'the other form of a shortage not known to the list', 'the amount of the other form: the cost, not what the stock is short of',
+                 'the hint of the list written without its heading', 'the hint left out of the list', 'the other reasons left out of the list',
+                 'the list measured in a box of 560', 'the list measured for a line of 29'],
+    'the tests': ['the rule without an amount off its measure', 'the list of four said without its third line', 'the note of stock said with the hint of the other form'],
+    "the tools": ['the pushed amount not counted', 'the texts of the labels not kept', 'the page of the icon routed under another address',
+                  'the picture of the icon taken before the image is decoded', 'the readback tool without its canary', 'the readback tool without the rule of the amount'],
+}
+names = [line.split(' ', 1)[1].rsplit(': seen by ', 1)[0] for line in numbered]
+for group, listed in OF_050.items():
+    assert all(name in names for name in listed), [name for name in listed if name not in names]
+assert sum(len(listed) for listed in OF_050.values()) == 30 and len(names) == MUTATIONS
+assert names.count('the pushed amount not counted') == 3 and names.count('the texts of the labels not kept') == 3, 'two mutations are asked of each of the three drivers'
+TOOL_ASKS = len(OF_050['the tools']) + 4  # the two asked of each of the three drivers are named once and asked three times
+assert TOOL_ASKS == 10 and len(OF_050['the list']) == 21 and len(OF_050['the tests']) == 3 and len(OF_050['the tools']) == 6 and 21 + 3 + TOOL_ASKS == 34
+set_aside = read('superseded/mutations-on-a-development-copy.txt').rstrip().splitlines()
+assert set_aside[-2:] == ["154 of 158 mutations seen; not seen: ['the long note closed as to 046', 'the long note with its colons kept', 'the list measured in a box of 600', "
+                          "'the readback tool without the rule of the amount']", 'mutate exit 1'], set_aside[-2:]
+
+# ------------------------------------------------------------------ the types, the build
+strict = json.loads(read('strict-check.json'))
+assert strict['exit'] == 0 and strict['diagnostics'] == 0 and 'TS2322 and TS2345' in strict['control']
+control = read('strict-control.out')
+assert control.rstrip().endswith('tsc exit 2') and control.count('error TS2322') == 1 and control.count('error TS2345') == 1 and control.count('error TS') == 2, control
+against = read('build-against-049.txt').rstrip().splitlines()
+assert len(against) == 3 and against[0].startswith('# The 050 export against the 049 export: 27 files each') and all(line.split()[2] == './assets/main/index.js' for line in against[1:]), against
+assert all(sha(EXPORT / line.split()[1]) == line.split()[0] for line in [against[2][2:]]), 'the export on disk is not the one fingerprinted'
+creator = json.loads(read('creator-build.json'))
+assert creator['status'] == 'passed' and creator['creatorExit'] == 36 and creator['version'] == '3.8.8' and creator['project'].endswith('Shanhe-Online-050'), creator
+unchanged = read('unchanged-since-049.txt').splitlines()
+assert len(unchanged) - 3 == len([p for p in Path('/tmp/shanhe-space-049/stage/game').rglob('*') if p.is_file()]) - 9, len(unchanged)
+
+# ------------------------------------------------------------------ what the engine drew, before and after
+reading = lambda name: json.loads(read(name))
+old, new = reading('wrap-reading-on-the-049-build.json'), reading('wrap-reading-noto.json')
+was_reading = json.loads((PREVdir / 'wrap-reading-noto.json').read_text(encoding='utf-8'))
+assert old['scriptSha256'] == was_reading['scriptSha256'] and new['scriptSha256'] == against[2][2:].split()[0], 'not the 049 and the 050 scripts'
+for found in (old, new):
+    assert found['font'] == 'Noto Sans SC' and not found['fontMeasuredOnPage']['astray'], (found['font'], found['fontMeasuredOnPage'])
+    assert not found['shrunk'] and not found['drawnDiffer'] and not found['linesDiffer'] and not found['recut'], 'shrunk, or another size, or broken elsewhere, or cut again'
+    assert found['canary'] == {'asked': '一二三四五六，一二三四五六七八九十。', 'marks': [10, 150], 'given': '一二三四五六，\n一二三四五六七八九十。', 'drawn': 10,
+                               'lines': ['一二三四五六，', '一二三四五六七八九十。']}, found['canary']
+    assert len(found['orphans']) == 8 and len(found['marks']) == 26 and len(found['unmarked']) == 6 and not any(x.get('met') for x in found['orphans'] + found['marks'] + found['unmarked'])
+# Before the fix: the tool of 050 on the 049 build with the list of 049 reads what the tool of 049 read, and finds the note of the home card.
+assert old['texts'] == 1222 and old['lines'] == 2171 and old['paragraphs'] == was_reading['paragraphs'], (old['texts'], old['lines'])
+for kind in ('orphans', 'marks', 'unmarked', 'recut', 'shrunk', 'drawnDiffer', 'linesDiffer'):
+    assert len(old[kind]) == len(was_reading[kind]), (kind, len(old[kind]), len(was_reading[kind]))
+BROKEN = sum('given' in x and '\n' in x['given'] for x in old['detail'])
+assert BROKEN == 758 and len(old['amounts']) == 1 and old['amounts'][0]['where'] == ['home when the reserves are spent'], (BROKEN, old['amounts'])
+THEN = old['amounts'][0]['real']
+assert THEN == ['需要议事厅4级。木材来源不足，库存0、可采0，缺3750。石料来源不', '足，库存0、可采0，缺3000。铁锭来源不足，库存0、可采0，缺', '2000。银两来源不足，库存0、可采0，缺2500。', '未占领储备不计入，可回退检查点。'], THEN
+# After: the list of 050 has the note as the page lists it, thirteen texts, each drawn on the lines the page wrote.
+assert new['texts'] == 1233 and not new['amounts'] and new['lines'] > old['lines'], (new['texts'], len(new['amounts']))
+listed = [x for x in new['detail'] if x['where'] == [LISTED_WHERE]]
+WITH_LEAD = [x for x in listed if x['text'].startswith('需要议事厅')]
+WITHOUT = [x for x in listed if not x['text'].startswith('需要议事厅')]
+row = lambda x, at: x['text'].split('\n')[at if x in WITH_LEAD else 0]
+SOURCE = [x for x in WITH_LEAD if row(x, 1).startswith('来源不足：')]
+STOCK = [x for x in listed if row(x, 1).startswith('库存不足，可采补足：')]
+HINT_LINE = '库存加可采仍不够；未占领储备不计入，可回退检查点。'
+# Thirteen texts. With a reason before them, ten: seven of the form "来源不足：…" — four lines, drawn at 22, the last line the hint — and three
+# of the form "库存不足，可采补足：…" — three lines, no hint, there is what can be collected —; without a reason before them, three, of the first form:
+# three lines. A note that leaves a line of its box unused is drawn one size larger, at 23: the page measured those lines at that size.
+assert len(listed) == 13 and len(WITH_LEAD) == 10 and len(WITHOUT) == 3 and all(x['met'] for x in listed), (len(listed), len(WITH_LEAD))
+assert len(SOURCE) == 7 and len(STOCK) == 3 and [x for x in WITH_LEAD if x not in SOURCE] == STOCK, (len(SOURCE), len(STOCK))
+assert all(x['drawn'] == 22 and len(x['real']) == 4 for x in SOURCE) and all(x['drawn'] == 23 and len(x['real']) == 3 for x in STOCK + WITHOUT), [(x['drawn'], len(x['real'])) for x in listed]
+assert all(x['real'] == x['text'].split('\n') for x in listed), 'a line of the list the engine did not keep as the page wrote it'
+assert all(x['text'].split('\n')[-1] == HINT_LINE for x in SOURCE + WITHOUT) and all(x['text'].split('\n')[-1].endswith('。') and '；' not in x['text'].split('\n')[-1] and HINT_LINE not in x['text'] for x in STOCK)
+assert sum(1 for x in listed if '来源不足：木材缺3750、石料缺3000；' in x['text']) == 1 and all(row(x, 1).startswith(('来源不足：', '库存不足，可采补足：')) and x['text'].count('来源不足：') + x['text'].count('库存不足，可采补足：') == 1 for x in listed)
+
+assert not any('来源不足：库存' in line and '。' in line[:-1] for x in new['detail'] for line in x['real'] if x not in listed), 'a shortage of the old paragraph left'
+# The breaks the engine made itself — not where the page wrote one —, by whether a player can meet the text: in a text a player can meet every
+# one is after a closing mark; between two characters there are none. The texts a player cannot meet (the positions only a save code put together
+# by hand reaches) have such breaks, and most of them part a word of two characters (任何, 才能, 一致 …): asked of before making a rule of it.
+CLOSING, ENGINE = '，。；：、）」！？', Counter()
+for x in new['detail']:
+    page, at = set(), 0
+    for piece in x['text'].split('\n')[:-1]:
+        at += len(piece)
+        page.add(at)
+    assert ''.join(x['real']) == x['text'].replace('\n', ''), x['where']
+    at = 0
+    for a, b in zip(x['real'], x['real'][1:]):
+        at += len(a)
+        if at not in page:
+            ENGINE[x['met'], 'after a mark' if a[-1] in CLOSING else 'before a mark' if b[0] in '；：' else 'inside running text'] += 1
+assert ENGINE == {(False, 'after a mark'): 170, (False, 'before a mark'): 25, (False, 'inside running text'): 122, (True, 'after a mark'): 614}, ENGINE
+MET_BREAKS, UNMET_INSIDE = ENGINE[True, 'after a mark'], ENGINE[False, 'inside running text']
+boxes = json.loads(read('wrap-boxes.json'))['boxes']
+assert len(boxes) == 1233 and sum('marks' in box for box in boxes) == 770 and sum(bool(box.get('met')) for box in boxes) == 637
+# The canary, asked on the 049 build while the version was made: the tool with the fault of 049 put back is stopped, and writes no reading.
+faulty = read('tools/readings/canary-1/faulty.log.txt')
+assert "AssertionError: the tool does not hand its marks to the page" in faulty and "the page was given '一二三四五六，一二三四五六七八九十。' and drew ['一二三四五六，一二三四五六七八', '九十。']" in faulty, faulty[-400:]
+assert "came back as 一二三四五六， / 一二三四五六七八九十。, drawn at 10" in read('tools/readings/canary-1/tool.log.txt')

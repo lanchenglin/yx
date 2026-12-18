@@ -1,0 +1,40 @@
+"""055 — part A: what the twice-run campaign's comparison says of the notices (eight lines in each of its files; the third number is the ms the driver waited for the notice to go)."""
+from pathlib import Path
+
+path = Path('/tmp/shanhe-space-055/src/docs-055-part-a.py')
+
+
+def swap(old, new):
+    text = path.read_text(encoding='utf-8')
+    assert text.count(old) == 1, (text.count(old), old[:90])
+    path.write_text(text.replace(old, new), encoding='utf-8')
+
+
+swap("""# The full campaign run twice on each of the two: against each other, the pictures byte for byte the same, what was read of every screen the same, and the notices waited for.
+# On the export the first run read the labels of full-region-3 while the notice “5名攻城车入列…” still had 82 ms; the second read them after it was gone — the receipts differ in
+# that one notice waited for, not in a label nor in a picture.
+""", """# The full campaign run twice on each of the two: against each other, the pictures byte for byte the same, what was read of every screen the same, and the notices the driver waited
+# for. On the export the first run came to full-region-3 while the notice “5名攻城车入列…” was still shown and waited 82 ms for it to go; the second came to it after it was gone,
+# and has no notice on that screen — the two receipts differ in that one notice waited for, not in a label nor in a picture. On the main preview both waited for it (358 and 322 ms).
+""")
+swap("""    assert again[2] == 'entries whose labels and sizes read the same: 83 of 83' and not [line for line in again if line.startswith('   differ:')] and \\
+        again[5] == "final: keys that differ: ['activeCampaignId', 'archives', 'savedLoadouts', 'selectedArchiveId']", (name, again[2], again[5])
+    first, second_ = [ast.literal_eval(line[len('notices A: '):]) for line in again if line.startswith(('notices A: ', 'notices B: '))]
+    assert [(screen, said_) for screen, said_, _ in first] == [(screen, said_) for screen, said_, _ in second_] and len(first) == len(second_) >= 1, name
+    read_late = [(screen, waited) for (screen, _, waited), (_, _, waited_after) in zip(first, second_) if (screen, waited) != (screen, waited_after)]
+    left = {(screen, said_): waited for screen, said_, waited in first + second_}
+    if name == 'campaign-repeat-static.txt':
+        assert read_late == [('full-region-3', 82)] and left[('full-region-3', '5名攻城车入列；驻军无日耗，出征另需粮草。')] == 358, (read_late, left)
+    else:
+        assert read_late == [('full-region-3', 358)] and left[('full-region-3', '5名攻城车入列；驻军无日耗，出征另需粮草。')] == 322, (read_late, left)
+""", """    assert again[2] == 'entries whose labels and sizes read the same: 83 of 83' and not [line for line in again if line.startswith('   differ:')] and len(again) == 8 and \\
+        again[6] == "final: keys that differ: ['activeCampaignId', 'archives', 'savedLoadouts', 'selectedArchiveId']", (name, again[2], again[6])
+    first, second_ = [ast.literal_eval(line[len('notices A: '):]) for line in again if line.startswith(('notices A: ', 'notices B: '))]
+    waited = [{entry[:2]: entry[2] for entry in notices} for notices in (first, second_)]        # {(the screen, the notice): the ms the driver waited for it to go}
+    NOTICE = ('full-region-3', '5名攻城车入列；驻军无日耗，出征另需粮草。')
+    if name == 'campaign-repeat-static.txt':
+        assert again[5] == 'the same screens with a notice, saying the same: False' and NOTICE not in waited[1] and waited[0].pop(NOTICE) == 82 and waited[0].keys() == waited[1].keys(), (again[5], waited)
+    else:
+        assert again[5] == 'the same screens with a notice, saying the same: True' and waited[0].keys() == waited[1].keys() and [notice[NOTICE] for notice in waited] == [358, 322], (again[5], waited)
+""")
+print('ok')

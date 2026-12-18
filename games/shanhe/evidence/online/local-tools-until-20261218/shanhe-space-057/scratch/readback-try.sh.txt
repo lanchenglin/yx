@@ -1,0 +1,45 @@
+#!/bin/bash
+# 057 — a try of the two readings tail-a.sh makes, before the formal checks: the tool of 057 (056's, untouched) with the list of 057 (056's, entry for entry) on the
+# 056 export and on the trial export of 057, each set against 056's own reading of its export (readback/wrap-reading-noto.json of 056), but for the origin.
+set -u
+root=/tmp/shanhe-space-057
+PY=/home/lan/projects/bhsp/.venv/bin/python
+out=$root/scratch/readback-try
+export FONTCONFIG_FILE="/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf"
+! ss -ltn | grep -q ':43164 ' || { echo "43164 is taken"; exit 2; }
+serve() {
+  python3 -I -m http.server 43164 --bind 127.0.0.1 --directory "$1" > "$out/static-43164.log" 2>&1 &
+  server=$!
+  code=000
+  for _ in $(seq 40); do code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:43164/ 2>/dev/null); [ "$code" = 200 ] && break; sleep 0.5; done
+}
+stop() { kill "$server" 2>/dev/null; sleep 1; ss -ltn | grep -q ':43164 ' && echo "43164 still listens" || echo "43164 stopped"; }
+trap stop EXIT
+one() { # name, export
+  serve "$2"
+  [ "$code" = 200 ] || { echo "the service of $2 did not answer"; exit 5; }
+  "$PY" -I "$root/dev/game/test/wrap-readback.py" --port 43164 "$root/scratch/measure/boxes-057.json" "$out/$1.json" > "$out/$1.log" 2>&1; local status=$?
+  echo "readback exit $status" >> "$out/$1.log"
+  stop
+  echo "$1: $(tail -n 1 "$out/$1.log")"
+  "$PY" -I - "$out/$1.json" /tmp/shanhe-space-056/readback/wrap-reading-noto.json <<'PY'
+import json, sys
+from pathlib import Path
+now, was = [json.loads(Path(name).read_text(encoding='utf-8')) for name in sys.argv[1:]]
+but_origin = lambda reading: {key: value for key, value in reading.items() if key != 'origin'}
+same = but_origin(now) == but_origin(was)
+print(f"   the same as 056's own reading of its export but for the origin: {'yes' if same else 'NO'} ({now['origin']} against {was['origin']}; {now['texts']} texts now, {was['texts']} then)")
+if not same:
+    for key in now:
+        if key != 'origin' and now[key] != was.get(key):
+            print('   differs:', key, (len(now[key]) if hasattr(now[key], '__len__') else now[key]), (len(was[key]) if hasattr(was.get(key), '__len__') else was.get(key)))
+            if isinstance(now[key], list) and now[key] and isinstance(now[key][0], dict):
+                for a, b in zip(now[key], was[key]):
+                    if a != b:
+                        print('      first that differs:', json.dumps(a, ensure_ascii=False)[:300]); print('      against:            ', json.dumps(b, ensure_ascii=False)[:300]); break
+sys.exit(0 if same else 1)
+PY
+}
+one wrap-reading-056-export /mnt/d/YXBuilds/shanhe-online-web-056/build/web-mobile
+one wrap-reading-057-trial /mnt/d/YXBuilds/shanhe-online-web-057-trial/build/web-mobile
+ss -ltn | grep -q ':43164 ' && echo "43164 STILL LISTENS" || echo "the service is stopped"

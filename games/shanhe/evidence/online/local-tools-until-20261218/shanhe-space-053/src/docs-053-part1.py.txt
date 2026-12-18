@@ -1,0 +1,360 @@
+"""Write the 053 acceptance into the three records (and passages into the workflow document), once its runs
+have been archived.
+
+Every number the text carries is read here from the archived receipts, and what the text says is asserted before a
+word is written. The replacements are exact: a passage is found by the way its line begins, and must be found once;
+the records are written only after all four texts are ready and every link in them resolves.
+
+    python -I docs-053.py           reads everything and writes nothing in the tree: what it would write is kept
+                                     under /tmp/shanhe-space-053/records-after/, to be read before the writing.
+    python -I docs-053.py --write   writes the records, then copies this file into the evidence as it ran.
+
+To be run with --write exactly once, after the local and the online evidence is archived. (Made of parts, written
+one after another and joined by make-docs-053.py: the tests, the mutations, the types and the build; the readings of
+the input and the control; the local runs, the landing and the switch; the main and the online runs; the texts; the
+four records and the writing.)
+"""
+import hashlib
+import json
+import re
+import shutil
+import sys
+from collections import Counter
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EVdir = game / 'evidence/online/room-input-053'
+EV = 'evidence/online/room-input-053/'
+PREV = 'evidence/online/players-eye-052/'
+PREVdir = game / PREV
+EXPORT = Path('/mnt/d/YXBuilds/shanhe-online-web-053/build/web-mobile')
+AFTER = ROOT / 'records-after'
+WRITE = sys.argv[1:] == ['--write']
+assert WRITE or not sys.argv[1:], 'no argument, or --write'
+RULES = ['the room code and its placeholder are centred in the input box', 'the engine’s HTML input lies on the input for the room code while it has the focus']
+INK = ['what is drawn in the room-code input stands in its middle (empty)', "the engine's own input lies on the room-code input while it has the focus",
+       'what is drawn in the room-code input stands in its middle (typing)', 'the page rights the input the engine shows over the room-code input',
+       'what is drawn in the room-code input stands in its middle (typed)']
+WRAP_RULE = 'no wrapped text leaves one word alone on its last line, breaks an amount or starts a line with a closing mark on any captured screen'
+AT_REST = 'a notice that was showing when a screen was captured is gone from the labels read on it, and what it said is kept'
+MARK_RULE = 'every sentence the page breaks at a mark is drawn on the lines the page measured, each line but the last ending with a mark, on every captured screen'
+TAIL = ['no text is shrunk by its box on any captured screen', WRAP_RULE, MARK_RULE, 'no runtime errors', 'no external requests']  # the last five checks of a run of the local driver
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')  # a credential after "Bearer"; the read-back says "without a bearer → HTTP 401"
+
+
+def link(text, name):
+    assert (EVdir / name).is_file(), name
+    return f'[{text}]({EV}{name})'
+
+
+def receipt(name):
+    return json.loads((EVdir / name).read_text(encoding='utf-8'))
+
+
+def was(name):
+    return json.loads((PREVdir / name).read_text(encoding='utf-8'))
+
+
+def read(name):
+    return (EVdir / name).read_text(encoding='utf-8')
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def tap(name, tests, passing=None):
+    # The counts at the end of a TAP file: as many tests as `tests`, as many passing as `passing` (all by default).
+    lines = read(name).splitlines()
+    counts = {line.split()[1]: int(line.split()[2]) for line in lines if line.startswith(('# tests ', '# pass ', '# fail '))}
+    assert counts == {'tests': tests, 'pass': tests if passing is None else passing, 'fail': 0 if passing is None else tests - passing}, (name, counts)
+    return lines
+
+
+def failures(lines):
+    return {int(line.split()[2]): line.split(' - ', 1)[1] for line in lines if line.startswith('not ok ')}
+
+
+def said_alike(now_name, was_name):
+    # Two runs of a test file said the same, but for the durations and the number of the node process.
+    clean = lambda name: [re.sub(r'\(node:\d+\)', '(node)', line) for line in read(name).splitlines() if 'duration_ms' not in line]
+    return clean(now_name) == clean(was_name)
+
+
+def findings(entry):
+    return [kind for kind in ('alone', 'split', 'marks', 'elsewhere') if entry.get(kind)]
+
+
+def texts_kept(run):
+    # The entry of a screen keeps what the page gave each label and the size the engine drew it at: as many as labels, and the smallest
+    # of them is the smallest the entry names.
+    return all(len(entry.get('texts', [])) == entry['labels'] and (not entry['labels'] or min(size for _, size in entry['texts']) == entry['smallest'])
+               for entry in run.get('text', []))
+
+
+def at_rest(run):
+    # Every screen that had a notice was read without it, and the driver waited for it.
+    return all('noticeWaitMs' in entry and entry['notice'].replace('\n', '') not in [text.replace('\n', '') for text, _ in entry['texts']]
+               for entry in run.get('text', []) if 'notice' in entry)
+
+
+def local(run, checks):
+    # A run of the local driver that passed with `checks` checks, drew no text shrunk by its box, kept the texts of every screen, shows no fault of the
+    # rules, captured every screen at rest, ran without an error and asked nothing outside its origin.
+    return (run['status'] == 'passed' and len(run['checks']) == checks and run['checks'][-6:-5] == [AT_REST] and run['checks'][-5:] == TAIL
+            and not run.get('errors') and not run.get('runtimeErrors') and not run['offOrigin'] and texts_kept(run) and len(run.get('text', [])) > 25
+            and all(not entry.get('shrunk') and 'reads' not in entry and not findings(entry) for entry in run.get('text', [])) and at_rest(run))
+
+
+def shell(run, checks):
+    # A run of the shell driver that passed with `checks` checks, without an error and without an outside request.
+    return run['status'] == 'passed' and len(run['checks']) == checks and not run.get('runtimeErrors') and not run['offOrigin']
+
+
+def differences(now, before):
+    # The screens on which `now` and the run it is set against do not read the same: the screen, what that run read, what `now` read.
+    return [(t['screen'], o['labels'], t['labels']) for t, o in zip(now.get('text', []), before.get('text', []))
+            if (t['screen'], t['labels'], t['smallest']) != (o['screen'], o['labels'], o['smallest'])]
+
+
+def apart(now, before):
+    # Of the screens where two runs read another count of labels, what one has on the screen and the other has not.
+    found = []
+    for t, o in zip(now.get('text', []), before.get('text', [])):
+        mine, theirs = Counter(text for text, _ in t['texts']), Counter(text for text, _ in o['texts'])
+        if t['labels'] != o['labels']:
+            found.append((t['screen'], sorted((mine - theirs).elements()), sorted((theirs - mine).elements())))
+    return found
+
+
+def once(text, was_, now, where):
+    assert text.count(was_) == 1, (where, text.count(was_), was_[:70])
+    return text.replace(was_, now)
+
+
+def line_at(text, begins, where):
+    # The one line that begins so, and its place.
+    lines = text.split('\n')
+    found = [at for at, line in enumerate(lines) if line.startswith(begins)]
+    assert len(found) == 1, (where, begins, len(found))
+    return lines, found[0]
+
+
+def pictures(folder, prefix):
+    # The pictures of a run in a folder of evidence, by the name the driver gave them.
+    return {name[len(prefix):]: name for name in sorted(p.name for p in folder.glob(prefix + '*.png'))}
+
+
+# ------------------------------------------------------------------ the tests
+FULL, PAGES, ARCHIVES, STORAGE, BATTLE, RULES_N, CLIENT, SERVER = 237, 40, 21, 29, 48, 35, 27, 20
+tap('rule-tests.tap', FULL)
+pages = tap('stage/pages-tests.tap', PAGES)
+tap('stage/archives-tests.tap', ARCHIVES); tap('stage/archive-storage-tests.tap', STORAGE); tap('battle-tests.tap', BATTLE); tap('rules-tests.tap', RULES_N); tap('network-client-tests.tap', CLIENT)
+tap('stage/server-tests.tap', SERVER)
+before = tap('before-fix.tap', FULL, FULL - 2)
+assert list(failures(before).values()) == RULES and sorted(failures(before)) == [127, 128], failures(before)
+before_pages = tap('before/pages-tests.tap', PAGES, PAGES - 2)
+assert list(failures(before_pages).values()) == RULES and sorted(failures(before_pages)) == [5, 6], failures(before_pages)
+tap('before/server-tests.tap', SERVER)
+# The tests of the page and of the server as the landing ran them on the workspace are those of the staged copy, word for word.
+assert said_alike('pages-tests.tap', 'stage/pages-tests.tap') and said_alike('server-tests.tap', 'stage/server-tests.tap'), 'the tests of the workspace and of the staged copy differ'
+# The suite is what it was in 052, test for test, but for one test of the page more (the sixth of its file: the engine's HTML input while the room-code
+# input has the focus); the third to the fifth are as 052 named them.
+named = lambda lines: [line.split(' - ', 1)[1] for line in lines if line.startswith(('ok ', 'not ok '))]
+now_named = [name.rstrip('\n') for name in named(read('rule-tests.tap').splitlines())]
+was_named = [name.rstrip('\n') for name in named((PREVdir / 'rule-tests.tap').read_text(encoding='utf-8').splitlines())]
+assert len(was_named) == 222 and len(now_named) == 223 and now_named.count(RULES[0]) == 1, (len(was_named), len(now_named))
+AT = now_named.index(RULES[0])
+assert now_named[AT + 1] == RULES[1] and now_named[:AT + 1] == was_named[:AT + 1] and now_named[AT + 2:] == was_named[AT + 1:], 'the suite names another test than 052, but for the one'
+PAGES_RULES = ['no text reaches into a control on any checked screen', RULES[0], RULES[1]]
+assert [int(line.split()[1]) for line in read('rule-tests.tap').splitlines() if line.startswith('ok ') and line.rstrip('\n').split(' - ', 1)[1] in PAGES_RULES] == [125, 127, 128]
+verdict = read('checks.log').rstrip().splitlines()
+assert verdict[-3:] == ['23 of 23 steps as expected', 'verify exit 0', 'checks.sh exit 0'], verdict[-3:]
+
+
+def said_ok(lines):
+    # What was said of each step that was as expected, without its 'ok'.
+    return [line[len('ok       '):] for line in lines if line.startswith('ok       ')]
+
+
+oks = said_ok(verdict)
+assert len(oks) == 23 and not any(line.startswith('NOT AS') or 'NOT AS EXPECTED' in line for line in verdict), (len(oks), oks[:1])
+oks = said_ok(verdict)
+assert len(oks) == 23 and not any(line.startswith('NOT AS') or 'NOT AS EXPECTED' in line for line in verdict), (len(oks), oks[:1])
+# The formal checks ran twice. The first run (kept under superseded/formal-run-1/) found 22 of its 23 steps as expected and all 336 mutations seen; the one
+# not as expected was the control of the strict check, which reported four type errors where two were expected — checks.sh, as written for 053, made the line
+# the control writes wrongly carry one property twice (a slip of the pen in copying the script from 052's). Mended; the control tried by hand on a copy gave the
+# two errors expected; the whole of the checks ran again. What follows reads the second run.
+first = (EVdir / 'superseded/formal-run-1/checks.log').read_text(encoding='utf-8').rstrip().splitlines()
+assert first[-3:] == ['22 of 23 steps as expected — NOT AS EXPECTED: [19]', 'verify exit 1', 'checks.sh exit 1'], first[-3:]
+assert [line[len('NOT AS   '):] for line in first if line.startswith('NOT AS   ')] == ['strict-control.out: tsc exit 2 on ../../src/ShanheGame.ts(575,82) TS2322, ../../src/ShanheGame.ts(582,115) TS2345']
+assert (EVdir / 'superseded/formal-run-1/strict-control.out').read_text(encoding='utf-8').count('error TS') == 4
+corrected = (EVdir / 'superseded/formal-run-1/strict-control-corrected-tried-by-hand.out').read_text(encoding='utf-8')
+assert re.findall(r'^(\S+\(\d+,\d+\)): error (TS\d+)', corrected, re.M) == [('../../src/ShanheGame.ts(575,82)', 'TS2322'), ('../../src/ShanheGame.ts(582,115)', 'TS2345')] and corrected.rstrip().splitlines()[-1] == "  Type 'string' is not assignable to type 'number'." and 'tsc exit' not in corrected
+# Of the other 22 steps it said what the second run said: the eighteen before the nineteenth alike, and the four after it as the second run said of its twentieth
+# to its twenty-third.
+assert said_ok(first)[:18] == oks[:18] and said_ok(first)[18:] == oks[19:] and len(said_ok(first)) == 22, 'the first run said another thing of the other steps'
+assert oks[0].startswith("the staged copy before the patch: 052's checked staged copy, file for file") and oks[3].startswith('icons.txt: the four pictures are what the tab icon makes'), oks[:4]
+assert oks[16].startswith('mutations.txt: by which check') and oks[17] == 'strict.out: tsc exit 0, nothing said' and oks[21].startswith("readback/boxes-053.json against 052's: 1235 texts, 0 more, 0 fewer"), oks[16:22]
+driver = read('driver-check.txt').splitlines()
+TOOLS = ['browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'room-input-probe.py', 'shell-smoke.py', 'wrap-readback.py', 'make-icons.py']
+KEPT = {name: f'keeps the {count} thing{"s" if count > 1 else ""} asked of its source' for name, count in (('browser-smoke.py', 6), ('online-smoke.py', 9), ('window-smoke.py', 1), ('room-input-probe.py', 7), ('shell-smoke.py', 5), ('wrap-readback.py', 2))}
+assert len(driver) == 8 and [line.split(':')[0] for line in driver[:7]] == TOOLS and driver[7] == 'driver-check exit 0', driver
+assert all(KEPT[name] in line for line, name in zip(driver, TOOLS) if name in KEPT) and 'keeps the' not in driver[6], driver
+assert all('wrapped_faults reads the 23 lines it is known by as written' in line for line in driver[:3]), driver
+assert 'mark_faults reads the 10 lines it is known by as written' in driver[0] and 'wrapped_faults' not in driver[3] and 'wrapped_faults' not in driver[4] and 'wrapped_faults' not in driver[5], driver
+assert all('centred_faults reads the 8 lines it is known by as written' in line and 'ink_faults reads the 10 lines and ink_of the 11 pictures they are known by as written' in line
+           and 'html_input_faults reads the 11 lines it is known by as written' in line for line in (driver[1], driver[3])), driver
+assert not any('centred_faults' in line or 'ink_faults' in line or 'html_input_faults' in line for line in (driver[0], driver[2], driver[4], driver[5], driver[6])), driver
+# The self-check and the icon check as the landing ran them on the workspace are those of the staged copy.
+assert read('workspace-driver-check.txt') == read('driver-check.txt') and read('workspace-icons-check.txt') == read('icons-check.txt')
+icons = read('icons-check.txt').splitlines()
+PICTURE_FILES = ['apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']
+assert [line.split(':')[0] for line in icons] == PICTURE_FILES + ['icons exit 0'] and all('the file is what this makes' in line for line in icons[:4]), icons
+# The page of the shell, the manifest and the pictures are 052's: the bytes 052's export serves (the evidence of 052 keeps no copy of them); their maker is
+# 052's by its hash in 052's list (said below, with the hashes); and all are among the files that did not change (said below too).
+EXPORT_052 = Path('/mnt/d/YXBuilds/shanhe-online-web-052/build/web-mobile')
+for name in ('index.html', 'manifest.json', *PICTURE_FILES):
+    assert (game / 'web-template/web-mobile' / name).read_bytes() == (EXPORT_052 / name).read_bytes(), name
+# The page of the game as accepted is what the evidence holds.
+CHANGED_FILES = ('assets/ShanheGame.ts', 'test/screen-harness.mjs', 'test/pages.test.mjs', 'test/online-smoke.py', 'test/room-input-probe.py', 'test/driver-check.py')
+for name in CHANGED_FILES:
+    assert (game / name).read_bytes() == (EVdir / (name + '.txt')).read_bytes(), name
+PAGE = (game / 'assets/ShanheGame.ts').read_text(encoding='utf-8')
+WAS_PAGE = Path('/tmp/shanhe-space-052/stage/game/assets/ShanheGame.ts').read_text(encoding='utf-8')
+assert PAGE.count('export function rightHtmlInputMatrix(') == 1 and PAGE.count('export function rightHtmlInputsOfTheEngine(') == 1, 'the two functions'
+assert PAGE.count('this.htmlInputRighted = rightHtmlInputsOfTheEngine(EditBox,') == 1 and PAGE.count('htmlInputRighted: this.htmlInputRighted,') == 1, 'the call, the snapshot key'
+assert PAGE.count('private htmlInputRighted = false;') == 1 and PAGE.count('Number(m[4]) + centre.x * (unit - 1), Number(m[5]) - centre.y * (unit - 1)') == 1, 'the field, the arithmetic'
+assert PAGE.count('style.left = `${unit()}px`;') == 1 and PAGE.count('if (!proto.righted) {') == 1 and PAGE.count('proto.righted = true;') == 1, 'the left, made once'
+assert PAGE.count('edit.inputMode = EditBox.InputMode.SINGLE_LINE;') == 1, 'where the mode is set'
+LINES = PAGE.split('\n')
+where_mode = [at for at, line in enumerate(LINES) if 'edit.inputMode = EditBox.InputMode.SINGLE_LINE;' in line]
+assert len(where_mode) == 1, where_mode
+between = LINES[where_mode[0] + 1:where_mode[0] + 5]  # three lines of comment come between, then the alignment
+assert [line.strip() for line in between if not line.strip().startswith('//')][0] == 'label.verticalAlign = Label.VerticalAlign.CENTER;' and all(line.strip().startswith('//') for line in between[:3]), between
+# The page of 052 knew neither function: it set the label to the middle once, when the label was made (as 053 does too) — the engine set it to the top again when it
+# was given to the edit box; 053 sets it a second time, after the mode.
+assert 'htmlInputRighted' not in WAS_PAGE and 'rightHtmlInputMatrix' not in WAS_PAGE and WAS_PAGE.count('label.verticalAlign = Label.VerticalAlign.CENTER;') == 1 and PAGE.count('label.verticalAlign = Label.VerticalAlign.CENTER;') == 2, 'the page of 052 knows it already'
+# What the page did in 052 it does still.
+for still in ('const logs = this.state.logs.slice(-6).reverse();', 'this.flag(700, 870, true);', 'label.overflow = Label.Overflow.CLAMP;', 'placeholder.overflow = Label.Overflow.CLAMP;',
+              "this.tab === 'network' && this.serverView?.room?.battle ? 1374 : 1320"):
+    assert PAGE.count(still) == 1, still
+assert PAGE.count("for (const [x, y] of [[206, 591], [368, 725], [367, 818]]) { this.circle(x, y - 8, 4, '#ac7a57'); this.rect(x - 4, y - 3, 8, 12, C.red, 3); }") == 1, 'the villagers'
+diff_page = read('ShanheGame.ts.diff')
+hunks = diff_page.split('\n@@ ')[1:]
+assert len(hunks) == 4 and [hunk.split('\n', 1)[0] for hunk in hunks] == ['-48,6 +48,44 @@', '-101,11 +139,15 @@', '-1058,6 +1100,10 @@', '-1305,6 +1351,7 @@'], 'the diff of the page: five places in four hunks'
+added = [line for line in diff_page.splitlines() if line.startswith('+') and not line.startswith('+++')]
+assert len(added) == 47 and not [line for line in diff_page.splitlines() if line.startswith('-') and not line.startswith('---')], (len(added))  # nothing of 052's page taken out
+# The five places: the two functions (the first hunk); the field and the call in onLoad, four lines apart (the second hunk); the label set to the middle again after the
+# mode (the third); the key of the snapshot (the fourth).
+assert 'export function rightHtmlInputMatrix(' in hunks[0] and 'export function rightHtmlInputsOfTheEngine(' in hunks[0] and 'private htmlInputRighted = false;' in hunks[1] \
+    and 'this.htmlInputRighted = rightHtmlInputsOfTheEngine(EditBox,' in hunks[1] and 'label.verticalAlign = Label.VerticalAlign.CENTER;' in hunks[2] and 'htmlInputRighted: this.htmlInputRighted,' in hunks[3], 'the five places'
+
+# ------------------------------------------------------------------ the mutations
+text = read('mutations.txt')
+lines = text.rstrip().splitlines()
+numbered = [line for line in lines if re.match(r'^\d+ .+: (?:NOT SEEN|seen) by ', line)]
+MUTATIONS = 336
+assert oks[9].startswith('before-fix.tap: 2 fail of 237, and they are the 2 expected') and oks[12] == 'mutations.txt: mutations exit 0' and oks[13] == f'mutations.txt: {MUTATIONS} of {MUTATIONS} mutations seen ({MUTATIONS} in the list); not seen: []', oks[9:14]
+assert len(numbered) == MUTATIONS and not any('NOT SEEN' in line for line in numbered) and lines[-2:] == [f'{MUTATIONS} of {MUTATIONS} mutations seen ({MUTATIONS} in the list); not seen: []', 'mutations exit 0'], lines[-2:]
+assert lines[1] == f'{MUTATIONS} mutations; every anchor found once' and lines[0] == f'mutate.py {sha(EVdir / "mutate.py.txt")}', lines[:2]
+asked = Counter(re.search(r': seen by ([a-z+]+)(?: — |$)', line).group(1) for line in numbered)
+assert asked == {'pages': 215, 'pages+storage': 2, 'storage': 1, 'driver': 107, 'icons': 8, 'pages+icons': 2, 'server': 1} and sum(asked.values()) == MUTATIONS, asked
+names = [line.split(' ', 1)[1].rsplit(': seen by ', 1)[0] for line in numbered]
+was_numbered = [line for line in (PREVdir / 'mutations.txt').read_text(encoding='utf-8').rstrip().splitlines() if re.match(r'^\d+ .+: (?:NOT SEEN|seen) by ', line)]  # 052's list, as its evidence keeps it
+assert len(was_numbered) == 259, len(was_numbered)
+was_names = [line.split(' ', 1)[1].split(': NOT SEEN by ')[0].rsplit(': seen by ', 1)[0] for line in was_numbered]
+# 052's 259 are in the list in their order, with the 77 of 053 at two places: from 211 to 247 the page, its rules and its harness (asked of the page tests);
+# from 291 to 330 the tools (asked of the self-check of the drivers).
+assert names[:210] == was_names[:210] and names[247:290] == was_names[210:253] and names[330:] == was_names[253:], "052's list is not in the list in its order"
+PAGE_OF_053 = ['the label of the code left at the top by the engine', "the engine's HTML input not righted", 'the righter moving the element the wrong way up', 'the righter moving the element the wrong way right',
+               'the righter moving the element half the way', "the righter leaving the engine's 2 CSS pixels on the left", 'the righter running before the engine', 'the righter never made',
+               'the righter made again at every ask', 'the righter not knowing a matrix', "the unit taken without the engine's device pixel ratio", 'the centre taken for the whole visible size',
+               'the snapshot not saying whether the righter is made']
+RULES_OF_053 = ['the rule of the input asking the left side alone', 'the rule of the input asking nothing', 'the model of the input not asked of a label left at the top',
+                "the rule of the HTML input asking the left edge of the element for the box's", 'the rule of the HTML input reading the corner of a box for its middle',
+                'the rule of the HTML input with room for 300', 'a reading of 052 written wrong in the rule', 'the rule of the HTML input not asking whether the page makes the righter',
+                "the rule of the HTML input asking the righted element for the engine's own", 'the rule of the HTML input asking two windows']
+MODEL_OF_053 = ['the model of the engine not setting a label to the top', 'the model of the engine setting every label to the top', 'the model of the engine reading TOP as the middle',
+                'the model of the engine changing the alignment when a mode is set', "the model of the engine's arithmetic placing the element as if the engine placed it right",
+                "the model of the engine's arithmetic forgetting the anchor", "the model of the engine's arithmetic not dividing by the device pixel ratio",
+                "the model of the engine's arithmetic scaling the translation", "the page's righter never run by the model", "the page's righter run where the engine's own is asked",
+                "the model making the righter with the first window's numbers", 'the model reading the bottom of a box on the window for its top',
+                "the model reading the element's left without what the page sets", "the page's two functions not made by the harness"]
+assert names[210:247] == PAGE_OF_053 + RULES_OF_053 + MODEL_OF_053 and [len(PAGE_OF_053), len(RULES_OF_053), len(MODEL_OF_053)] == [13, 10, 14], 'the 37 of the page, its rules and its harness'
+INK_OF_053 = ['the rule of the ink with room for 300', 'the rule of the ink asking the left side alone', 'the rule of the ink not minding nothing drawn',
+              'the rule of the ink minding nothing drawn where nothing should be', 'the ink of the input read to its edge', 'the ink read only when a good deal darker than the paper',
+              'the darkest tone of the input taken for its paper', 'the middle of the ink read from its corner', "the rule of the engine's input with room for 300",
+              "the rule of the engine's input asking the left side alone", "the rule of the engine's input asking the top side alone",
+              "the rule of the engine's input not asking the size of the element", "the rule of the engine's input not asking the scroll", "the rule of the engine's input not minding that none is shown"]
+KEPT_OF_053 = ['what is drawn not read from a picture', 'what is drawn in the input judged by nothing', "the input of the engine not judged against the box",
+               'where what is drawn stands not asked', "the engine's input on the box not asked", 'the righter not asked of the snapshot',
+               'the probe not reading what is drawn from a picture', 'the probe not judging what is drawn', "the probe not judging the input of the engine",
+               'the probe not keeping whether the page rights the input', 'the probe not reading the alignment of the labels', "the probe's window without its device pixel ratio"]
+assert names[290:318] == [f'{tool}: {name}' for tool in ('online-smoke.py', 'room-input-probe.py') for name in INK_OF_053] and names[318:330] == KEPT_OF_053, 'the 40 of the tools'
+assert len(set(names)) == MUTATIONS - 4, len(set(names))  # four of 052's are named once and asked of each of several drivers
+MINE_BY = Counter(re.search(r': seen by ([a-z+]+)', numbered[number - 1]).group(1) for number in range(211, 248)) + Counter(re.search(r': seen by ([a-z+]+)', numbered[number - 1]).group(1) for number in range(291, 331))
+assert MINE_BY == {'pages': 37, 'driver': 40}, MINE_BY
+MINUTES = round(((ROOT / 'mutations.txt').stat().st_mtime - (ROOT / 'control/server-tests.tap').stat().st_mtime) / 60)
+assert 20 <= MINUTES <= 60, MINUTES
+# The trial of the list on a development copy, before the formal run: one of the 336 was not seen — `the rule of the HTML input with room for 300`. The
+# self-check of the rule in the tests was asked before the rule was defined, so it threw for another reason and passed. It was mended (asked once the rule is
+# defined, and of what it says) and the mutation, applied by hand to a copy, failed the sixth test; the formal run above saw all 336. Kept under superseded/.
+trial = read('superseded/trial-of-the-mutations/mutations.txt').rstrip().splitlines()  # the numbered lines alone, as the trial's launcher kept them
+trial_out = read('superseded/trial-of-the-mutations/run.out').rstrip().splitlines()  # what it wrote of the whole run: two heading lines, the numbered lines, the sum
+assert len(trial) == MUTATIONS and trial_out[2:2 + MUTATIONS] == trial, 'the numbered lines of the two files of the trial'
+assert trial_out[-2:] == ["335 of 336 mutations seen (336 in the list); not seen: ['the rule of the HTML input with room for 300']", 'mutate exit 1'], trial_out[-2:]
+assert [line.split(' ', 1)[1].split(': NOT SEEN by ')[0].rsplit(': seen by ', 1)[0] for line in trial if re.match(r'^\d+ .+: (?:NOT SEEN|seen) by ', line)] == names, 'the trial ran another list'
+assert [line.split(' ', 1)[0] for line in trial if re.match(r'^\d+ .+: NOT SEEN by ', line)] == ['229'], 'the trial left another one unseen'
+
+# ------------------------------------------------------------------ the types, the build, the reading on the build
+strict = json.loads(read('strict-check.json'))
+assert strict['exit'] == 0 and strict['diagnostics'] == 0 and strict['pageIs053s'] and strict['otherAssetsAre052s'] and strict['windowsAssetsIdentical'] and strict['sourceIdenticalToWindows'], strict
+assert strict['files'] == ['ShanheGame.ts', 'Rules.ts', 'Archives.ts', 'ArchiveStorage.ts', 'CampaignStorage.ts', 'NetworkClient.ts', 'Battle.ts', 'BattleStatus.ts', 'SheetFit.ts'] and strict['typescript'] == '5.9.2'
+unchanged = read('unchanged-since-052.txt')
+assert unchanged.startswith("# The files of the workspace that are byte for byte what they were in 052's staged copy") and 'No file was added in 053.' in unchanged, unchanged[:200]
+UNCHANGED = [line.split('  ', 1)[1] for line in unchanged.splitlines() if not line.startswith('#')]
+assert len(UNCHANGED) == 59 - 6 and all((game / name).read_bytes() == (Path('/tmp/shanhe-space-052/stage/game') / name).read_bytes() for name in UNCHANGED), len(UNCHANGED)
+build = json.loads(read('creator-build.json'))
+assert build['status'] == 'passed' and build['creatorExit'] == 36 and build['version'] == '3.8.8' and build['project'].endswith('Shanhe-Online-053'), build
+was_export, now_export = read('export-052.sha256').splitlines(), read('export-053.sha256').splitlines()  # not `was` and `now`: helpers are so called
+assert len(was_export) == 32 and len(now_export) == 32, (len(was_export), len(now_export))
+names_was, names_now = [line.split()[1] for line in was_export], [line.split()[1] for line in now_export]
+assert sorted(names_now) == sorted(names_was), names_now
+# By name: a file may be sorted in among the others from one build to the next, and line against line would set other files against each other.
+digest_of = [{line.split()[1]: line.split()[0] for line in lines} for lines in (was_export, now_export)]
+changed = [name for name in names_now if digest_of[0][name] != digest_of[1][name]]
+assert changed == ['./assets/main/index.js'], changed
+# Each list is what is on disk now, file for file; the page of the export is the template's; the engine bundle is 052's.
+for listed, folder in ((was_export, Path('/mnt/d/YXBuilds/shanhe-online-web-052/build/web-mobile')), (now_export, EXPORT)):
+    assert all(line.split()[0] == sha(folder / line.split()[1]) for line in listed), f'the export in {folder} is not the one that was fingerprinted'
+for name in ('manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'index.html', 'favicon.svg'):
+    assert (EXPORT / name).read_bytes() == (game / 'web-template/web-mobile' / name).read_bytes(), name
+assert (EXPORT / 'cocos-js/_virtual_cc-Bp5iGE8z.js').read_bytes() == Path('/mnt/d/YXBuilds/shanhe-online-web-052/build/web-mobile/cocos-js/_virtual_cc-Bp5iGE8z.js').read_bytes(), 'the engine bundle differs from 052\'s'
+# The Windows project: its assets and its template are the workspace's; what 052's project had is 052's.
+project = Path('/mnt/d/YXGames/Shanhe-Online-053')
+assert sorted(p.relative_to(project / 'build-templates').as_posix() for p in (project / 'build-templates').rglob('*') if p.is_file()) == sorted('web-mobile/' + name for name in ('favicon.svg', 'index.html', 'manifest.json') + tuple(PICTURE_FILES))
+assert all(p.read_bytes() == (game / 'web-template' / p.relative_to(project / 'build-templates')).read_bytes() for p in (project / 'build-templates').rglob('*') if p.is_file())
+for part in ('settings', 'profiles', 'package.json', 'tsconfig.json'):
+    was_path, now_path = Path('/mnt/d/YXGames/Shanhe-Online-052') / part, project / part
+    files = lambda base: sorted(p.relative_to(base) for p in base.rglob('*') if p.is_file()) if base.is_dir() else [Path('')]
+    assert files(was_path) == files(now_path) and all((was_path / f).read_bytes() == (now_path / f).read_bytes() for f in files(was_path)), part
+build_log = read('build-053.log')
+assert 'Creator 36; static Web-mobile checks passed' in build_log and 'build exit' not in build_log, build_log[-300:]
+reading = read('wrap-reading-noto.log')
+was_reading = (PREVdir / 'wrap-reading-noto.log').read_text(encoding='utf-8')
+SUMMARY = re.compile(r'^1235 texts, 2038 paragraphs, 2211 lines read on http://127\.0\.0\.1:\d+ in Noto Sans SC: (.*)$', re.M)
+assert re.search(SUMMARY, reading)[1] == re.search(SUMMARY, was_reading)[1] and reading.startswith("the tool's canary: ") and reading.rstrip().splitlines()[-1] == 'readback exit 0', reading[-900:]
+boxes, was_boxes = json.loads(read('wrap-boxes.json')), json.loads((PREVdir / 'wrap-boxes.json').read_text(encoding='utf-8'))
+assert sorted(boxes) == ['boxes', 'fonts'] and len(boxes['boxes']) == 1235 and boxes == was_boxes, 'the list of texts for the readback'
+marked = sum('marks' in box for box in boxes['boxes'])
+assert marked == 770 and sum(bool(box.get('met')) for box in boxes['boxes']) == 637, (marked,)
+hashes = read('after-acceptance-driver-hashes.txt')
+for name in ('browser-smoke.py', 'window-smoke.py', 'shell-smoke.py', 'wrap-readback.py'):
+    assert hashes.count(f'{sha(game / "test" / name)}  test/{name}') == 1 and (PREVdir / 'after-acceptance-driver-hashes.txt').read_text(encoding='utf-8').count(f'{sha(game / "test" / name)}  test/{name}') == 1, name
+for name in ('online-smoke.py', 'driver-check.py', 'room-input-probe.py'):
+    assert hashes.count(f'{sha(game / "test" / name)}  test/{name}') == 1 and (PREVdir / 'after-acceptance-driver-hashes.txt').read_text(encoding='utf-8').count(f'{sha(game / "test" / name)}  test/{name}') == 0, name
+assert hashes.count(f'{sha(game / "web-template/make-icons.py")}  web-template/make-icons.py') == 1 and len(hashes.rstrip().splitlines()) == 18 and sum(line.startswith('#') for line in hashes.splitlines()) == 10, 'the hashes: eight tools on eight lines, nine lines of comment and the hash of the font configuration'

@@ -1,0 +1,82 @@
+from pathlib import Path
+base = Path('/tmp/shanhe-space-051/src')
+
+
+def swap(name, old, new):
+    p = base / name; t = p.read_text(encoding='utf-8')
+    assert t.count(old) == 1, (name, t.count(old), old[:90])
+    p.write_text(t.replace(old, new), encoding='utf-8')
+
+
+def swap_block(name, begins, ends_with_line, new):
+    # The lines from the one that begins so to the one that ends so (both whole lines) are replaced.
+    p = base / name; lines = p.read_text(encoding='utf-8').split('\n')
+    first = [at for at, line in enumerate(lines) if line.startswith(begins)]
+    assert len(first) == 1, (name, begins, len(first))
+    last = [at for at in range(first[0], len(lines)) if lines[at].endswith(ends_with_line)]
+    assert len(last) >= 1, (name, ends_with_line)
+    print(f'{name}: lines {first[0] + 1}-{last[0] + 1} replaced by {len(new.splitlines())} lines')
+    lines[first[0]:last[0] + 1] = new.split('\n')
+    p.write_text('\n'.join(lines), encoding='utf-8')
+
+
+swap('archive.py', """MUTATED = (('shell-351', 'mutated-shell-receipt-351.json', '351-'), ('shell-352', 'mutated-shell-receipt-352.json', '352-'), ('shell-353', 'mutated-shell-receipt-353.json', '353-'),
+           ('shell-354', 'mutated-shell-receipt-354.json', '354-'), ('shell-355', 'mutated-shell-receipt-355.json', '355-'), ('local360-356', 'mutated-driver-receipt-356.json', '356-360-'))
+""", """MUTATED = (('shell-365', 'mutated-shell-receipt-365.json', '365-'), ('shell-366', 'mutated-shell-receipt-366.json', '366-'), ('shell-367', 'mutated-shell-receipt-367.json', '367-'),
+           ('shell-368', 'mutated-shell-receipt-368.json', '368-'), ('shell-369', 'mutated-shell-receipt-369.json', '369-'), ('local360-370', 'mutated-driver-receipt-370.json', '370-360-'))
+""")
+swap('archive.py', """    put(root / 'scratch/look/verdict-on-run-1-after-the-fix.txt', 'superseded/checks-run-1/verdict-replayed.txt')
+""", """    put(root / 'scratch/look/verdict-on-run-1-after-the-fix.txt', 'superseded/checks-run-1/verdict-replayed.txt')
+    # The first asking of the changed builds and of the changed driver (runs 351 to 356), kept: its five copies stopped the shell driver as expected; its changed driver was marked
+    # not as expected by the asking itself — which looked for a stop at the first screen with a notice, and read the last line of the self-check as its first —, though its receipt
+    # shows the refusal at work. Asked again, as runs 365 to 370.
+    put(root / 'superseded/mutate-build-1/mutate-build.txt', 'superseded/mutate-build-1/mutate-build.log')
+    for number in range(351, 357):
+        put(root / f'superseded/mutate-build-1/receipt-{number}.json', f'superseded/mutate-build-1/receipt-{number}.json')
+""")
+
+swap_block('docs-051-part2.py', 'MUTATED = ((', "said[6], said[6]", '''MUTATED = (('mutated-shell-receipt-365.json', 'the-apple-picture-the-192-one', APPLE_CHECK, 6), ('mutated-shell-receipt-366.json', 'the-maskable-picture-the-plain-one', PICTURES_CHECK, 7),
+           ('mutated-shell-receipt-367.json', 'the-manifest-opening-in-the-browser', MANIFEST_CHECK, 4), ('mutated-shell-receipt-368.json', 'the-page-without-its-manifest', MANIFEST_CHECK, 4),
+           ('mutated-shell-receipt-369.json', 'a-picture-of-the-manifest-missing', FETCHED_CHECK, 5))
+for name, copy, check, before in MUTATED:
+    run = receipt(name)
+    assert run['status'] == 'failed' and run.get('error') == check and len(run['checks']) == before and run['checks'] == receipt('shell-receipt-341.json')['checks'][:before], (copy, run.get('error'), len(run['checks']))
+    # The console of the page is quiet, but in the copy without one of its pictures: there it says four times that a resource was not found — the picture that is not there is asked for more than once.
+    not_found = len(run['runtimeErrors']) == 4 and all(said.startswith('Failed to load resource: the server responded with a status of 404') for said in run['runtimeErrors'])
+    assert not_found if copy == 'a-picture-of-the-manifest-missing' else not run.get('runtimeErrors'), (copy, run.get('runtimeErrors'))
+    assert (ROOT / 'mutated-build' / copy / 'web').is_dir(), copy
+assert receipt('mutated-shell-receipt-369.json')['shellAtFailure']['pictures'][1]['error'] and receipt('mutated-shell-receipt-369.json')['shellAtFailure']['pictures'][1]['status'] == 404
+# The local driver without its wait does not stop at the first screen where a notice is still drawn: as on any screen whose label sizes cannot be read, it keeps the screen as unavailable with
+# the reason, goes on, and the run fails at its end. The screens so kept are those where 050's run read a notice among the labels, each with the notice 050 read there.
+LABELS_READ = 'every captured screen had its label sizes read'
+NOWAIT = receipt('mutated-driver-receipt-370.json')
+RUN_342 = receipt('local-360-receipt-342.json')
+assert NOWAIT['status'] == 'failed' and NOWAIT.get('error') == LABELS_READ and NOWAIT['checks'] == RUN_342['checks'][:len(NOWAIT['checks'])] and len(NOWAIT['checks']) == COUNT['local360'] - 7, (NOWAIT.get('error'), len(NOWAIT['checks']))
+kept = [entry for entry in NOWAIT['text'] if 'unavailable' in entry]
+read_more = {screen: theirs[0] for screen, mine_, theirs in apart(RUN_342, was('local-360-receipt-327.json'))}
+assert {entry['screen']: entry['unavailable'] for entry in kept} == {screen: f'the notice is still drawn on {screen}: {notice}' for screen, notice in read_more.items()}, (kept, read_more)
+assert [entry['screen'] for entry in kept] == [entry['screen'] for entry in RUN_342['text'] if 'notice' in entry or entry['screen'] in LINGERING], 'the screens where this run met a notice, and those where 050\\'s driver still read the one of the army'
+assert [entry['screen'] for entry in NOWAIT['text'][:5]] == [entry['screen'] for entry in RUN_342['text'][:5]] and all('unavailable' not in entry for entry in NOWAIT['text'][:5]) and NOWAIT['text'][5]['screen'] == 'home-upgraded'
+assert len(NOWAIT['text']) == len(RUN_342['text']) + 1 and NOWAIT['text'][-1]['screen'] == 'failure' and all('notice' not in entry for entry in NOWAIT['text']), 'the screens after the first five, and the one kept at the failure'
+KEPT_SAID = '、'.join(entry['screen'] for entry in kept)
+changed_driver = (ROOT / 'mutated-build/driver-without-the-wait/test/browser-smoke.py').read_text(encoding='utf-8')
+assert changed_driver.count(WAITED) == 1 and "# on.wait_for_function(f'() => {{const s = ({PROBE})(); return !!s && !s.toast;}}', timeout=20000)" in changed_driver and DRIVER.count('# on.wait_for_function') == 0
+said = read('mutate-build.log').rstrip().splitlines()
+assert len(said) == 8 and said[0].startswith('mutate-build.py ') and said[-1].startswith('6 of 6 changed builds and drivers did what they were made for (5 stopped the shell driver on its check; the driver without the wait failed on its refusal); '), said[-1]
+assert all(f'{365 + at} {copy}: stopped on its check — failed, {before} checks before the stop ({before} expected)' in said[1 + at] for at, (_, copy, _, before) in enumerate(MUTATED)), said[1:6]
+assert said[6].startswith(f'370 the local driver with the wait taken out: the self-check passes; at 360x640 on the 051 export (failed on its refusal) — failed, {COUNT["local360"] - 7} checks passed before the run failed on: {LABELS_READ}; '
+                          f'{len(kept)} screens kept as unavailable because a notice was still drawn ({KEPT_SAID}), the first of them the 6th screen the driver came to; kept for another reason: 0; first kept: the notice is still drawn on home-upgraded: {FARM}'), said[6]
+# The first asking of this step is kept whole: its five copies as expected; its changed driver marked not as expected by the asking itself, which looked for a stop at the first screen with a notice
+# and read the last line of the self-check as its first — though its receipt shows the refusal at work, on the same screens.
+was_asked = read('superseded/mutate-build-1/mutate-build.log').rstrip().splitlines()
+assert len(was_asked) == 7 and was_asked[5].startswith(f'356 the local driver with the wait taken out: the self-check does not pass; at 360x640 on the 051 export (NOT AS EXPECTED) — failed, {COUNT["local360"] - 7} checks, {len(NOWAIT["text"])} screens read; stopped on: {LABELS_READ}') \\
+    and was_asked[6].startswith('5 of 6 changed builds and drivers stopped the driver on the check they were made for; '), was_asked[5:]
+FIRST_DRIVER = receipt('superseded/mutate-build-1/receipt-356.json')
+assert FIRST_DRIVER['status'] == 'failed' and [entry['unavailable'] for entry in FIRST_DRIVER['text'] if 'unavailable' in entry] == [entry['unavailable'] for entry in kept], 'the refusal was at work in the first asking too'
+''')
+
+swap_block('docs-051-part3.py', '    f"  - 新检查会不会失败', '真正拦住它的是运行里的那一项检查。",', '''    f"  - 新检查会不会失败，在改过的东西上问过（[读数]({E}mutate-build.log)）。暂存副本里的检查问不了这个——那里没有哪个文件是错的。051导出的五份副本各改一处，各自起一个临时静态服务（43153），用暂存副本的网页驱动去看：苹果图标换成192的那张，停在苹果图标那一项；遮罩版换成普通的512，停在清单的图那一项；清单里display写成browser、页面去掉清单的链接，都停在清单那一项；清单里的一张图不在了，停在“取得到、解得开”那一项（取它得到404、解不开，原因记在回执里；控制台同时记下四条“资源不存在”）——每次都停在该停的那一项上，前面通过的项数与341相同，其余几份的控制台是干净的。本地驱动把等提示那一段删掉、把它必须留着的几句话留在注释里（自检照常通过），再在051导出上跑360×640：它不会在第一处有提示的画面就停下——驱动对读不到字号的画面一律记为“读不到”并写明原因、继续往下走，到最后因“每一屏都读到字号”那项检查判为失败（此前{COUNT['local360'] - 7}项照过）。被记下的是{len(kept)}屏：{KEPT_SAID}，原因都是“the notice is still drawn on …”，正是050的对应运行多读1个标签的那几屏，多读的就是那几条。也就是：自检看得出源码里少了一句话，看不出这句话只是留着；真正拦住它的是运行里的那一项拒绝。这一步问了两遍（[第一遍的日志]({E}superseded/mutate-build-1/mutate-build.log)）：第一遍里五份副本都如预期，改过的驱动那一份被问法记成“不符预期”——问法以为驱动会立刻停下，又把自检输出的末行当成它的第一行；回执里那一项拒绝当时就已经生效。问法改正后整步从头再跑（365到370）。",''')
+
+swap('docs-051-part4.py', """新检查会不会失败，拿改过的五份构建副本与一份改过的驱动问过（[读数]({E}mutate-build.log)），每次都停在该停的那一项上。这是对照，不是验收失败。""",
+     """新检查会不会失败，拿改过的五份构建副本与一份改过的驱动问过（[读数]({E}mutate-build.log)）：五份副本各停在该停的那一项上，去掉等待的驱动里“提示还在就拒绝”那一项也生效（运行判为失败）。这是对照，不是验收失败。""")
+print('the changed builds and the changed driver: renumbered to 365-370, with the first asking kept')

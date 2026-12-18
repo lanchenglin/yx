@@ -1,0 +1,42 @@
+"""055 — a rehearsal: the archive's modes `local` and `online` into a stand-in of the evidence (what is there is copied, what is not yet is said),
+then the whole of part A of the record script read against the stand-in, up to the first thing that is not there yet. Writes nothing in the tree and nothing in the drafts.
+"""
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-055')
+stand = root / 'evidence-standin-2'
+if not stand.exists():
+    shutil.copytree(root / 'evidence-draft-2', stand)
+source = (root / 'src/archive-055.py').read_text(encoding='utf-8')
+old_put = "    assert source.is_file() and not target.exists(), (source, name)\n"
+old_run = "def run_of(run):\n"
+assert source.count(old_put) == 1 and source.count(old_run) == 1
+source = source.replace(old_put, "    if not source.is_file():\n        print('not yet: ' + str(source.relative_to(root)))\n        return None\n" + old_put)
+source = source.replace(old_run, "def run_of(run):\n    if not (root / 'runs' / run / 'receipt.json').is_file():\n        print('not yet: runs/' + run)\n        return root / 'runs' / run, []\n")
+# What the stand-in has already is not copied again.
+source = source.replace("    assert source.is_file() and not target.exists(), (source, name)\n", "    if target.exists():\n        return name\n" + old_put, 1)
+space = {'__name__': '__main__', '__file__': str(root / 'src/archive-055.py')}
+for mode in ('local', 'online'):
+    sys.argv = [str(root / 'src/archive-055.py'), mode, str(stand)]
+    exec(compile(source, 'archive-055.py (rehearsal, ' + mode + ')', 'exec'), space)
+print('--- part A on the stand-in')
+part = (root / 'src/docs-055-part-a.py').read_text(encoding='utf-8')
+old = "EVdir = game / 'evidence/online/screens-055'"
+assert part.count(old) == 1
+part = part.replace(old, "EVdir = Path(" + repr(str(stand)) + ")")
+sys.argv = ['docs-055.py']
+try:
+    exec(compile(part, 'docs-055-part-a.py', 'exec'), {'__name__': '__main__', '__file__': str(root / 'src/docs-055.py')})
+except AssertionError as error:
+    import traceback
+    line = traceback.extract_tb(error.__traceback__)[-1]
+    print('part A stops (assertion) at its line', line.lineno, '→', line.line[:200] if line.line else '', '|', str(error)[:300])
+except Exception as error:
+    import traceback
+    line = traceback.extract_tb(error.__traceback__)[-1]
+    print('part A stops (', type(error).__name__, ') at its line', line.lineno, '→', line.line[:200], '|', str(error)[:300])
+else:
+    print('part A holds to its end')

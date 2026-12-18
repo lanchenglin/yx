@@ -1,0 +1,230 @@
+"""Write the 041 acceptance into the records, once its runs have passed.
+
+Exact, single-match replacements; any anchor that is missing or ambiguous stops here, and
+nothing is written unless the archived receipts say what the text will say. Every link is
+built by `link()` from the file it names. This file is to be run exactly once, after the
+receipts are archived; it is never to be "tried out" by executing part of it. Checking it
+beforehand is a syntax check and counting its anchors, nothing more.
+"""
+import hashlib
+import json
+from pathlib import Path
+
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = 'evidence/online/place-041/'
+PREV = 'evidence/online/strength-040/'
+
+
+def link(text, name):
+    return f'[{text}]({EV}{name})'
+
+
+def receipt(name):
+    return json.loads((game / EV / name).read_text(encoding='utf-8'))
+
+
+def load(path):
+    return json.loads((game / path).read_text(encoding='utf-8'))
+
+
+def sha(name):
+    return hashlib.sha256((game / name).read_bytes()).hexdigest()
+
+
+def same_as(run, old):
+    return run['status'] == 'passed' and run['checks'] == old['checks'] and [t.get('labels') for t in run.get('text', [])] == [t.get('labels') for t in old.get('text', [])]
+
+
+def same_pictures(prefix, other, count):
+    names = sorted(p.name[len(prefix):] for p in (game / EV).glob(prefix + '*.png'))
+    assert len(names) == count, (prefix, len(names))
+    assert all((game / EV / f'{prefix}{n}').read_bytes() == (game / PREV / f'{other}{n}').read_bytes() for n in names), prefix
+    return count
+
+
+def differing(run, old):
+    return [(t['screen'], t.get('labels'), o.get('labels')) for t, o in zip(run['text'], old['text']) if t.get('labels') != o.get('labels')]
+
+
+# How the desktop run differs from 040's desktop run in the lines a screen carries: in no screen.
+DESKTOP_DIFFERING = []
+
+# Local runs: before the switch (191-194, on a temporary static service), then on the main preview with
+# the drivers as they were (196-199) and with the drivers as they are now (204-206).
+LOCAL = (('shell-receipt-191.json', 'shell-receipt-176.json', None), ('local-360-receipt-192.json', 'local-360-receipt-177.json', ('192-360-', '177-360-', 20)),
+         ('local-receipt-193.json', 'local-receipt-178.json', ('193-390-', '178-390-', 20)), ('window-receipt-194.json', 'window-receipt-179.json', ('194-', '179-', 7)),
+         ('shell-receipt-196.json', 'shell-receipt-180.json', None), ('main-local-360-receipt-197.json', 'main-local-360-receipt-181.json', ('197-360-main-', '181-360-main-', 20)),
+         ('main-local-receipt-198.json', 'main-local-receipt-182.json', ('198-390-main-', '182-390-main-', 20)), ('window-receipt-199.json', 'window-receipt-183.json', ('199-', '183-', 7)),
+         ('main-local-360-receipt-204.json', 'main-local-360-receipt-181.json', ('204-360-main-', '181-360-main-', 20)),
+         ('main-local-receipt-205.json', 'main-local-receipt-182.json', ('205-390-main-', '182-390-main-', 20)), ('window-receipt-206.json', 'window-receipt-183.json', ('206-', '183-', 7)))
+pictures = 0
+for name, other, shots in LOCAL:
+    run, old = receipt(name), load(PREV + other)
+    assert same_as(run, old), name
+    assert all(not entry.get('shrunk') and 'reads' not in entry for entry in run.get('text', [])), name
+    assert [t.get('smallest') for t in run.get('text', [])] == [t.get('smallest') for t in old.get('text', [])], name
+    if shots:
+        pictures += same_pictures(*shots)
+assert pictures == 47 * 3, pictures
+for name in ('shell-receipt-191.json', 'shell-receipt-196.json'):
+    run = receipt(name)
+    assert len(run['checks']) == 7 and not run['runtimeErrors'] and not run['offOrigin'] and run['shell']['title'] == '山河起业', name
+
+NEW = 'each squad button names its strength and the place it stands in'
+MARCH = ('a marching squad names its destination on its button', 'a standing squad names its place on its button')
+BUTTONS = {'a1': ['A1 · 35兵\n在西本营'], 'a2': ['A2 · 5兵\n在西本营'], 'a3': ['A3 · 5兵\n在西本营']}
+LINE = {'text': '我45', 'fontSize': 22, 'actualFontSize': 22, 'x': 105, 'y': 894}
+ONLINE = (('touch-receipt-202.json', 'touch-receipt-187.json', [('player-0-connected', 61, 76), ('player-1-connected', 61, 76)]),
+          ('desktop-receipt-203.json', 'desktop-receipt-188.json', DESKTOP_DIFFERING))
+read_again = {}
+for name, other, allowed in ONLINE:
+    run, old = receipt(name), load(PREV + other)
+    assert run['status'] == 'passed' and not run['errors'] and not run['offOrigin'], name
+    checks = list(run['checks'])
+    at = checks.index(NEW)
+    assert checks[at:at + 1] == [NEW]
+    without = checks[:at] + checks[at + 1:]
+    assert without.count(MARCH[0]) == 1 and without.count(MARCH[1]) == 1, name
+    assert [c for c in without if c not in MARCH] == old['checks'] and len(checks) == len(old['checks']) + 3, name
+    assert [entry['screen'] for entry in run['text']] == [entry['screen'] for entry in old['text']] and len(run['text']) == 59, name
+    assert all('shrunk' in entry and not entry['shrunk'] for entry in run['text']) and min(entry['smallest'] for entry in run['text']) >= 20, name
+    assert differing(run, old) == allowed, (name, differing(run, old))
+    step = run['stackedSquads']
+    assert step['squads'] == {'a1': 35, 'a2': 5, 'a3': 5} and step['line'] == LINE, (name, step)
+    assert run['squadButtons'] == BUTTONS and run['windowNotice']['tickAfter'] > run['windowNotice']['tickBefore'], name
+    read_again[name] = [(entry['screen'], entry['reads']) for entry in run['text'] if entry.get('reads', 1) > 1]
+
+# The first online run: every check before the last one passed; one screen could not be read.
+fail, touch = receipt('touch-receipt-200-failed.json'), receipt('touch-receipt-202.json')
+assert fail['status'] == 'failed' and fail['failure'] == 'every captured screen had its label sizes read' and not fail['errors'] and not fail['offOrigin']
+assert len(fail['checks']) == 243 and fail['checks'] == touch['checks'][:243]
+unread = [entry for entry in fail['text'] if 'shrunk' not in entry]
+assert len(fail['text']) == 61 and len(unread) == 1 and fail['text'][3] is unread[0]
+assert unread[0]['screen'] == 'uncertain-action-after-503' and unread[0]['unavailable'] == 'no label was laid out when the sizes were read'
+assert all(entry['labels'] == other.get('labels') for entry, other in zip(fail['text'], touch['text']) if 'shrunk' in entry)
+assert fail['stackedSquads'] == touch['stackedSquads'] and fail['squadButtons'] == touch['squadButtons']
+
+# What was measured about the reading, and the drivers that were checked, are the ones in the tree.
+DRIVERS = ('browser-smoke.py', 'window-smoke.py', 'online-smoke.py')
+for driver in DRIVERS:
+    assert sha('test/' + driver) == sha(EV + driver + '.txt'), driver
+    for name in ('read-check-360.json', 'read-check-desktop.json', 'read-check-360-single-failed.json'):
+        assert receipt(name)['drivers'][driver] == sha('test/' + driver), (driver, name)
+checks = {}
+for name in ('read-check-360.json', 'read-check-desktop.json'):
+    run = receipt(name)
+    s = run['summary']
+    assert run['status'] == 'passed' and s['fakeAllRight'] and s['momentOldUnlaid'] == 40 and s['momentOldLaidLater'] == 40 and s['momentNewLaid'] == [40, 40, 40], name
+    assert s['repetitionAllRight'] and s['randomRepeated']['sized'] == s['randomRepeated']['trials'] == 450 and s['randomRepeated']['noneAfterEveryReading'] == 0, name
+    assert sum(s['randomRepeated']['readings'].values()) == 450 and min(int(k) for k in s['randomRepeated']['readings']) == 1, name
+    assert s['randomBefore']['readings'] == 450 and s['randomOneReading']['readings'] == 450, name
+    checks[name] = s
+single = receipt('read-check-360-single-failed.json')
+assert single['status'] == 'failed' and single['summary']['randomNew'] == {'unlaid': 2, 'readings': 450} and single['summary']['randomOld'] == {'unlaid': 5, 'readings': 450}
+pacing = {}
+for name, ticks, skipped in (('pacing-360.json', 897, 2), ('pacing-desktop.json', 899, 0)):
+    run = receipt(name)
+    s = run['summary']
+    assert run['status'] == 'passed' and s['animationFrames'] == 900 and s['engineTicks'] == ticks and s['framesWithoutATick'] == skipped and s['longestRunWithoutATick'] <= 1, name
+    assert s['trials'] == 150 and s['unlaidAfterTwoFrames'] == 0 and s['laidWhenDrawn'] == s['drawn'] == 150 and s['sizeWhenLaid'] == [33], name
+    pacing[name] = s
+old_driver = (game / EV / 'online-driver-of-200.py.txt').read_text(encoding='utf-8')
+assert 'sizes=page.evaluate(TEXT_SIZES)' in old_driver and 'read_label_sizes' not in old_driver
+assert 'sizes,reads=read_label_sizes(page)' in (game / 'test/online-smoke.py').read_text(encoding='utf-8')
+hashes = (game / EV / 'after-acceptance-driver-hashes.txt').read_text(encoding='utf-8')
+for driver in DRIVERS + ('shell-smoke.py', 'driver-check.py'):
+    assert hashes.count(sha('test/' + driver) + '  test/' + driver) == 1, driver
+
+build = json.loads((game / EV / 'creator-build.json').read_text(encoding='utf-8'))
+assert build['status'] == 'passed' and build['creatorExit'] == 36
+compare = (game / EV / 'build-against-040.txt').read_text(encoding='utf-8')
+assert compare.count('< ') == 1 and './assets/main/index.js' in compare and compare.count('---') == 1
+for name in ('lines-189-360.json', 'lines-190-desktop.json'):
+    probe = receipt('before/' + name)
+    rows = {(row['text'], row['width'], row['boxHeight']) for row in probe['rows']}
+    assert all(row['actualFontSize'] >= row['fontSize'] for row in probe['rows']), name
+    assert {row['text'] for row in probe['rows'] if row['naturalHeight'] > 80} == {'A1 · 35兵\n在西本营', 'A1 · 400兵\n往西芦苇渡', 'A2 · 5兵\n往山河中城', 'A3 · 100兵\n在西石门关'}, name
+    assert max(row['naturalWidth'] for row in probe['rows']) == 160 and max(row['naturalHeight'] for row in probe['rows']) == 85.9, name
+
+
+def edit(path, pairs):
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (path.name, text.count(old), old[:60])
+        text = text.replace(old, new)
+    assert '{L(' not in text and '{link(' not in text, (path.name, 'unrendered link')
+    path.write_text(text, encoding='utf-8')
+
+
+small, desktop = checks['read-check-360.json'], checks['read-check-desktop.json']
+again_touch = '、'.join(f'{screen} 读了{reads}次' for screen, reads in read_again['touch-receipt-202.json']) or '每一屏都是一次读到'
+again_desktop = '、'.join(f'{screen} 读了{reads}次' for screen, reads in read_again['desktop-receipt-203.json']) or '每一屏都是一次读到'
+
+regression = (
+    "最新041部队按钮上的地点：**208 tests passed，0 failed**（" + link('完整TAP', 'rule-tests.tap') + "）。在040的207项上增加1项节点测试：每个部队按钮写两行——第一行仍是“编号 · 兵数”，第二行是地点："
+    "驻守时“在西本营”，行军中写目的地“往山河中城”。检查了四种画面（平常的一局：一队在途、一队在家；三队同地；敌我分处两地；各自在家），"
+    "以及规则里全部15个地点名（最长4个字）配上三位数兵数时两行都保持32号。"
+    + link('变异检查', 'mutations.txt') + "8种故意植入的缺陷全部被发现（行军与驻守写反、行军中写成了出发地、不写地点、每个按钮都写第一支部队的地点、直接写地点编号、不写兵数、两行连成一行、每个按钮都写第一支部队的兵数）。"
+    + link('修复前', 'before-fix.tap') + "：新测试放回040源码时失败。改动只在共享战场的绘制（`assets/ShanheGame.ts` 一个方法里的几行）与测试、驱动；规则、存档、协议、服务端逻辑与网页模板未改。"
+    "地点在按钮循环里直接查表，没有新增方法：另一组测试把页面方法到编队方法之间的源码切出来执行，中间插一个方法会让它解析失败（暂存副本上第一次跑全套时就撞上了，改掉后才继续）。"
+    "新工程" + link('strict', 'strict-check.json') + "通过，同一条命令对一处故意写错的类型会报TS2322与TS2367；" + link('Creator构建', 'creator-build.json') + "退出36/passed；"
+    "导出与040相比只有 `assets/main/index.js` 不同（" + link('对照', 'build-against-040.txt') + "），编译后的代码与源码逐句对应。浏览器验收见下文，不以规则测试代替实测。\n"
+    "上一版040据点的兵力标注：**207 tests passed"
+)
+window_text = (
+    "- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-041`；导出：`D:\\YXBuilds\\shanhe-online-web-041\\build\\web-mobile`。"
+    "208项测试、变异检查8条全部被发现、strict（同一命令对故意写错的类型会报错）、Creator退出36/passed；导出与040相比只有 `assets/main/index.js` 不同（" + link('对照', 'build-against-040.txt') + "）。"
+    "切换前在临时静态服务通过" + link('网页驱动7项', 'shell-receipt-191.json') + "、本地" + link('360×640', 'local-360-receipt-192.json') + "与" + link('默认尺寸', 'local-receipt-193.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-194.json') + "；"
+    "主预览上的" + link('网页驱动7项', 'shell-receipt-196.json') + "、本地" + link('360×640', 'main-local-360-receipt-204.json') + "与" + link('默认尺寸', 'main-local-receipt-205.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-206.json') + "、"
+    + link('202小屏247项', 'touch-receipt-202.json') + "与" + link('203桌面247项', 'desktop-receipt-203.json') + "通过；"
+    "本地与窗口各项的检查清单、每屏文字数与040的对应运行逐条相同，截图与040逐字节相同；联机两次比040各多3项新检查，其余逐条相同。"
+    "联机小屏的第一次运行" + link('200', 'touch-receipt-200-failed.json') + "在最后一项汇总检查上停下——是测试驱动读取的漏洞，游戏没有问题（见下文条目），只改驱动后重跑通过。036、034是作废的草稿，见下文。"
+    "主服务复用原库，临时fault200、fault202与fault203已在验收结束后停止，数据保留。\n"
+    "- 上一已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-040`；导出：`D:\\YXBuilds\\shanhe-online-web-040\\build\\web-mobile`。"
+)
+entry = (
+    "- **已完成：041 部队按钮上写明每支部队在哪。** "
+    "问题：040之后地图上每个据点每方只有一个总数，玩家看不出自己的某支部队此刻在哪、是不是在行军，只能选中它再对照。"
+    "改动（只动共享战场的绘制）：三个部队按钮各写两行——第一行不变（“A1 · 35兵”），第二行是地点：驻守时“在西本营”，行军中写目的地“往山河中城”。按钮仍是234×120、同一点击区、32号字。"
+    "构建前先在真实040构建上用游戏的按钮文字设置量过（探针" + link('留档', 'before/label-probe.py.txt') + "，" + link('小屏读数', 'before/lines-189-360.json') + "、" + link('桌面读数', 'before/lines-190-desktop.json') + "，" + link('画面', 'before/190-lines-desktop.png') + "）："
+    "两行文字最宽160、高85.9，放进218×116的文字框里保持原字号（引擎报告的实际字号是33，不小于声明的32），没有被缩小。"
+    "留档：" + link('补丁', 'patch.py.txt') + "、" + link('页面测试', 'pages.test.mjs.txt') + "、" + link('联机驱动', 'online-smoke.py.txt') + "、" + link('文字报告', 'text-fit-report.txt') + "。测试、变异与构建对照见上文回归一节。"
+    "浏览器驱动新增三项真实对局检查，都是从真实场景里读出按钮上的文字，再与权威状态逐字比较：三支部队同在本营时三个按钮分别是“A1 · 35兵 / 在西本营”“A2 · 5兵 / 在西本营”“A3 · 5兵 / 在西本营”；"
+    "一队行军途中写“往”加目的地；到达后写“在”加所在地。两次运行读到的按钮文字相同（小屏读数 `" + json.dumps(touch['squadButtons'], ensure_ascii=False) + "`），截图" + link('小屏', 'touch-three-squads-one-place.png') + "、" + link('桌面', 'desktop-three-squads-one-place.png') + "；开局时只有一队，按钮是“A1 · 45兵 / 在西本营”（" + link('小屏', 'touch-battle-a-start.png') + "）。\n"
+    "  - 实测，都在真实041构建上。切换前在临时静态服务" + link('网页驱动7项', 'shell-receipt-191.json') + "、本地" + link('360×640', 'local-360-receipt-192.json') + "与" + link('默认尺寸', 'local-receipt-193.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-194.json') + "通过，本地与窗口的47张截图与040逐字节相同。"
+    "43146切换到041构建（容器shanhe-online-dev-041，沿用原私有数据目录；040及更早的工程与导出保留），切换后读回：页面、图标、引擎包与游戏脚本包都与导出逐字节相同，三个历史预览仍为HTTP200，一次公开会话探测（运行号195）仍为503、未创建身份；"
+    "主预览上的" + link('网页驱动7项', 'shell-receipt-196.json') + "、本地" + link('360×640', 'main-local-360-receipt-197.json') + "与" + link('默认尺寸', 'main-local-receipt-198.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-199.json') + "通过，47张截图与040逐字节相同（这几次用的是当时的驱动）。\n"
+    "  - 联机小屏的第一次运行" + link('200', 'touch-receipt-200-failed.json') + "在最后一项汇总检查上停下，游戏没有问题，是测试驱动的读法有漏洞。243项功能检查都已通过，包括新增的三项；"
+    "停下是因为第4屏 `uncertain-action-after-503` 的文字字号没读到（“no label was laid out when the sizes were read”），而这一屏的" + link('截图', 'touch-200-failed-uncertain-action-after-503.png') + "是完整的（家园页与网络提示带都在），下一屏照常读到。"
+    "原因：在线时客户端约每秒轮询一次并整页重绘（`assets/ShanheGame.ts` 的 `update()`），新画的文字要到引擎画出下一帧才有字号；" + link('当时那一版驱动', 'online-driver-of-200.py.txt') + "先在一个请求里等两帧，再另发一个请求去读，重绘只要落在等待的最后一帧画完到读取执行之间，读到的就是还没画的文字。"
+    "在真实041构建上量过（探针" + link('留档', 'frame-pacing.py.txt') + "，" + link('小屏读数', 'pacing-360.json') + "、" + link('桌面读数', 'pacing-desktop.json') + "）：900帧里引擎在360×640上画了" + str(pacing['pacing-360.json']['engineTicks']) + "帧（" + str(pacing['pacing-360.json']['framesWithoutATick']) + "帧没画，最长连续" + str(pacing['pacing-360.json']['longestRunWithoutATick']) + "帧），在1280×900上画了" + str(pacing['pacing-desktop.json']['engineTicks']) + "帧（" + str(pacing['pacing-desktop.json']['framesWithoutATick']) + "帧没画）——引擎偶尔跳过一帧，但等两帧里总会画一次；任意时刻加进去的150个文字，两帧后都已有了字号。"
+    "所以不是“等两帧不够”，而是读得太晚。把重绘放在等待的最后一帧画完之后（" + link('检查脚本', 'read-retry-check.py.txt') + "，" + link('小屏', 'read-check-360.json') + "、" + link('桌面', 'read-check-desktop.json') + "）：旧读法两种窗口各40次里40次读到的文字没有字号，再过两帧40次都有；用现在的读法40次都读到。"
+    "在真实页面上把前k次读不到挡在读法之外（k=0、1、3）：三个驱动各20次都恰好读了k+1次。随机时刻的重绘各450次：带重试的读法两种窗口都是450次读到（360×640上有" + str(small['randomRepeated']['readings'].get('2', 0)) + "次用了第二读，1280×900上有" + str(desktop['randomRepeated']['readings'].get('2', 0)) + "次），旧读法读空" + str(small['randomBefore']['unlaid']) + "次（360×640）与" + str(desktop['randomBefore']['unlaid']) + "次（1280×900）——这一段是概率性的，读空0次不说明什么。"
+    "只读一次的同帧读取还不够：检查脚本的第一版（" + link('回执', 'read-check-360-single-failed.json') + "）只比较旧读法与“同帧读取、不重试”，后者450次里有2次读到了没有字号的文字，最可能是读进了引擎跳过的那一帧（上面量到900帧里有2帧）——重试就是为这种情况留的；那一版把不重试的读法也判了进去，所以回执状态是failed。假页面上前k次读不到时恰好读k+1次（k=0、1、14），15次仍读不到就停下并报没读到。"
+    "改法（只动驱动的读取，" + link('补丁', 'driver-read-retry.py.txt') + "）：三个驱动的 `shot()` 把“等两帧”和读取并在同一个请求里，在第二帧引擎画完之后读；一次读不到就再读，最多十五次，全读不到照旧判为没读到、运行失败；回执里多于一读才记 `reads`。联机驱动读地图上兵力那一行的地方也一样。驱动自检通过（" + link('结果', 'driver-check.txt') + "）。"
+    "只改驱动之后的重跑：主预览上的本地" + link('360×640', 'main-local-360-receipt-204.json') + "与" + link('默认尺寸', 'main-local-receipt-205.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-206.json') + "通过（网页驱动没有改，196仍有效），47张截图与040逐字节相同；"
+    "联机" + link('202小屏247项', 'touch-receipt-202.json') + "与" + link('203桌面247项', 'desktop-receipt-203.json') + "通过——比040各多3项（三支部队同地时、行军途中、到达后各读一次按钮文字），其余检查与040的187/188逐条相同；59屏全部读到（小屏" + again_touch + "，桌面" + again_desktop + "），0处文字被引擎缩小，运行错误与外部请求均为0。"
+    "每屏文字数与040相比：202只有重连那两屏不同（61行，187是76行）——187那次重连时先看到184被中断那一局的结算面板，而200是在全部流程走完之后的最后一项汇总检查上停下的，没有未结束的对局，202重连时是干净状态，与188、172、173的61行相同；桌面203与040的188逐屏相同。\n"
+    "  - 一次性新身份场景使用同041构建的临时shanhe-fault-dev-200（第一次运行）、shanhe-fault-dev-202与shanhe-fault-dev-203（桌面；都仅127.0.0.1:43147、各自的全新私有/tmp/shanhe-fault-authority-200、-202与-203，不携带主库凭据，容量检查仍只访问主43146）；"
+    "三个临时服务在验收结束后停止，数据目录保留，主试玩（shanhe-online-dev-041）与三个历史预览保持HTTP200，原64身份库未删改。\n"
+)
+edit(game / 'ONLINE-ACCEPTANCE.md', [
+    ("最新040据点的兵力标注：**207 tests passed", regression),
+    ("- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-040`；导出：`D:\\YXBuilds\\shanhe-online-web-040\\build\\web-mobile`。", window_text),
+    ("- 独立服务容器：`shanhe-online-dev-040`；", "- 独立服务容器：`shanhe-online-dev-041`；"),
+    ("- **继续保留：网络与数据边界。**", entry + "- **继续保留：网络与数据边界。**"),
+])
+
+edit(game / 'README.md', [
+    ("## 公共战场操作（Online-040）", "## 公共战场操作（Online-041）"),
+    ("当前运行040把共享战场据点下方的兵力标注改成每方一个数字：",
+     "当前运行041在三个部队按钮上各加了一行地点：第一行仍是“A1 · 35兵”，第二行“在西本营”，行军中写“往山河中城”。地图上每个据点只显示每方总数，按钮是找自己某一支部队的地方。只动了共享战场的绘制（`assets/ShanheGame.ts`），规则、协议、服务端与网页模板未改；"
+     + link('小屏202', 'touch-receipt-202.json') + "与" + link('桌面203', 'desktop-receipt-203.json') + "各247项通过（比040多3项：真实对局里读出按钮文字与权威状态逐字比较）。小屏的第一次运行200因为测试驱动读取的漏洞停下（游戏没有问题），只改驱动后重跑通过。逐版证据见 [place-041](evidence/online/place-041/)。\n\n上一版040把共享战场据点下方的兵力标注改成每方一个数字："),
+    ("此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-040`。导出：`D:\\YXBuilds\\shanhe-online-web-040\\build\\web-mobile`。036与034（作废的草稿）、039、038、037、035、033、",
+     "此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-041`。导出：`D:\\YXBuilds\\shanhe-online-web-041\\build\\web-mobile`。036与034（作废的草稿）、040、039、038、037、035、033、"),
+    ('--project "D:\\YXGames\\Shanhe-Online-040" --creator', '--project "D:\\YXGames\\Shanhe-Online-041" --creator'),
+    ("040加入据点兵力标注，共18项；", "040加入据点兵力标注、041加入部队按钮的地点，共19项；"),
+    ("调用本文件内的函数时位置参数不多于定义（040加入）。",
+     "调用本文件内的函数时位置参数不多于定义（040加入）。读引擎画出的字号时（041加入），等待与读取在同一个请求里、在第二帧画完之后读，读不到就再读，最多十五次：在线时页面约每秒重绘一次，等完再另发一个请求去读会撞上还没画出来的那一瞬间（运行200就是这样停下的）。"),
+])
+print('041 written into ONLINE-ACCEPTANCE.md and README.md')

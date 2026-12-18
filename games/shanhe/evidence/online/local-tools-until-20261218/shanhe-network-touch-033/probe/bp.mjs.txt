@@ -1,0 +1,12 @@
+import { readFile } from 'node:fs/promises';
+import { stripTypeScriptTypes } from 'node:module';
+const source = await readFile('/game/assets/ShanheGame.ts', 'utf8');
+const page = source.slice(source.indexOf('  private networkPage() {'), source.indexOf('  private battleOrders() {')).replace('private networkPage()', 'function networkPage()');
+const map = source.slice(source.indexOf('  private battleMap() {'), source.indexOf('  private selectedArchive(')).replace('private battleMap()', 'function battleMap()');
+const helper = source.match(/^  private networkReminder\(\) \{.*\}$/m);
+for (const [name, code] of [['helper', helper[0].replace('private ', '')], ['page', page], ['map', map]]) {
+  try { stripTypeScriptTypes(code); console.log(name, 'ok', code.length); }
+  catch (error) { console.log(name, 'FAIL', error.message, JSON.stringify(code.slice(0, 160))); }
+}
+const m = source.match(/^  private selectedArchive\(.*$/m); console.log(JSON.stringify(m && m[0]));
+console.log(JSON.stringify(map.slice(-200)));

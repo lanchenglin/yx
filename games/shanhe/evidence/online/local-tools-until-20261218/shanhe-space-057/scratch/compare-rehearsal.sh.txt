@@ -1,0 +1,70 @@
+#!/bin/bash
+# 057 — the three comparisons of src/compare-057.sh rehearsed before the formal part, on the runs made on the trial build (479 to 485), reached through the
+# names of the formal runs by links. what-the-page-makes.mjs asks the page of the development copy (the staged copy is still 056's until the landing);
+# campaign-repeat.py and outside-where.py do not take another folder, so they run here by copies whose working folder is this one (one line changed).
+# The trial made one campaign run (483): both names of a campaign run lead to it, and that comparison says nothing of a repeat.
+# Written once; a second run refuses. The outputs stay here (they are of the trial build, not of the formal runs).
+# The first try (scratch/compare-rehearsal-first-try/) made the links wrong — the two names of a pair were not taken apart, so every link led nowhere and no tool
+# ran: outside-where.py alone wrote empty outputs and left 0. The links are read a pair by a line now, and each is asked for its receipt.
+set -uC
+root=/tmp/shanhe-space-057
+R=$root/scratch/compare-rehearsal
+WAS=/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-056
+PY=/home/lan/projects/bhsp/.venv/bin/python
+test ! -e "$R" || { echo "$R is there already"; exit 2; }
+mkdir "$R" "$R/runs" "$R/logs" || exit 2
+date '+the rehearsal of the comparisons started %H:%M:%S'
+while read -r name trial; do
+  ln -s "$root/runs/$trial" "$R/runs/$name" || exit 2
+  test -f "$R/runs/$name/receipt.json" || { echo "the link $name does not lead to a run"; exit 2; }
+done <<'NAMES'
+shell-504 shell-479
+local360-505 local360-480
+local390-506 local390-481
+window-507 window-482
+campaign-508 campaign-483
+campaign-509 campaign-483
+shell-511 shell-479
+local360-512 local360-480
+local390-513 local390-481
+window-514 window-482
+campaign-515 campaign-483
+campaign-516 campaign-483
+online-touch-517 online-trial-touch-484
+online-desktop-518 online-trial-desktop-485
+NAMES
+sed "s#^runs = Path('/tmp/shanhe-space-057/runs')#runs = Path('$R/runs')#" "$root/src/campaign-repeat.py" > "$R/campaign-repeat.py"
+sed "s#^root = Path('/tmp/shanhe-space-057')#root = Path('$R')#" "$root/src/outside-where.py" > "$R/outside-where.py"
+grep -q "^runs = Path('$R/runs')$" "$R/campaign-repeat.py" && grep -q "^root = Path('$R')$" "$R/outside-where.py" || { echo "the two copies were not changed where they should be"; exit 2; }
+diff <(grep -v "^runs = Path(" "$R/campaign-repeat.py") <(grep -v "^runs = Path(" "$root/src/campaign-repeat.py") && diff <(grep -v "^root = Path(" "$R/outside-where.py") <(grep -v "^root = Path(" "$root/src/outside-where.py") || exit 2
+kept() { local code=$?; echo "$(basename "$1") exit $code" >> "$1"; }
+status=0
+made() { # mode, receipts of 056
+  local mode=$1; shift
+  docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop ALL --security-opt no-new-privileges \
+    --mount "type=bind,src=$root/dev/game,dst=/game,readonly" --mount "type=bind,src=$root/src,dst=/scratch,readonly" --mount "type=bind,src=$WAS,dst=/was,readonly" \
+    node:22.19.0-bookworm-slim node --no-warnings /scratch/what-the-page-makes.mjs "$@" > "$R/what-the-page-makes-$mode.json" 2> "$R/logs/what-the-page-makes-$mode.err" \
+    || { echo "what-the-page-makes.mjs ($mode) exit $?"; status=1; return 1; }
+  echo "what the page makes ($mode): $(wc -c < "$R/what-the-page-makes-$mode.json") bytes, of $# receipts of 056"
+}
+for mode in static main; do
+  made $mode shell-receipt-463.json local-360-receipt-464.json local-receipt-465.json window-receipt-466.json campaign-receipt-467.json campaign-again-receipt-468.json || continue
+  "$PY" -I "$R/campaign-repeat.py" 508 509 > "$R/logs/campaign-repeat-$mode.txt" 2>&1; kept "$R/logs/campaign-repeat-$mode.txt"
+  "$PY" -I "$root/src/runs-against.py" $mode "$R/what-the-page-makes-$mode.json" "$R/$mode-against-056.txt" "$R/runs" > "$R/logs/runs-against-$mode.out" 2>&1; kept "$R/logs/runs-against-$mode.out"
+  "$PY" -I "$root/src/picture-differences.py" $mode "$R/$mode-picture-differences.txt" "$R" > "$R/logs/picture-differences-$mode.out" 2>&1; kept "$R/logs/picture-differences-$mode.out"
+  [ $mode = main ] || continue
+  "$PY" -I "$R/outside-where.py" main "$R/main-outside-where.txt" > "$R/logs/outside-where-main.out" 2>&1; kept "$R/logs/outside-where-main.out"
+done
+if made online touch-receipt-476.json desktop-receipt-478.json; then
+  "$PY" -I "$root/src/online-against.py" "$R/what-the-page-makes-online.json" "$R/online-against-056.txt" "$R/runs" > "$R/logs/online-against.out" 2>&1; kept "$R/logs/online-against.out"
+  "$PY" -I "$root/src/picture-differences.py" online "$R/online-picture-differences.txt" "$R" > "$R/logs/picture-differences-online.out" 2>&1; kept "$R/logs/picture-differences-online.out"
+  "$PY" -I "$R/outside-where.py" online "$R/online-outside-where.txt" > "$R/logs/outside-where-online.out" 2>&1; kept "$R/logs/outside-where-online.out"
+fi
+for file in "$R"/logs/*.txt "$R"/logs/*.out; do
+  test -e "$file" && echo "== $(basename "$file"): $(tail -n 1 "$file" | cut -c1-200)"
+done
+for file in "$R"/logs/*.txt "$R"/logs/*.out; do
+  test -e "$file" && ! tail -n 1 "$file" | grep -q 'exit 0$' && { echo "NOT AS EXPECTED: $file"; status=1; }
+done
+date "+the rehearsal of the comparisons ended %H:%M:%S (status $status)"
+exit $status

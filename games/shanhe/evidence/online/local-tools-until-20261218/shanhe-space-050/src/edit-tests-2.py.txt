@@ -1,0 +1,35 @@
+"""Edits of patch.py for the second form of a shortage (short in stock alone): run once. Every anchor once."""
+from pathlib import Path
+
+path = Path('/tmp/shanhe-space-050/src/patch.py')
+text = path.read_text(encoding='utf-8')
+
+
+def swap(old, new):
+    global text
+    assert text.count(old) == 1, (text.count(old), old[:70])
+    text = text.replace(old, new)
+
+
+swap("''', '''  // The note of the home card when it has more reasons", "''', r'''  // The note of the home card when it has more reasons")
+swap(r"""  assert.ok(![...shapes].some(shape => shape.includes('来源不足，')), 'no shortage is left to the engine as one paragraph');
+""", r"""  assert.ok(![...shapes].some(shape => shape.includes('来源不足，')), 'no shortage is left to the engine as one paragraph');
+  // The other form of the rules: short in stock alone, where what can be collected makes it up. Four resources and a
+  // reason before them were one paragraph too ("… 石料库存不" / "足，需…", "银" / "两库存不足"), found by the rule of 050.
+  assert.ok(shapes.has('需要议事厅#级。\n库存不足，可采补足：木材缺#、石料缺#；\n铁锭缺#、银两缺#。'), 'four resources short in stock and a reason before: the reason, then two rows behind one heading');
+  assert.ok(![...shapes].some(shape => shape.includes('库存不足，需')), 'no shortage of stock is left to the engine as one paragraph');
+""")
+swap(r"""      if (box.value.includes('来源不足：')) assert.deepEqual(""", r"""      if (/来源不足：|库存不足，可采补足：/.test(box.value)) assert.deepEqual(""")
+swap(r"""  assert.equal(list(four, '需要议事厅4级。'.repeat(6)), '', 'a reason before too long for a line is measured too: nothing is offered');
+""", r"""  assert.equal(list(four, '需要议事厅4级。'.repeat(6)), '', 'a reason before too long for a line is measured too: nothing is offered');
+  // The other form of the rules: short in stock alone. The amount is what the stock is short of; what can be collected
+  // is not said — the heading says it makes it up.
+  const stocked = (name, need, have) => `${name}库存不足：需${need}，现有${have}，可采14000`;
+  assert.equal(list([stocked('木材', 1400, 400), stocked('石料', 300, 0), stocked('铁锭', 20, 0), stocked('银两', 55, 0)], '需要议事厅4级。'), '库存不足，可采补足：木材缺1000、石料缺300；\n铁锭缺20、银两缺55。',
+    'four resources short in stock and a reason before: the reason, then two rows behind one heading');
+  assert.equal(list([short('木材', 3750), stocked('石料', 300, 0), short('铁锭', 2000), stocked('银两', 55, 0)]),
+    '来源不足：木材缺3750、铁锭缺2000；\n库存不足，可采补足：石料缺300、银两缺55；\n库存加可采仍不够；未占领储备不计入，可回退检查点。', 'of both kinds: a row a kind, behind the heading of its kind');
+""")
+compile(text, str(path), 'exec')
+path.write_text(text, encoding='utf-8')
+print('patch.py edited and parses')

@@ -1,0 +1,21 @@
+import sys; sys.path.insert(0, '/tmp/shanhe-space-054/verify/geometry')
+from map import *
+# F9: is the road visible between the glyphs of the marker? For home-a (105,815): marker text box x-66..x+66, y+66..y+96 (881..911).
+# Look for pixels of the road colour (181,181,157) inside the marker's ink box but away from glyph ink, and above/below it on the node column.
+for n in ['desktop-battle-a-start', 'touch-battle-a-start', 'desktop-battle-b-start', 'desktop-three-squads-one-place', 'desktop-retreat-food-tick', 'desktop-connected-capture-supplied']:
+    im = load(n); s, ox, oy = geo(n)
+    print('==', n)
+    for node, (x, y) in NODES.items():
+        # find marker ink: rows in y+64..y+98, columns x-70..x+70 that are dark (ink)
+        x0, x1, y0, y1 = int(round(X(n, x - 70))), int(round(X(n, x + 70))), int(round(Y(n, y + 64))), int(round(Y(n, y + 99)))
+        dark = [(xx, yy) for yy in range(y0, y1) for xx in range(x0, x1) if diff(im.getpixel((xx, yy)), HEX['ink']) < 60]
+        if not dark: continue
+        xs = sorted(set(p[0] for p in dark)); ys = sorted(set(p[1] for p in dark))
+        print('  %s (x=%d,y=%d): marker ink px x%d-%d y%d-%d = d(x%.1f-%.1f, y%.1f-%.1f)' % (node, x, y, xs[0], xs[-1], ys[0], ys[-1], (xs[0] - ox) / s, (xs[-1] + 1 - ox) / s, ys[0] / s, (ys[-1] + 1) / s))
+        # centre column(s) of the node: print colours from the pill bottom (y+64) to the next circle top (y+100)
+        cx = int(round(X(n, x)))
+        seq = [(yy, nearest(im.getpixel((cx, yy))) or im.getpixel((cx, yy))) for yy in range(int(round(Y(n, y + 62))), int(round(Y(n, y + 102))))]
+        print('     centre col %d, d%.0f..d%.0f: %s' % (cx, y + 62, y + 102, ' '.join('%d:%s' % (p, v if isinstance(v, str) else '#%02x%02x%02x' % v) for p, v in seq)))
+        # pixels exactly road-coloured inside the marker ink box
+        road = [(xx, yy) for yy in range(ys[0], ys[-1] + 1) for xx in range(xs[0], xs[-1] + 1) if diff(im.getpixel((xx, yy)), HEX['road']) < 10]
+        print('     road-coloured pixels inside the marker ink box: %d of %d' % (len(road), (xs[-1] - xs[0] + 1) * (ys[-1] - ys[0] + 1)))

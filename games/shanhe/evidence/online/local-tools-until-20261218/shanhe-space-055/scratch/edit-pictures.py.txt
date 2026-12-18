@@ -1,0 +1,33 @@
+from pathlib import Path
+path = Path('/tmp/shanhe-space-055/src/docs-055-part-a.py')
+text = path.read_text(encoding='utf-8')
+old = "print('read: the three runs of the checks, the build,"
+new = '''# ------------------------------------------------------------------ the pictures against 054's
+def pictures(name):
+    """Of each run in a comparison of pictures: [the run, its pictures, those of the same bytes as 054's, the others; of the others how many differ outside every
+    place the patch touched, with their pixels; and, screen by screen, [the screen, the pixels that differ, what was counted and where]]."""
+    text = read(name)
+    runs = re.findall(r'^(.+?) \\(.+?\\): (\\d+) pictures \\([^)]*\\), (\\d+) the same bytes, (\\d+) not\\n  differing outside every place the patch touched: (\\d+) of (\\d+) pictures \\((\\d+) pixels in all\\)\\n((?:  .*\\n)*)', text, re.M)
+    assert runs, name
+    return [(run, int(many), int(same), int(other), int(out_many), int(out_of), int(out_pixels), re.findall(r'^  (\\S+)  055/054 \\([^)]*\\)  (\\d+) pixels: (.*)$', detail, re.M))
+            for run, many, same, other, out_many, out_of, out_pixels, detail in runs]
+
+
+def said(picture_runs):
+    many, same, other = (sum(run[at] for run in picture_runs) for at in (1, 2, 3))
+    return f'{many}张图里{same}张逐字节相同，不同的{other}张'
+
+
+THEIRS = ['invalid-save-with-legacy', 'invalid-save', 'save-refused']        # the three screens where a message of the storage is drawn, in the order the tool lists them
+STATIC_PICTURES = pictures('static-picture-differences.txt')
+assert [run[0] for run in STATIC_PICTURES] == ['shell-440', 'local360-441', 'local390-442', 'window-443', 'campaign-444', 'campaign-445']
+assert [(run[1], run[2], run[3]) for run in STATIC_PICTURES] == [(6, 5, 1), (22, 19, 3), (22, 19, 3), (7, 7, 0), (35, 32, 3), (35, 32, 3)], [run[1:4] for run in STATIC_PICTURES]
+assert [(run[4], run[5], run[6]) for run in STATIC_PICTURES] == [(1, 1, 15242), (0, 3, 0), (0, 3, 0), (0, 0, 0), (0, 3, 0), (0, 3, 0)], [run[4:7] for run in STATIC_PICTURES]
+assert [[screen for screen, _, _ in run[7]] for run in STATIC_PICTURES] == [['load-2-after-500ms']] + [THEIRS] * 4 + [[]], [run[7][:1] for run in STATIC_PICTURES]
+assert STATIC_PICTURES[0][7] == [('load-2-after-500ms', '15242', '; outside every place 15242')] and all('; outside every place' not in line[2] for run in STATIC_PICTURES[1:] for line in run[7])
+assert all(line[2].startswith('the notice ') and 'the band of a failed save above the footer' in line[2] for run in STATIC_PICTURES[1:5] for line in run[7])
+__MORE__
+print('read: the three runs of the checks, the build,'''
+assert text.count(old) == 1
+path.write_text(text.replace(old, new), encoding='utf-8')
+print('ok')

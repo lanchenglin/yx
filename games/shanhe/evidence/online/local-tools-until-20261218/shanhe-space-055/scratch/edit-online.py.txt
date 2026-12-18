@@ -1,0 +1,105 @@
+"""055 — part A of the record script: the two online runs read as they are — the one screen of the touch run that is of two pages, the one reminder that has two sentences in
+the code (each said, each backed by what is in the code), the labels of every other screen the same —, and the online pictures against 054's."""
+from pathlib import Path
+
+path = Path('/tmp/shanhe-space-055/src/docs-055-part-a.py')
+
+
+def swap(old, new):
+    text = path.read_text(encoding='utf-8')
+    assert text.count(old) == 1, (text.count(old), old[:90])
+    path.write_text(text.replace(old, new), encoding='utf-8')
+
+
+swap("""ONLINE = (('touch-receipt-453.json', 'touch-receipt-423.json', 'online-touch-453'), ('desktop-receipt-454.json', 'desktop-receipt-424.json', 'online-desktop-454'))
+for name, was_name, run in ONLINE:
+    now, old = receipt(name), json.loads((WAS / was_name).read_text(encoding='utf-8'))
+    assert now['status'] == 'passed' and not now.get('failure') and not now.get('errors') and now['checks'] == old['checks'] and len(now['checks']) == 277 and len(now['text']) == 65, name
+    assert all(e['labels'] == f['labels'] and e['smallest'] == f['smallest'] and e.get('shrunk') == f.get('shrunk') == [] for e, f in zip(now['text'], old['text'])), name
+    assert not any(e.get(kind) for e in now['text'] for kind in ('alone', 'split', 'marks')), name
+""", """ONLINE = (('touch', 'touch-receipt-453.json', 'touch-receipt-423.json', 'online-touch-453'), ('desktop', 'desktop-receipt-454.json', 'desktop-receipt-424.json', 'online-desktop-454'))
+ONLINE_READ = {}
+for kind, name, was_name, run in ONLINE:
+    now, old = receipt(name), json.loads((WAS / was_name).read_text(encoding='utf-8'))
+    assert now['status'] == 'passed' and not now.get('failure') and not now.get('errors') and now['checks'] == old['checks'] and len(now['checks']) == 277 and len(now['text']) == 65, name
+    assert [e['screen'] for e in now['text']] == [e['screen'] for e in old['text']], name
+    differing = [(e['screen'], e['labels'], f['labels']) for e, f in zip(now['text'], old['text']) if e['labels'] != f['labels']]
+    assert differing == ([('player-0-connected', 61, 41)] if kind == 'touch' else []), (name, differing)
+    for e, f in zip(now['text'], old['text']):
+        if (kind, e['screen']) == ('touch', 'player-0-connected'):
+            continue            # of two pages: read just below
+        assert e['labels'] == f['labels'] and e['smallest'] == f['smallest'] and e.get('shrunk') == f.get('shrunk') == [], (kind, e['screen'])
+    assert not any(e.get(kind_) for e in now['text'] for kind_ in ('alone', 'split', 'marks')), name
+    ONLINE_READ[kind] = (now, old)
+# The one screen that reads otherwise than 054's, and it is not the version's: player-0-connected of the touch run, of two pages. A run that resumes the browsers' contexts of
+# the run before it — the touch run resumes the desktop run of the version before — connects as that run left the match of the test identities on the main preview. 054's touch
+# run (423), which resumed the desktop run of 053, found their match interrupted: its page stood on the page of the network, with the notice of it and the two ways back.
+# 055's (453), which resumed the desktop run of 054 (424), found nothing of the kind: its page stood on the home page — as both desktop runs (424 and 454) read it after the
+# touch run of their own version. 055's patch touches the breaking of texts alone (its diff of the page has no line of navigation in it).
+def texts_of(kind, screen, which=0):
+    # The texts of a screen as a run read them: [the text, the size]. which: 0 of this version's run, 1 of 054's.
+    return [tuple(t) for t in next(e for e in ONLINE_READ[kind][which]['text'] if e['screen'] == screen)['texts']]
+
+
+both_desktop = lambda screen: (texts_of('desktop', screen), texts_of('desktop', screen, 1))
+
+
+INTERRUPTED = '对局已中断：双方断线，对局中止\\n没有可恢复的终局记录，不自动授予胜利。'
+assert len(texts_of('touch', 'player-0-connected')) == 61 == len(texts_of('desktop', 'player-0-connected')) == len(texts_of('desktop', 'player-0-connected', 1)) and len(texts_of('touch', 'player-0-connected', 1)) == 41
+assert ('青禾村', 34) in texts_of('touch', 'player-0-connected') and ('玩法', 25) in texts_of('touch', 'player-0-connected') and not [t for t in texts_of('touch', 'player-0-connected') if t[1] in (30, 33)]
+assert [t for t in texts_of('touch', 'player-0-connected', 1) if t[1] in (30, 33)] == [(INTERRUPTED, 30), ('返回房间大厅', 33)] and ('返回共享战场', 31) in texts_of('touch', 'player-0-connected', 1) and ('菜单', 29) in texts_of('touch', 'player-0-connected', 1)
+assert not [t for t in texts_of('touch', 'player-0-connected', 1) if t[0] in ('青禾村', '玩法')] and ('青禾村', 34) in texts_of('desktop', 'player-0-connected') and ('青禾村', 34) in texts_of('desktop', 'player-0-connected', 1)
+ONLINE_LABELS = {kind: sum(e['labels'] for e in now['text'] if (kind, e['screen']) != ('touch', 'player-0-connected')) for kind, (now, old) in ONLINE_READ.items()}
+assert ONLINE_LABELS == {'touch': 4865, 'desktop': 4926} and all(min(e['smallest'] for e in now['text']) == 19 for now, old in ONLINE_READ.values()), ONLINE_LABELS
+""")
+swap("""assert len(ONLINE_TOTALS) == 2 and all(row[0] == '0' and row[4] == '0' and int(row[2]) > 0 for row in ONLINE_TOTALS), ONLINE_TOTALS
+""", """assert [tuple(int(value) for value in row) for row in ONLINE_TOTALS] == [(0, 0, 110, 31, 0), (0, 0, 150, 30, 0)], ONLINE_TOTALS
+assert re.findall(r'screens 65 and 65, in the same order; on every screen(?: but player-0-connected)? the labels \\((\\d+) in all\\), the smallest size \\((\\d+)\\) and the shrunk texts \\(none\\): the same; no fault of the text read on any screen', against) == \\
+    [(str(ONLINE_LABELS['touch']), '19'), (str(ONLINE_LABELS['desktop']), '19')] and against.count('player-0-connected is read otherwise, and is not the version\\'s: 61 labels where 054\\'s run read 41') == 1, against[:3000]
+# The reminder of a command whose result is not known has two sentences in the code, 054's and 055's alike: the network client's, thrown when a command is sent while one is
+# pending, and the page's own, set at its next poll. On pending-cleanup-rejected of the touch run 054's run read the first and 055's the other — two moments of one screen. The
+# client's file is 054's, byte for byte; the page's diff has no line with either sentence in it.
+CLIENT, PAGE = '上一条指令结果未知，请先重试同一指令。', '上一条指令结果未知，请重试原指令确认。'
+assert (PAGE, 26) in texts_of('touch', 'pending-cleanup-rejected') and (CLIENT, 26) not in texts_of('touch', 'pending-cleanup-rejected') and (CLIENT, 26) in texts_of('touch', 'pending-cleanup-rejected', 1) and (PAGE, 26) not in texts_of('touch', 'pending-cleanup-rejected', 1)
+assert all((PAGE, 26) in texts and (CLIENT, 26) not in texts for texts in both_desktop('pending-cleanup-rejected'))       # the desktop runs read it after the poll, both
+client = (game / 'assets/NetworkClient.ts').read_text(encoding='utf-8')
+assert client.count(CLIENT) == 1 and CLIENT not in (game / 'assets/ShanheGame.ts').read_text(encoding='utf-8') and (game / 'assets/ShanheGame.ts').read_text(encoding='utf-8').count(PAGE) == 2
+was_054 = dict(line.split('  ', 1)[::-1] for line in read('stage-before-the-patch.sha256').splitlines())
+assert was_054['./assets/NetworkClient.ts'] == dict(line.split('  ', 1)[::-1] for line in read('checked-stage.sha256').splitlines())['./assets/NetworkClient.ts'] \\
+    and not [line for line in read('ShanheGame.ts.diff').splitlines() if line[:1] in '+-' and (CLIENT in line or PAGE in line)]
+assert against.count('of the timing, on pending-cleanup-rejected: the reminder of a command whose result is not known has two sentences in the code, 054\\'s and 055\\'s alike') == 1, against[3000:6000]
+""")
+
+swap("""__MORE__
+""", """# ------------------------------------------------------------------ the online pictures against 054's
+ONLINE_PICTURES = pictures('online-picture-differences.txt')
+assert [run[0] for run in ONLINE_PICTURES] == ['touch', 'desktop'] and [(run[1], run[2], run[3], run[4], run[5]) for run in ONLINE_PICTURES] == [(65, 41, 24, 22, 102080), (65, 39, 26, 25, 8643)], [run[:6] for run in ONLINE_PICTURES]
+# The pictures with pixels in a place the patch touched — eighteen, each looked at with a player's eye: the numbers of the match as it went that are drawn in those places
+# (the log's seconds where the reminder of the orders panel has its box, the clock's digit over the band of the notice), and on three the two moments of a reminder or two pages.
+IN_A_PLACE = {'touch': ['connected-capture-supplied', 'home-threat-map', 'home-threat-panel', 'locked-cavalry-panel', 'player-0-connected', 'recruitment-cost-preview', 'retreat-food-tick',
+                        'supply-cutoff-attrition', 'supply-cutoff-panel', 'supply-detour-camp-enabled'],
+              'desktop': ['connected-capture-supplied', 'pending-quantity-blocked', 'recruitment-cost-preview', 'retreat-food-tick', 'supply-cutoff-attrition', 'supply-cutoff-panel',
+                          'supply-detour-camp-enabled', 'supply-detour-restored']}
+assert {run[0]: [picture[0] for picture in run[6] if picture[2]] for run in ONLINE_PICTURES} == IN_A_PLACE, [[picture[0] for picture in run[6]] for run in ONLINE_PICTURES]
+assert [[picture[0] for picture in run[6] if not picture[3]] for run in ONLINE_PICTURES] == [['home-threat-panel', 'recruitment-cost-preview'], ['supply-cutoff-panel']]
+assert counted(ONLINE_PICTURES) == [130, 80, 50, 47, 110723], counted(ONLINE_PICTURES)
+by_picture = {(run[0], picture[0]): picture for run in ONLINE_PICTURES for picture in run[6]}
+assert by_picture[('touch', 'player-0-connected')][1] == 111410 and by_picture[('touch', 'player-0-connected')][3] == 94850 and by_picture[('touch', 'locked-cavalry-panel')][1:4] == (10530, {'the reminder in the orders panel': 7920}, 2610) \\
+    and by_picture[('desktop', 'pending-quantity-blocked')][1:4] == (1110, {'the reminder in the orders panel': 969}, 141)
+# Where the pixels outside every place lie (outside-where.py; it makes the difference grey first, so it counts a few fewer): forty-seven pictures; the bands larger than a digit
+# or a line are the room code made anew and what was typed in its input — and the two pictures of a reminder at two moments or of two pages.
+bands = read('online-outside-where.txt').rstrip().splitlines()
+WHERE = r'(touch|desktop) (\\S+) (\\d+)x(\\d+): (\\d+) px outside, in (\\d+) band\\(s\\): (.*)'
+read_bands = re.findall(WHERE, '\\n'.join(bands), re.M)
+assert len(read_bands) == 47 and sorted((kind, screen) for kind, screen, *_ in read_bands) == sorted((run[0], picture[0]) for run in ONLINE_PICTURES for picture in run[6] if picture[3]) \\
+    and all(int(outside) == sum(int(many) for _, _, many in re.findall(r'\\((\\d+)x(\\d+) px, (\\d+) px\\)', said_)) for kind, screen, width, height, outside, many_, said_ in read_bands)
+assert {(kind, screen): int(outside) for kind, screen, width, height, outside, many_, said_ in read_bands}['touch', 'player-0-connected'] == 94835
+assert sorted((kind, screen) for kind, screen, width, height, outside, many_, said_ in read_bands if any(int(w) > 30 and int(h) > 30 for w, h, _ in re.findall(r'\\((\\d+)x(\\d+) px, (\\d+) px\\)', said_))) == \\
+    [('touch', 'locked-cavalry-panel'), ('touch', 'player-0-connected')]
+# The room code made anew, on three pictures of each run (the line of the code in the room), and what was typed in its input: the only bands of the size of a word.
+room_code = sorted((kind, screen) for kind, screen, width, height, outside, many_, said_ in read_bands if re.search(r'\\((?:17x94|24x119) px', said_))
+assert room_code == [(kind, screen) for kind in ('touch', 'desktop') for screen in ('frames-back-room', 'opponent-away-room', 'room-waiting')] and \
+    sorted(screen for kind, screen, width, height, outside, many_, said_ in read_bands if screen == 'room-input-filled') == ['room-input-filled', 'room-input-filled'], room_code
+__MORE__
+""")
+print('ok')

@@ -1,0 +1,101 @@
+# Pixel toolkit for the 052 desktop/touch pictures. Read-only on the evidence.
+import sys, json
+from PIL import Image
+EVP = '/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/players-eye-052/'
+OUT = (23, 43, 42)
+# Measured (strip-bounds.py): both kinds are fitted BY HEIGHT (SHOW_ALL on a 780x1688 sheet).
+# desktop 1280x900: strip x=432..847 (416 px), scale 900/1688; touch 360x640: strip x=32..327 (296 px), scale 640/1688, margin 32.
+# (The brief's "touch scale 360/780" is not what the pictures show: by width the sheet would be 779 px tall.)
+def geo(name):
+    if name.startswith('desktop'):
+        if name == 'desktop-window-notice-during-match': return (450 / 1688, (1280 - 780 * 450 / 1688) / 2, 0.0)
+        return (900 / 1688, (1280 - 780 * 900 / 1688) / 2, 0.0)
+    if name == 'touch-window-notice-during-match': return (360 / 1688, (640 - 780 * 360 / 1688) / 2, 0.0)
+    return (640 / 1688, (360 - 780 * 640 / 1688) / 2, 0.0)
+
+def load(name):
+    im = Image.open(EVP + name + '.png').convert('RGB')
+    return im
+
+def is_desktop(name): return name.startswith('desktop')
+
+def to_d(name, px, py):
+    s, ox, oy = geo(name); return ((px - ox) / s, (py - oy) / s)
+
+def dpx(name, dx, dy):
+    s, ox, oy = geo(name); return (ox + dx * s, oy + dy * s)
+
+def X(name, dx):
+    s, ox, oy = geo(name); return ox + dx * s
+
+def Y(name, dy):
+    s, ox, oy = geo(name); return oy + dy * s
+
+def diff(a, b): return max(abs(a[i] - b[i]) for i in range(3))
+
+def rows_with_ink(im, x0, x1, y0, y1, bg, thr=24):
+    """rows y in [y0,y1) having any pixel in x0..x1 differing from bg by > thr"""
+    out = []
+    for y in range(y0, y1):
+        if any(diff(im.getpixel((x, y)), bg) > thr for x in range(x0, x1)): out.append(y)
+    return out
+
+def cols_with_ink(im, x0, x1, y0, y1, bg, thr=24):
+    out = []
+    for x in range(x0, x1):
+        if any(diff(im.getpixel((x, y)), bg) > thr for y in range(y0, y1)): out.append(x)
+    return out
+
+def runs(vals):
+    """compress a sorted list of ints into (start,end) inclusive runs"""
+    out = []
+    for v in vals:
+        if out and v == out[-1][1] + 1: out[-1][1] = v
+        else: out.append([v, v])
+    return [tuple(r) for r in out]
+
+def ink_box(im, x0, y0, x1, y1, bg, thr=24):
+    """bounding box of pixels differing from bg within the window (inclusive px coords)"""
+    xs = cols_with_ink(im, x0, x1, y0, y1, bg, thr); ys = rows_with_ink(im, x0, x1, y0, y1, bg, thr)
+    if not xs or not ys: return None
+    return (min(xs), min(ys), max(xs), max(ys))
+
+def show_runs(label, vals):
+    print(label, runs(vals))
+
+HEX = {
+ 'bg': (241,235,221), 'paper': (255,250,240), 'ink': (38,60,53), 'muted': (105,117,104), 'line': (216,209,189),
+ 'green': (49,95,76), 'owned': (28,132,73), 'deep': (23,62,52), 'mint': (220,232,215), 'gold': (190,152,85),
+ 'light': (247,242,230), 'red': (167,72,56), 'panel': (224,227,201), 'road': (181,181,157), 'sand': (228,216,186),
+ 'sub': (197,210,189), 'disabled': (222,222,211),
+}
+def nearest(c):
+    best = None
+    for k, v in HEX.items():
+        d = diff(c, v)
+        if best is None or d < best[0]: best = (d, k)
+    return best[1] if best[0] <= 3 else None
+
+def rle(seq):
+    """run-length encode a list of (pos, value) -> [(start, end, value)]"""
+    out = []
+    for p, v in seq:
+        if out and out[-1][2] == v: out[-1][1] = p
+        else: out.append([p, p, v])
+    return [tuple(o) for o in out]
+
+def col_profile(im, x, y0, y1):
+    return rle([(y, nearest(im.getpixel((x, y))) or im.getpixel((x, y))) for y in range(y0, y1)])
+
+def row_profile(im, y, x0, x1):
+    return rle([(x, nearest(im.getpixel((x, y))) or im.getpixel((x, y))) for x in range(x0, x1)])
+
+def fmt(runs_, conv=None):
+    s = []
+    for a, b, v in runs_:
+        tag = v if isinstance(v, str) else '#%02x%02x%02x' % v
+        if conv:
+            s.append(f'{a}-{b}[{conv(a):.1f}-{conv(b):.1f}]:{tag}')
+        else:
+            s.append(f'{a}-{b}:{tag}')
+    return ' | '.join(s)

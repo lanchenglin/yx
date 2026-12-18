@@ -1,0 +1,13 @@
+// Candidate sentences in their boxes, under both fonts and with the Latin part of each font scaled.
+import { FONTS, drawnSize, wrappedLines, lineWidth } from './game/test/text-fit.mjs';
+const CLOSING = /[!,.:;'}\]%\?>、‘“》？。，！]+$/;
+const scaled = (font, by) => new Map([...font].map(([char, width]) => [char, width < 1 ? width * by : width]));
+const show = (text, size, width, font) => { const lines = wrappedLines(text, size, width, font); const last = lines.at(-1).replace(CLOSING, ''); return `${lines.length} line${lines.length > 1 ? 's' : ''}, last “${lines.at(-1)}” ${(lineWidth(last, size, font) / size).toFixed(2)} em: ${lines.join(' ⏎ ')}`; };
+const SUPPLY = ['A1补给中断，战力下降；30秒起损耗。', 'A1断粮，战力下降；30秒起损耗。', 'A1断粮，战力降；30秒起损耗。', 'A1断粮，战力下降；30秒损兵。', 'A1补给中断，30秒起损耗。', 'A1补给中断，战力降；30秒起损耗。'];
+const CAPITAL = ['玄京重防：银税征收更快，城防提高10%；须占全部42点。', '玄京重防：银税更快，城防提高10%；须占全部42点。', '玄京重防：银税征收更快，城防+10%；须占全部42点。', '玄京重防：征银更快，城防提高10%；须占全部42点。', '玄京重防：银税征收更快，城防提高10%；须占42点。'];
+for (const [name, font] of FONTS) for (const by of [1, 0.95, 1.05]) {
+  console.log(`== ${name}${by === 1 ? '' : ` with Latin x${by}`}`);
+  console.log('  as it was in 045, 29 in 620: ' + show('999秒 · A1补给中断，战力下降；30秒后开始损耗。', 29, 620, font));
+  for (const text of SUPPLY) console.log(`  29 in 620: ${show('999秒 · ' + text, 29, 620, font)}   | 25 in 716: ${wrappedLines('999秒 · ' + text, 25, 716, font).length} line`);
+  for (const text of CAPITAL) console.log(`  20 in 266 (drawn ${drawnSize(text, 266, 86, 20, 28, font)}): ${show(text, 20, 266, font)}`);
+}

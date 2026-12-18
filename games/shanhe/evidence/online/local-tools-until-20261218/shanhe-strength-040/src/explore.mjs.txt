@@ -1,0 +1,26 @@
+import * as rules from '/game/assets/Rules.ts';
+import { BATTLE_NODES, createBattle, submitOrder, advanceBattle, getBattleView } from '/game/assets/Battle.ts';
+const expedition = militia => ({
+  army: Object.assign(Object.fromEntries(rules.UNITS.map(unit => [unit.id, 0])), { militia }),
+  resources: { food: 3000, wood: 3000, stone: 100, iron: 3000, gold: 3000 },
+  buildings: Object.fromEntries(rules.BUILDINGS.map(building => [building.id, 4])), policies: {} });
+const size = s => Object.values(s.units).reduce((a, b) => a + b, 0);
+const show = (label, state) => {
+  for (const side of ['a', 'b']) {
+    const view = getBattleView(state, side);
+    console.log(label, side, 'sees', view.squads.map(s => `${s.id}:${size(s)}@${s.nodeId}${s.moving ? '(moving)' : ''}`).join(' '), '| visible', view.nodes.filter(n => n.visible).map(n => n.id).join(','));
+  }
+};
+const state = createBattle(expedition(400), expedition(400));
+for (let i = 0; i < 2; i++) console.log('split', submitOrder(state, 'a', { type: 'split', squadId: 'a1', unit: 'militia', count: 100 }).ok);
+show('start', state);
+for (const squad of state.squads) squad.nodeId = 'center';
+show('all at centre', state);
+console.log('neighbours of centre', BATTLE_NODES.find(n => n.id === 'center').neighbors.join(','), 'camp-a', BATTLE_NODES.find(n => n.id === 'camp-a').neighbors.join(','));
+// enemy alone in sight: a holds camp-a with its squads, all of b stands on the centre
+state.squads.filter(s => s.side === 'a').forEach(s => { s.nodeId = 'camp-a'; });
+show('a at camp-a, b at centre', state);
+// three own squads only, at home
+state.squads.filter(s => s.side === 'a').forEach(s => { s.nodeId = 'home-a'; });
+state.squads.filter(s => s.side === 'b').forEach(s => { s.nodeId = 'home-b'; });
+show('a three at home, b at home', state);

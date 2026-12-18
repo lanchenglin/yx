@@ -1,0 +1,44 @@
+from pathlib import Path
+p = Path('/tmp/shanhe-space-051/src/archive.py'); t = p.read_text(encoding='utf-8')
+def swap(old, new):
+    global t
+    assert t.count(old) == 1, (t.count(old), old[:90])
+    t = t.replace(old, new)
+swap("        (root / 'src/checks.sh', 'checks.sh.txt'), (root / 'src/static-runs.sh', 'static-runs.sh.txt'), (root / 'src/mutate-build.py', 'mutate-build.py.txt'),\n",
+     "        (root / 'src/checks.sh', 'checks.sh.txt'), (root / 'src/checks-again.sh', 'checks-again.sh.txt'), (root / 'src/static-runs.sh', 'static-runs.sh.txt'), (root / 'src/mutate-build.py', 'mutate-build.py.txt'),\n")
+swap("        (root / 'src/switch-readback.sh', 'switch-readback.sh.txt'), (root / 'src/archive.py', 'archive.py.txt'),\n",
+     "        (root / 'src/switch-readback.sh', 'switch-readback.sh.txt'), (root / 'src/picture-differences.py', 'picture-differences.py.txt'), (root / 'src/archive.py', 'archive.py.txt'),\n")
+swap("        (root / 'logs/checks-run-1.out', 'checks.log'), ", "        (root / 'logs/checks-run-2.out', 'checks.log'), (root / 'logs/checks-again-2.out', 'checks-again.log'), ")
+swap("""    put(root / 'scratch/look/mutations-on-a-development-copy.txt', 'superseded/mutations-on-a-development-copy.txt')
+""", """    put(root / 'scratch/look/mutations-on-a-development-copy.txt', 'superseded/mutations-on-a-development-copy.txt')
+    # The first run of the checks, kept whole under superseded/: its verdict said 21 of 23 — two expectations of verify-checks.py were worded otherwise than the tools say;
+    # the raw output of every step was right (the verdict script set right says 23 of 23 of the same output: kept beside it). Run 2 is the one the records are written from.
+    for source, name in (('logs/checks-run-1.out', 'verdict.txt'), ('mutations.txt', 'mutations.txt'), ('logs/driver-check.txt', 'driver-check.txt'), ('logs/patch.txt', 'patch.txt'), ('logs/icons.txt', 'icons.txt'),
+                         ('full-stage.tap', 'full-stage.tap'), ('before-fix.tap', 'before-fix.tap'), ('strict.out', 'strict.out'), ('strict-control.out', 'strict-control.out'), ('text-fit-report.txt', 'text-fit-report.txt')):
+        put(root / 'superseded/checks-run-1' / source, 'superseded/checks-run-1/' + name)
+    put(root / 'scratch/look/verdict-on-run-1-after-the-fix.txt', 'superseded/checks-run-1/verdict-replayed.txt')
+""")
+p.write_text(t, encoding='utf-8')
+
+p = Path('/tmp/shanhe-space-051/src/docs-051-part1.py'); t = p.read_text(encoding='utf-8')
+swap("""assert oks[3].startswith('icons.txt: the four pictures are what the tab icon makes') and oks[2].endswith('make-icons.py 0); exit 0'), oks[2:4]
+""" if False else """assert oks[3].startswith('icons.txt: the four pictures are what the tab icon makes') and oks[2].endswith('make-icons.py 0); exit 0'), oks[2:4]
+""", """assert oks[3].startswith('icons.txt: the four pictures are what the tab icon makes') and oks[2].endswith('make-icons.py 0); exit 0'), oks[2:4]
+# The checks ran twice. The first run is kept whole: its verdict said 21 of 23 — two expectations of the verdict script were worded otherwise than the tools say (the self-check says
+# "the 1 thing" of a tool that keeps one; the last line of the mutation list says how many are in the list) —; every step's raw output was right, and the script set right says 23 of 23 of it.
+first = read('superseded/checks-run-1/verdict.txt').rstrip().splitlines()
+assert first[-2:] == ['21 of 23 steps as expected — NOT AS EXPECTED: [3, 14]', 'verify exit 1'] and [line for line in first if line.startswith('NOT AS   ')] == [
+    'NOT AS   the self-check of the six tools: every name defined, both rules read as written where kept, what each must keep in its source (browser-smoke.py 6, online-smoke.py 1, window-smoke.py 1, shell-smoke.py 5, wrap-readback.py 2, make-icons.py 0); exit 0',
+    'NOT AS   mutations.txt: 195 of 195 mutations seen (195 in the list); not seen: []'], first[-2:]
+assert [line for line in first if line.startswith('ok       ')] == [line for line in verdict if line.startswith('ok       ')], 'the steps that passed read the same in both runs'
+replayed = read('superseded/checks-run-1/verdict-replayed.txt').rstrip().splitlines()
+assert replayed[-2:] == ['23 of 23 steps as expected', 'verify exit 0'] and [line for line in replayed if line.startswith('ok       ')] == [line for line in verdict if line.startswith('ok       ')], replayed[-2:]
+# Every mutation was seen in both runs, by the same checks.
+numbered = lambda name: [line for line in read(name).rstrip().splitlines() if re.match(r'^\\d+ .+: (?:NOT SEEN|seen) by ', line)]
+assert len(numbered('mutations.txt')) == MUTATIONS and numbered('superseded/checks-run-1/mutations.txt') == numbered('mutations.txt'), 'the mutations of the first run and of the second'
+""")
+p.write_text(t, encoding='utf-8')
+
+p = Path('/tmp/shanhe-space-051/src/docs-051-part3.py'); t = p.read_text(encoding='utf-8')
+swap("改了问法。\",\n    f\"[修复前对照]", "改了问法。正式检查跑了两遍（[第一遍的判定]({E}superseded/checks-run-1/verdict.txt)、[第二遍]({E}checks.log)）：第一遍21/23，两条“不符”都是判定脚本自己的措辞——自检对只留一样东西的工具说的是“the 1 thing”，脚本写成了things；变异清单的末行多了“(195 in the list)”，脚本还按旧句式比——每一步的原始读数都对，脚本改正后在第一遍的原始输出上重放是23/23（[重放]({E}superseded/checks-run-1/verdict-replayed.txt)）；第一遍整份留档，从头再跑一遍是23/23，{MUTATIONS}条变异两遍都被发现、被同样的检查发现。\",\n    f\"[修复前对照]")
+p.write_text(t, encoding='utf-8')

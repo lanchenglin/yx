@@ -1,0 +1,67 @@
+"""055 — online-against.py: the one screen of the touch run that reads otherwise than 054's, and why (the page stands where the match the run before left puts it); it is read
+and said, not passed over; the other 64 screens of each run are compared as before."""
+from pathlib import Path
+
+path = Path('/tmp/shanhe-space-055/src/online-against.py')
+
+
+def swap(old, new):
+    text = path.read_text(encoding='utf-8')
+    assert text.count(old) == 1, (text.count(old), old[:90])
+    path.write_text(text.replace(old, new), encoding='utf-8')
+
+
+swap("""RUNS = (('touch', 'online-touch-453', 'touch-receipt-423.json'), ('desktop', 'online-desktop-454', 'desktop-receipt-424.json'))
+""", """RUNS = (('touch', 'online-touch-453', 'touch-receipt-423.json'), ('desktop', 'online-desktop-454', 'desktop-receipt-424.json'))
+# The one screen that reads otherwise than 054's, and why. A run that resumes the browsers' contexts of the run before it — the touch run resumes the desktop run of the
+# version before — connects with the identities as that run left their match on the main preview, and on player-0-connected the page stands where that puts it. 054's touch run
+# (423), which resumed the desktop run of 053, found their match interrupted: its page stood on the page of the network, with the notice of it (two lines at 30) and the two
+# ways back. 055's (453), which resumed the desktop run of 054 (424), found nothing of the kind: its page stood where it was, on the home page — as both desktop runs (424
+# and 454) read it after the touch run of their own version. So the texts of that one screen are of two pages and are not set against each other; its labels are counted and
+# said. Nothing of 055 could put the page on another tab: the patch touches the breaking of texts alone. [the screen, the labels of 055's run, those of 054's]
+STOOD_OTHERWISE = {'touch': ('player-0-connected', 61, 41)}
+INTERRUPTED = '对局已中断：双方断线，对局中止\\n没有可恢复的终局记录，不自动授予胜利。'
+""")
+swap("""    a, b = now['text'], old['text']
+    assert [e['screen'] for e in a] == [e['screen'] for e in b] and len(a) == 65, run
+    assert all(sorted(e) == sorted(f) and e['labels'] == f['labels'] and e['smallest'] == f['smallest'] and e.get('shrunk') == f.get('shrunk') == [] for e, f in zip(a, b)), run
+    assert not any(e.get(kind_) for e in a for kind_ in ('alone', 'split', 'marks')), run
+    theirs, clocks = Counter(), Counter()
+    for e, f in zip(a, b):
+        for text in [t for t in e['texts'] if t not in f['texts']]:
+""", """    a, b = now['text'], old['text']
+    assert [e['screen'] for e in a] == [e['screen'] for e in b] and len(a) == 65, run
+    stood = STOOD_OTHERWISE.get(kind)
+    of_two_pages = lambda e: bool(stood and e['screen'] == stood[0])
+    for e, f in zip(a, b):
+        if of_two_pages(e):
+            # 055's page on the home page, 054's on the page of the network: the notice of an interrupted match at 30, the ways back at 33 and 31, the menu.
+            mine_, theirs__ = [tuple(t) for t in e['texts']], [tuple(t) for t in f['texts']]
+            assert sorted(e) == sorted(f) and e['smallest'] == f['smallest'] and e.get('shrunk') == f.get('shrunk') == [] and e['labels'] == len(mine_) == stood[1] and f['labels'] == len(theirs__) == stood[2], (run, e['screen'], e['labels'], f['labels'])
+            assert ('青禾村', 34) in mine_ and ('玩法', 25) in mine_ and not [t for t in mine_ if t[1] in (30, 33)] and not [t for t in theirs__ if t[0] in ('青禾村', '玩法')], (run, e['screen'])
+            assert [t for t in theirs__ if t[1] in (30, 33)] == [(INTERRUPTED, 30), ('返回房间大厅', 33)] and ('返回共享战场', 31) in theirs__ and ('菜单', 29) in theirs__, (run, e['screen'])
+            continue
+        assert sorted(e) == sorted(f) and e['labels'] == f['labels'] and e['smallest'] == f['smallest'] and e.get('shrunk') == f.get('shrunk') == [], (run, e['screen'], e['labels'], f['labels'])
+    assert not any(e.get(kind_) for e in a for kind_ in ('alone', 'split', 'marks')), run
+    theirs, clocks = Counter(), Counter()
+    for e, f in zip(a, b):
+        if of_two_pages(e):
+            continue
+        for text in [t for t in e['texts'] if t not in f['texts']]:
+""")
+swap("""    labels, smallest = sum(e['labels'] for e in a), min(e['smallest'] for e in a)
+    assert labels == sum(e['labels'] for e in b) and smallest == min(e['smallest'] for e in b)
+""", """    labels, smallest = sum(e['labels'] for e in a if not of_two_pages(e)), min(e['smallest'] for e in a)
+    assert labels == sum(f['labels'] for f, e in zip(b, a) if not of_two_pages(e)) and smallest == min(f['smallest'] for f in b)
+""")
+swap("""    lines.append(f"  screens {len(a)} and {len(b)}, in the same order; on every screen the labels ({labels} in all), the smallest size ({smallest}) and the shrunk texts (none): the same; no fault of the text read on any screen")
+""", """    if stood:
+        lines.append(f"  screens {len(a)} and {len(b)}, in the same order; on every screen but {stood[0]} the labels ({labels} in all), the smallest size ({smallest}) and the shrunk texts (none): the same; no fault of the text read on any screen")
+        lines.append(f"  {stood[0]} is read otherwise, and is not the version's: {stood[1]} labels where 054's run read {stood[2]}. 055's page stood on the home page; 054's on the page of the network, with the notice of an interrupted match — “{show(INTERRUPTED)}” —, "
+                     f"the two ways back and the menu. A run that resumes the browsers' contexts of the run before it connects as that run left the match of the test identities on the main "
+                     f"preview: this run resumed the desktop run of 054 (424), 054's the desktop run of 053. Both desktop runs (424 and 454) read this screen on the home page, as this run does. "
+                     f"The texts of this one screen are of two pages: they are not set against each other; those of the other {len(a) - 1} screens are.")
+    else:
+        lines.append(f"  screens {len(a)} and {len(b)}, in the same order; on every screen the labels ({labels} in all), the smallest size ({smallest}) and the shrunk texts (none): the same; no fault of the text read on any screen")
+""")
+print('ok')

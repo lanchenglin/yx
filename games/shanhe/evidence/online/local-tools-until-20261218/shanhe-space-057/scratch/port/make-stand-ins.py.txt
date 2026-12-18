@@ -1,0 +1,33 @@
+"""057 — receipts made to look like those of the online runs of 057, to try online-against.py before the runs: the run of 056 of the same kind with the five checks of the block
+of a room that ended before a match, its screen (taken from the trial run 484) and its key put where 057's driver puts them; and, to have texts of timing to tell apart, the room
+code changed and a few numbers moved. The desktop stand-in is made of the touch receipt of 056, so that its player-0-connected is the home page against 478's page of the
+network (the screen of two pages, the roles as in 057). Read only outside scratch/port.
+
+    python3 -I make-stand-ins.py
+"""
+import copy
+import json
+import re
+from pathlib import Path
+
+EVIDENCE = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-056')
+out = Path('/tmp/shanhe-space-057/scratch/port/runs')
+trial = json.loads(Path('/tmp/shanhe-space-057/runs/online-trial-touch-484/receipt.json').read_text(encoding='utf-8'))
+NEW_CHECKS = ['the player is in the lobby before the room is made', 'a room left before a match began has neither a battle nor a result', 'the page says of it that no match began',
+              'and not that a match was cut short', 'leaving it comes back to the lobby']
+for kind, run, source in (('touch', 'online-touch-517', 'touch-receipt-476.json'), ('desktop', 'online-desktop-518', 'touch-receipt-476.json')):
+    now = json.loads((EVIDENCE / source).read_text(encoding='utf-8'))
+    at = now['checks'].index('natural battle leaves original archives intact')
+    now['checks'] = now['checks'][:at + 1] + NEW_CHECKS + now['checks'][at + 1:]
+    now['text'] = now['text'] + [copy.deepcopy(next(e for e in trial['text'] if e['screen'] == 'waiting-room-ended'))]
+    keys = list(now)
+    at = keys.index('naturalMatch')
+    moved = {key: now[key] for key in keys[:at + 1]}
+    moved['waitingRoomEnded'] = copy.deepcopy(trial['waitingRoomEnded'])
+    moved.update({key: now[key] for key in keys[at + 1:]})
+    # The room code made anew, and a few numbers moved: of timing.
+    for e in moved['text']:
+        e['texts'] = [[re.sub(r'[A-Z]{6}', 'QZQZQZ', t[0]) if re.fullmatch(r'[A-Z]{6}', t[0]) else t[0], t[1]] for t in e['texts']]
+    (out / run).mkdir(parents=True, exist_ok=True)
+    (out / run / 'receipt.json').write_text(json.dumps(moved, ensure_ascii=False), encoding='utf-8')
+    print(run, len(moved['checks']), 'checks', len(moved['text']), 'screens')

@@ -1,0 +1,22 @@
+import sys; sys.path.insert(0, '/tmp/shanhe-space-054/verify/geometry')
+from map import *
+def col_edges(name, im, dx, dy0, dy1, colour, tol=6):
+    s, ox, oy = geo(name)
+    col = int(round(X(name, dx)))
+    vals = [y for y in range(int(round(Y(name, dy0))), int(round(Y(name, dy1)))) if diff(im.getpixel((col, y)), colour) < tol]
+    return [(a / s, (b + 1) / s) for a, b in runs(vals)]
+def row_edges(name, im, dy, dx0, dx1, colour, tol=6):
+    s, ox, oy = geo(name)
+    row = int(round(Y(name, dy)))
+    vals = [x for x in range(int(round(X(name, dx0))), int(round(X(name, dx1)))) if diff(im.getpixel((x, row)), colour) < tol]
+    return [((a - ox) / s, (b + 1 - ox) / s) for a, b in runs(vals)]
+for n in ['desktop-battle-result-b', 'desktop-retreat-food-tick', 'desktop-three-squads-one-place', 'touch-battle-result-b', 'touch-retreat-food-tick', 'touch-three-squads-one-place',
+          'desktop-archive-save-confirmed', 'touch-archive-save-confirmed', 'desktop-home-threat-panel', 'touch-home-threat-panel', 'desktop-single-rebuild-ready']:
+    im = load(n); s, ox, oy = geo(n)
+    print('==', n, 's=%.5f (1 px = %.2f units)' % (s, 1 / s))
+    print('  deep rows at x=40 (d1150..1560):', ' '.join('d%.1f-%.1f' % t for t in col_edges(n, im, 40, 1150, 1560, HEX['deep'])))
+    print('  deep cols on the row through the bar:', ' '.join('d%.1f-%.1f' % t for t in row_edges(n, im, 1385 if 'battle' in n or 'retreat' in n or 'three' in n or 'rebuild' in n or 'threat' in n else 1230, 0, 780, HEX['deep'])))
+    print('  green (primary) rows at x=100:', ' '.join('d%.1f-%.1f' % t for t in col_edges(n, im, 100, 1150, 1560, HEX['green'])))
+    print('  paper rows at x=300 (d1150..1560):', ' '.join('d%.1f-%.1f' % t for t in col_edges(n, im, 300, 1150, 1560, HEX['paper'])))
+    # ink rows inside the bar (x 60..720) vs deep
+    print('  ink rows in the bar (d1360..1450):', ' '.join('px%d-%d d%.1f-%.1f' % t for t in bands_in(n, im, 60, 720, 1360, 1450, HEX['deep'], 40)))

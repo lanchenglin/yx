@@ -1,0 +1,93 @@
+from pathlib import Path
+base = Path('/tmp/shanhe-space-051/src')
+
+
+def swap(name, old, new):
+    p = base / name; t = p.read_text(encoding='utf-8')
+    assert t.count(old) == 1, (name, t.count(old), old[:90])
+    p.write_text(t.replace(old, new), encoding='utf-8')
+
+
+P2, P3 = 'docs-051-part2.py', 'docs-051-part3.py'
+
+swap(P2, """CAMPAIGN_SURE = LOCAL_NOTICES + [('saved-expedition', SAVED)]                                            # met in every campaign of the trial
+CAMPAIGN_MAY = CAMPAIGN_SURE + [('full-region-3', SIEGE), ('full-region-5', SIEGE), ('full-region-6', SIEGE)]  # and these three only if the driver comes before the notice is gone
+KNOWN_NOTICES = {FARM, MILITIA, ORDER, SAVED, SIEGE}
+""", """POLICY = '赤川州施行民生政策。民生：本州粮税+50%，其他采集也+25%；青岚政策亦影响家园。不增加储量或仓容。'
+CAMPAIGN_SURE = LOCAL_NOTICES + [('saved-expedition', SAVED)]  # met in every campaign run of the driver of 051: the trial's two and every formal one
+# Which other screens still show a notice when the driver comes is a matter of timing (how long the steps before took): what may be waited for is read here
+# from the sources — the rule and the page write these notices, and none else is waited for.
+assert "施行${policy === 'civil' ? '民生' : '军备'}政策。" in RULES_PAGE and '民生：本州粮税+50%，其他采集也+25%；青岚政策亦影响家园。不增加储量或仓容。' in RULES_PAGE and '赤川州' in RULES_PAGE, 'the notice of a policy, as the rule writes it'
+assert '级开工，需' in RULES_PAGE and '治安升至' in RULES_PAGE and '属地收入增加。' in RULES_PAGE and SAVED in GAME_PAGE, 'the notices of a building, of a site and of a saved loadout'
+KNOWN_NOTICES = {FARM, MILITIA, ORDER, SAVED, SIEGE, POLICY}
+""")
+
+swap(P2, """        if kind == 'campaign':
+            # The four a campaign always meets are read and waited for here; the three others only if the driver came before the notice was gone (138 to 429 ms were left of it in the trial).
+            assert [screen for screen, _, _ in met if screen in dict(CAMPAIGN_SURE)] == [screen for screen, _ in CAMPAIGN_SURE] and set(met) <= set(CAMPAIGN_SURE + [('full-region-3', SIEGE), ('full-region-5', SIEGE), ('full-region-6', SIEGE)]), (name, met)
+            assert {screen for screen, _, _ in found} <= set(dict(CAMPAIGN_MAY)), (name, found)
+        else:
+""", """        if kind == 'campaign':
+            # The four a campaign always meets are read and waited for here. On which other screens a notice is still showing when the driver comes is a matter of timing:
+            # every one waited for is a notice the game writes, and it is gone from the labels and from the picture of its screen.
+            assert [(screen, notice) for screen, notice, _ in met if screen in dict(CAMPAIGN_SURE)] == CAMPAIGN_SURE and all(notice in KNOWN_NOTICES for _, notice, _ in met), (name, met)
+        else:
+""")
+
+swap(P2, """        # A picture that is not 050's bytes is a screen where this run met a notice (050's picture had it showing) or where 050's labels had one; nothing else differs.
+        assert set(changed) == {screen for screen, _, _ in met} | {screen for screen, _, _ in found}, (name, changed, met, found)
+""", """        # A picture that is not 050's bytes is exactly a screen where 050's run read a notice among the labels (050's picture had it showing); this run waited for a notice on every
+        # such screen but world-initial and imperial-region, where 050's driver still read the notice of the army — this one had waited for it on the army screen. A screen where
+        # this run waited for a notice that 050's run did not read there is 050's picture: 050's driver came after it was gone.
+        assert changed == [screen for screen, _, _ in found] and all(screen in {met_ for met_, _, _ in met} or extra[screen] == [dict(LOCAL_NOTICES)['army']] for screen, _, _ in found), (name, changed, found, met)
+""")
+
+swap(P2, """    met = notices(now)
+    assert [(screen, notice) for screen, notice, _ in met if screen in dict(CAMPAIGN_SURE)] == (CAMPAIGN_SURE if kind == 'campaign' else LOCAL_NOTICES) and set(met) <= set(CAMPAIGN_SURE + [('full-region-3', SIEGE), ('full-region-5', SIEGE), ('full-region-6', SIEGE)] if kind == 'campaign' else LOCAL_NOTICES), (name, met)
+""", """    met = notices(now)
+    assert ([(screen, notice) for screen, notice, _ in met] == LOCAL_NOTICES if kind != 'campaign' else [(screen, notice) for screen, notice, _ in met if screen in dict(CAMPAIGN_SURE)] == CAMPAIGN_SURE and all(notice in KNOWN_NOTICES for _, notice, _ in met)), (name, met)
+""")
+
+swap(P3, """def campaign_notices_said(group, kind):
+    sure = [(screen, wait) for screen, _, wait in NOTICES[group, kind] if screen in dict(CAMPAIGN_SURE)]
+    late = [wait for screen, notice, wait in NOTICES[group, kind] if notice == SIEGE]
+    said = '、'.join(f'{screen}等了{wait / 1000:.1f}秒' for screen, wait in sure)
+    if late:
+        said += f'，另在{len(late)}屏读到同一条“{SIEGE}”（驱动到的时候它只剩{min(late) / 1000:.2f}到{max(late) / 1000:.2f}秒）'
+    return said
+""", """def campaign_notices_said(group, kind):
+    # The four screens a campaign always meets, with what each waited; then, notice by notice, the other screens where one was still showing when the driver came.
+    sure = [(screen, wait) for screen, _, wait in NOTICES[group, kind] if screen in dict(CAMPAIGN_SURE)]
+    said = '、'.join(f'{screen}等了{wait / 1000:.1f}秒' for screen, wait in sure)
+    late = [(screen, notice, wait) for screen, notice, wait in NOTICES[group, kind] if screen not in dict(CAMPAIGN_SURE)]
+    for notice in dict.fromkeys(one for _, one, _ in late):
+        waits = [(screen, wait) for screen, one, wait in late if one == notice]
+        said += f'，另在{len(waits)}屏（{"、".join(screen for screen, _ in waits)}）遇到“{notice}”（驱动到的时候它只剩{min(wait for _, wait in waits) / 1000:.2f}到{max(wait for _, wait in waits) / 1000:.2f}秒）'
+    return said
+""")
+
+swap(P3, """LATE = [wait for name in CAMPAIGN_RUNS for _s, _n, wait in notices(receipt(name)) if _n == SIEGE]
+assert len(LATE) >= 3, LATE
+""", """LATE = [wait for name in CAMPAIGN_RUNS for _s, _n, wait in notices(receipt(name)) if _n == SIEGE]
+assert len(LATE) >= 3 and len(set(LATE)) >= 2, LATE
+# The campaign runs, each with the run of 050 it stands for: on which screens a notice was still up when the driver came (a matter of timing), and where that happened on a
+# screen 050's run had read without one.
+CAMPAIGN_PLACES = [(run_number(RUNS['static', 'campaign'][1]), RUNS['static', 'campaign'][1], BEFORE[RUNS['static', 'campaign'][0]]),
+                   (run_number(AGAIN[1]), AGAIN[1], BEFORE[RUNS['static', 'campaign'][0]]), (run_number(PROBES[1][1]), PROBES[1][1], BEFORE[RUNS['static', 'campaign'][0]]),
+                   (run_number(RUNS['main', 'campaign'][1]), RUNS['main', 'campaign'][1], BEFORE[RUNS['main', 'campaign'][0]])]
+LATE_SCREENS = ', '.join(f'{run}在{"、".join(screen for screen, _, _ in notices(receipt(name)) if screen not in dict(CAMPAIGN_SURE))}' for run, name, _ in CAMPAIGN_PLACES)
+ONLY_MET = [(run, screen, notice, wait) for run, name, was_name in CAMPAIGN_PLACES for screen, notice, wait in notices(receipt(name))
+            if screen not in dict(CAMPAIGN_SURE) and screen not in {screen_ for screen_, _, _ in differences(receipt(name), was(was_name))}]
+ONLY_MET_SAID = ('；其中' + '、'.join(f'{run}在{screen}的那一条（“{notice[:9]}…”，只剩{wait / 1000:.2f}秒）' for run, screen, notice, wait in ONLY_MET)
+                 + '，050的对应运行在同一屏没有读到——等到它消失之后，这一屏的截图与标签都与050的相同' if ONLY_MET else '')
+# What the texts say of the probes on the 050 export: the same notices were waited for there as in the runs on the 051 export.
+assert [(s, n) for s, n, _ in notices(receipt(PROBES[1][1]))] == [(s, n) for s, n, _ in notices(receipt(RUNS['static', 'campaign'][1]))], 'the notices 350 waited for are those of 345'
+assert [(s, n) for s, n, _ in notices(receipt(PROBES[0][1]))] == LOCAL_NOTICES, 'the notices 349 waited for'
+""")
+
+swap(P3, """本地驱动与全程战役都通过（{CL}项与{CC}项），读到的提示、每屏的标签与字号都与051导出上的342、345逐屏相同，截图逐字节相同——页面的文字与版面是050的，这一版改的只是驱动什么时候截图；""",
+     """本地驱动与全程战役都通过（{CL}项与{CC}项），等掉的那几条提示与051导出上的342、345相同，每屏的标签与字号逐屏相同，截图逐字节相同——页面的文字与版面是050的，这一版改的只是驱动什么时候截图；""")
+
+swap(P3, """主预览上的359、362同样这几屏。与050的对应运行比标签：""",
+     """主预览上的359、360同样这三屏，362同样那四条。全程战役里除这四屏之外哪几屏还带着提示由时机定，每次运行不尽相同（{LATE_SCREENS}）{ONLY_MET_SAID}。与050的对应运行比标签：""")
+print('the campaign notices: 7 edits made')

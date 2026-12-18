@@ -1,0 +1,110 @@
+"""The rest of the 046 changes in patch.py after the fonts were measured on the Windows machine."""
+from pathlib import Path
+
+patch = Path('/tmp/shanhe-space-046/src/patch.py'); text = patch.read_text(encoding='utf-8')
+assert 'Read so, two of the sentences above' not in text, 'already edited'
+
+def swap(old, new):
+    global text
+    assert text.count(old) == 1, (text.count(old), old[:80])
+    text = text.replace(old, new)
+
+# The description.
+start, end = text.index('"""046 — '), text.index('Usage: patch.py <game directory>')
+text = text[:start] + '''"""046 — no text leaves one character alone on its last line or is broken inside an amount; the strength under
+a place hangs where it looks even; the texts are read in the font the game is played in.
+
+The engine draws a wrapped text one design pixel larger than the size written for it whenever the box has a
+line to spare (its SHRINK mode looks for the largest size up to one above the written one whose lines still
+fit: measured on the 045 build, 22 was drawn at 23 in a box of two lines and of four and stayed 22 in a box of
+one; 23 became 24, 25 became 26 in four lines). At that size a line breaks a character or two sooner than at
+the written one, and what seemed to fit was broken so that one character and its full stop were left alone on
+the last line. Found so: the sentence of the unified land in the home card's note ("…出征配" / "置。", on the
+first screen after the last city falls), the notice of a first connection, the instructions at the start,
+two pages of the battlefield rules, the chronicle's note of a recruitment and the capital's
+description (assets/Rules.ts), the note of a blocked building when the checkpoint hint came last, the network
+reminder ("…确" / "认。") — and, behind a seconds count of three digits, the event of a squad whose supply was
+cut (assets/Battle.ts: "…开始损" / "耗。"). The engine never starts a line with a closing mark; it carries the
+character before it, which is how the one character comes to stand alone.
+
+The font. All of that was read in the browser of the tests, which drew the page in Arial (a Windows font for
+the Chinese). Measured on the Windows machine the game is played on, in Chrome and in Edge with a new profile
+and the system's language (Chinese): a page without a lang is drawn in Noto Sans SC, Latin letters and digits
+included, whatever lang the page states; only a browser set to English draws Arial. The digits are as wide in
+both; a space is a fifth narrower, a slash two fifths wider, many a letter a tenth either way — and the signs
+the page draws (· × ± ○ ● ■ □ ↑ ↓ ◆ ◇) are a whole em in Noto Sans SC where Arial's are half or a third. So
+the screenshots and the readings of every record up to 045 show another wrapping than the player's. From here
+the browser of the tests draws that font (tools/yx/playtest/wsl-device-fonts.conf answers the family it asks
+for with Noto Sans SC; the widths measured the same to the third decimal), test/text-fit.mjs carries the
+widths of both fonts (FONTS: Noto Sans SC, then Arial), every reading is made in both and again with the
+Latin part of each five percent narrower and wider, and test/wrap-readback.py reads the engine back under
+either configuration.
+
+Read so, two of the sentences above were not mended in the font the game is played in. The event of a squad
+whose supply was cut ("…战力下降；30秒起损耗。"), one line in Arial, was "…30秒起损" / "耗。" in Noto Sans SC: the
+dot is a whole em there and the line ran a hundredth of an em over the panel's width. It is "…补给中断，战力
+降；30秒起损耗。" now. The ledger's summary (assets/ShanheGame.ts), five amounts with thousands separators in a
+box of two lines, moved its break wherever the amounts fell — the engine takes a run of digits for one word
+and the separator for another: with the amounts of the fixture the last one stood alone on the second line,
+and with an amount of four digits at the head the line broke inside the last one ("…银两 7," / "048"). The page
+writes three amounts on the first line and two on the second. The capital's description is a word shorter too
+("城防增10%"), its second line having run a sixth of an em under the width of its box.
+
+Each of the rest is made to fit where it is drawn, at the size it is drawn: by a word less or another, the
+checkpoint hint by a paragraph of its own, the network reminder by the width its line needs at 26 (508, beside
+a retry that is as wide as its words). Every sentence the network reminder can show is seen to it — the page's
+own six and the twenty-five the network client throws (assets/NetworkClient.ts; four of them are a word less)
+— and every message the rules hand back in a campaign is seen to the notice. Nothing of what they say changes
+beyond that.
+
+The strength under a place ("我30/敌19") hung nearer the name plate than the next row of places: measured on
+the 045 build, 6.5 design pixels below the plate and 10 above the next row. It hangs two design pixels lower,
+three under the plate; the online driver looks for it there within one pixel (it looked within four, which could
+not tell the line where it hung from the line where it hangs).
+
+Four page tests hold it: every wrapped text of every tested screen keeps two characters at least on its last
+line, read at the size the engine draws it (which test/text-fit.mjs now gives: drawnSize), with the engine's
+own line breaking (wrappedLines); every sentence the rules write into a match's events, behind "999秒 · ",
+fits the line of the orders panel and the one line under the map; every message of a campaign fits the notice;
+the ledger's summary keeps every amount whole. The notices the page writes in its own words and the sentences
+of the network reminder are no longer copied into the screen scenarios: the scenarios read them from the
+sources, and the test sees that each is drawn.
+
+''' + text[end:]
+
+# The marks of a patched file.
+swap("for mark in ('wrappedLines', 'drawnSize', 'campaignMessages', '入列；驻军无日耗', '30秒起损耗', '经济已冻结', '共享战场不暂停', 'y + 66, 22'):",
+     "for mark in ('wrappedLines', 'drawnSize', 'campaignMessages', '入列；驻军无日耗', '战力降；30秒起损耗', '城防增10%', 'totals.slice', '经济已冻结', '共享战场不暂停', 'y + 66, 22'):")
+# The sentences.
+swap('("城防提高10%；必须占领全部42点。\'", "城防提高10%；须占全部42点。\'"),', '("城防提高10%；必须占领全部42点。\'", "城防增10%；须占全部42点。\'"),')
+swap("edit('assets/Battle.ts', [(\"补给中断，战力下降；30秒后开始损耗。`\", \"补给中断，战力下降；30秒起损耗。`\")])",
+     "edit('assets/Battle.ts', [(\"补给中断，战力下降；30秒后开始损耗。`\", \"补给中断，战力降；30秒起损耗。`\")])")
+swap("    ('line.endsWith(\"A2补给中断，战力下降；30秒后开始损耗。\")', 'line.endsWith(\"A2补给中断，战力下降；30秒起损耗。\")'),",
+     "    ('line.endsWith(\"A2补给中断，战力下降；30秒后开始损耗。\")', 'line.endsWith(\"A2补给中断，战力降；30秒起损耗。\")'),")
+# The ledger's summary: two lines of the page's own.
+swap("edit('assets/Battle.ts', ", '''edit('assets/ShanheGame.ts', [
+    ("""    const sourceTotal = RESOURCE_KEYS.map(key => `${RESOURCE_NAMES[key]} ${f(rows.reduce((sum, row) => sum + row.remaining[key], 0))}`).join(' / ');
+""", """    // Three amounts on the first line and two on the second, each a line of its own: left to the engine, the
+    // line broke where the amounts put it, inside one of them ("…银两 7," / "048").
+    const totals = RESOURCE_KEYS.map(key => `${RESOURCE_NAMES[key]} ${f(rows.reduce((sum, row) => sum + row.remaining[key], 0))}`);
+"""),
+    ("    this.text(sourceTotal, 80, y + 910, 23, C.ink, 620, 'left', 75);\\n", "    this.text(`${totals.slice(0, 3).join(' / ')}\\\\n${totals.slice(3).join(' / ')}`, 80, y + 910, 23, C.ink, 620, 'left', 75);\\n"),
+])
+edit('assets/Battle.ts', ''')
+# The imports of the page tests, the fonts and the margin.
+swap("import { renderedSize, drawnSize, textReport, lineWidth, wrappedLines } from './text-fit.mjs';", "import { renderedSize, drawnSize, textReport, lineWidth, wrappedLines, FONTS, scaled } from './text-fit.mjs';")
+# The home card's note: both fonts.
+swap("    # The sentence of the unified land as the rules write it now.\n",
+     """    # The note is read in both fonts.
+    ("  const fits = (text, name) => assert.equal(renderedSize(text.value, text.w, text.h, text.size, text.lineHeight), text.size, `${name}: the note is not shrunk`);\\n",
+     "  const fits = (text, name) => { for (const [font, widths] of FONTS) assert.equal(renderedSize(text.value, text.w, text.h, text.size, text.lineHeight, widths), text.size, `${name}: the note is not shrunk (in ${font})`); };\\n"),
+    # The sentence of the unified land as the rules write it now.\n""")
+# Every box of the report in both fonts.
+swap("    # The sentence of the unified land as the rules write it now.\n",
+     """    # Every box of the report in both fonts.
+    ("  assert.ok(report.total > 400, `the report covers the screens (${report.total} text boxes)`);\\n",
+     "  assert.ok(report.total > 400, `the report covers the screens (${report.total} text boxes)`);\\n  assert.deepEqual(report.fonts, FONTS.map(([font]) => font), 'every box is read in both fonts');\\n"),
+    # The sentence of the unified land as the rules write it now.\n""")
+assert 'const READINGS = FONTS.flatMap' in text, 'the four tests are not in place'
+patch.write_text(text, encoding='utf-8')
+print('patch.py edited')

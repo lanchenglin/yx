@@ -1,0 +1,64 @@
+from pathlib import Path
+p = Path('/tmp/shanhe-space-049/src/docs-049-part3.py').read_text(encoding='utf-8')
+
+
+def once(was, now):
+    global p
+    assert p.count(was) == 1, (p.count(was), was[:70])
+    p = p.replace(was, now)
+
+
+once('''def pictures_text(group):
+    said = []
+    for kind in ('shell', 'local360', 'local390', 'window', 'campaign'):
+        same, total, changed = RUNS[group][kind][1]
+        timing = TIMING.get((group, kind), [])
+        assert sorted(name for name in changed if name not in timing) == BY_CHANGE[kind], (group, kind, changed)
+        part = f"{PICTURE_SAID[kind]}{total}张里{same}张逐字节相同"
+        if changed:
+            part += '，不同的是' + '、'.join(name[:-4] for name in BY_CHANGE[kind])
+            if timing:
+                part += '和' + '、'.join(name[:-4] for name in timing)
+        said.append(part)
+    return '；'.join(said)
+
+
+''', '''# Why a picture of the shell driver may differ from 048's by when it was taken (the campaign's timing pictures are the notice, said below).
+WHY_TIMING = {'load-2-after-500ms.png': '引擎自己的启动画面淡入到哪一步，048对047也是这一张不同',
+              'icon.png': '驱动固定等200毫秒就截，图标画出来没有是时机（048记录里的候选八）'}
+
+
+def pictures_text(group):
+    said = []
+    for kind in ('shell', 'local360', 'local390', 'window', 'campaign'):
+        same, total, changed = RUNS[group][kind][1]
+        timing = TIMING.get((group, kind), [])
+        assert sorted(name for name in changed if name not in timing) == BY_CHANGE[kind], (group, kind, changed)
+        assert (all(name in WHY_TIMING for name in timing) if kind == 'shell' else all(name.startswith('full-region-') for name in timing)), (group, kind, timing)
+        part = f"{PICTURE_SAID[kind]}{total}张里{same}张逐字节相同"
+        if changed:
+            part += '，不同的是' + '、'.join(name[:-4] for name in BY_CHANGE[kind])
+            if timing:
+                part += '和时机性的' + '、'.join(name[:-4] for name in timing)
+        said.append(part)
+    return '；'.join(said)
+
+
+''')
+once('''NOTICE_SAID = ''
+if NOTICE_PICTURES:
+''', '''SHELL_TIMING = sorted({name for (_, kind), names in TIMING.items() if kind == 'shell' for name in names})
+SHELL_SAID = ('网页驱动那几张时机性的差别：' + '；'.join(f"{name[:-4]}——{WHY_TIMING[name]}" for name in SHELL_TIMING) + '。') if SHELL_TIMING else ''
+CHANGE_SAID = ('改动造成的不同：本地与全程战役的初战、战胜、战败三张是战报副标题断在句号后（049的两行是“…损失N。”与下一句，048是引擎把第一行填满后断开）；'
+               '全程战役另有统一后的指引（纪事最后一条断在“四十二地已统一，”后）和出征配置两处（编队页说明行从一行18号变成两行19号）。')
+NOTICE_SAID = ''
+if NOTICE_PICTURES:
+''')
+once('''{READ_SCREENS}{PICTURES_RUN}{NOTICE_SAID}''', '''{READ_SCREENS}{PICTURES_RUN}{CHANGE_SAID}{NOTICE_SAID}{SHELL_SAID}''')
+Path('/tmp/shanhe-space-049/src/docs-049-part3.py').write_text(p, encoding='utf-8')
+
+p = Path('/tmp/shanhe-space-049/src/docs-049-part2.py').read_text(encoding='utf-8')
+once("          ('main', 'shell'): ['load-2-after-500ms.png'], ('main', 'campaign'): ['full-region-3.png', 'full-region-5.png', 'full-region-6.png']}\n",
+     "          ('main', 'shell'): ['icon.png', 'load-2-after-500ms.png'], ('main', 'campaign'): ['full-region-3.png', 'full-region-5.png', 'full-region-6.png']}\n")
+Path('/tmp/shanhe-space-049/src/docs-049-part2.py').write_text(p, encoding='utf-8')
+print('ok')

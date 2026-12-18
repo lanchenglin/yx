@@ -33,6 +33,7 @@
 
 - 2026-12-18按用户的要求，把从单机基线 `0b54ec02` 之后的全部变更提交到 `feat/shanhe-pvp` 并推送到origin（用户自己的公开仓库 `lanchenglin/yx`）：源码、服务端、测试、网页模板、文档与全部逐版证据，一万两千三百多个文件、约724MiB，最大的一个1.1MiB。`main` 没有动，upstream 没有推，没有上传平台。
 - 入库前做的两件事。一是全部文件扫过一遍，没有凭据、密钥、邮箱或私人路径（[扫描结果](evidence/online/pause-20261218/credential-scan.txt)）。二是换行符：仓库设着 `core.autocrlf=true`，提交时会把CRLF改成LF；19个用CRLF的文件（17份证据里的网页、引擎页面那份夹具、网页模板的 `index.html`）在 `.gitattributes` 里标了 `-text`，入库的字节与磁盘上相同（[说明](evidence/online/pause-20261218/before-the-commit.txt)）。
+- 之后、清理 `/tmp` 之前又入库了两样（用户随后要求“能提交的先提交，本地不需要的都清理”）。一是只存在于 `/tmp`、从没进过仓库的工具和笔记：445 个文件、4.41 MiB——各版工作时的探针、量测工具、补丁脚本、写记录用的脚本、工作笔记和大纲草稿，在 [local-tools-until-20261218](evidence/online/local-tools-until-20261218/)（怎么选的、哪些没取以及为什么，见它的 STATUS.md；选法是把 `/tmp/shanhe-*` 下每个文本文件的 sha256 与已提交的比）。二是这一天收尾用到的脚本、日志与清理清单，在 [pause-20261218](evidence/online/pause-20261218/)。
 
 **恢复开发时**
 

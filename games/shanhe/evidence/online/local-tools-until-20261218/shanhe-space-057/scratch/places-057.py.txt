@@ -1,0 +1,27 @@
+"""057 — the sweep of every screen on the page of 057 against the page of 056 (everything else the same), screen by screen and box by box: where the
+two pages draw otherwise. Read only.
+
+    python3 -I places-057.py <the sweep on the control copy (the page of 056)> <the sweep on the page of 057>
+"""
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+was, now = [{screen: [texts, rectangles] for screen, texts, rectangles in json.loads(Path(name).read_text(encoding='utf-8'))} for name in sys.argv[1:3]]
+print(f'{len(was)} screens then, {len(now)} now; the same names: {sorted(was) == sorted(now)}; in the same order: {list(was) == list(now)}')
+texts_then, texts_now = Counter(json.dumps(box, ensure_ascii=False) for screen in was.values() for box in screen[0]), Counter(json.dumps(box, ensure_ascii=False) for screen in now.values() for box in screen[0])
+print(f'text boxes: {sum(texts_then.values())} then, {sum(texts_now.values())} now; screen to screen {sum((texts_now - texts_then).values())} more and {sum((texts_then - texts_now).values())} fewer')
+places = Counter()
+for name in was:
+    if was[name] == now[name]:
+        continue
+    a, b = was[name][0], now[name][0]
+    gone, more = [box for box in a if box not in b], [box for box in b if box not in a]
+    print(f'  {name}: rectangles {"the same" if was[name][1] == now[name][1] else "DIFFER"}; {len(gone)} box gone, {len(more)} more')
+    for box in gone:
+        print(f'     - {box[0]} ({box[1]}, {box[2]}, {box[3]}, {box[4]}) at {box[5]}: {box[6][:60]!r}')
+    for box in more:
+        print(f'     + {box[0]} ({box[1]}, {box[2]}, {box[3]}, {box[4]}) at {box[5]}: {box[6][:60]!r}')
+        places[(box[1], box[2], box[3], box[4])] += 1
+print('the boxes the page of 057 draws where the page of 056 drew otherwise:', dict(places))

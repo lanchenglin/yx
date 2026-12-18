@@ -1,0 +1,46 @@
+"""055 — online-against.py: the reminder of a pending command has two sentences in the code (the client's, then the page's own at its next poll); on one screen of the touch run
+054's run read the one and 055's the other. Named, and said in the output as what it is: timing, of the page's clock."""
+from pathlib import Path
+
+path = Path('/tmp/shanhe-space-055/src/online-against.py')
+
+
+def swap(old, new):
+    text = path.read_text(encoding='utf-8')
+    assert text.count(old) == 1, (text.count(old), old[:90])
+    path.write_text(text.replace(old, new), encoding='utf-8')
+
+
+swap("""def timing(one, other):
+    # Two readings of one text that differ by the numbers of the match as it went alone, or by the room code made anew. The lines are kept as
+    # they stand: a text the page breaks elsewhere than 054 is the version's, though its characters be the same.
+    if re.fullmatch(r'[A-Z]{6}', one) and re.fullmatch(r'[A-Z]{6}', other):
+        return True
+""", """# The reminder of a command whose result is not known has two sentences in the code, 054's and 055's alike: the network client's, thrown when a command is sent while one is
+# pending (“上一条指令结果未知，请先重试同一指令。”), and the page's own, set at its next poll (“上一条指令结果未知，请重试原指令确认。”). On pending-cleanup-rejected the first stands
+# until the poll comes: 054's touch run (423) read that screen before it, the other three runs (453, 454 and 424) after it. Two moments of one screen: timing.
+TWO_MOMENTS = {'pending-cleanup-rejected': {'上一条指令结果未知，请先重试同一指令。', '上一条指令结果未知，请重试原指令确认。'}}
+
+
+def timing(screen, one, other):
+    # Two readings of one text that differ by the numbers of the match as it went alone, or by the room code made anew; and, on a named screen, the two
+    # sentences of one reminder at two moments. The lines are kept as they stand: a text the page breaks elsewhere than 054 is the version's, though its
+    # characters be the same.
+    if TWO_MOMENTS.get(screen) == {one, other}:
+        return True
+    if re.fullmatch(r'[A-Z]{6}', one) and re.fullmatch(r'[A-Z]{6}', other):
+        return True
+""")
+swap("""    of_timing = {key for key in theirs if any(key[0] == k[0] and timing(key[1][0], k[1][0]) for k in clocks)}
+    of_timing |= {key for key in clocks if any(key[0] == k[0] and timing(key[1][0], k[1][0]) for k in theirs)}
+""", """    of_timing = {key for key in theirs if any(key[0] == k[0] and timing(key[0], key[1][0], k[1][0]) for k in clocks)}
+    of_timing |= {key for key in clocks if any(key[0] == k[0] and timing(key[0], key[1][0], k[1][0]) for k in theirs)}
+    two_moments = sorted(screen for screen in TWO_MOMENTS if {key[1][0] for key in of_timing if key[0] == screen} == TWO_MOMENTS[screen])
+""")
+swap("""    lines.append(f"  texts not the same: {len(version)} on {len(screens_mine)} screens are the version's (broken by the page where 054 left it); {timing_many} on {len(screens_timing)} screens are timing (the same shape, other numbers; or the room code made anew); {len(other)} otherwise")
+""", """    lines.append(f"  texts not the same: {len(version)} on {len(screens_mine)} screens are the version's (broken by the page where 054 left it); {timing_many} on {len(screens_timing)} screens are timing (the same shape, other numbers; or the room code made anew); {len(other)} otherwise")
+    for screen in two_moments:
+        lines.append(f"  of the timing, on {screen}: the reminder of a command whose result is not known has two sentences in the code, 054's and 055's alike — the network client's, thrown while one is pending (“{sorted(TWO_MOMENTS[screen])[0][9:]}”), and the page's own, set at its next poll "
+                     f"(“{sorted(TWO_MOMENTS[screen])[1][9:]}”). The first stands until the poll comes: one run read this screen before it, the other after.")
+""")
+print('ok')

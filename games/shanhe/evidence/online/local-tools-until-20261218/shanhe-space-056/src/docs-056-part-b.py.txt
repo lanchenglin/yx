@@ -1,0 +1,97 @@
+# ------------------------------------------------------------------ the records as they are
+acc_path, progress_path, readme_path = game / 'ONLINE-ACCEPTANCE.md', game / 'PROGRESS.md', game / 'README.md'
+workflow_path = game.parents[1] / 'docs/yx/new-game-workflow.zh-CN.md'
+ORIGINALS = {path: path.read_bytes() for path in (acc_path, progress_path, readme_path, workflow_path)}
+acc, progress, readme, workflow = (ORIGINALS[path].decode('utf-8') for path in (acc_path, progress_path, readme_path, workflow_path))
+assert all('\r' not in text and text.endswith('\n') for text in (acc, progress, readme, workflow)), 'a record has a CR or no last newline'
+L = lambda words, name: f'[{words}]({E}{name})'                                   # a file of the evidence of 056
+W = lambda words, name: f'[{words}](evidence/online/screens-055/{name})'         # a file of the evidence of 055
+assert acc.count('- **已完成：055 提示句与存档消息按子句折行。**') == 1 and acc.count('- **已完成：056') == 0
+assert acc.split('\n')[17].startswith('最新055提示句与存档消息按子句折行：') and acc.split('\n')[19].startswith('上一版054按玩家眼光修掉十三处版面与文字的问题：')
+assert '更新时间：2026-12-11。' in acc.split('\n')[2]
+assert '这一版改的是折行，在真机上的样子' in progress and '## 当前运行 Online-055（已验收）' in progress and '## 下一轮（056，未动手）' in progress
+
+# ------------------------------------------------------------------ the acceptance record: the paragraph of the latest version
+LATEST = '\n'.join([
+    "最新056联机页按钮下那句提示按子句折行、“指令结果未知”并成一句、驱动截图前先读标签：联机页没连上服务器时按钮下那句提示（30句）还是整句交给引擎——真实055构建的截图里，主库满的那句断成“…已有身份请保留”换行“原浏览器数据后连接。…”，"
+    "另两句把“浏览／器”拆在两行——，同一条提示有两个句子、几秒之内页面自己换了措辞，驱动的截图与读数不在同一帧；页面多一个`connectNote()`（25号断成两三行，25号放不下才在24号做三行），客户端与页面共用一句`PENDING_REMINDER`，"
+    "三个驱动截图前先读标签、读数变了就重拍，各带规则：**" + f'{TESTS} tests passed, 0 failed' + "**（" + L('完整TAP', 'rule-tests.tap') + "）。在055的244项上增加1项页面节点测试（" + L('页面测试', 'stage/pages-tests.tap') + "48项）与1项网络客户端测试（" +
+    L('客户端测试', 'stage/network-client-tests.tap') + "28项；" + L('服务端', 'stage/server-tests.tap') + "20项未改），strict照每一版问了一遍（" + L('读数', 'strict.out') + "，它的对照仍是那两处故意写错的类型，位置在677与684，" + L('对照', 'strict-control.out') +
+    "），Creator退出36/passed（" + L('构建', 'creator-build.json') + "），导出与055相比只有游戏脚本包不同（" + L('对照', 'build-against-055.txt') + "），" + L('读回', 'wrap-reading-noto.json') + "1373个文本盒：按钮下那句提示30句都由页面断开（交给引擎的0处），"
+    "行末孤字0处、行首标点0处、金额与量词拆开0处（玩家遇得到的），仍交给引擎的9处与055相同。" + RUNNING_LATEST + "未提交、未推送。逐版证据见 [screens-056](evidence/online/screens-056/)。",
+])
+
+# ------------------------------------------------------------------ the acceptance record: the entry of 056, before the entry of 055
+# What was seen with a player's eye is said by hand, of readings the parts above assert.
+ENTRY = '\n'.join([
+    "- **已完成：056 联机页按钮下那句提示按子句折行、“指令结果未知”并成一句、驱动截图前先读标签。** 问题：联机页没连上服务器时按钮下那句提示（页面第1054行，24号、宽684、110高）不在055处理的三个框里，30句都是整句交给引擎——054构建上的截图里主库满的那句断成“…暂不能创建新身份。已有身份请保留”换行“原浏览器数据后连接。…”（" +
+    W('438的截图', 'trial-438-session-capacity-rejected.png') + "），055导出上还是这样，另有两句把“浏览／器”拆在两行；在测试环境的估算里Web Locks那一句有一行以“；”起头——055的测试套件里没有带着这句提示的画面，看不见。" +
+    "同一条提示有两个句子：“上一条指令结果未知，请先重试同一指令。”（网络客户端在还有指令没确认时抛出的）与“上一条指令结果未知，请重试原指令确认。”（页面下一次轮询时自己设的），几秒之内页面自己换了措辞。" +
+    "读标签的三个驱动（本地、窗口、联机）先截图、隔两帧再读标签，截图与回执不在同一刻，一闪而过的提示会只在截图里或只在读数里（055的`pending-cleanup-rejected`、`player-0-connected`）。" +
+    "做法：页面多一个`connectNote()`，按钮下那句提示交给它；网络客户端导出一句、页面照用；三个驱动的`shot()`先读标签、截图、再读，读数变了就重拍。规则数值、对局协议、服务端代码未改。",
+    "  - 改动（" + L('页面差异', 'ShanheGame.ts.diff') + "、" + L('客户端差异', 'NetworkClient.ts.diff') + "）。①`connectNote(text)`：先`byClauses(text, 25, 684, 3)`——25号下先在标点处断一处（`atMarks`），断不出再按子句拼成两行或三行；它把原文交回时，再`atClauses(text, 24, 684, 3, 3)`（24号的三行）；还交回就原样给引擎。" +
+    "为什么先问25号：这个框里三行34放得进110，而引擎找字号时先试比书写大一号的——25号量出两三行的都画25。为什么24号只做三行、不做两行：24号做出的两行会被画成25，其中一行在25号放不下时被引擎再拆一行；25号放不下的三行在24号做，放得下就画25，放不下四行填不满框、按24画，与做的时候一样。" +
+    "有一个子句比一行还长的，原样给引擎。②网络客户端导出`PENDING_REMINDER`（“上一条指令结果未知，请重试原指令确认。”），`action()`在还有指令没确认时抛它，页面引入它、轮询时设给`netError`——同一条提示只有一个句子。" +
+    "③三个驱动的`shot()`（" + L('本地驱动', 'browser-smoke.py.diff') + "、" + L('窗口驱动', 'window-smoke.py.diff') + "、" + L('联机驱动', 'online-smoke.py.diff') + "）：先读标签、截图、再读，两次读数不同就重拍（最多三次），回执用截图之后那一次读数，重拍过的屏记`retaken`（2或3）。" +
+    "另有两处注释补上055的话（`reminder()`的两处调用）。",
+    "  - 测试。页面测试多1项（“the reason under the button of the server campaign is broken by the page, in two or three lines at 25, and keeps its lines”；" + L('差异', 'pages.test.mjs.diff') +
+    "）：这个框里的30句（客户端抛出的24句、页面自己设的5句、两边共用的一句）——主库满的那句三行、各在句号处，页面自己那句整句一行，另六句两行——每一句的读数按六种读法查“交给引擎”“画出来的与页面做的不同”“页面断的一行被引擎再拆”“行末不在标点之后”“四行”“缩字”“四个字以下的行”“行末只剩一个词”；" +
+    "拿页面什么都不做的055页面对照：要折行的句子在每种读法里都被发现，一行放得下的不被发现；页面的行改动四种（两行拼成一行太长、在词里断开、拆成四行、末行只剩一个词），各被查出。" +
+    "页面问的三个分支今天没有哪一句走到，各写一句构造的句子去问：25号先问三行（24号会拼出另一种、多一行在句末收尾的断法，画24号）；24号是最小的字号（23号放得下、24号放不下的原样给引擎）；从不做四行（做出来要画19号才放得进框）。" +
+    "网络客户端测试多1项（“the sentence of a command whose result is not known is one: the client throws it, and the page shows the same from its poll”；" + L('差异', 'network-client.test.mjs.diff') + "）：客户端抛出的、页面源码里轮询时设的是同一句。" +
+    "原有1项（“no wrapped text leaves one character alone on its last line”）多问这30句——055的页面上它不过，查出三处：Web Locks那一句有一行以“；”起头，“服务器身份已失效…”那一句的末行只剩“复。”，“服务器暂不可用，指令结果未知…”那一句的末行只剩“试。”（修复前对照里失败的正是它，" +
+    L('对照', 'before/pages-tests.tap') + "）。对局测试里跑页面源码的夹具多给一个方法（" + L('差异', 'screen-harness.mjs.diff') + "）。",
+    "  - 补规则与钉子的经过，如实写。变异清单的530条照旧带过来（十条的锚点跟着页面挪了位置，重写了），这一版的先写了58条；清单只先问了锚点（588条，每个锚点恰好找到一次），没有在开发副本上整份跑过。" +
+    "之后把整遍检查在工作目录的副本里排练了一遍（见下面“检查”）：588条里583条被发现，没被发现的5条逐条读——" +
+    "①“读回工具没有金丝雀”（055清单里带过来的一条）：驱动的自检按行首的文字`canary = whole(`认读回工具的第一道金丝雀，而056的工具多了第二道`note_canary = whole(`，冒名顶了它——这是056造成的真漏，改成按它问页面的那句话认（" + L('自检差异', 'driver-check.py.diff') + "）；" +
+    "②“`connectNote`说成只做两行”“24号的子句到23号去问”“24号的子句拼成四行”三条：客户端与页面的句子、测试里的句子都没有走到它们改动的地方，各补一句构造的句子（上面“测试”里说的三个分支）；" +
+    "③“`connectNote`在窄一个单位的框里问”：页面在按钮下做出的最宽一行675宽、离框边9个单位，窄一个单位看不出差别（要有681到不足682宽的行才看得出来），写明理由后有意不问。" +
+    f"清单最后是{MUTATIONS}条。改过的那一条与三条新句子单独问过一遍，都被发现（" + L('读数', 'trials/mutations-asked-again-527-535.out') + "、" + L('读数', 'trials/mutations-asked-again-556-558.out') + "）。" +
+    "头两次按别的编号去问（455到462、484到486）也都被发现，但问的不是这几条——我用正则数编号时数错了；两次的输出留着（" + L('第一次', 'trials/mutations-asked-under-other-numbers-1.out') + "、" + L('第二次', 'trials/mutations-asked-under-other-numbers-2.out') + "）。" +
+    "修复前对照也在开发副本上先跑过（" + L('对照', 'trials/control-before-fix.out') + "、更早的一次" + L('对照', 'trials/control-before-fix-2.out') + "）。",
+    "  - 测试工具。①读回清单（" + L('差异', 'wrap-readback.mjs.diff') + "）：按钮下那句提示整句记下、带着`note`，清单由1344条变成1373条；对055的清单多47条、少18条，逐条点名、其余相同（" + L('读数', 'checks.out') +
+    "）。②读回工具（" + L('差异', 'wrap-readback.py.diff') + "）：带`note`的文本交给构建上的`connectNote()`；开头多一道金丝雀——容量那一句在684×110的框里做成三行、画25号，不过就停、不读任何文字；末行多说“… by connectNote”。" +
+    "③驱动的自检（" + L('差异', 'driver-check.py.diff') + "）多留四样：本地驱动10句（055是7句）、窗口驱动6句（3）、联机驱动19句（17）、读回工具10句（8）——多出来的是“先读标签再截图”“读数变了重拍”“说出重拍过的屏”，与读回工具把文本交给`connectNote`的那一行。" +
+    "④对局测试的场景（" + L('差异', 'screen-scenarios.mjs.diff') + "）多给按钮下那句提示的30屏，一句一屏。",
+    "  - [变异检查](" + E + "mutations.txt)：" + f"{MUTATIONS}种故意植入的缺陷全部被发现——055的530条原样保留（锚点跟着页面挪了的改了位置），这一版60条（第525到584条：页面 10 条、“指令结果未知”那一句 5 条、页面测试 20 条、网络客户端测试 3 条、战斗测试的夹具 1 条、场景 3 条、读回清单 5 条、读回工具 3 条、三个驱动 9 条）；" +
+    "另有一条写明理由、有意不问（见上面）。按哪个检查看见的：" + OF_SAID + "。两个检查是这一版才有的：网络客户端测试、战斗测试。",
+    "  - 检查，在仓库外的暂存副本上跑了一遍，31步都如预期（" + DONE_AT + "结束，" + L('输出', 'checks.out') + "）：补丁打在055检查过的暂存副本上（" + f"{FILES_CHANGED}个文件、{REPLACEMENTS}处，" + L('日志', 'patch.txt') + "），再打一遍它会拒绝，页面在被它找的地方改过一个字的副本上它在写任何东西之前停下；" +
+    "驱动的自检与它拒绝的五份副本（三个驱动各去掉一处、读回工具去掉两处；" + L('读数', 'kept-canary.txt') + "）；图标；全套" + f"{TESTS}项；修复前对照正好3项失败（上面“测试”里说的三项）；变异{MUTATIONS}条；strict；文字报告（{TEXT_BOXES}个文本盒，多画一号的{SPARE}处，缩字的只有订单面板里那一句）；读回清单{LIST['texts']}条。" +
+    f"之前把整遍检查在工作目录的副本里排练了一遍（`rehearsal/`，{CLOCK['rehearsed']}到{CLOCK['rehearsed, done']}，" + L('输出', 'rehearsal/checks.out') + "）：照它跑出来的样子是31步里26步如预期，判定脚本里只有检查才读得到的两个数（文本盒数、多画一号的处数）那时还是0，照排练的输出写进去之后是28步；" +
+    "剩下的3步是同一件事——588条里5条没被发现（上面“补规则与钉子的经过”）。排练还读出判定脚本自己的两处读法：报告里的“381”是字符串、被当成整数比；“原样取走的三屏”的文本是我凭记忆写的，与清单里的原文差一处换行与一个词——都改成从清单读。" +
+    "所以正式的一遍不需要重跑。",
+    "  - 试构建与试跑，排在正式检查之前（055的教训）。开发副本的试构建（" + CLOCK['trial built'] + "到" + CLOCK['trial built, done'] + "；工程`D:\\YXGames\\Shanhe-Online-056-trial`，导出`D:\\YXBuilds\\shanhe-online-web-056-trial`；" + L('日志', 'trials/trial-build.out') +
+    "）之后，本地五个驱动在它上面各跑一遍（455到459：" + L('11项', 'trial-shell-receipt-455.json') + "、" + L('62项', 'trial-local-360-receipt-456.json') + "、" + L('62项', 'trial-local-receipt-457.json') + "、" + L('21项', 'trial-window-receipt-458.json') + "、" + L('153项', 'trial-campaign-receipt-459.json') +
+    "，83屏；" + CLOCK['trial local, done'] + "跑完），全部通过，没有一屏重拍。联机驱动不带对局的试跑（" + L('460', 'trial-online-faults-receipt-460.json') + "：27项、14屏）停在驱动收尾那一项“every captured screen had its label sizes read”上——它要四十多屏，这样短的试跑必然停在这里；设计试跑之前我没有读这一项，脚本里写明了。" +
+    "容量场景（" + L('461', 'trial-online-capacity-receipt-461.json') + "）在另起的一次性权威上（43149，只用公开的建会话请求填到上限）四项通过，随后按预期停住。" +
+    "读回工具带着056的清单在055导出上停在自己的金丝雀、没有写出读数（" + L('日志', 'wrap-reading-055-export.log') + "），在试构建上通过（" + L('读数', 'trials/reading-trial-build.log') + "）。" +
+    "新身份的完整对局（" + L('462', 'trial-online-full-receipt-462.json') + "，" + CLOCK['trial whole, done'] + "跑完）：361项、67屏，全部通过——检查项比055的小屏运行（277项）多90项、少6项（容量的4项、接续旧身份的2项），屏数多3屏（`player-a-unified`、`player-b-unified`、`room-gated`）、少容量那一屏；" +
+    "5075个标签、最小19号；5屏重拍（各两次）：`battle-a-start`、`battle-b-start`、`battle-help-3`、`invalid-orders-explained`、`single-rebuild-ready`——这些屏的页面在头几帧里还在变，重拍之后截图与读数是同一刻（055的驱动在这里是截图在前、读数在后）。",
+    "  - 构建与读回，都在真实056构建上。构建：Creator 3.8.8，退出36/passed（" + L('构建', 'creator-build.json') + "，" + BUILT_AT + "）；导出32个文件，只有游戏脚本包与055不同（" + L('对照', 'build-against-055.txt') +
+    "）。读回（Noto Sans SC，" + L('读数', 'wrap-reading-noto.json') + "）1373个文本盒：画出来的字号与估算不同的0处、别处断开的0处，缩字的2处是同一句（订单面板里的容量句，有意：清单里记一次、受检画面上记一次），行末孤字0处、行首标点0处、金额与量词拆开0处（玩家遇得到的），" +
+    "页面自己断的1139个文本里245个按子句、60个交给`reminder()`、30个交给`connectNote()`，页面断过又被引擎再拆的0处；仍交给引擎的9处与055相同（纪事里五位日期的6处、“战役标识须为1至64位ASCII…”那一句的3条，玩家都遇不到）。清单在" + L('wrap-boxes.json', 'wrap-boxes.json') + "。",
+    "  - 落地、切换、运行。落地（2026-12-11 " + LANDED + "，" + L('输出', 'land.log') + "）：补丁打到工作区之前，工作区里暂存副本有的59个代码文件与055检查过的那份逐文件相同；打上之后与检查过的暂存副本逐文件相同，相对055改了13个文件、没有增删；工作区上的全套" + f"{TESTS}项通过（" + L('rule-tests.tap', 'rule-tests.tap') +
+    "），页面、服务端、战斗、规则、联机客户端五个文件又各跑一遍（" + L('页面', 'pages-tests.tap') + "、" + L('服务端', 'server-tests.tap') + "、" + L('战斗', 'battle-tests.tap') + "、" + L('规则', 'rules-tests.tap') + "、" + L('联机客户端', 'network-client-tests.tap') + "），驱动的自检（" + L('读数', 'workspace-driver-check.txt') +
+    "）与图标检查（" + L('读数', 'workspace-icons-check.txt') + "）通过。切换（" + STOPPED + "停、" + ANSWERED + "两个入口应答，中间2秒；" + L('日志', 'switch-056.log') + "）：43146与43152都换成056构建（容器`shanhe-online-dev-056`与`shanhe-online-fresh-056`，各自沿用原数据目录；055及更早的工程与导出保留）；" +
+    "脚本先读完、比对完两条起新容器的命令才停旧容器（不动容器时的演练在" + L('这里', 'switch-056-read-only-rehearsal.log') + "），停之前看过两个入口上没有连接（记在" + L('工作笔记', 'working-notes.md') + "里）；新容器的设置是从容器自己读回来的。" +
+    "读回32行（" + L('读数', 'switch-readback.txt') + "）：两个入口服务的十个文件都与056导出逐字节相同，三个历史预览是200，不带凭据读战况与还回身份都是401，那一次公开会话探测（运行号469，只探43146）是503——主库是满的，没有新建身份（055切换时也是503）；43152的身份库没有探测。",
+    f"056导出上的六次本地运行（临时静态服务43150，跑完即停；{STATIC_DONE}跑完，" + L('日志', 'static-runs.log') + "）：网页驱动" + L('11项', 'shell-receipt-463.json') + "、360×640的" + L('62项', 'local-360-receipt-464.json') + "、默认尺寸的" + L('62项', 'local-receipt-465.json') + "、窗口" + L('21项', 'window-receipt-466.json') +
+    "、全程战役" + L('153项', 'campaign-receipt-467.json') + "（[又跑一遍](" + E + "campaign-again-receipt-468.json)" + "），各83屏，全部通过，没有一屏重拍；" + str(LABELS) + "个标签，最小19号；两遍全程战役的截图逐字节相同、读到的标签相同（" + L('读数', 'campaign-repeat-static.txt') + "；回执对055的那一遍只差一处——第二遍在`full-region-3`等到提示走了" + f"{NOTICE_WAITED}毫秒，055的第二遍到时提示已经没了）。" +
+    f"主预览上的六次运行（470到475，{MAIN_DONE}跑完；" + L('日志', 'main-runs.log') + "）：11、62、62、21、153、153项，全部通过，没有一屏重拍；两遍全程战役的截图逐字节相同（" + L('读数', 'campaign-repeat-main.txt') + "）；与055的对应运行按回执逐项对照（" + L('对照', 'main-against-055.txt') + "）与导出上的相同。" +
+    "联机验收" + RUNNING_ONLINE + "。检查项与055的对应运行逐条相同。" + RUNNING_SAID,
+    "  - 比截图（" + L('导出上的六次', 'static-picture-differences.txt') + "、" + L('主预览上的六次', 'main-picture-differences.txt') + "，对055的对应运行；联机的见下）：十二次共" + f"{COUNTED['static'][0] + COUNTED['main'][0]}张图，{COUNTED['static'][1] + COUNTED['main'][1]}张逐字节相同；不同的2张都是网页驱动的载入图`load-2-after-500ms`——导出上" + str(COUNTED['static'][4]) + "个像素、主预览上" + str(COUNTED['main'][4]) +
+    "个，全在改过的位置之外：引擎自带的启动画面在另一刻，与页面无关（载入图另外三张逐字节相同；裁图`review/crops-of-056/eye/static-load-2-after-500ms.png`与`main-load-2-after-500ms.png`，上055、下056）。窗口驱动的各7张全部相同。" + PICTURES_SAID,
+    "  - 按玩家眼光看过。上055导出、下056导出，12对裁图（`review/crops-of-056/eye/`；整屏的图在`eye/before`、`eye/after`，状态是给页面设的，不是玩出来的）：按钮下五句——容量那一句055是两行、断在子句中间（“…已有身份请保留”换行“原浏览器数据后连接。也可返回家园进行本地练习。”），056是三行、各在句号处；" +
+    "“服务器暂时无法创建…”055把“浏览”换行“器”拆开，056两行、都在句号处；Web Locks那一句055是“…现代浏览”换行“器；本地练习不受影响。”，056是“无法安全创建联机身份：”换行“请使用支持 Web Locks 的现代浏览器；本地练习不受影响。”；“连接失败。”与页面自己那句两版相同（书写24、画25）。" +
+    "提示带里的提示句三对、订单面板里的四对两版相同——订单面板里的容量句仍画23号（书写25；要不要把这一句改短或把那个框加高，留给你定，与055一样）。" + EYE_SAID,
+])
+RUNNING_LINE = ("- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-056`；导出：`D:\\YXBuilds\\shanhe-online-web-056\\build\\web-mobile`。" + f"{TESTS}项测试、变异检查{MUTATIONS}条全部被发现、strict（同一命令对故意写错的类型会报错）、Creator退出36/passed；导出与055相比只有游戏脚本包不同（" +
+                L('对照', 'build-against-055.txt') + "）。切换前在临时静态服务通过" + L('网页驱动11项', 'shell-receipt-463.json') + "、本地[360×640](" + E + "local-360-receipt-464.json)与[默认尺寸](" + E + "local-receipt-465.json)各62项、" + L('窗口驱动21项', 'window-receipt-466.json') +
+                "、全程战役" + L('153项', 'campaign-receipt-467.json') + "（[又跑一遍](" + E + "campaign-again-receipt-468.json)" + "）；主预览上" + L('网页驱动11项', 'main-shell-receipt-470.json') + "、本地[360×640](" + E + "main-local-360-receipt-471.json)与[默认尺寸](" + E +
+                "main-local-receipt-472.json)各62项、" + L('窗口驱动21项', 'main-window-receipt-473.json') + "、全程战役" + L('153项', 'main-campaign-receipt-474.json') + "（[又跑一遍](" + E + "main-campaign-again-receipt-475.json)" + "）；切换后" + L('读回', 'switch-readback.txt') + "；联机" + RUNNING_LINE_ONLINE +
+                "。检查项与055的对应运行逐条相同，每屏最小字号、缩字与标签数逐屏相同" + RUNNING_LINE_SAME + "，文字没有一处不同" + RUNNING_LINE_TEXT + "，其余的差别是对局走到的时间；静止下来的画面在每一次运行里都一样（35张全程战役截图两遍逐字节相同）。逐版证据见 [screens-056](evidence/online/screens-056/)。")
+acc = once(acc, '- 另一个联机入口（055构建；身份库是2026-12-05另起的那一个，给新浏览器试用；和43146上的玩家不在同一个服务器里，055没有探测它）：`http://127.0.0.1:43152/?mode=online`，容器 `shanhe-online-fresh-055`，',
+           '- 另一个联机入口（056构建；身份库是2026-12-05另起的那一个，给新浏览器试用；和43146上的玩家不在同一个服务器里，056没有探测它）：`http://127.0.0.1:43152/?mode=online`，容器 `shanhe-online-fresh-056`，', 'the second entrance')
+acc = once(acc, '\n最新055提示句与存档消息按子句折行：', '\n' + LATEST + '\n---\n上一版055提示句与存档消息按子句折行：', 'the paragraph of the latest version')
+acc = once(acc, '\n- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-055`；', '\n' + RUNNING_LINE + '\n- 上一已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-055`；', 'the running Windows copy')
+acc = once(acc, '\n- **已完成：055 提示句与存档消息按子句折行。**', '\n' + ENTRY + '\n- **已完成：055 提示句与存档消息按子句折行。**', 'the entry of 055')

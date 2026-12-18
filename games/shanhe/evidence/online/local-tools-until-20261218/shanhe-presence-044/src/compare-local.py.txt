@@ -1,0 +1,19 @@
+"""Compare a local driver run of 044 with its counterpart of 043: the checks, the lines of text
+of every screen and the smallest size read must be the same; the screenshots must be the same
+bytes. Usage: compare-local.py <run dir> <043 receipt in the evidence> <picture prefix of this
+run> <picture prefix in 043>"""
+import json, sys
+from pathlib import Path
+run_dir, old_receipt, prefix, old_prefix = sys.argv[1:5]
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV, OLD = game / 'evidence/online/presence-044', game / 'evidence/online/identity-release-043'
+run = json.loads((Path(run_dir) / 'receipt.json').read_text(encoding='utf-8'))
+old = json.loads((OLD / old_receipt).read_text(encoding='utf-8'))
+assert run['status'] == 'passed' and run['checks'] == old['checks'], 'checks differ'
+assert [t.get('labels') for t in run.get('text', [])] == [t.get('labels') for t in old.get('text', [])], 'lines differ'
+assert [t.get('smallest') for t in run.get('text', [])] == [t.get('smallest') for t in old.get('text', [])], 'smallest differs'
+assert all(not t.get('shrunk') and 'reads' not in t for t in run.get('text', [])), 'shrunk or re-read'
+shots = sorted(p.name for p in Path(run_dir).glob('*.png'))
+same = {name: (OLD / (old_prefix + name)).exists() and (Path(run_dir) / name).read_bytes() == (OLD / (old_prefix + name)).read_bytes() for name in shots}
+assert all((OLD / (old_prefix + name)).exists() for name in shots), [name for name in shots if not (OLD / (old_prefix + name)).exists()]
+print(run_dir.split('/')[-1], 'checks', len(run['checks']), 'screens', len(run.get('text', [])), 'pictures', len(shots), 'compared', len(same), 'identical', sum(same.values()), [n for n, ok in same.items() if not ok])

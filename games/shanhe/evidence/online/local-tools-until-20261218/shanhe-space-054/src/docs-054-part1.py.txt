@@ -1,0 +1,270 @@
+"""Write the 054 acceptance into the three records (and passages into the workflow document), once its runs
+have been archived.
+
+Every number the text carries is read here from the archived receipts, and what the text says is asserted before a
+word is written. The replacements are exact: a passage is found by the way its line begins, and must be found once;
+the records are written only after all four texts are ready and every link in them resolves.
+
+    python -I docs-054.py           reads everything and writes nothing in the tree: what it would write is kept
+                                     under /tmp/shanhe-space-054/records-after/, to be read before the writing.
+    python -I docs-054.py --write   writes the records, then copies this file into the evidence as it ran.
+
+To be run with --write exactly once, after the local and the online evidence is archived. (Made of parts, written
+one after another and joined by make-docs-054.py: the tests, the mutations and the types; the readings of the input
+and the control; the local runs, the landing and the switch; the main and the online runs; the texts; the four
+records and the writing.)
+"""
+import hashlib
+import json
+import re
+import shutil
+import sys
+from collections import Counter
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EVdir = game / 'evidence/online/screens-054'
+EV = 'evidence/online/screens-054/'
+PREV = 'evidence/online/room-input-053/'
+PREVdir = game / PREV
+EXPORT = Path('/mnt/d/YXBuilds/shanhe-online-web-054/build/web-mobile')
+AFTER = ROOT / 'records-after'
+WRITE = sys.argv[1:] == ['--write']
+assert WRITE or not sys.argv[1:], 'no argument, or --write'
+# The six rules of the page of 054, as the page tests name them, in the order of the file; the eleven tests that fail on the page as it was before the fix.
+NEW_RULES = ['no text a card holds ends within three units of the card’s bottom edge', 'the retry of the network reminder closes its band, and the band’s text stays clear of it',
+             'no road runs through the strength under a map place', 'the retry of the network reminder is green wherever it is drawn',
+             'the note of the supplies, the card of an empty archive and the line of the lobby are broken by the page, each line whole',
+             'the network reminder is broken after its mark in each of its three boxes, wherever a mark has room']
+READ_FURTHER = ['the engine’s HTML input lies on the input for the room code while it has the focus', 'the notice of a finished match lies below the result card',
+                'no text is shrunk by its box, and no label is below 19 design pixels', 'no wrapped text leaves one character alone on its last line',
+                'the index line of the archive editor takes two lines, whatever the archive, the day and the strength weigh']
+BEFORE = sorted(READ_FURTHER + NEW_RULES)
+AT_REST = 'a notice that was showing when a screen was captured is gone from the labels read on it, and what it said is kept'
+WRAP_RULE = 'no wrapped text leaves one word alone on its last line, breaks an amount or starts a line with a closing mark on any captured screen'
+MARK_RULE = 'every sentence the page breaks at a mark is drawn on the lines the page measured, each line but the last ending with a mark, on every captured screen'
+TAIL = ['no text is shrunk by its box on any captured screen', WRAP_RULE, MARK_RULE, 'no runtime errors', 'no external requests']  # the last five checks of a run of the local driver
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')  # a credential after "Bearer"; the read-back says "without a bearer → HTTP 401"
+
+
+def link(text, name):
+    assert (EVdir / name).is_file(), name
+    return f'[{text}]({EV}{name})'
+
+
+def receipt(name):
+    return json.loads((EVdir / name).read_text(encoding='utf-8'))
+
+
+def was(name):
+    return json.loads((PREVdir / name).read_text(encoding='utf-8'))
+
+
+def read(name):
+    return (EVdir / name).read_text(encoding='utf-8')
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def tap(name, tests, passing=None):
+    # The counts at the end of a TAP file: as many tests as `tests`, as many passing as `passing` (all by default).
+    lines = read(name).splitlines()
+    counts = {line.split()[1]: int(line.split()[2]) for line in lines if line.startswith(('# tests ', '# pass ', '# fail '))}
+    assert counts == {'tests': tests, 'pass': tests if passing is None else passing, 'fail': 0 if passing is None else tests - passing}, (name, counts)
+    return lines
+
+
+def failures(lines):
+    return {int(line.split()[2]): line.split(' - ', 1)[1] for line in lines if line.startswith('not ok ')}
+
+
+def said_alike(now_name, was_name):
+    # Two runs of a test file said the same, but for the durations and the number of the node process.
+    clean = lambda name: [re.sub(r'\(node:\d+\)', '(node)', line) for line in read(name).splitlines() if 'duration_ms' not in line]
+    return clean(now_name) == clean(was_name)
+
+
+def findings(entry):
+    return [kind for kind in ('alone', 'split', 'marks', 'elsewhere') if entry.get(kind)]
+
+
+def texts_kept(run):
+    # The entry of a screen keeps what the page gave each label and the size the engine drew it at: as many as labels, and the smallest
+    # of them is the smallest the entry names.
+    return all(len(entry.get('texts', [])) == entry['labels'] and (not entry['labels'] or min(size for _, size in entry['texts']) == entry['smallest'])
+               for entry in run.get('text', []))
+
+
+def at_rest(run):
+    # Every screen that had a notice was read without it, and the driver waited for it.
+    return all('noticeWaitMs' in entry and entry['notice'].replace('\n', '') not in [text.replace('\n', '') for text, _ in entry['texts']]
+               for entry in run.get('text', []) if 'notice' in entry)
+
+
+def local(run, checks):
+    # A run of the local driver that passed with `checks` checks, drew no text shrunk by its box, kept the texts of every screen, shows no fault of the
+    # rules, captured every screen at rest, ran without an error and asked nothing outside its origin.
+    return (run['status'] == 'passed' and len(run['checks']) == checks and run['checks'][-6:-5] == [AT_REST] and run['checks'][-5:] == TAIL
+            and not run.get('errors') and not run.get('runtimeErrors') and not run['offOrigin'] and texts_kept(run) and len(run.get('text', [])) > 25
+            and all(not entry.get('shrunk') and 'reads' not in entry and not findings(entry) for entry in run.get('text', [])) and at_rest(run))
+
+
+def shell(run, checks):
+    # A run of the shell driver that passed with `checks` checks, without an error and without an outside request.
+    return run['status'] == 'passed' and len(run['checks']) == checks and not run.get('runtimeErrors') and not run['offOrigin']
+
+
+def differences(now, before):
+    # The screens on which `now` and the run it is set against do not read the same: the screen, what that run read, what `now` read.
+    return [(t['screen'], o['labels'], t['labels']) for t, o in zip(now.get('text', []), before.get('text', []))
+            if (t['screen'], t['labels'], t['smallest']) != (o['screen'], o['labels'], o['smallest'])]
+
+
+def apart(now, before):
+    # Of the screens where two runs read another count of labels, what one has on the screen and the other has not.
+    found = []
+    for t, o in zip(now.get('text', []), before.get('text', [])):
+        mine, theirs = Counter(text for text, _ in t['texts']), Counter(text for text, _ in o['texts'])
+        if t['labels'] != o['labels']:
+            found.append((t['screen'], sorted((mine - theirs).elements()), sorted((theirs - mine).elements())))
+    return found
+
+
+def once(text, was_, now, where):
+    assert text.count(was_) == 1, (where, text.count(was_), was_[:70])
+    return text.replace(was_, now)
+
+
+def line_at(text, begins, where):
+    # The one line that begins so, and its place.
+    lines = text.split('\n')
+    found = [at for at, line in enumerate(lines) if line.startswith(begins)]
+    assert len(found) == 1, (where, begins, len(found))
+    return lines, found[0]
+
+
+def pictures(folder, prefix):
+    # The pictures of a run in a folder of evidence, by the name the driver gave them.
+    return {name[len(prefix):]: name for name in sorted(p.name for p in folder.glob(prefix + '*.png'))}
+
+
+def num(value):
+    # A number as the record writes it: without a point and a zero.
+    return f'{value:g}' if isinstance(value, float) else str(value)
+
+
+def said_ok(lines):
+    # What was said of each step that was as expected, without its 'ok'.
+    return [line[len('ok       '):] for line in lines if line.startswith('ok       ')]
+
+
+def named(lines):
+    # The names of a TAP file's tests, in the order of the file.
+    return [line.split(' - ', 1)[1] for line in lines if line.startswith(('ok ', 'not ok '))]
+
+
+# ------------------------------------------------------------------ the tests
+FULL, PAGES, ARCHIVES, STORAGE, BATTLE, RULES_N, CLIENT, SERVER = 243, 46, 21, 29, 48, 35, 27, 20
+MUTATIONS, OF_054 = 463, 127
+tap('rule-tests.tap', FULL)
+pages = tap('stage/pages-tests.tap', PAGES)
+tap('stage/archives-tests.tap', ARCHIVES); tap('stage/archive-storage-tests.tap', STORAGE); tap('battle-tests.tap', BATTLE); tap('rules-tests.tap', RULES_N); tap('network-client-tests.tap', CLIENT)
+tap('stage/server-tests.tap', SERVER)
+before = tap('before-fix.tap', FULL, FULL - len(BEFORE))
+assert sorted(failures(before).values()) == BEFORE and sorted(failures(before)) == [128, 129, 139, 147, 162, 163, 164, 165, 166, 167, 168], failures(before)
+before_pages = tap('before/pages-tests.tap', PAGES, PAGES - len(BEFORE))
+assert sorted(failures(before_pages).values()) == BEFORE and sorted(failures(before_pages)) == [6, 7, 17, 25, 40, 41, 42, 43, 44, 45, 46], failures(before_pages)
+tap('before/server-tests.tap', SERVER)
+# The tests of the page and of the server as the landing ran them on the workspace are those of the staged copy, word for word.
+assert said_alike('pages-tests.tap', 'stage/pages-tests.tap') and said_alike('server-tests.tap', 'stage/server-tests.tap'), 'the tests of the workspace and of the staged copy differ'
+# The suite is what it was in 053, test for test, but for six tests of the page more (the forty-first to the forty-sixth of its file: the rules of 054); no test
+# was named otherwise.
+now_named, was_named = named(read('rule-tests.tap').splitlines()), named((PREVdir / 'rule-tests.tap').read_text(encoding='utf-8').splitlines())
+assert len(was_named) == 223 and len(now_named) == 229 and [name for name in now_named if name not in NEW_RULES] == was_named, (len(was_named), len(now_named))
+assert now_named[162:168] == NEW_RULES and [int(line.split()[1]) for line in read('rule-tests.tap').splitlines() if line.startswith('ok ') and line.split(' - ', 1)[1] in NEW_RULES] == [163, 164, 165, 166, 167, 168]
+assert [int(line.split()[1]) for line in read('stage/pages-tests.tap').splitlines() if line.startswith('ok ') and line.split(' - ', 1)[1] in NEW_RULES] == [41, 42, 43, 44, 45, 46]
+verdict = read('checks.out').rstrip().splitlines()  # the whole output of checks.sh: the verifier's lines are the last twenty-eight
+assert verdict[-3:] == [f'25 of 25 steps as expected', 'verify exit 0', 'checks.sh exit 0'], verdict[-3:]
+oks = said_ok(verdict)
+assert len(oks) == 25 and not any(line.startswith('NOT AS') or 'NOT AS EXPECTED' in line for line in verdict), (len(oks), oks[:1])
+# The formal checks ran three times; the run archived as the checks of the version is the third. What the three said of the steps that were as expected is the same.
+# The first run (kept whole under superseded/formal-run-1/) found 22 of its 25 steps as expected; the three not as expected are of one mutation of 053's list,
+# `the readback tool without the rule of the amount`, which the self-check did not see: in the tools patch the list of what a tool must keep asked, for the rule
+# of 050, the line that asks and not the line the mutation takes out. Mended; both mutations of the readback tool said by hand on a fresh copy, and all the 141
+# asked of the self-check seen there; the whole of the checks ran again.
+first = read('superseded/formal-run-1/checks.out').rstrip().splitlines()
+assert first[-3:] == ['22 of 25 steps as expected — NOT AS EXPECTED: [15, 16, 17]', 'verify exit 1', 'checks.sh exit 1'], first[-3:]
+assert [line[len('NOT AS   '):] for line in first if line.startswith('NOT AS   ')] == [
+    'mutations.txt: mutations exit 1', "mutations.txt: 462 of 463 mutations seen (463 in the list); not seen: ['the readback tool without the rule of the a", 'mutations.txt: asked one by one, 1 to 463; 1 not seen']
+assert said_ok(first)[:14] == oks[:14] and said_ok(first)[14:] == oks[17:] and len(said_ok(first)) == 22, 'the first run said another thing of the other steps'
+first_mutations = read('superseded/formal-run-1/mutations.txt')
+assert '128 the readback tool without the rule of the amount: NOT SEEN by driver\n' in first_mutations and first_mutations.count('NOT SEEN') == 1 and first_mutations.rstrip().splitlines()[-2:] == [
+    "462 of 463 mutations seen (463 in the list); not seen: ['the readback tool without the rule of the amount']", 'mutations exit 1']
+# The second run (kept whole under superseded/formal-run-2/) found 24 of its 25 steps as expected, the mutations among them. The one not as expected is the
+# canary of the exit status: its two lines said exit 1 without "failed". The two drivers had stopped on the folders the first run's canary left in place — the
+# rerun moved the outputs by a list of its own, shorter than the checks' —, refusing to write into a folder there already: exit 1 for another reason, read by the
+# judge from the raw output. From then the checks guard every output they make (one list, outputs.txt, which the rerun moves alone), and stop at once unless the
+# canary says failed twice; the third run was started by hand after the mended rerun had kept the second whole (two slips of the new rerun on the way, each
+# stopped before anything was lost: a move that made no parent folders; the guard meeting the launcher's own output file).
+second = read('superseded/formal-run-2/checks.out').rstrip().splitlines()
+assert second[-3:] == ['24 of 25 steps as expected — NOT AS EXPECTED: [5]', 'verify exit 1', 'checks.sh exit 1'], second[-3:]
+assert [line[len('NOT AS   '):] for line in second if line.startswith('NOT AS   ')] == ['exit-canary.txt: the window driver and the shell driver, against a port nobody listens on, leave 1 and say failed; two lines']
+assert said_ok(second)[:4] == oks[:4] and said_ok(second)[4:] == oks[5:] and len(said_ok(second)) == 24, 'the second run said another thing of the other steps'
+assert [line.rstrip() for line in read('superseded/formal-run-2/logs/exit-canary.txt').splitlines()] == ['window-smoke.py against a port nobody listens on: exit 1', 'shell-smoke.py against a port nobody listens on: exit 1'], 'the canary lines of the second run'  # a space stands where the status was to be
+for driver in ('window', 'shell'):
+    assert read(f'superseded/formal-run-2/logs/exit-canary-{driver}.log').rstrip().endswith(f"FileExistsError: [Errno 17] File exists: '/tmp/shanhe-space-054/canary/{driver}'"), driver
+second_mutations = read('superseded/formal-run-2/mutations.txt')
+assert second_mutations.count('NOT SEEN') == 0 and second_mutations.rstrip().splitlines()[-2:] == ['463 of 463 mutations seen (463 in the list); not seen: []', 'mutations exit 0']
+# The same 463 mutations, by number and name, were asked in the three runs; the runner of the second and the third asked six at a time (two in the first).
+def asked_of(text):
+    return [line.split(': ', 1)[0] for line in text.rstrip().splitlines() if re.match(r'^\d+ .+: (?:NOT SEEN|seen) by ', line)]
+assert len(asked_of(first_mutations)) == 463 and asked_of(first_mutations) == asked_of(second_mutations) == asked_of(read('mutations.txt')), 'the three runs did not ask the same mutations'
+assert read('superseded/formal-run-1/mutations.txt').splitlines()[0] == 'mutate.py 8b9d76d188aa2ab35cbb852c6b4440f53d8d62f3040cff2b17f4f63f86fedb4b' and read('superseded/formal-run-2/mutations.txt').splitlines()[0] == read('mutations.txt').splitlines()[0] == f'mutate.py {sha(ROOT / "src/mutate.py")}'
+# The page the three runs checked is one: the patched staged copy of the second run and that of the third are the same files (their lists of hashes are in the evidence).
+assert (EVdir / 'superseded/formal-run-2/stage-patched.sha256').read_text(encoding='utf-8').splitlines()[2:] == read('checked-stage.sha256').splitlines(), 'the patched staged copy of the second run is not the third\'s'
+assert oks[0].startswith("the staged copy before the patch: 053's checked staged copy, file for file") and oks[2].startswith('driver-check-missing.txt: no-such-driver.py: there is no such file'), oks[:3]
+assert oks[3].startswith('exit-canary.txt: the window driver and the shell driver, against a port nobody listens on, leave 1 and say failed') and oks[4].startswith('icons.txt: the four pictures are what the tab icon makes'), oks[3:5]
+assert oks[18].startswith('mutations.txt: by which check') and oks[19] == 'strict.out: tsc exit 0, nothing said' and oks[23].startswith("readback/boxes-054.json against 053's: 126 more (97 with marks"), (oks[18], oks[19], oks[23][:60])
+driver = read('driver-check.txt').splitlines()
+TOOLS = ['browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'room-input-probe.py', 'shell-smoke.py', 'wrap-readback.py', 'make-icons.py']
+KEPT = {name: f'keeps the {count} things asked of its source' for name, count in (('browser-smoke.py', 7), ('online-smoke.py', 16), ('window-smoke.py', 3), ('room-input-probe.py', 13), ('shell-smoke.py', 6), ('wrap-readback.py', 3))}
+assert len(driver) == 8 and [line.split(':')[0] for line in driver[:7]] == TOOLS and driver[7] == 'driver-check exit 0', driver
+assert all(KEPT[name] in line for line, name in zip(driver, TOOLS) if name in KEPT) and 'keeps the' not in driver[6], driver
+assert all('wrapped_faults reads the 31 lines it is known by as written' in line for line in driver[:3]) and 'wrapped_faults' not in driver[3], driver[:4]
+assert 'mark_faults reads the 10 lines it is known by as written' in driver[0] and 'mark_faults' not in driver[1] + driver[2] + driver[3], driver[:4]
+assert all('centred_faults reads the 8 lines it is known by as written' in line and 'ink_faults reads the 10 lines and ink_of the 11 pictures they are known by as written' in line
+           and 'ink_span_of reads the 11 pictures ink_of is known by as written' in line and 'capitals_faults reads the 15 readings it is known by as written' in line
+           and 'html_input_faults reads the 11 lines it is known by as written' in line for line in (driver[1], driver[3])), (driver[1], driver[3])
+assert not any('centred_faults' in line or 'ink_faults' in line or 'capitals_faults' in line or 'html_input_faults' in line for line in (driver[0], driver[2], driver[4], driver[5], driver[6])), driver
+missing = read('driver-check-missing.txt').rstrip().splitlines()
+assert len(missing) == 2 and missing[0] == f'no-such-driver.py: there is no such file ({ROOT / "no-such-driver.py"})' and missing[1] == 'driver-check exit 1', missing
+canary = read('exit-canary.txt').rstrip().splitlines()
+assert canary == ['window-smoke.py against a port nobody listens on: exit 1 "status": "failed"', 'shell-smoke.py against a port nobody listens on: exit 1 "status": "failed"'], canary
+# The self-check and the icon check as the landing ran them on the workspace are those of the staged copy.
+assert read('workspace-driver-check.txt') == read('driver-check.txt') and read('workspace-icons-check.txt') == read('icons-check.txt')
+icons = read('icons-check.txt').splitlines()
+PICTURE_FILES = ['apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']
+assert [line.split(':')[0] for line in icons] == PICTURE_FILES + ['icons exit 0'] and all('the file is what this makes' in line for line in icons[:4]), icons
+# The page of the shell, the manifest and the pictures are 053's: the bytes 053's export serves; their maker is 053's by its hash in 053's list; and all are
+# among the files that did not change (said below too).
+EXPORT_053 = Path('/mnt/d/YXBuilds/shanhe-online-web-053/build/web-mobile')
+for name in ('index.html', 'manifest.json', *PICTURE_FILES):
+    assert (game / 'web-template/web-mobile' / name).read_bytes() == (EXPORT_053 / name).read_bytes(), name
+# The files of the change as accepted are what the evidence holds.
+CHANGED_FILES = ('assets/ShanheGame.ts', 'assets/NetworkClient.ts', 'test/screen-harness.mjs', 'test/screen-scenarios.mjs', 'test/pages.test.mjs', 'test/battle.test.mjs', 'test/online-smoke.py',
+                 'test/browser-smoke.py', 'test/window-smoke.py', 'test/room-input-probe.py', 'test/shell-smoke.py', 'test/driver-check.py', 'test/wrap-readback.py', 'test/wrap-readback.mjs')
+for name in CHANGED_FILES:
+    assert (game / name).read_bytes() == (EVdir / (name + '.txt')).read_bytes(), name
+PAGE = (game / 'assets/ShanheGame.ts').read_text(encoding='utf-8')
+WAS_PAGE = Path('/tmp/shanhe-space-053/stage/game/assets/ShanheGame.ts').read_text(encoding='utf-8')
+for there in ("this.atMarks(reminderText, 26, 470)", "this.atMarks(reminderText, 21, 708)", "this.atMarks(reminderText, 26, 508)", "this.atMarks(unit.description, 22, 318)",
+              'InputFlag.INITIAL_CAPS_ALL_CHARACTERS', "const wedged = y === 1374, top = wedged ? y + 3 : y;", "(wedged ? 62 : 68)", "top + (wedged ? 3 : 6)",
+              "this.button('network-retry', '重试/同步', 556, 1320, 204, 120", "this.button('network-retry', '重试', 574, y + 2, 126, 120", "this.rect(24, 1044, 732, lift ? 268 : 310, C.paper, 16);",
+              "x + 5, 255, 20, C.muted, 130, 'center', 26);", "x + 5, 247, 20, C.muted, 130, 'center', 26);", "42, 584, 19, '#c5d2bd', 700, 'left', ", "44, 544, 26, C.paper, 345, 'left', "):
+    assert PAGE.count(there) == 1, (there, PAGE.count(there))
+assert WAS_PAGE.count('InputFlag.INITIAL_CAPS_ALL_CHARACTERS') == 0 and WAS_PAGE.count('this.atMarks(reminderText') == 0 and WAS_PAGE.count('this.atMarks(unit.description') == 0, 'the page as it was'

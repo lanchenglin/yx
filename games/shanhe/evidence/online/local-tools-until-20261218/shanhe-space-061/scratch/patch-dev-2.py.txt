@@ -1,0 +1,77 @@
+from pathlib import Path
+p = Path('/tmp/shanhe-space-061/src/dev-061.py')
+s = p.read_text(encoding='utf-8')
+
+
+def swap(old, new):
+    global s
+    assert s.count(old) == 1, (s.count(old), old[:70])
+    s = s.replace(old, new)
+
+
+# 1. the rewind: a box of two lines
+a = s.index('               "      // From 061: a sentence to a line, made at 25. Left to the engine at 26,')
+b = s.index('\n', s.index("80, y + 186, 25, C.ink, 620, 'left', 110);\\n\")", a)) + 1
+s = s[:a] + (
+    '               "      // From 061: a sentence to a line, made at 25. Left to the engine at 26, the first line was filled to “… 治安与战报全部撤”\\n"\n'
+    '               "      // and the second began with “回。不能保留 …” (read on the 058 build\'s picture): the first sentence is 24 em, four more\\n"\n'
+    '               "      // than the 620 of the box at 26, and a line at 25. The box is two lines high (70), as the subtitle of a dialog: in one of\\n"\n'
+    '               "      // three lines (110) the engine draws a text of two lines one size above what it is written at — at 26 there — and breaks\\n"\n'
+    '               "      // its first line as before. The middle of the box is where the middle of the old one was (186 + 55).\\n"\n'
+    "               \"      this.text(this.atMarks('此后建设、军队、库存、矿藏、治安与战报全部撤回。不能保留后续战利品，也不会额外发放资源。', 25, 620), 80, y + 206, 25, C.ink, 620, 'left', 70);\\n\")\n"
+) + s[b:]
+# 2. the pin of the source: backslashes inside a string of JavaScript
+swap("String(n).replace(/\\\\B(?=(\\\\d{3})+(?!\\\\d))/g, ',');\\\"), 'the rules group the digits", "String(n).replace(/\\\\\\\\B(?=(\\\\\\\\d{3})+(?!\\\\\\\\d))/g, ',');\\\"), 'the rules group the digits")
+# 3. the test of the rewind
+a = s.index("test('the confirmation of a rewind tells its two sentences whole, a line each', () => {\n")
+b = s.index("test('the loot of a won battle keeps every amount with its resource on two lines, whatever the amounts', () => {\n")
+s = s[:a] + r"""test('the confirmation of a rewind tells its two sentences whole, a line each', () => {
+  // From 061: the text was left to the engine at 26, which filled its first line to “… 治安与战报全部撤” and began the second with
+  // “回。不能保留 …” (read on the 058 build's picture). At 26 the first sentence is 24 em, four more than the 620 of the box; at 25
+  // both sentences are lines — made by atMarks after the end of the first. The box is made two lines high (70, as the subtitle of a
+  // dialog): in one of three lines (110) the engine draws a text of two lines one size above what it is written at — 25 at 26 — and
+  // breaks its first line there; so it was when this was first made, and the rule of wrapped text said so.
+  const TOLD = ['此后建设、军队、库存、矿藏、治安与战报全部撤回。', '不能保留后续战利品，也不会额外发放资源。'], WHOLE = TOLD.join('');
+  const boxOf = (state, h) => screen(state, { modal: 'rewind' }).texts.find(box => box.layer === 'Overlay' && box.x === 80 && box.w === 620 && box.h === h);
+  assert.equal(boxOf(snapshots.start, 110), undefined, 'no text of three lines there any more');
+  const boxes = ['start', 'firstRegion', 'beforeFinal', 'won'].map(name => boxOf(snapshots[name], 70));
+  assert.ok(boxes.every(Boolean), 'the text of the confirmation in its box, 620 wide and 70 high');
+  for (const box of boxes) {
+    assert.deepEqual([box.value.split('\n'), box.size, box.color, box.y, box.lineHeight], [TOLD, 25, '#ink', (HEIGHT - 668) / 2 + 206, 35], 'a sentence to a line, written at 25 in a box of two lines');
+    assert.equal(box.y + box.h / 2, (HEIGHT - 668) / 2 + 241, 'the middle of the box where the middle of the old one was');
+    for (const read of READINGS) {
+      assert.deepEqual(wrappedLines(box.value, 25, 620, read[1]), TOLD, `each line whole at 25 (in ${reading(read)})`);
+      assert.equal(drawnSize(box.value, box.w, box.h, box.size, box.lineHeight, read[1]), 25, `drawn at 25 (in ${reading(read)})`);
+      assert.ok(lineWidth(TOLD[0], 26, read[1]) > 620 && lineWidth(TOLD[0], 25, read[1]) <= 620 && lineWidth(TOLD[1], 26, read[1]) <= 620, `why not 26: the first sentence is more than a line there (in ${reading(read)})`);
+      // Why not the box of three lines: there it is drawn at 26, its first line broken by the filling.
+      assert.equal(drawnSize(box.value, 620, 110, 25, lineHeightOf(25, 110), read[1]), 26, `in a box of 110 the engine draws it at 26 (in ${reading(read)})`);
+      assert.deepEqual(wrappedLines(box.value, 26, 620, read[1]), ['此后建设、军队、库存、矿藏、治安与战报全部撤', '回。', TOLD[1]], `and breaks its first line (in ${reading(read)})`);
+    }
+  }
+  const page = screen(snapshots.start);
+  assert.equal(String(page.ctx.atMarks(WHOLE, 25, 620)), TOLD.join('\n'), 'broken by atMarks at 25, after the end of the first sentence');
+  assert.equal(String(page.ctx.atMarks(WHOLE, 26, 620)), WHOLE, 'at 26 no mark has room on both sides: left whole');
+  assert.deepEqual(wrappedLines(WHOLE, 26, 620), ['此后建设、军队、库存、矿藏、治安与战报全部撤', '回。不能保留后续战利品，也不会额外发放资源。'], 'as the engine alone breaks it at 26: “撤回” in two');
+});
+
+""" + s[b:]
+# 4. the test of the rules: the battles as the campaign helper shows them
+a = s.index("  const grouped = amount => String(amount).replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',');\n  assert.deepEqual([0, 999, 1000, 9999, 8044, 23378, 123456789].map(grouped)")
+b = s.index("});\n\"\"\", encoding='utf-8')\n\n# ---------------------------------------------------------------- the tests of the pages")
+s = s[:a] + r"""  const state = campaign('balanced', current => { if (current.lastBattle) sentences.push(current.lastBattle.text); });
+  assert.equal(state.won, true);
+  assert.equal(sentences.length, 36, 'the last battle of the first region, the battle before each of the 34 next, and the last');
+  const AMOUNT = String.raw`\d{1,3}(?:,\d{3})*`, TOLD = new RegExp(String.raw`^(攻克|未能攻克).+?，战力(${AMOUNT})对(${AMOUNT})，损失(${AMOUNT})。`);
+  for (const sentence of sentences) assert.match(sentence, TOLD, `“${sentence.slice(0, 24)}…”: every amount with its separator, by threes`);
+  const thousands = sentence => [/战力(\S+?)对/, /对(\d[\d,]*)，/].some(pick => { const amount = pick.exec(sentence)[1].replaceAll(',', ''); return amount.length > 3 || amount.includes(','); });
+  assert.ok(sentences.filter(thousands).length >= 20, `${sentences.filter(thousands).length} battles with a strength of a thousand or more`);
+  assert.match(state.lastBattle.text, /^攻克山河帝都，战力\d{1,3},\d{3}对\d{1,3},\d{3}，损失\d+。/, 'the last: the capital, both strengths with their separator');
+  // The chronicle keeps its latest eighty entries; those that tell of a battle are written so too.
+  const entries = state.logs.filter(entry => /^第\d+日 · (攻克|未能攻克)/.test(entry));
+  assert.ok(entries.length >= 5, `${entries.length} entries of the chronicle tell of a battle`);
+  for (const entry of entries) assert.match(entry.replace(/^第\d+日 · /, ''), TOLD, entry.slice(0, 24));
+""" + s[b:]
+swap("  // the rules write it with its separators. Read on a campaign played by rule actions to its end: every entry that tells of a battle.\n",
+     "  // the rules write it with its separators. Read on a campaign played by rule actions to its end: every battle the helper shows.\n  const sentences = [];\n")
+p.write_text(s, encoding='utf-8')
+print('patched')

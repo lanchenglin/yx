@@ -1,0 +1,23 @@
+#!/bin/bash
+# 056 — the twelve pairs of the player's-eye pictures: the picture of the 055 export above, the one of the 056 export under it, the place of the
+# text enlarged (pair.py). The places are in design units of the page (780 by 1688): the reason under the button of the server campaign (its box
+# at 1200, 110 high), the reminder in its band (1324) and in the panel of orders (1096).
+# Usage: eye-pairs-056.sh       after tail-a.sh (runs/eye-056/before and runs/eye-056/after are there); writes runs/eye-pairs/, once
+set -uC
+root=/tmp/shanhe-space-056
+PY=/home/lan/projects/bhsp/.venv/bin/python
+before=$root/runs/eye-056-trial/before
+after=$root/runs/eye-056-trial/after
+out=$root/scratch/eye-pairs-trial
+BUTTON='button-one-line-failed button-the-pages-own-sentence button-three-lines-capacity button-two-lines-locks button-two-lines-longest'
+BAND='band-pending-command band-three-lines band-two-lines'
+ORDERS='orders-capacity orders-pending orders-recover orders-uncertain'
+for name in $BUTTON $BAND $ORDERS; do test -s "$before/$name.png" && test -s "$after/$name.png" || { echo "the pictures of the two exports are not both there: $name"; exit 2; }; done
+test "$(ls "$before"/*.png | wc -l)$(ls "$after"/*.png | wc -l)" = 1212 || { echo "there are not twelve pictures on each side"; exit 2; }
+test ! -e "$out" || { echo "$out is there already"; exit 2; }
+mkdir "$out"
+pair() { "$PY" -I "$root/src/pair.py" "$before/$1.png" "$after/$1.png" "$out/$1.png" $2 || echo "pair $1: exit $?"; }
+for name in $BUTTON; do pair "$name" "0 1180 780 160 1"; done
+for name in $BAND; do pair "$name" "0 1300 780 150 1"; done
+for name in $ORDERS; do pair "$name" "60 1080 660 144 2"; done
+echo "pairs written: $(ls "$out" | wc -l) of 12"

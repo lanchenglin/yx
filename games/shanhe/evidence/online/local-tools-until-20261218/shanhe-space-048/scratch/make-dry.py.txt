@@ -1,0 +1,33 @@
+"""The scratch copy of docs-048.py: the online runs of 047 stand in for 307 and 308 (their receipts, their pictures,
+a made-up launcher log), and it writes the four texts under scratch alone. To try the later sections of the record
+script before the online runs are archived. The real script is the one that writes.
+Usage: make-dry.py   (then: python3 -I scratch/docs-048-dry.py)
+"""
+import ast
+from pathlib import Path
+
+ROOT = Path('/tmp/shanhe-space-048')
+src = (ROOT / 'src/docs-048.py').read_text(encoding='utf-8')
+pairs = [
+    ("AFTER = ROOT / 'records-after'\n", "AFTER = ROOT / 'scratch/records-after-dry'  # the scratch copy writes here alone\n"),
+    ("    now, before = receipt(name), was(other)\n    assert passed(now) and len(now['checks']) == 269 and now['checks'] == before['checks'], name\n",
+     "    now, before = was(other.replace('-307', '-293').replace('-308', '-294')), was(other)  # the scratch copy: 047's runs stand in for 307 and 308\n"
+     "    assert passed(now) and len(now['checks']) == 269 and now['checks'] == before['checks'], name\n"),
+    ("    assert sorted(p.name[len(prefix):-4] for p in EVdir.glob(prefix + '*.png')) == sorted(entry['screen'] for entry in now['text']), name\n",
+     "    assert sorted(p.name[len(prefix):-4] for p in PREVdir.glob(prefix + '*.png')) == sorted(entry['screen'] for entry in now['text']), name\n"),
+    ("launcher = read('online-touch.log') + read('online-desktop.log')\n",
+     "launcher = ''.join(f'fault container shanhe-fault-dev-{n} up (HTTP 200), serving the 048 export, data /tmp/shanhe-fault-authority-{n}\\nshanhe-fault-dev-{n} stopped\\n' for n in (307, 308))  # the scratch copy\n"),
+    ("    assert (EVdir / name).is_file(), name\n",
+     "    assert (EVdir / name).is_file() or name in ('touch-receipt-307.json', 'desktop-receipt-308.json', 'online-touch.log', 'online-desktop.log'), name  # the scratch copy\n"),
+    ("assert not any(listening(port) for port in (43147, 43150, 43151)), 'a temporary service of the acceptance is still up'\n",
+     "assert not any(listening(port) for port in (43150, 43151)), 'a temporary service of the acceptance is still up'  # the scratch copy: 43147 is the online run's\n"),
+    ("        assert re.match(r'^[a-z]+://', target) or (path.parent / target.split('#')[0]).exists(), (path.name, target)\n",
+     "        assert re.match(r'^[a-z]+://', target) or (path.parent / target.split('#')[0]).exists() or target.endswith(('touch-receipt-307.json', 'desktop-receipt-308.json', 'online-touch.log', 'online-desktop.log')), (path.name, target)  # the scratch copy\n"),
+]
+out = src
+for old, new in pairs:
+    assert out.count(old) == 1, (out.count(old), old[:60])
+    out = out.replace(old, new)
+ast.parse(out)
+(ROOT / 'scratch/docs-048-dry.py').write_text('# THE SCRATCH COPY of docs-048.py: the online runs of 047 stand in for 307 and 308; it writes under scratch alone.\n' + out, encoding='utf-8')
+print('the scratch copy is written')

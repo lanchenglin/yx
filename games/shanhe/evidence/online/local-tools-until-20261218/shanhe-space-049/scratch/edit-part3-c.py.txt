@@ -1,0 +1,44 @@
+from pathlib import Path
+p = Path('/tmp/shanhe-space-049/src/docs-049-part3.py').read_text(encoding='utf-8')
+a = p.index("NOTICE_PICTURES = sorted(")
+b = p.index("CHANGE_SAID = (")
+new = '''NOTICE_PICTURES = sorted({name[:-4] for (_, kind), names in TIMING.items() if kind == 'campaign' for name in names}
+                         | {screen for (_, kind), found in NOTICES.items() if kind == 'campaign' for screen, _, _ in found})
+assert all(screen in NOTICE_PICTURES for (_, kind), found in NOTICES.items() if kind == 'campaign' for screen, _, _ in found), NOTICES
+NOTICE_SAID = ''
+if NOTICE_PICTURES:
+    assert len({LOOKED[key] for key in NOTICES}) == 1 and set(NOTICES) <= set(LOOKED)
+    both = []
+    for screen in sorted(name[:-4] for (_, kind), names in TIMING.items() if kind == 'campaign' for name in names):
+        # Both pictures of the screen from the runs before the switch, which are the ones that differ (the notice is in 048's and not in 049's).
+        now_name, before_name = pictures(EVdir, '317-campaign-')[screen + '.png'], pictures(PREVdir, '301-campaign-')[screen + '.png']
+        assert (EVdir / now_name).read_bytes() != (PREVdir / before_name).read_bytes(), screen
+        both.append(f"{screen}（[049的]({EV}{now_name})、[048的]({PREV}{before_name})）")
+
+    def notice_said(group):
+        # What a group's campaign run read and drew against 048's on the screens of the full regions.
+        table = STATIC_RUNS if group == 'static' else MAIN_RUNS
+        gone = [name[:-4] for name in TIMING.get((group, 'campaign'), [])]
+        fewer = [screen for screen, _, _ in NOTICES.get((group, 'campaign'), [])]
+        said = f"{WHERE_RUN[group]}（{run_number(table['campaign'][0])}对048的{run_number(table['campaign'][1])}）"
+        if fewer:
+            said += f"读到的标签数在{'、'.join(fewer)}各比048少1个"
+        else:
+            said += "读到的标签数与048逐屏相同"
+        if gone:
+            assert said.endswith('少1个')
+            return said + f"，截图上048的还留着这条提示、049的已经过去：{'、'.join(both)}"
+        # No picture differs: the notice is in both versions' pictures of these screens, and was gone by the reading, taken two frames after the picture.
+        same_bytes = all((pictures(EVdir, table['campaign'][3])[screen + '.png']) and (EVdir / pictures(EVdir, table['campaign'][3])[screen + '.png']).read_bytes()
+                         == (PREVdir / pictures(PREVdir, table['campaign'][4])[screen + '.png']).read_bytes() for screen in NOTICE_PICTURES if screen in pictures(EVdir, table['campaign'][3]))
+        assert same_bytes, group
+        return said + "；这几屏两版的截图逐字节相同、上面都有这条提示，是049在读标签时它已经过去"
+
+    NOTICE_SAID = (f"全程战役里有几屏差的是一条提示（“{LOOKED[next(iter(NOTICES))]}”，买攻城车时规则写的，页面显示3.5秒）：驱动先截图、两帧之后才读标签，它在不在取决于那一刻——"
+                   f"{notice_said('static')}；{notice_said('main')}。这是时机，不是改动：049的驱动跑在048的导出上（探针311），同一份页面，"
+                   f"full-region-3、full-region-5、full-region-6的截图上也没有这条提示，前两屏读到的也是66对67；048的301对047的285同样如此"
+                   "（full-region-3 66对67、full-region-6 67对66）。这一版没有改提示。")
+'''
+p = p[:a] + new + p[b:]
+Path('/tmp/shanhe-space-049/src/docs-049-part3.py').write_text(p, encoding='utf-8')
+print('ok')

@@ -1,0 +1,38 @@
+import { createBattle, submitOrder, advanceBattle, getBattleView, endBattle } from '../assets/Battle.ts';
+import { BUILDINGS, UNITS } from '../assets/Rules.ts';
+const army = values => Object.assign(Object.fromEntries(UNITS.map(u => [u.id, 0])), values);
+const input = (units = { militia: 60 }) => ({ army: army(units), resources: { food: 3000, wood: 3000, stone: 100, iron: 3000, gold: 3000 }, buildings: Object.fromEntries(BUILDINGS.map(b => [b.id, 4])), policies: {} });
+const log = (state, side) => getBattleView(state, side).events;
+const place = (state, id, nodeId) => { const s = state.squads.find(q => q.id === id); s.nodeId = nodeId; s.moving = null; };
+let state = createBattle(input(), input());
+console.log('1 move:', submitOrder(state, 'a', { type: 'move', squadId: 'a1', to: 'food-a' }).message);
+console.log('1 retreat:', submitOrder(state, 'a', { type: 'move', squadId: 'a1', to: 'home-a' }).message);
+for (let i = 0; i < 5 && state.squads.find(s => s.id === 'a1').moving; i++) advanceBattle(state);
+console.log('1 after retreat tick', state.tick, JSON.stringify(log(state, 'a')), 'node', state.squads.find(s => s.id === 'a1').nodeId);
+console.log('1 split:', submitOrder(state, 'a', { type: 'split', squadId: 'a1', unit: 'militia', count: 5 }).message);
+console.log('1 merge:', submitOrder(state, 'a', { type: 'merge', squadId: 'a2', targetId: 'a1' }).message);
+console.log('1 recruit:', JSON.stringify(submitOrder(state, 'a', { type: 'recruit', unit: 'militia', count: 5, nodeId: 'home-a' })));
+console.log('1 move again:', submitOrder(state, 'a', { type: 'move', squadId: 'a1', to: 'food-a' }).message);
+for (let i = 0; i < 4; i++) { advanceBattle(state); console.log('  tick', state.tick, 'a', JSON.stringify(log(state, 'a')), '| b', JSON.stringify(log(state, 'b'))); }
+console.log('visible a:', getBattleView(state, 'a').nodes.filter(n => n.visible).map(n => n.id).join(','));
+console.log('visible b:', getBattleView(state, 'b').nodes.filter(n => n.visible).map(n => n.id).join(','));
+state = createBattle(input(), input());
+place(state, 'a1', 'camp-a'); place(state, 'b1', 'center');
+advanceBattle(state);
+console.log('2 capture by b: a', JSON.stringify(log(state, 'a')), '| b', JSON.stringify(log(state, 'b')));
+place(state, 'b1', 'home-b'); place(state, 'a1', 'center');
+advanceBattle(state);
+console.log('2 retake by a: a', JSON.stringify(log(state, 'a')), '| b', JSON.stringify(log(state, 'b')));
+state = createBattle(input({ militia: 60 }), input({ militia: 400 }));
+submitOrder(state, 'a', { type: 'split', squadId: 'a1', unit: 'militia', count: 5 });
+place(state, 'a2', 'camp-a'); place(state, 'b1', 'camp-a');
+for (let i = 0; i < 6; i++) { advanceBattle(state); console.log('  fight tick', state.tick, 'a2', JSON.stringify(state.squads.find(s => s.id === 'a2')?.units), JSON.stringify(log(state, 'a').slice(-2))); }
+state = createBattle(input(), input());
+place(state, 'a1', 'pass-b');
+for (let i = 0; i < 3; i++) { advanceBattle(state); console.log('  supply tick', state.tick, 'supplied', state.squads.find(s => s.id === 'a1').supplied, JSON.stringify(log(state, 'a').slice(-2))); }
+state = createBattle(input(), input());
+endBattle(state, 'a', 'surrender');
+console.log('5 end:', JSON.stringify(log(state, 'a').slice(-1)), JSON.stringify(log(state, 'b').slice(-1)));
+state = createBattle(input(), input());
+endBattle(state, 'draw', 'timeout');
+console.log('5 draw:', JSON.stringify(log(state, 'a').slice(-1)), JSON.stringify(log(state, 'b').slice(-1)));

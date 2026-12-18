@@ -1,0 +1,156 @@
+
+# ------------------------------------------------------------------ the acceptance record
+acc_path = game / 'ONLINE-ACCEPTANCE.md'
+acc = acc_path.read_text(encoding='utf-8')
+assert acc.count('当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-052`') == 1 and '最新052按玩家眼光看截图：村里的小人与旗子、征程记录、结算提示条三处修掉，房间码输入框修了一半' in acc, 'the record is not as 052 left it'
+assert acc.count('更新时间：2026-12-06。') == 1, acc[:400]
+lines_, at = line_at(acc, '最新052按玩家眼光看截图：', 'ONLINE-ACCEPTANCE.md')
+lines_[at] = '上一版052' + lines_[at][len('最新052'):]
+lines_[at:at] = [A, '', CAUSE, CHANGE, TESTS, TOOLS, MUT, CONTROL_T, BUILD]
+acc = '\n'.join(lines_)
+lines_, at = line_at(acc, '- 另一个联机入口（052构建、', 'ONLINE-ACCEPTANCE.md')
+lines_[at] = once(lines_[at], '（052构建、', '（053构建、', 'the second entrance').replace('shanhe-online-fresh-052', 'shanhe-online-fresh-053')
+acc = '\n'.join(lines_)
+lines_, at = line_at(acc, '- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-052`；导出：`D:\\YXBuilds\\shanhe-online-web-052\\build\\web-mobile`。', 'ONLINE-ACCEPTANCE.md')
+lines_[at] = '- 上一已完成双尺寸验收的Windows副本' + lines_[at][len('- 当前运行、已完成双尺寸验收的Windows副本'):]
+lines_[at:at] = [CURRENT]
+acc = '\n'.join(lines_)
+lines_, at = line_at(acc, '- 独立服务容器：`shanhe-online-dev-052`；', 'ONLINE-ACCEPTANCE.md')
+lines_[at] = once(lines_[at], '`shanhe-online-dev-052`', '`shanhe-online-dev-053`', 'the container')
+acc = '\n'.join(lines_)
+lines_, at = line_at(acc, '- **已完成：052 按玩家眼光看截图', 'ONLINE-ACCEPTANCE.md')
+lines_[at:at] = P
+acc = '\n'.join(lines_)
+assert acc.count('- **已完成：053 ') == 1 and '最新053' in acc and acc.count('上一版052按玩家眼光看截图：村里的小人与旗子、征程记录、结算提示条三处修掉，房间码输入框修了一半') == 1
+assert acc.count('当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-053`') == 1 and acc.count(B[0]) == 1 and acc.count(READINGS) == 1, (acc.count(B[0]), acc.count(READINGS))
+
+# ------------------------------------------------------------------ PROGRESS.md
+progress_path = game / 'PROGRESS.md'
+progress = progress_path.read_text(encoding='utf-8')
+lines_ = progress.split('\n')
+assert sum(line.startswith(prefix) for line in lines_ for prefix in ('更新：2026-12-06，Online-052 ', '## 当前运行 Online-052（已验收）', '## 下一轮（053，未动手）')) == 3
+lines_ = [once(line, '更新：2026-12-06，Online-052 已完成双尺寸验收并写入记录', '更新：2026-12-06，Online-053 已完成双尺寸验收并写入记录', 'PROGRESS.md 更新') if line.startswith('更新：2026-12-06，Online-052 ') else line for line in lines_]
+lines_ = [once(line, '当前运行版本052已通过双尺寸实测', '当前运行版本053已通过双尺寸实测', 'PROGRESS.md 一句话') if line.startswith('单机42点成长') else line for line in lines_]
+lines_ = [once(line, '按玩家眼光看截图修掉三处看得见的缺陷、房间码输入框修了一半（052）；', '按玩家眼光看截图修掉三处看得见的缺陷、房间码输入框修了一半（052），输入的房间码上下居中、输入时引擎自己的输入条落在输入框上（053）；', 'PROGRESS.md 一句话 053') if line.startswith('单机42点成长') else line for line in lines_]
+lines_ = [once(line, '、按玩家眼光看截图修掉三处缺陷、输入框修了一半 | 进行中 |', '、按玩家眼光看截图修掉三处缺陷、房间码输入框的字居中且输入条在框上 | 进行中 |', 'PROGRESS.md M5') if line.startswith('| M5 |') else line for line in lines_]
+progress = '\n'.join(lines_)
+lines_, at = line_at(progress, '## 当前运行 Online-052（已验收）', 'PROGRESS.md')
+lines_[at] = '## 当前运行 Online-053（已验收）'
+assert lines_[at + 1] == '' and [line[:5] for line in lines_[at + 2:at + 6]] == ['- 改动：', '- 已通过', '- 修复前', '- 没解决'] and lines_[at + 6].startswith('- 字体这一条') \
+    and lines_[at + 7].startswith('- 量不到的部分') and lines_[at + 8].startswith('- 上一版051：') and lines_[at + 9].startswith('- 仍未改'), lines_[at + 2:at + 10]
+CURRENT_BULLETS = [
+    f"- 改动：把052记录里“没解决的”⓪两处修掉——房间码输入框的另一半。①输入的房间码上下还在框的上沿（引擎的 `set textLabel` 在 `inputMode` 还是 ANY 时把标签设成顶对齐，之后设 `inputMode` 只关折行）：设完 `inputMode` 之后把标签的 verticalAlign 设回中间。"
+    f"②输入的时候引擎自己画的HTML输入条不在输入框上（从012起；引擎的 `_updateMatrix` 把视图中心没乘缩放就加进平移，偏离输入框“中心×(1−缩放÷像素比)”：1280×900时偏右184、偏上394个CSS像素，360宽的窗口里落在屏幕上沿之外、页面被横滚192到195像素）："
+    f"页面加载时在原型上把 `_updateMatrix` 包一层，补上“中心×(单位−1)”，输入条的 left 设成1个设计单位，聚焦来去时字不跳；快照多一项 `htmlInputRighted`。只动了页面；规则数值、对局协议、服务端代码未改（[差异]({E}ShanheGame.ts.diff)）。",
+    f"- 已通过：工作区[全套{FULL}项]({E}rule-tests.tap)（比052多1项页面节点测试——[页面{PAGES}项]({E}pages-tests.tap)；[服务端{SERVER}项]({E}server-tests.tap)未改）、[修复前对照]({E}before-fix.tap)（052的页面配上053的其余，正好2项失败）、"
+    f"[变异检查]({E}mutations.txt)（{MUTATIONS}种缺陷全部被发现；清单先试跑时漏过一条——规则的自检写在定义之前——已修；正式检查跑了两遍，第一遍strict的对照因检查脚本的一处笔误不符、留档重跑）、新工程[strict]({E}strict-check.json)（同一命令对故意写错的类型会报错）、Creator退出36/passed（[构建]({E}creator-build.json)）、"
+    f"导出与052相比只有游戏脚本包不同（[对照]({E}build-against-052.txt)）、读回[{NEW['texts']}个文本盒]({E}wrap-reading-noto.json)与052逐项相同。真实053构建上：{LOCAL_RUNS}。"
+    f"每屏最小字号、标签数、文字与字号都与052的对应运行逐屏相同（联机那边的时机差别见验收记录）；静止下来的画面在每一次运行里都一样（{CAMPAIGN_PICTURES}张全程战役截图两遍逐字节相同）。",
+    f"- 修复前的对照：输入框在052导出上由探针读过三种窗口（{link('360×640', 'input-052-touch-receipt.json')}：输完的房间码在中线上方{num(ABOVE['touch'])}个CSS像素、聚焦时引擎的输入条偏右{num(engine_off['052', 'touch'][0])}偏上{num(-engine_off['052', 'touch'][1])}，页面被横滚{scrolled['052', 'touch'][0]}像素；"
+    f"{link('1280×900', 'input-052-desktop-receipt.json')}：偏上{num(ABOVE['desktop'])}，输入条偏右{num(engine_off['052', 'desktop'][0])}偏上{num(-engine_off['052', 'desktop'][1])}；{link('360×800像素比3', 'input-052-phone-receipt.json')}：偏上{num(ABOVE['phone'])}，偏右{num(engine_off['052', 'phone'][0])}偏上{num(-engine_off['052', 'phone'][1])}，横滚{scrolled['052', 'phone'][0]}像素）"
+    f"——而052的规则“标签的框居中”三次都读成通过。联机驱动带着053的检查在052构建上跑过一遍（{link('对照408', 'control-receipt-408.json')}），{CONTROL_CHECKS}项检查通过之后，输完一个有效的房间码时在“引擎的输入条在框上”这一条上停下。053导出上：墨迹三次都在输入框的中间、引擎的输入条在框上、页面不滚动"
+    f"（{link('360×640', 'input-053-touch-receipt.json')}、{link('1280×900', 'input-053-desktop-receipt.json')}、{link('360×800像素比3', 'input-053-phone-receipt.json')}；[前后对照图]({E}input-052-against-053.png)）。",
+    f"- 没解决的：053自己的截图除输入框外还没有按玩家的眼光看过；052的桌面截图有了一份只看图的审读（{R}，除F1、F3、F5按像素重读过之外都还没有核），留作下一轮最先做的事；结算画面同时有重试带时，带仍盖住卡片下沿34个单位；窗口驱动与联机驱动截图前仍不等提示；词被拆在两行没有规则看得出；"
+    f"网页驱动与窗口驱动检查失败时退出码仍是0；驱动的自检遇到不存在的文件时以回溯停下；输入时引擎的输入条用的是它自己的Arial，中文输入法选字时的样子没有量过；房间码输入中的字照原样显示，小写输入时输完那一下变成大写。其余候选见下面“下一轮”与 [ONLINE-ACCEPTANCE.md](ONLINE-ACCEPTANCE.md)。",
+]
+lines_[at + 2:at + 6] = CURRENT_BULLETS
+assert lines_[at + 6].startswith('- 字体这一条') and lines_[at + 7].startswith('- 量不到的部分') and lines_[at + 8].startswith('- 上一版051：'), lines_[at + 6:at + 9]
+lines_[at + 7] = (f"- 量不到的部分：两处修复在真机上的样子——没有手机，量不了；量到的只有无头Chrome里的截图与读数（三种窗口各四张输入框的单独截图，联机小屏与桌面各三张：墨迹的中心、引擎输入条的框）。"
+                  f"真机浏览器聚焦时弹出键盘、视口被顶上去之后输入条在哪里，量不了；Android与OpenHarmony上引擎会调 `scrollIntoView`，无头Chrome里量不到这一步；像素比只量了1与3（引擎在3时取2），2没有量。"
+                  "主屏幕图标与网页清单在真机上的效果（051起）同样没有量过。字体只在这台Windows机器的无头Chrome与Edge上量过；有界面的窗口、手机、Mac与其他Linux没有量，浏览器改过字体设置时也可能不同。")
+lines_[at + 8] = once(lines_[at + 8], '- 上一版051：', '- 上一版052：按玩家眼光看截图修掉三处看得见的缺陷、房间码输入框修了一半，[players-eye-052](evidence/online/players-eye-052/)；051：', 'PROGRESS.md 上一版')
+progress = '\n'.join(lines_)
+lines_, at = line_at(progress, '## 下一轮（053，未动手）', 'PROGRESS.md 下一轮')
+lines_[at] = '## 下一轮（054，未动手）'
+assert [line[:5] for line in lines_[at + 2:at + 14]] == ['- 候选一', '- 候选二', '- 候选三', '- 候选四', '- 候选五', '- 候选六', '- 候选七', '- 候选八', '- 候选九', '- 候选十', '- 候选十', '- 候选十'] and lines_[at + 14].startswith('- 需要你定的'), lines_[at + 2:at + 15]
+assert lines_[at + 2].startswith('- 候选一（最先做），房间码输入框：') and lines_[at + 3].startswith('- 候选二（同上）') and lines_[at + 7].startswith('- 候选六，联机驱动这一次有新检查')
+# Candidates one, two and six of 052 are done in 053 (the input, twice; the control of the online driver on the 052 build: run 408); the third — the review of the screenshots — is the first,
+# said of what was done in 053; the others keep their text under a smaller number.
+NEXT = [f'- 候选一，对053构建的截图按玩家的眼光看一遍，桌面尺寸的那一半补上。052的桌面截图（65张）与窗口驱动的7张在053期间交给了一个只看图的审读，报告与它一路记下的笔记在{R}：17条候选（F1到F17），都只是看图得出的——F1（重试按钮压在提示卡片上）、F3（底排据点的兵力标记贴着地图下沿）、F5（配装横幅的末行贴着下沿）三条按像素重读过、与它说的一致，其余还没有在放大图与源码里核；F2（输完的房间码贴着上沿）053已修。053自己的截图除输入框外还没有按玩家的眼光看过。每一处候选都在放大图、像素与源码里核过再定改不改。']
+for line, (was_, now_) in zip([lines_[at + 5], lines_[at + 6]] + lines_[at + 8:at + 14], (('四', '二'), ('五', '三'), ('七', '四'), ('八', '五'), ('九', '六'), ('十', '七'), ('十一', '八'), ('十二', '九'))):
+    NEXT.append(once(line, f'- 候选{was_}', f'- 候选{now_}', f'PROGRESS.md 候选{was_}'))  # the number alone: some carry a word in brackets before the comma
+NEXT.append('- 候选十（小），输入中的字与输完的字还差不到1个设备像素（引擎把视口的原点取整到整数设备像素，三种窗口量到0.13、0.06、0个CSS像素）：页面可以按画布的实际尺寸把这一点补进输入条的位置，先量值不值得再做。')
+NEXT.append('- 候选十一（小，053看图看到），房间码输入中的字照原样显示：小写输入时，输完那一下字母变成大写（标签里是大写）。页面已经拿到引擎的输入条这个元素，可以让它输入时就把字显示成大写（一行 text-transform）；先看值不值得。')
+assert len(NEXT) == 11 and lines_[at + 14].startswith('- 需要你定的')
+lines_[at + 2:at + 14] = NEXT
+progress = '\n'.join(lines_)
+lines_ = progress.split('\n')
+lines_ = [once(line, '（052构建；联机与同版本地练习） | `shanhe-online-dev-052`', '（053构建；联机与同版本地练习） | `shanhe-online-dev-053`', 'PROGRESS.md 43146') if line.startswith('| `http://127.0.0.1:43146/?mode=online`') else line for line in lines_]
+lines_ = [once(line, '| 同一052构建的第二个联机入口', '| 同一053构建的第二个联机入口', 'PROGRESS.md 43152 a').replace('`shanhe-online-fresh-052`', '`shanhe-online-fresh-053`') if line.startswith('| `http://127.0.0.1:43152/?mode=online`') else line for line in lines_]
+TEMP = [line for line in lines_ if line.startswith('- 临时服务已全部停止（')]
+assert len(TEMP) == 1 and TEMP[0].count('、`-390`、`-391` 保留在磁盘') == 1 and TEMP[0].count('`-after-052-a`、`-after-052-b` 也保留；') == 1
+lines_ = [once(once(line, '、`-390`、`-391` 保留在磁盘', '、`-390`、`-391`、`-406`、`-407` 保留在磁盘', 'PROGRESS.md 故障目录'),
+                 '`-after-052-a`、`-after-052-b` 也保留；', '`-after-052-a`、`-after-052-b`，053 的六个（`/tmp/shanhe-probe-data-052-touch`、`-052-desktop`、`-052-phone`、`-053-touch`、`-053-desktop`、`-053-phone`）也保留；', 'PROGRESS.md 探针目录') if line.startswith('- 临时服务已全部停止（') else line for line in lines_]
+lines_ = [once(line, '- Windows工程 `D:\\YXGames\\Shanhe-Online-052`，导出 `D:\\YXBuilds\\shanhe-online-web-052\\build\\web-mobile`；051及更早的工程与导出均保留。',
+               '- Windows工程 `D:\\YXGames\\Shanhe-Online-053`，导出 `D:\\YXBuilds\\shanhe-online-web-053\\build\\web-mobile`；052及更早的工程与导出均保留。', 'PROGRESS.md Windows 工程') if line.startswith('- Windows工程 `D:\\YXGames\\Shanhe-Online-052`') else line for line in lines_]
+progress = '\n'.join(lines_)
+assert 'Online-052（已验收）' not in progress and '下一轮（053' not in progress and progress.count('## 下一轮（054，未动手）') == 1
+
+# ------------------------------------------------------------------ README.md
+readme_path = game / 'README.md'
+readme = readme_path.read_text(encoding='utf-8')
+readme = once(readme, '## 公共战场操作（Online-052）', '## 公共战场操作（Online-053）', 'README 标题')
+lines_, at = line_at(readme, '当前运行052按玩家眼光看截图：', 'README 052')
+lines_[at] = '上一版052' + lines_[at][len('当前运行052'):]
+lines_[at:at] = [README_NOW]
+readme = '\n'.join(lines_)
+lines_, at = line_at(readme, '源码在本目录。此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-052`。', 'README 副本')
+lines_[at] = once(once(lines_[at], '此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-052`。导出：`D:\\YXBuilds\\shanhe-online-web-052\\build\\web-mobile`。036与034（作废的草稿）、051、',
+                     '此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-053`。导出：`D:\\YXBuilds\\shanhe-online-web-053\\build\\web-mobile`。036与034（作废的草稿）、052、051、', 'README 副本路径'), '\\build\\web-mobile`。036与034', '\\build\\web-mobile`。036与034', 'README 副本路径 2')
+readme = '\n'.join(lines_)
+readme = once(readme, '--project "D:\\YXGames\\Shanhe-Online-052"', '--project "D:\\YXGames\\Shanhe-Online-053"', 'README 构建命令')
+readme = once(readme, '052加入文字不伸进控件、名字之后的形状不压名字、房间码居中、结算提示在卡片下面四项（各带自检），共39项；',
+              '052加入文字不伸进控件、名字之后的形状不压名字、房间码居中、结算提示在卡片下面四项（各带自检），053加入输入时引擎自己的HTML输入条落在房间码输入框上一项（夹具里照引擎的写法做模型、拿052的真实读数校准；房间码居中那一条改成读标签保持的对齐），共40项；', 'README 页面测试')
+readme = once(readme, '并让读文字的三个驱动里的断行规则（`wrapped_faults`）过同一份21个用例（047加入）。',
+              '并让读文字的三个驱动里的断行规则（`wrapped_faults`）过同一份21个用例（047加入），052起让联机驱动与探针里输入框标签位置的规则过同一份8条读数，'
+              '053起让框里的字（墨迹的规则10行、读图11张——前七张的答案取自052证据照片上的真实读数）与引擎输入条的规则（11行）也过同一份已知答案，并逐样问每个工具的源码里有没有它必须留着的那句话。', 'README 自检')
+readme = once(readme, '052起联机驱动另读房间码输入框两个标签的位置并问居中，共271项）',
+              '052起联机驱动另读房间码输入框两个标签的位置并问居中，053起另按像素读框里的字（空、输入中、输完）、聚焦时引擎自己的输入条在不在框上，共276项）', 'README 驱动')
+assert 'Online-052）' not in readme and '当前运行052' not in readme, 'README still names 052 as current'
+
+# ------------------------------------------------------------------ the workflow document
+LESSONS = [
+    '自检要问在定义之后，并核对它说的话（《山河起业》053）：页面测试里新规则的自检写成 `assert.throws(() => near(0, 0.02, …))`，放在了 `const near` 之前——调用时抛的是“名字还没定义”的 ReferenceError，'
+    '`assert.throws` 把它当成按预期抛出，检查是空过的；全套测试、修复前对照、自检全绿，直到变异清单在一份开发副本上试跑，才看到“容差放到300”这一条没人发现。'
+    '做法：自检放在被检规则定义之后，并用正则核对抛出的话；变异清单先在开发副本上整份试跑一遍再进正式检查，漏掉的先分清是规则没长出来还是自检空过。',
+    '改引擎部件的摆法之前先读引擎源码，并把引擎的算式拿真实读数校准（《山河起业》053）：房间码的字贴在上沿，原因是引擎的 `set textLabel` 在 `inputMode` 还是 ANY 时把标签设成顶对齐，之后设模式不改——改法只是一行，'
+    '但要读源码才知道该加在哪一行之后。聚焦时引擎自己画的HTML输入条不在框上，原因是它的 `_updateMatrix` 把视图中心没乘缩放就加进平移。测试里的做法：夹具照引擎的语句建模（两个setter的先后、元素存在 `_edTxt.style` 里），'
+    '先让模型“照引擎原样”跑一遍、结果与真实构建上的读数对上（差不超过0.02像素），算式可信了再问页面修正后的位置；页面的函数从页面脚本里按名字取出来装到模型上，不在测试里再抄一份。',
+    '驱动按像素读“玩家看见的字”，已知答案用证据照片上的真实读数（《山河起业》053）：驱动与探针把输入框单独截图，取最深像素包围盒的中心离输入框中心的偏移，空、输入中、输完各读一次——读的是画面，不再是节点的框。'
+    '自检的已知答案不凭空写：先拿真函数在上一版的证据照片上读出真实读数（输完的字在中线上方16到23个像素），再配几张合成图补齐边界情形（墨迹贴着框边、没有字）。'
+    '改工具时顺手补的读数要自己试一遍：回执里一个该是true的字段原先是空的，试读才看到。',
+]
+workflow_path = game.parents[1] / 'docs/yx/new-game-workflow.zh-CN.md'
+workflow = workflow_path.read_text(encoding='utf-8')  # the lessons stand in the workflow document alone, after those of the version before
+lines_, at = line_at(workflow, '读数读的是框还是字（《山河起业》052）', 'workflow 052')
+assert not any('《山河起业》053' in line for line in lines_), 'the workflow document tells of 053 already'
+lines_[at + 1:at + 1] = ['', LESSONS[0], '', LESSONS[1], '', LESSONS[2]]
+workflow = '\n'.join(lines_)
+
+# ------------------------------------------------------------------ every link resolves, then the writing
+ORIGINALS = {path: path.read_bytes() for path in (acc_path, readme_path, progress_path, workflow_path)}
+NEW = ((acc_path, acc), (readme_path, readme), (progress_path, progress), (workflow_path, workflow))
+links = 0
+for path, text in NEW:
+    assert not SECRET.search(text), path
+    for target in re.findall(r'\]\(([^)]+)\)', text):
+        if re.match(r'^(https?:|mailto:|#)', target):
+            continue
+        links += 1
+        where = EVdir / target[len(EV):].split('#')[0] if target.startswith(EV) else path.parent / target.split('#')[0]
+        assert where.exists(), (path.name, target)
+print(f'{links} local links resolve')
+if not WRITE:
+    # What would be written is kept under the working folder, to be read before the writing.
+    AFTER.mkdir(exist_ok=True)
+    for path, text in NEW:
+        target = AFTER / path.name
+        assert not target.exists(), f'{target} is there already (move it to superseded/ first)'
+        target.write_text(text, encoding='utf-8')
+    print('read: nothing written in the tree; the four texts as they would be are under', AFTER)
+else:
+    for path, text in NEW:
+        assert path.read_bytes() == ORIGINALS[path], f'{path.name} changed while this ran'
+        path.write_text(text, encoding='utf-8')
+    shutil.copyfile(Path(__file__).resolve(), EVdir / 'docs-053.py.txt')
+    print('053 written into ONLINE-ACCEPTANCE.md, README.md, PROGRESS.md and the workflow document;', links, 'links')

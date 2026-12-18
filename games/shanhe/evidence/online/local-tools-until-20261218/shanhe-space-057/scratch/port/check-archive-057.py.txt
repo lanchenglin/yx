@@ -1,0 +1,49 @@
+"""Tries archive-057.py against archive-056.py (read only): the parts that are to stay as 056 wrote them, the versions shifted, are compared
+word for word, and every source the three modes name is said to be there or not (as `--check` does), run folder by run folder.
+
+    python3 -I check-archive-057.py
+"""
+import ast
+import sys
+from pathlib import Path
+
+WAS, NOW = Path('/tmp/shanhe-space-056/src/archive-056.py'), Path('/tmp/shanhe-space-057/src/archive-057.py')
+was, now = WAS.read_text(encoding='utf-8'), NOW.read_text(encoding='utf-8')
+shifted = lambda text: text.replace('055', 'WASHERE').replace('056', 'NOWHERE').replace('WASHERE', '056').replace('NOWHERE', '057')
+
+
+def function(text, name):
+    """The source of a function, from its `def` line to the end of its body, with the comment lines that stand above it."""
+    lines = text.splitlines(keepends=True)
+    tree = ast.parse(text)
+    node = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name)
+    first = node.lineno - 1
+    while first > 0 and lines[first - 1].lstrip().startswith('#'):
+        first -= 1
+    return ''.join(lines[first:node.end_lineno])
+
+
+def lines_with(text, start):
+    return [line for line in text.splitlines() if line.startswith(start)]
+
+
+said = 0
+for name in ('put', 'run_of', 'runs', 'diff'):
+    assert function(now, name) == shifted(function(was, name)), name
+    said += 1
+print('functions word for word as 056 wrote them (the versions shifted):', said)
+for start in ('import ', 'root = Path(', 'game = Path(', 'mode, EV = ', 'CHECK = ', 'assert mode in', 'assert str(EV)', 'STAGE = ', 'SECRET = ', 'TEXTS = ', 'MISSING = []'):
+    assert lines_with(now, start) == [shifted(line) for line in lines_with(was, start)], start
+    said += 1
+print('lines word for word:', said)
+for sentence in ('Every receipt is scanned for a credential before it is copied; nothing of the browsers\' private contexts is read or copied (only the receipt and the pictures of a run are).',
+                 'With `--check` for a third argument nothing is copied: every source is looked for and said if it is not there, and the names the mode would write are counted.'):
+    assert now.count(sentence) == 1 and was.count(sentence) == 1, sentence[:60]
+print('the two sentences of the docstring: word for word')
+assert 'private-contexts' not in now and 'private_contexts' not in now, 'the archive names the browsers\' private contexts somewhere'
+print('the archive never names the private contexts (it looks at *.png and receipt.json alone):', sorted(line.strip() for line in now.splitlines() if 'glob(' in line))
+history = [line.strip()[:200] for line in now.splitlines() if '055' in line]
+assert len(history) == 1 and 'the pictures of the runs of 055 and 056' in history[0], history     # a note of history, true as it stands
+print('lines that say 055 (a note of history alone):', len(history))
+compile(now, 'archive-057.py', 'exec')
+print('compiles under', sys.version.split()[0])

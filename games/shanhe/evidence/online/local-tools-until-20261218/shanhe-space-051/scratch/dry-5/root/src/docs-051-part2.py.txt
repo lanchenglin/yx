@@ -1,0 +1,348 @@
+
+# ------------------------------------------------------------------ the local runs
+# Each run of 051 against the run of 050 it stands for: the same kind of driver at the same place — on the temporary static service of the export, and on the main preview
+# after the switch. The shell driver has four checks more than 050's; the local driver one more, before its last five.
+# [run, receipt here, prefix here, receipt of 050, prefix of 050]
+STATIC = (('shell-341', 'shell-receipt-341.json', '341-', 'shell-receipt-326.json', '326-'), ('local360-342', 'local-360-receipt-342.json', '342-360-', 'local-360-receipt-327.json', '327-360-'),
+          ('local390-343', 'local-receipt-343.json', '343-390-', 'local-receipt-328.json', '328-390-'), ('window-344', 'window-receipt-344.json', '344-', 'window-receipt-329.json', '329-'),
+          ('campaign-345', 'campaign-receipt-345.json', '345-campaign-', 'campaign-receipt-330.json', '330-campaign-'))
+MAIN = (('shell-358', 'main-shell-receipt-358.json', '358-main-', 'shell-receipt-334.json', '334-'), ('local360-359', 'main-local-360-receipt-359.json', '359-360-main-', 'main-local-360-receipt-335.json', '335-360-main-'),
+        ('local390-360', 'main-local-receipt-360.json', '360-390-main-', 'main-local-receipt-336.json', '336-390-main-'), ('window-361', 'main-window-receipt-361.json', '361-main-', 'window-receipt-337.json', '337-'),
+        ('campaign-362', 'main-campaign-receipt-362.json', '362-campaign-main-', 'main-campaign-receipt-338.json', '338-campaign-main-'))
+COUNT = {'shell': 11, 'local360': 62, 'local390': 62, 'window': 21, 'campaign': 153}
+PROBE = 357  # the run number of the one public session probe of the switch
+SCREENS = {'local360': 29, 'local390': 29, 'window': 7, 'campaign': 83}
+RULES_PAGE, GAME_PAGE = (game / 'assets/Rules.ts').read_text(encoding='utf-8'), (game / 'assets/ShanheGame.ts').read_text(encoding='utf-8')
+# The rule writes the notice as "{count}名{unit.name}入列；…"; the page shows a notice for 3.5 seconds (a message read with a loaded save: 5; the answer of a retried online
+# action: 4), and draws it only while no modal is open, the page is not paused, no save is refused and no reminder is up. The driver waits for one unless a modal is open,
+# the page is paused, a save is refused, auto is on or a battle is on: the page does not draw the notice in the first three, and changes by itself in the last two.
+assert '名${unit.name}入列；驻军无日耗，出征另需粮草。' in RULES_PAGE and '攻城车' in RULES_PAGE and SIEGE == '5名攻城车' + '入列；驻军无日耗，出征另需粮草。', 'the notice, as the rule writes it'
+assert GAME_PAGE.count('this.toastTime = 3.5') == 3 and GAME_PAGE.count('this.toastTime = ') == 5, 'how long the page shows a notice'
+DRIVER = (game / 'test/browser-smoke.py').read_text(encoding='utf-8')
+WAITED = "return s && s.toast && !s.modal && !s.paused && !s.saveError && !s.auto && s.phase !== \"battle\" ? s.toast : null;"
+assert WAITED in DRIVER and "on.wait_for_function(f'() => {{const s = ({PROBE})(); return !!s && !s.toast;}}', timeout=20000)" in DRIVER, 'what the local driver waits for, and when'
+FARM, MILITIA, ORDER, SAVED = '农田2级开工，需1日。', '5名乡勇入列；驻军无日耗，出征另需粮草。', '望溪堡治安升至70，属地收入增加。', '练习配置已保存，原档物资未扣除。联机需独立完成服务器成长。'
+LOCAL_NOTICES = [('home-upgraded', FARM), ('army', MILITIA), ('first-region-conquered', ORDER)]          # the three a run at 360x640 or at the default size always meets
+LINGERING = ['world-initial', 'imperial-region']                                                        # where 050's driver still read the army's notice
+POLICY = '赤川州施行民生政策。民生：本州粮税+50%，其他采集也+25%；青岚政策亦影响家园。不增加储量或仓容。'
+CAMPAIGN_SURE = LOCAL_NOTICES + [('saved-expedition', SAVED)]  # met in every campaign run of the driver of 051: the trial's two and every formal one
+# Which other screens still show a notice when the driver comes is a matter of timing (how long the steps before took): what may be waited for is read here
+# from the sources — the rule and the page write these notices, and none else is waited for.
+assert "施行${policy === 'civil' ? '民生' : '军备'}政策。" in RULES_PAGE and '民生：本州粮税+50%，其他采集也+25%；青岚政策亦影响家园。不增加储量或仓容。' in RULES_PAGE and '赤川州' in RULES_PAGE, 'the notice of a policy, as the rule writes it'
+assert '级开工，需' in RULES_PAGE and '治安升至' in RULES_PAGE and '属地收入增加。' in RULES_PAGE and SAVED in GAME_PAGE, 'the notices of a building, of a site and of a saved loadout'
+KNOWN_NOTICES = {FARM, MILITIA, ORDER, SAVED, SIEGE, POLICY}
+RED, PAPER, CLEAR = [167, 72, 56, 255], [255, 250, 240, 255], [0, 0, 0, 0]
+
+
+def window(run):
+    # A run of the window driver: 21 checks as 050's, in the same order; seven screens; no fault of the rules.
+    return (run['status'] == 'passed' and len(run['checks']) == 21 and len(run.get('text', [])) == 7 and not run.get('errors') and not run.get('runtimeErrors') and not run['offOrigin']
+            and texts_kept(run) and all(not entry.get('shrunk') and 'reads' not in entry and not findings(entry) for entry in run['text']))
+
+
+def texts_apart(now, before):
+    # The screens on which two runs of one kind of driver do not read the same labels at the same sizes.
+    return [t['screen'] for t, o in zip(now.get('text', []), before.get('text', [])) if (t['screen'], t.get('texts'), t['smallest']) != (o['screen'], o.get('texts'), o['smallest'])]
+
+
+def bytes_apart(mine, mine_prefix, theirs, theirs_prefix, folder=PREVdir):
+    # Of the pictures of two runs that have the same names: those that are not the same bytes.
+    assert sorted(mine) == sorted(theirs) and mine, (sorted(set(mine) ^ set(theirs)),)
+    return [screen for screen in sorted(mine) if (EVdir / mine[screen]).read_bytes() != (folder / theirs[screen]).read_bytes()]
+
+
+RUNS, NOTICES, PICTURES_APART = {}, {}, {}  # of each run: its pictures that are not 050's bytes (by screen), and those 050's run had not
+for group, table in (('static', STATIC), ('main', MAIN)):
+    for run, name, prefix, before_name, before_prefix in table:
+        now, before = receipt(name), was(before_name)
+        kind = run.split('-')[0]
+        assert not SECRET.search(json.dumps(now, ensure_ascii=False)) and now.get('viewport') == before.get('viewport') and before['status'] == 'passed' and not now.get('errors'), name
+        mine, theirs = pictures(EVdir, prefix), pictures(PREVdir, before_prefix)
+        if kind == 'shell':
+            assert shell(now, 11) and len(before['checks']) == 7 and now['checks'][:4] == before['checks'][:4] and now['checks'][8:] == before['checks'][4:], name
+            assert now['checks'][4:8] == [MANIFEST_CHECK, FETCHED_CHECK, APPLE_CHECK, PICTURES_CHECK], name
+            changed = [screen[:-4] for screen in sorted(mine) if screen in theirs and (EVdir / mine[screen]).read_bytes() != (PREVdir / theirs[screen]).read_bytes()]
+            assert sorted(set(mine) - set(theirs)) == ['home-screen-icon.png'] and not set(theirs) - set(mine), (name, sorted(set(mine) ^ set(theirs)))
+            assert set(changed) <= {'load-2-after-500ms'}, (name, changed)
+            said = now['shell']
+            assert said['manifest']['href'] == 'manifest.json' and said['manifest']['sameOrigin'] and said['manifest']['status'] == 200 and 'json' in said['manifest']['contentType'] and said['manifest']['data'] == manifest, name
+            read_ = [(p['kind'], p['href'], p['sameOrigin'], p['status'], p['contentType'], p['width'], p['height'], p['error']) for p in said['pictures']]
+            assert read_ == [('apple-touch-icon', 'apple-touch-icon.png', True, 200, 'image/png', 180, 180, None), ('any', 'icon-192.png', True, 200, 'image/png', 192, 192, None),
+                             ('any', 'icon-512.png', True, 200, 'image/png', 512, 512, None), ('maskable', 'icon-maskable-512.png', True, 200, 'image/png', 512, 512, None)], (name, read_)
+            apple, plain, maskable = said['pictures'][0], said['pictures'][1:3], said['pictures'][3]
+            assert apple['middle'] == PAPER and apple['seal'] == RED and apple['corner'] == RED and apple['stroke'] == PAPER, name
+            assert all(p['middle'] == PAPER and p['seal'] == RED and p['corner'] == CLEAR and p['stroke'] == PAPER for p in plain), name
+            assert maskable['middle'] == PAPER and maskable['seal'] == RED and maskable['corner'] == RED and maskable['stroke'] == RED, name
+            assert now['iconDrawn'] == [150, 150] and now['homeScreenIconDrawn'] == [180, 180] and said['title'] == '山河起业', name
+            RUNS[group, kind] = (run, name, len(mine), changed)
+            PICTURES_APART[run] = (changed, ['home-screen-icon'])
+            continue
+        if kind == 'window':
+            assert window(now) and window(before) and now['checks'] == before['checks'] and screens(now) == screens(before), name
+            changed = [screen[:-4] for screen in bytes_apart(mine, prefix, theirs, before_prefix)]
+            assert not changed, (name, changed)
+            RUNS[group, kind] = (run, name, len(mine), 0, changed, [], [])
+            PICTURES_APART[run] = (changed, [])
+            continue
+        assert local(now, COUNT[kind]) and len(now.get('text', [])) == SCREENS[kind] == len(before.get('text', [])) and len(before['checks']) == COUNT[kind] - 1, name
+        assert now['checks'][:-6] == before['checks'][:-5] and now['checks'][-6:] == [AT_REST] + before['checks'][-5:], name
+        assert [entry['screen'] for entry in now['text']] == [entry['screen'] for entry in before['text']], name
+        found = differences(now, before)
+        entries = {entry['screen']: entry for entry in now['text']}
+        # Where the count of labels differs, 050's run read one label more than this one, and it is a notice the page shows after what the driver did just before.
+        assert all(t == o + 1 and len([text for text, _ in entries[screen]['texts']]) == t for screen, o, t in found), (name, found)
+        was_entries = {entry['screen']: entry for entry in before['text']}
+        extra = {screen: [text for text, _ in was_entries[screen]['texts'] if text not in [mine_ for mine_, _ in entries[screen]['texts']]] for screen, _, _ in found}
+        assert all(len(texts) == 1 and texts[0] in KNOWN_NOTICES for texts in extra.values()), (name, extra)
+        met = notices(now)
+        assert all(notice == dict(LOCAL_NOTICES)[screen] for screen, notice, _ in met if screen in dict(LOCAL_NOTICES)), (name, met)
+        if kind == 'campaign':
+            # The four a campaign always meets are read and waited for here. On which other screens a notice is still showing when the driver comes is a matter of timing:
+            # every one waited for is a notice the game writes, and it is gone from the labels and from the picture of its screen.
+            assert [(screen, notice) for screen, notice, _ in met if screen in dict(CAMPAIGN_SURE)] == CAMPAIGN_SURE and all(notice in KNOWN_NOTICES for _, notice, _ in met), (name, met)
+        else:
+            assert met and [(screen, notice) for screen, notice, _ in met] == LOCAL_NOTICES and {screen for screen, _, _ in found} == {screen for screen, _ in LOCAL_NOTICES} | set(LINGERING), (name, met, found)
+            assert all(extra[screen] == [dict(LOCAL_NOTICES)['army']] for screen in LINGERING), (name, extra)
+        # The notices a run always meets had more than 2.5 seconds to run when the driver came (3.5 is what the page gives them); none took longer than they have.
+        assert all(wait > 2500 for screen, _, wait in met if screen in dict(CAMPAIGN_SURE)) and all(wait < 3600 for _, _, wait in met), (name, met)
+        changed = [screen[:-4] for screen in bytes_apart(mine, prefix, theirs, before_prefix)]
+        # A picture that is not 050's bytes is exactly a screen where 050's run read a notice among the labels (050's picture had it showing); this run waited for a notice on every
+        # such screen but world-initial and imperial-region, where 050's driver still read the notice of the army — this one had waited for it on the army screen. A screen where
+        # this run waited for a notice that 050's run did not read there is 050's picture: 050's driver came after it was gone.
+        assert changed == [screen for screen, _, _ in found] and all(screen in {met_ for met_, _, _ in met} or extra[screen] == [dict(LOCAL_NOTICES)['army']] for screen, _, _ in found), (name, changed, found, met)
+        RUNS[group, kind] = (run, name, len(mine), len(changed), changed, found, met)
+        NOTICES[group, kind] = met
+        PICTURES_APART[run] = (changed, [])
+# What the launchers wrote: a run's line (how many checks passed), then the hour they were done.
+for group, table, launcher, last in (('static', STATIC, 'local-static.log', 'local static done'), ('main', MAIN, 'local-main.log', 'local main done')):
+    said, logged = read(launcher).rstrip().splitlines(), [run for run, *_ in table if not run.startswith('campaign')]
+    assert len(said) == len(logged) + 1 and said[-1].startswith(last + ' '), (launcher, said)
+    assert all(line == f"{run} exit 0 passed {COUNT[run.split('-')[0]]} checks" for line, run in zip(said, logged)), launcher
+for launcher, number, tag in (('campaign-static.log', 345, 'static'), ('campaign-static-again.log', 346, 'static-again'), ('campaign-main.log', 362, 'main')):
+    said = read(launcher).rstrip().splitlines()
+    assert said[0] == f"campaign-{number} exit 0 passed {COUNT['campaign']} checks {SCREENS['campaign']} screens" and len(said) == 2 and said[1].startswith(f'campaign {tag} done '), (launcher, said)
+# The shell's pictures: the tab icon as 050's driver drew it; the home-screen icon is new; the splash is the engine's own (one picture by when it was taken).
+assert RUNS['static', 'shell'][3] == RUNS['main', 'shell'][3] == [] or set(RUNS['static', 'shell'][3] + RUNS['main', 'shell'][3]) <= {'load-2-after-500ms'}
+for group, prefix in (('static', '341-'), ('main', '358-main-')):
+    assert (EVdir / (prefix + 'icon.png')).read_bytes() == (PREVdir / ('326-icon.png' if group == 'static' else '334-icon.png')).read_bytes(), group
+assert (EVdir / '341-home-screen-icon.png').read_bytes() == (EVdir / '358-main-home-screen-icon.png').read_bytes()
+SHELL_PICTURES = sorted(pictures(EVdir, '341-'))
+
+# The campaign once more on the static service, and — with the same drivers — on the 050 export: a screen at rest is the same picture and reads the same everywhere.
+AGAIN = ('campaign-346', 'campaign-again-receipt-346.json', '346-campaign-again-')
+PROBES = (('local360-349', 'probe-360-receipt-349.json', '349-360-', 'local360'), ('campaign-350', 'probe-campaign-receipt-350.json', '350-campaign-', 'campaign'))
+for run, name, prefix, kind in ((AGAIN[0], AGAIN[1], AGAIN[2], 'campaign'),) + PROBES:
+    now, was_run = receipt(name), receipt(RUNS['static', kind][1])
+    assert local(now, COUNT[kind]) and len(now['text']) == SCREENS[kind] and screens(now) == screens(was_run), (name,)
+    assert [(e['screen'], e.get('texts')) for e in now['text']] == [(e['screen'], e.get('texts')) for e in was_run['text']], (name, texts_apart(now, was_run))
+    assert not bytes_apart(pictures(EVdir, prefix), prefix, pictures(EVdir, RUNS['static', kind][2]), RUNS['static', kind][2], EVdir), name
+    met = notices(now)
+    assert ([(screen, notice) for screen, notice, _ in met] == LOCAL_NOTICES if kind != 'campaign' else [(screen, notice) for screen, notice, _ in met if screen in dict(CAMPAIGN_SURE)] == CAMPAIGN_SURE and all(notice in KNOWN_NOTICES for _, notice, _ in met)), (name, met)
+    NOTICES['again' if run == AGAIN[0] else 'probe', kind] = met
+    PICTURES_APART[run] = PICTURES_APART[RUNS['static', kind][0]]
+# ...and on the main preview after the switch: the same pictures as on the static service, the same labels.
+PREFIX = {run: prefix for run, _, prefix, _, _ in STATIC + MAIN}
+for kind in ('shell', 'local360', 'local390', 'window', 'campaign'):
+    main_run, static_run = RUNS['main', kind], RUNS['static', kind]
+    assert screens(receipt(main_run[1])) == screens(receipt(static_run[1])) and not texts_apart(receipt(main_run[1]), receipt(static_run[1])), kind
+    apart = bytes_apart(pictures(EVdir, PREFIX[main_run[0]]), '', pictures(EVdir, PREFIX[static_run[0]]), '', EVdir)
+    # The splash of the shell driver is the engine's own, fading in: by when it was taken. Nothing else may be apart.
+    assert not apart or (kind == 'shell' and set(apart) <= {'load-2-after-500ms.png'}), (kind, apart)
+    assert [(screen, notice) for screen, notice, _ in NOTICES.get(('main', kind), []) if screen in dict(LOCAL_NOTICES)] == LOCAL_NOTICES, kind
+
+# The shell driver two ways: 051's on the 050 export stops on its check of the manifest; 050's (the tree's, before the landing) on the 051 export passes with its seven checks and sees nothing of what 051 adds.
+STOPPED = receipt('probe-shell-receipt-347.json')
+assert STOPPED['status'] == 'failed' and STOPPED.get('error') == MANIFEST_CHECK and STOPPED['checks'] == receipt('shell-receipt-341.json')['checks'][:4] and not STOPPED.get('runtimeErrors') and not STOPPED['offOrigin']
+assert STOPPED['shellAtFailure']['manifest'] is None and STOPPED['shellAtFailure']['pictures'] == [] and len(pictures(EVdir, '347-')) == 4, 'the page of 050 names no manifest: the driver stops before any picture of the shell is drawn'
+OLD_TOOL = receipt('shell-by-050-receipt-348.json')
+assert shell(OLD_TOOL, 7) and 'manifest' not in OLD_TOOL['shell'] and 'pictures' not in OLD_TOOL['shell'] and 'homeScreenIconDrawn' not in OLD_TOOL, 'the shell driver of 050'
+assert OLD_TOOL['checks'] == receipt('shell-receipt-341.json')['checks'][:4] + receipt('shell-receipt-341.json')['checks'][8:] and OLD_TOOL['iconDrawn'] == [150, 150]
+assert sorted(pictures(EVdir, '348-shell-050-')) == sorted(pictures(PREVdir, '326-')), 'the shell driver of 050 took the same five pictures'
+APART_348 = [screen[:-4] for screen in pictures(EVdir, '348-shell-050-') if (EVdir / pictures(EVdir, '348-shell-050-')[screen]).read_bytes() != (PREVdir / pictures(PREVdir, '326-')[screen]).read_bytes()]
+assert set(APART_348) <= {'load-2-after-500ms'}, 'the shell driver of 050 drew the 051 export as it drew the 050 export'
+PICTURES_APART['shell-050driver-348'] = (APART_348, [])
+said = read('static-apart.log').rstrip().splitlines()
+assert said[:4] == ['shell-347 exit 0', 'shell-050driver-348 exit 0', 'local360-349 exit 0', 'campaign-350 exit 0'] and len(said) == 5 and said[4].startswith('static runs done '), said
+
+# The new checks asked of builds and of a driver changed under them (what no check of the staged copy can ask). Five copies of the 051 export, each with one thing changed, stop the
+# shell driver on the check of that thing and on no other; the local driver with its wait taken out — which passes the self-check, as the words it looks for stay in a comment —
+# fails on its refusal: it keeps every screen where the notice is still drawn as unavailable, with the reason, and the run fails at its end (the local driver ends a failed run by
+# raising: exit status 1; the shell driver says it in the receipt and exits 0). Asked three times: the two first askings are kept under superseded/ (the asking was wrong twice).
+MUTATED_FIRST = 371
+MUTATED = tuple((f'mutated-shell-receipt-{MUTATED_FIRST + at}.json', copy, check, before) for at, (copy, check, before) in enumerate((
+    ('the-apple-picture-the-192-one', APPLE_CHECK, 6), ('the-maskable-picture-the-plain-one', PICTURES_CHECK, 7), ('the-manifest-opening-in-the-browser', MANIFEST_CHECK, 4),
+    ('the-page-without-its-manifest', MANIFEST_CHECK, 4), ('a-picture-of-the-manifest-missing', FETCHED_CHECK, 5))))
+for name, copy, check, before in MUTATED:
+    run = receipt(name)
+    assert run['status'] == 'failed' and run.get('error') == check and len(run['checks']) == before and run['checks'] == receipt('shell-receipt-341.json')['checks'][:before], (copy, run.get('error'), len(run['checks']))
+    # The console of the page is quiet, but in the copy without one of its pictures: there it says four times that a resource was not found — the picture that is not there is asked for more than once.
+    not_found = len(run['runtimeErrors']) == 4 and all(said.startswith('Failed to load resource: the server responded with a status of 404') for said in run['runtimeErrors'])
+    assert not_found if copy == 'a-picture-of-the-manifest-missing' else not run.get('runtimeErrors'), (copy, run.get('runtimeErrors'))
+    assert (ROOT / 'mutated-build' / copy / 'web').is_dir(), copy
+assert receipt(f'mutated-shell-receipt-{MUTATED_FIRST + 4}.json')['shellAtFailure']['pictures'][1]['error'] and receipt(f'mutated-shell-receipt-{MUTATED_FIRST + 4}.json')['shellAtFailure']['pictures'][1]['status'] == 404
+# The local driver without its wait does not stop at the first screen where a notice is still drawn: as on any screen whose label sizes cannot be read, it keeps the screen as unavailable with
+# the reason, goes on, and the run fails at its end. The screens so kept are those where 050's run read a notice among the labels, each with the notice 050 read there.
+LABELS_READ = 'every captured screen had its label sizes read'
+NOWAIT = receipt(f'mutated-driver-receipt-{MUTATED_FIRST + 5}.json')
+RUN_342 = receipt('local-360-receipt-342.json')
+assert NOWAIT['status'] == 'failed' and NOWAIT.get('error') == LABELS_READ and NOWAIT['checks'] == RUN_342['checks'][:len(NOWAIT['checks'])] and len(NOWAIT['checks']) == COUNT['local360'] - 7, (NOWAIT.get('error'), len(NOWAIT['checks']))
+kept = [entry for entry in NOWAIT['text'] if 'unavailable' in entry]
+read_more = {screen: theirs[0] for screen, mine_, theirs in apart(RUN_342, was('local-360-receipt-327.json'))}
+assert {entry['screen']: entry['unavailable'] for entry in kept} == {screen: f'the notice is still drawn on {screen}: {notice}' for screen, notice in read_more.items()}, (kept, read_more)
+assert [entry['screen'] for entry in kept] == [entry['screen'] for entry in RUN_342['text'] if 'notice' in entry or entry['screen'] in LINGERING], 'the screens where this run met a notice, and those where 050\'s driver still read the one of the army'
+assert [entry['screen'] for entry in NOWAIT['text'][:5]] == [entry['screen'] for entry in RUN_342['text'][:5]] and all('unavailable' not in entry for entry in NOWAIT['text'][:5]) and NOWAIT['text'][5]['screen'] == 'home-upgraded'
+assert len(NOWAIT['text']) == len(RUN_342['text']) + 1 and NOWAIT['text'][-1]['screen'] == 'failure' and all('notice' not in entry for entry in NOWAIT['text']), 'the screens after the first five, and the one kept at the failure'
+KEPT_SAID = '、'.join(entry['screen'] for entry in kept)
+changed_driver = (ROOT / 'mutated-build/driver-without-the-wait/test/browser-smoke.py').read_text(encoding='utf-8')
+assert changed_driver.count(WAITED) == 1 and "# on.wait_for_function(f'() => {{const s = ({PROBE})(); return !!s && !s.toast;}}', timeout=20000)" in changed_driver and DRIVER.count('# on.wait_for_function') == 0
+said = read('mutate-build.log').rstrip().splitlines()
+assert len(said) == 8 and said[0].startswith('mutate-build.py ') and said[-1].startswith('6 of 6 changed builds and drivers did what they were made for (5 stopped the shell driver on its check; the driver without the wait failed on its refusal); '), said[-1]
+assert all(f'{MUTATED_FIRST + at} {copy}: stopped on its check — failed, {before} checks before the stop ({before} expected)' in said[1 + at] for at, (_, copy, _, before) in enumerate(MUTATED)), said[1:6]
+assert said[6].startswith(f'{MUTATED_FIRST + 5} the local driver with the wait taken out: the self-check passes; at 360x640 on the 051 export (failed on its refusal) — the driver exited 1 (1 is expected: a failed run of the local driver ends by raising); '
+                          f'failed, {COUNT["local360"] - 7} checks passed before the run failed on: {LABELS_READ}; {len(kept)} screens kept as unavailable because a notice was still drawn ({KEPT_SAID}), '
+                          f'the first of them the 6th screen the driver came to; kept for another reason: 0; first kept: the notice is still drawn on home-upgraded: {FARM}'), said[6]
+# The two first askings are kept whole. In both the five copies stopped the shell driver as expected; in both the changed driver was marked not as expected by the asking itself, though its
+# receipt shows the refusal at work on the same screens: the first asking looked for a stop at the first screen with a notice (the driver keeps the screen and goes on) and read the last
+# line of the self-check as its first; the second required exit status 0 of a failed run of the local driver, which ends by raising (1).
+KEPT_UNAVAILABLE = [entry['unavailable'] for entry in kept]
+ASKED_BEFORE = (('superseded/mutate-build-1', 356, f'356 the local driver with the wait taken out: the self-check does not pass; at 360x640 on the 051 export (NOT AS EXPECTED) — failed, {COUNT["local360"] - 7} checks, {len(NOWAIT["text"])} screens read; stopped on: {LABELS_READ}'),
+                ('superseded/mutate-build-2', 370, f'370 the local driver with the wait taken out: the self-check passes; at 360x640 on the 051 export (NOT AS EXPECTED) — failed, {COUNT["local360"] - 7} checks passed before the run failed on: {LABELS_READ}; '
+                                                   f'{len(kept)} screens kept as unavailable because a notice was still drawn ({KEPT_SAID}), the first of them the 6th screen the driver came to; kept for another reason: 0; first kept: the notice is still drawn on home-upgraded: {FARM}'))
+for folder, number, line in ASKED_BEFORE:
+    was_asked = read(f'{folder}/mutate-build.log').rstrip().splitlines()
+    assert len(was_asked) == 7 and was_asked[5].startswith(line) and was_asked[6].startswith('5 of 6 changed builds and drivers '), (folder, was_asked[5:])
+    was_run = receipt(f'{folder}/receipt-{number}.json')
+    assert was_run['status'] == 'failed' and [entry['unavailable'] for entry in was_run['text'] if 'unavailable' in entry] == KEPT_UNAVAILABLE, 'the refusal was at work in that asking too'
+replayed = read('superseded/replay-of-the-askings.txt')
+assert replayed.count("('driver', True, 'with exit 0, as the second asking expected: False')") == 2 and replayed.count(', True)') == 10, 'the verdicts set right, replayed on the receipts of both askings: every one as expected'
+
+
+# ------------------------------------------------------------------ the online runs
+def pictures_against(prefix_now, prefix_before):
+    mine, theirs = pictures(EVdir, prefix_now), pictures(PREVdir, prefix_before)
+    assert sorted(mine) == sorted(theirs) and len(mine) > 0, (prefix_now, sorted(set(mine) ^ set(theirs)))
+    changed = [screen for screen in sorted(mine) if (EVdir / mine[screen]).read_bytes() != (PREVdir / theirs[screen]).read_bytes()]
+    return len(mine) - len(changed), len(mine), changed
+
+
+READY = '已准备，等待对手。'
+
+
+def online(name, before_name, prefix_now, prefix_before):
+    # The online driver is 050's: a run of 051 reads as 050's did, but for one screen at most, and for when in the battle a reading was taken.
+    run, before = receipt(name), was(before_name)
+    assert passed(run) and run['checks'] == before['checks'] and not run.get('errors') and texts_kept(run), name
+    assert run['viewport'] == before['viewport'] and not [entry for entry in run['text'] if entry.get('shrunk')], name
+    assert not run.get('runtimeErrors') and not SECRET.search(json.dumps(run, ensure_ascii=False)), name
+    found = differences(run, before)
+    # One screen may read one label apart: the notice the page shows for 3.5 seconds once "准备" is pressed, if it is showing when the screen is captured — in either run.
+    entries = {entry['screen']: entry for entry in run['text']}
+    was_entries = {entry['screen']: entry for entry in before['text']}
+    for screen, o, t in found:
+        assert screen == 'locked-cavalry-panel' and abs(t - o) == 1, (name, found)
+        mine, theirs = Counter(text for text, _ in entries[screen]['texts']), Counter(text for text, _ in was_entries[screen]['texts'])
+        assert sorted((mine - theirs).elements() + (theirs - mine).elements()) == [READY], (name, screen)
+    same, total, changed = pictures_against(prefix_now, prefix_before)
+    was_labels = sum(entry['labels'] for entry in before['text'])
+    assert sum(entry['labels'] for entry in run['text']) == was_labels + sum(t - o for _, o, t in found), name
+    return run, len(run['checks']), len(run['text']), sum(entry['labels'] for entry in run['text']), min(entry['smallest'] for entry in run['text']), same, total, changed, found, was_labels
+
+
+TOUCH = online('touch-receipt-363.json', 'touch-receipt-339.json', 'touch-', 'touch-')
+DESKTOP = online('desktop-receipt-364.json', 'desktop-receipt-340.json', 'desktop-', 'desktop-')
+assert TOUCH[1] == DESKTOP[1] == 269 and TOUCH[2] == DESKTOP[2] == 65 and TOUCH[4] == DESKTOP[4] == 19, (TOUCH[1:5], DESKTOP[1:5])
+assert TOUCH[3] == TOUCH[9] + sum(t - o for _, o, t in TOUCH[8]) and DESKTOP[3] == DESKTOP[9] + sum(t - o for _, o, t in DESKTOP[8])
+assert len(TOUCH[8]) <= 1 and len(DESKTOP[8]) <= 1, (TOUCH[8], DESKTOP[8])
+FAULTS = [len(entry.get(kind, [])) for run in (TOUCH[0], DESKTOP[0]) for entry in run['text'] for kind in ('alone', 'split', 'marks', 'elsewhere')]
+assert not any(FAULTS), FAULTS
+
+
+def untimed(value):
+    if isinstance(value, dict):
+        return {key: untimed(item) for key, item in value.items() if not key.endswith('Tick')}
+    return [untimed(item) for item in value] if isinstance(value, list) else value
+
+
+def apart_leaves(now, before, path=''):
+    # Where two readings differ, once the keys that end in a tick of the clock are left out: the place of each, what each says.
+    now, before = untimed(now), untimed(before)
+    if isinstance(now, dict) and isinstance(before, dict):
+        assert set(now) == set(before), (path, sorted(set(now) ^ set(before)))
+        return [leaf for key in sorted(now) for leaf in apart_leaves(now[key], before[key], key if not path else path + '.' + key)]
+    if isinstance(now, list) and isinstance(before, list) and len(now) == len(before):
+        return [leaf for mine, theirs in zip(now, before) for leaf in apart_leaves(mine, theirs, path)]
+    return [] if now == before else [(path, now, before)]
+
+
+KEPT_OUT = ('text', 'checks', 'battleLog', 'inputTiming')  # the texts of the screens; the list of checks; the log of the battle and the input timing, in milliseconds
+TIMED = {'retreatUpkeep.foodAfter', 'retreatUpkeep.foodBefore', 'supplyMatch.troopsAtRecovery', 'naturalMatch.tick'}  # read at another moment of the battle: the food in stock when a squad comes home, the troops of a place when its supply is restored, the tick at which a battle ends by itself
+ONLINE_APART = {kind: apart_leaves({key: value for key, value in run.items() if key not in KEPT_OUT}, {key: value for key, value in was(name).items() if key not in KEPT_OUT})
+                for kind, run, name in (('touch', TOUCH[0], 'touch-receipt-339.json'), ('desktop', DESKTOP[0], 'desktop-receipt-340.json'))}
+assert all(path in TIMED for kind in ONLINE_APART for path, _, _ in ONLINE_APART[kind]), ONLINE_APART
+assert sorted(set(was('touch-receipt-339.json')) ^ set(TOUCH[0])) == [] and sorted(set(was('desktop-receipt-340.json')) ^ set(DESKTOP[0])) == []
+
+
+def tick_apart(now, before, path=''):
+    # The keys that end in a tick of the clock and say another tick.
+    found = []
+    if isinstance(now, dict) and isinstance(before, dict):
+        for key, value in now.items():
+            if key.endswith('Tick'):
+                if value != before.get(key):
+                    found.append(key if not path else path + '.' + key)
+            else:
+                found += tick_apart(value, before.get(key), key if not path else path + '.' + key)
+    elif isinstance(now, list) and isinstance(before, list):
+        for mine, theirs in zip(now, before):
+            found += tick_apart(mine, theirs, path)
+    return found
+
+
+ONLINE_RUNS = (('touch', TOUCH[0], 'touch-receipt-339.json'), ('desktop', DESKTOP[0], 'desktop-receipt-340.json'))
+TICKS_APART = {kind: tick_apart(run, was(name)) for kind, run, name in ONLINE_RUNS}
+# The log of the battle and the input timing are not compared (they are in milliseconds, of the battle as it went); whether each is apart is read, for the texts.
+LOG_APART = {kind: [run[key] != was(name)[key] for key in ('battleLog', 'inputTiming')] for kind, run, name in ONLINE_RUNS}
+for launcher, number in (('online-touch.log', 363), ('online-desktop.log', 364)):
+    said = read(launcher)
+    assert said.count(f'serving the 051 export, data /tmp/shanhe-fault-authority-{number}') == 1 and f'exit 0 passed 269 checks' in said and said.count(' stopped\n') == 1, said
+# What picture-differences.py read straight from the pictures in the folders of the runs, after the runs, says of every run of the local and the shell driver
+# what the loops above read in the evidence; of the online runs it is read in the texts (part 3).
+where = read('online-picture-differences.txt').splitlines()
+assert len(where) > 8 and all(line.startswith('# ') for line in where[:8]) and not any(line.startswith('# ') for line in where[8:]), len(where)
+rows, head = {}, None
+for line in where[8:]:
+    if line.startswith('  '):
+        assert head is not None, line
+        rows[head].append(line[2:])
+    else:
+        head = line.split(' ')[0]
+        assert head not in rows, head
+        rows[head] = []
+LOCAL_RUNS = sorted([item[0] for item in STATIC + MAIN if not item[0].startswith('window')] + [AGAIN[0]] + [item[0] for item in PROBES] + ['shell-050driver-348'])
+assert sorted(rows) == sorted(['touch', 'desktop'] + LOCAL_RUNS), sorted(rows)
+for run in LOCAL_RUNS:
+    changed, new = PICTURES_APART[run]
+    assert [row.split('  ')[0] for row in rows[run] if not row.endswith('new in 051')] == changed and [row.split('  ')[0] for row in rows[run] if row.endswith('new in 051')] == new, (run, rows[run], changed, new)
+
+# ------------------------------------------------------------------ the switch, the landing
+SERVED = ['index.html', 'favicon.svg', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'cocos-js/_virtual_cc-Bp5iGE8z.js', 'assets/main/index.js', 'application.js']
+switch = read('switch-readback.txt').splitlines()
+assert len(switch) == 32 and not SECRET.search(read('switch-readback.txt')), (len(switch),)
+assert switch[0] == '# Read back from the main preview (127.0.0.1:43146, container shanhe-online-dev-051) after the switch, compared with the 051 export on disk: sha256 of what is served and of the file.', switch[0]
+assert switch[18] == '# The second entrance (127.0.0.1:43152, container shanhe-online-fresh-051), the same 051 export; its identity library is not probed.', switch[18]
+# What each entrance serves is the export, file for file: the page, the tab icon, the manifest and the four pictures among them.
+assert [line.split('  ')[2] for line in switch[1:11]] == SERVED and [line.split('  ')[2] for line in switch[19:29]] == SERVED, switch[1:11] + switch[19:29]
+assert all(line.startswith('same  ') and line.split('  ')[1] == sha(EXPORT / line.split('  ')[2]) for line in switch[1:11] + switch[19:29]), 'what is served is not the export'
+assert switch[11:18] == ['historical preview 43143 → HTTP 200', 'historical preview 43144 → HTTP 200', 'historical preview 43145 → HTTP 200', 'GET /api/state without a bearer → HTTP 401',
+                         'DELETE /api/session without a bearer → HTTP 401', 'GET / without query (the same-version local practice) → HTTP 200',
+                         f"POST /api/session (the one public session probe of this switch, run number {PROBE}) → HTTP 503; no identity was created and the answer's body was not read"], switch[11:18]
+assert switch[29:31] == ['GET /api/state without a bearer → HTTP 401', 'GET / without query (the same-version local practice) → HTTP 200'], switch[29:31]
+# What the game server says of the kinds of file 051 adds.
+assert switch[31].startswith('# What the game server says of the kinds of file 051 adds (the main preview): manifest.json → 200 application/json; ') \
+    and 'apple-touch-icon.png → 200 image/png ' in switch[31] and 'icon-maskable-512.png → 200 image/png; ' in switch[31] \
+    and switch[31].endswith('the 192 picture comes with the nosniff header (1 is expected): 1'), switch[31]
+landed = read('land.log').rstrip().splitlines()
+assert landed[-1].startswith('landed ') and "the workspace before the patch: 52 of 52 files of the pristine copy are 050's; others: []" in landed, landed[-1]
+assert all(any(line.startswith(what) for line in landed) for what in ('driver-check exit 0', 'icons exit 0', 'workspace-full exit 0', 'workspace-pages exit 0', 'workspace-server exit 0')), landed[-14:]
+assert read('workspace-against-stage.txt').strip() == '' and read('restage-difference.txt').strip() == '' and read('workspace-before-the-patch.txt').strip() == ''
+assert read('workspace-driver-check.txt') == read('driver-check.txt') and read('workspace-icons-check.txt') == read('icons-check.txt')

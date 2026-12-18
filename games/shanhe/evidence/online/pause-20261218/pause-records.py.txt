@@ -1,0 +1,223 @@
+"""2026-12-18 — the development of the game is paused by the user's word: the records are brought to say where it stopped, what was verified,
+and that everything is committed. Also makes the evidence of this day's recheck (the whole suite on the workspace, the passive readback of
+the two entrances, the look for credentials, what was measured before the commit), and keeps text bytes as they are for the evidence
+(.gitattributes). Each replacement must be found once. The four records as they were are copied to records-before/ first.
+
+    python3 -I pause-records.py --dry     writes nothing; the texts as they would be are in preview/
+    python3 -I pause-records.py
+"""
+import shutil
+import sys
+from pathlib import Path
+
+WRAP = Path('/tmp/shanhe-wrap-20261218')
+REPO = Path('/home/lan/projects/yx-shanhe-pvp')
+GAME = REPO / 'games/shanhe'
+EV = GAME / 'evidence/online/pause-20261218'
+DRY = sys.argv[1:] == ['--dry']
+assert DRY or not sys.argv[1:], sys.argv
+
+PROGRESS, README, ACCEPTANCE = GAME / 'PROGRESS.md', GAME / 'README.md', GAME / 'ONLINE-ACCEPTANCE.md'
+ATTR = REPO / '.gitattributes'
+
+
+def once(source, old, new):
+    assert source.count(old) == 1, (source.count(old), old[:70])
+    return source.replace(old, new)
+
+
+# ---------------------------------------------------------------- the evidence of the recheck
+TODAY = (WRAP / 'workspace-full-20261218.tap').read_text(encoding='utf-8')
+assert '# tests 264' in TODAY and '# pass 264' in TODAY and '# fail 0' in TODAY, 'the suite of today did not pass in full'
+READBACK = (WRAP / 'readback-20261218.txt').read_text(encoding='utf-8')
+assert READBACK.count('\nsame  ') == 20 and 'DIFFERENT' not in READBACK and READBACK.count('→ HTTP 401') == 2, 'the readback of today is not as the records say'
+assert READBACK.count('→ HTTP 000') == 3
+SCAN = (WRAP / 'precommit-scan.txt').read_text(encoding='utf-8')
+assert SCAN.count(': 0 hits in 0 files') == 10, 'the scan of today found something'
+CREDENTIALS = (
+    '# The look for credentials before the commit of 2026-12-18, over every file that was to be committed (12,334 files, 723.6 MiB).\n'
+    '# Read as bytes; nothing of the browsers\' private contexts or of the servers\' data folders is among the files.\n'
+    '#\n'
+    '# Ten patterns asked of every file (the first pass, as it printed):\n'
+    '#   bearer-value          Bearer followed by a value of 16 or more characters\n'
+    '#   jwt                   a JSON web token\n'
+    '#   private-key           a PEM private key block\n'
+    '#   github-token, aws-key, slack-token, sk-key\n'
+    '#   assigned-secret       api key / secret / access token / auth token / password assigned a quoted value of 8 or more characters\n'
+    '#   private-key-base64-run\n'
+    '#   url-credentials       a URL that carries a user name and a password\n'
+    '# Names were asked too: no .env, credentials, key store, cookie, state.json, storage/ or private-contexts/ file among them. No symlink.\n'
+    '#\n'
+    '# A second, wider pass over the text files (PNG left out):\n'
+    '#   "bearer" in any case        1,683 places in 496 files: the code that sends and checks the header, tests, comments of the drivers.\n'
+    '#                              In none of them is a value after it (the first pass says so): the servers\' tokens are 64 hexadecimal\n'
+    '#                              characters (server/store.mjs), and none of the places carries such a value after the word.\n'
+    '#   "token": "…"                 12 places in 12 files, all the same line of one test: response({ token: \'too-short\' }) — not a token.\n'
+    '#   e-mail addresses            0.   C:\\Users\\… paths   0.   cookies   0.\n'
+    '#   /home/<user>/               793 places in 472 files, one value: /home/lan/ — the path of the workspace on this machine.\n'
+    '#   IPv4 addresses              three values: 127.0.0.1, 0.0.0.0 (the one-off fault server binds it inside its container) and 158.0.0.0\n'
+    '#                              (a browser version in a font reading).\n'
+    '#   64-hex values               8,837 places in the text files, each classed: 5,758 in the *.sha256 lists; 1,618 a hash followed by a file\n'
+    '#                              name (sha256sum lines and comparisons); 1,281 in JSON under a file name (1,239), scriptSha256 (28), sha256 (12)\n'
+    '#                              or page (1); 180 others, each read: the id of the docker image used for strict, the hash of the list of\n'
+    '#                              mutations, hashes in the scripts\' dictionaries, the hash of the built game script. A server\'s token is\n'
+    '#                              64 hexadecimal characters too; none of these is under a key named token or follows the word Bearer.\n'
+    '#   demo_<32 hex>               316 places in 137 files: the public ids of the anonymous demo players in receipts. The secret is the\n'
+    '#                              bearer, which is kept in the private contexts outside the repository.\n'
+    '#\n'
+    '# Conclusion: nothing to keep out of the repository was found.\n'
+    '\n' + SCAN)
+BEFORE = (
+    '# Before the commit of 2026-12-18, made while the development is paused (the last version is 067 of 2026-12-15)\n'
+    '\n'
+    'What was to be committed, asked of `git status --porcelain=v1 -uall` before this folder was made: 12,334 paths, 723.6 MiB.\n'
+    '  games/shanhe/evidence                                                12,269 files, 721.28 MiB (.png 8,031 files, 594 MiB; .json 846; .txt 1,563; .tap 441)\n'
+    '  the rest: source, server, tests, web template, records, the tool        65 files, about 2.3 MiB\n'
+    'The largest file: evidence/online/text-at-marks-049/wrap-reading-on-the-048-build.json, 1.10 MiB. Three files are over 1 MiB; none is over 2 MiB.\n'
+    'No file of the game folder is dropped by an ignore rule: `git status --ignored` shows nothing under games/shanhe, tools/yx and docs/yx\n'
+    '(the rule `!games/*/evidence/**/*.log` of 047 lets the 412 logs of the evidence in).\n'
+    '\n'
+    'Line endings. core.autocrlf is true in this repository. Of the text files 19 carry CRLF, and no file mixes the two:\n'
+    '  17 in the evidence: engine web pages kept as Creator wrote them, and copies of the web template\'s page;\n'
+    '  test/fixtures/engine-web-page-3.8.8.html: what Creator 3.8.8 wrote for this project;\n'
+    '  web-template/web-mobile/index.html: the page the builder copies over the build output as it is.\n'
+    'The sha256 of none of them is recorded in the evidence (448 distinct 64-hex values are recorded; none is the hash of one of these files\n'
+    'as it is, or with LF). The page test reads the fixture and the page with CRLF replaced by LF, so it passes either way.\n'
+    'With autocrlf=true a commit would store these 19 files with LF. .gitattributes now says -text for games/*/evidence/**, for that fixture\n'
+    'and for that page: what is committed is what is on disk, on every platform. The other text files carry LF only and are stored as they are.\n'
+    '\n'
+    'Modes. 38 files carry an executable bit: evidence files copied from the Windows side (creator-build.json and the like) and the engine\n'
+    'page fixture. They are committed as they are; the bit means nothing for a JSON or an HTML file. assets/SheetFit.ts.meta was 755 and is\n'
+    'made 644, like the other .meta files.\n'
+    '\n'
+    'The recheck of this day is in workspace-full-20261218.tap (the whole suite on the workspace, 00:51:48 to 00:52:25) and\n'
+    'readback-20261218.txt (what the two entrances serve against the 067 export on disk; the three historical previews are down);\n'
+    'the look for credentials is in credential-scan.txt.\n')
+
+# ---------------------------------------------------------------- PROGRESS.md
+SECTION = '''## 暂停时的状态（2026-12-18）
+
+用户2026-12-18叫停开发，068没有动手。这一节说停下来的时候做到哪了、验证了哪些、什么在运行；以后恢复开发也从这里接。
+
+**做到哪了**
+
+- M1到M5都完成了（见“阶段”）：单机42点成长 → 统一档案 → 出征配置 → 本机权威双人15节点战场，整个闭环可以玩。
+- 最后一版是067（2026-12-15）：出征配置页上的数带千分位。057到067这十一版都是按轻流程做的小改动，各改了什么见下面“当前运行 Online-067”一节里从“上一版066”起的那一条，逐版证据在 [screens-057](evidence/online/screens-057/) 到 [screens-067](evidence/online/screens-067/)。
+- 没做的都在“下一轮（068，未动手）”：对局画面里的数要不要也带千分位、地图上“我45”那一行要不要并进名牌、数字与量词之间要不要空格；另有一串等你定的事（同一节里“需要你定的”）。
+
+**验证了哪些**
+
+- 自动化测试：全套八个文件264项（规则37、页面61、其余六个文件166）。2026-12-15在067落地后通过；2026-12-18提交前在要入库的工作区上又跑了一遍，264项全过、0失败（[TAP](evidence/online/pause-20261218/workspace-full-20261218.tap)）。
+- 真实构建上的驱动（2026-12-15，两个入口切到067之后）：网页驱动11项，联机驱动139项、31屏（360×640，带`--full`与`--identity-storage-fault`），全程战役153项、83屏（390×844），都通过，没有被缩小的文字。回执与截图在 [screens-067](evidence/online/screens-067/)。
+- 现在跑的确实是067：2026-12-18 00:52从两个入口（43146、43152）各取了十个文件，与067的导出逐字节相同；不带凭据访问 `/api/state` 是401（[读回](evidence/online/pause-20261218/readback-20261218.txt)）。这次读回没有做会话探测，43152的身份库没有碰。
+- 没有验证的，照旧如实写：真机（没有手机）；真实浏览器里的后台标签页与被别的窗口盖住（只在引擎暂停的模拟下量过）；长期留存与最终平衡；公网、正式账号、匹配与排名；平台上传。067只跑了上面那几次驱动：联机的桌面尺寸与其余旗子、本地360×640没有跑，截图只看了改到的那几处。细目在下面“尚未完成或未被证明”。2026-12-18没有重跑任何驱动，也没有新的构建。
+
+**什么在运行**
+
+- 两个联机入口在跑，都是067构建：`http://127.0.0.1:43146/?mode=online`（主试玩，匿名身份库已到64个的上限）和 `http://127.0.0.1:43152/?mode=online`（给新浏览器的第二个入口）。容器挂的是这个工作区的 `games/shanhe`、D盘上067的导出和 `/tmp` 里的两个身份数据目录，见“本机正在运行”。
+- 三个历史预览（43143、43144、43145：原单机、M1、M2）已经停了：它们是临时起的静态服务，2026-12-18核实不再应答。三份导出还在D盘，没有丢，要看时重新起静态服务就行。
+- Windows侧的工程与导出（`D:\\YXGames\\Shanhe-Online-0NN`、`D:\\YXBuilds\\shanhe-online-web-0NN`）和 `/tmp` 里的身份数据都原样保留。
+
+**入库**
+
+- 2026-12-18按用户的要求，把从单机基线 `0b54ec02` 之后的全部变更提交到 `feat/shanhe-pvp` 并推送到origin（用户的fork `lanchenglin/yx`）：源码、服务端、测试、网页模板、文档与全部逐版证据，一万两千三百多个文件、约724MiB，最大的一个1.1MiB。`main` 没有动，upstream 没有推，没有上传平台。
+- 入库前做的两件事。一是全部文件扫过一遍，没有凭据、密钥、邮箱或私人路径（[扫描结果](evidence/online/pause-20261218/credential-scan.txt)）。二是换行符：仓库设着 `core.autocrlf=true`，提交时会把CRLF改成LF；19个用CRLF的文件（17份证据里的网页、引擎页面那份夹具、网页模板的 `index.html`）在 `.gitattributes` 里标了 `-text`，入库的字节与磁盘上相同（[说明](evidence/online/pause-20261218/before-the-commit.txt)）。
+
+**恢复开发时**
+
+- 从这次提交之后的工作区开始。`/tmp/shanhe-space-067/dev/game` 与它逐文件相同，但停WSL会清空 `/tmp`，别再把它当成唯一的基线。
+- 下一个运行号550，下一个构建号068；候选见“下一轮（068，未动手）”。
+'''
+progress = PROGRESS.read_text(encoding='utf-8')
+progress = once(progress, '\n## 阶段\n', '\n' + SECTION + '\n## 阶段\n')
+progress = once(progress,
+    '更新：2026-12-15，Online-067 已验收并写入记录（小改动，走轻流程）。',
+    '更新：2026-12-18，开发暂停，停下来时的状态见下面“暂停时的状态（2026-12-18）”一节；最后一版是 Online-067，2026-12-15 验收并写入记录（小改动，走轻流程）。')
+progress = once(progress,
+    '| 43143 / 43144 / 43145 | 原单机、M1、M2历史预览，不替换 | 静态服务 |',
+    '| 43143 / 43144 / 43145 | 原单机、M1、M2历史预览，不替换。**2026-12-18起停着**：它们是临时起的静态服务，核实已经不应答；三份导出还在 `D:\\YXBuilds\\shanhe-web-005`、`shanhe-finite-web-001`、`shanhe-archive-web-001` 的 `build\\web-mobile` 里，要看时重新起静态服务 | 静态服务（没有在运行） |')
+progress = once(progress, '## 下一轮（068，未动手）\n\n067记录的候选各自的去向',
+               '## 下一轮（068，未动手）\n\n2026-12-18起开发暂停，下面的候选都没有动手。\n\n067记录的候选各自的去向')
+GIT_OLD = ('分支 `feat/shanhe-pvp`，分支上只有最初的单机提交 `0b54ec02`。其后的M1–M5源码、服务端、测试、文档和证据全部在工作区，未提交、未推送。'
+           '仓库的 `.gitignore` 原先忽略所有 `*.log`，证据目录里的日志因此提交时会被漏掉；047加了一条例外（`!games/*/evidence/**/*.log`）。')
+GIT_NEW = ('分支 `feat/shanhe-pvp`，从单机基线 `0b54ec02` 起。到2026-12-18之前，其后的M1–M5源码、服务端、测试、文档和证据全部只在工作区，没有提交、没有推送；'
+           '2026-12-18按用户的要求分几个提交入库并推送到origin（用户的fork `lanchenglin/yx`），细目见上面“暂停时的状态（2026-12-18）”的“入库”。'
+           '`main` 没有动，upstream 没有推，没有上传平台。入库前改了两处仓库设置：仓库的 `.gitignore` 原先忽略所有 `*.log`，047加了一条例外（`!games/*/evidence/**/*.log`），证据目录里的日志因此都进了库；'
+           '仓库设着 `core.autocrlf=true`，`.gitattributes` 里给证据目录、引擎页面那份夹具和网页模板的 `index.html` 加了 `-text`，入库的字节与磁盘上相同。')
+progress = once(progress, GIT_OLD, GIT_NEW)
+progress = once(progress, '## 下一步\n\n1. 继续打磨', '## 下一步\n\n开发暂停中（2026-12-18起）；恢复时从第1条开始。\n\n1. 继续打磨')
+for link in ('evidence/online/screens-057', 'evidence/online/screens-067'):
+    assert (GAME / link).is_dir(), link
+PAUSE_FILES = ('workspace-full-20261218.tap', 'readback-20261218.txt', 'credential-scan.txt', 'before-the-commit.txt')      # made below, in this folder
+assert all((WRAP / name).is_file() for name in PAUSE_FILES[:2])
+
+# ---------------------------------------------------------------- README.md
+readme = README.read_text(encoding='utf-8')
+readme = once(readme,
+    '已接通有限成长、统一档案和本机双人战场，正在进行细节打磨与验收。',
+    '已接通有限成长、统一档案和本机双人战场，细节打磨做到067；**2026-12-18起开发暂停**，停下来时做到哪了、验证了哪些，见[进度快照](PROGRESS.md)里“暂停时的状态（2026-12-18）”一节。')
+readme = once(readme,
+    '- 当前变更未提交、未推送、未上传平台；不改旧单机工作树、生产工作台或抖音IDE缓存。通用工具基线main不接收整款游戏。',
+    '- 2026-12-18：从单机基线 `0b54ec02` 之后的全部变更（M1–M5与057–067的源码、服务端、测试、网页模板、文档和逐版证据）已提交到 `feat/shanhe-pvp` 并推送到origin（用户的fork）；没有上传平台。不改旧单机工作树、生产工作台或抖音IDE缓存。通用工具基线main不接收整款游戏。')
+
+# ---------------------------------------------------------------- ONLINE-ACCEPTANCE.md
+acceptance = ACCEPTANCE.read_text(encoding='utf-8')
+acceptance = once(acceptance, '更新时间：2026-12-15。读者：开发、测试及接手者。', '更新时间：2026-12-18（开发暂停；最后一版是2026-12-15的067）。读者：开发、测试及接手者。')
+acceptance = once(acceptance,
+    '均已通过，继续改善小屏帮助和操作反馈。用户要求阶段完成后继续推进与打磨，最多2个子任务并发；未提交、推送、公开部署或上传平台。',
+    '均已通过，小屏帮助和操作反馈打磨到067。用户要求阶段完成后继续推进与打磨，最多2个子任务并发；没有公开部署或上传平台。'
+    '**入库**：2026-12-18，从单机基线 `0b54ec02` 之后的全部源码、服务端、测试、文档与逐版证据已提交到 `feat/shanhe-pvp` 并推送到origin（用户的fork）；'
+    '下面各版条目里写的“未提交、未推送”说的是写那一条的时候。暂停时复核了什么，见“2026-12-18 暂停开发时的复核”。')
+acceptance = once(acceptance, '## 已通过验证\n\n### 回归测试\n', '''## 已通过验证
+
+### 2026-12-18 暂停开发时的复核
+
+用户2026-12-18叫停开发，068没有动手。提交入库前复核了三件事，结果在 [pause-20261218](evidence/online/pause-20261218/)：要入库的工作区上全套八个文件264项全过、0失败（00:51到00:52）；两个入口（43146、43152）各取十个文件，与067的导出逐字节相同，不带凭据访问 `/api/state` 是401——这次没有做会话探测，43152的身份库没有碰；三个历史预览（43143、43144、43145）已经停了，导出还在。入库前的12,334个文件扫过一遍，没有凭据。没有重跑任何驱动，也没有新的构建：最后一次在真实构建上的驱动是2026-12-15切换到067之后的那三次（下面“回归测试”里067的一条）。从单机基线 `0b54ec02` 之后的全部变更这一天提交到 `feat/shanhe-pvp` 并推送到origin（用户的fork）；下面各版条目里写的“未提交、未推送”是写那一条的时候的状态。
+
+### 回归测试
+''')
+
+# ---------------------------------------------------------------- .gitattributes
+attr = ATTR.read_text(encoding='utf-8')
+assert '-text' in attr and 'games/' not in attr
+ATTR_NEW = attr.rstrip('\n') + '''
+
+# A game's acceptance evidence is compared byte for byte (its sha256 lists and
+# exported pages), and the engine's own web page is kept as Creator wrote it, so
+# none of them goes through line-ending conversion on any platform.
+games/*/evidence/** -text
+games/*/test/fixtures/engine-web-page-*.html -text
+games/*/web-template/web-mobile/index.html -text
+'''
+
+print(f'PROGRESS.md {len(PROGRESS.read_text(encoding="utf-8"))} → {len(progress)} characters')
+print(f'README.md {len(README.read_text(encoding="utf-8"))} → {len(readme)}')
+print(f'ONLINE-ACCEPTANCE.md {len(ACCEPTANCE.read_text(encoding="utf-8"))} → {len(acceptance)}')
+print(f'.gitattributes {len(attr)} → {len(ATTR_NEW)}')
+if DRY:
+    out = WRAP / 'preview'
+    assert not out.exists()
+    (out / 'pause-20261218').mkdir(parents=True)
+    for name, content in (('PROGRESS.md', progress), ('README.md', readme), ('ONLINE-ACCEPTANCE.md', acceptance), ('.gitattributes', ATTR_NEW)):
+        (out / name).write_text(content, encoding='utf-8')
+    for name, content in (('credential-scan.txt', CREDENTIALS), ('before-the-commit.txt', BEFORE), ('workspace-full-20261218.tap', TODAY), ('readback-20261218.txt', READBACK)):
+        (out / 'pause-20261218' / name).write_text(content, encoding='utf-8')
+    print('dry: nothing written; the texts as they would be are in preview/')
+    sys.exit(0)
+assert not (WRAP / 'records-before').exists(), 'written already'
+assert not EV.exists(), EV
+(WRAP / 'records-before').mkdir()
+for path in (PROGRESS, README, ACCEPTANCE, ATTR):
+    shutil.copyfile(path, WRAP / 'records-before' / path.name)
+EV.mkdir()
+for name, content in (('credential-scan.txt', CREDENTIALS), ('before-the-commit.txt', BEFORE), ('workspace-full-20261218.tap', TODAY), ('readback-20261218.txt', READBACK)):
+    (EV / name).write_text(content, encoding='utf-8')
+    assert (EV / name).is_file(), name
+PROGRESS.write_text(progress, encoding='utf-8')
+README.write_text(readme, encoding='utf-8')
+ACCEPTANCE.write_text(acceptance, encoding='utf-8')
+ATTR.write_text(ATTR_NEW, encoding='utf-8')
+meta = GAME / 'assets/SheetFit.ts.meta'
+assert (meta.stat().st_mode & 0o777) == 0o755
+meta.chmod(0o644)
+print('written')

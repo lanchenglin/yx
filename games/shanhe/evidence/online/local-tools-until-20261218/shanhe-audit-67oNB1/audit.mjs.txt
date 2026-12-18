@@ -1,0 +1,219 @@
+// Read-only differential audit: ShanheGame.ts battle UI (button enabled / command sent)
+// against Battle.ts submitOrder on the SAME legal state, plus a 1-2 tick "stale view" pass.
+// Usage: node /audit/audit.mjs <seed> <maxSnapshots>
+import { readFile } from 'node:fs/promises';
+import { stripTypeScriptTypes } from 'node:module';
+import * as battleStatus from '/game/assets/BattleStatus.ts';
+import { BATTLE_NODES, BATTLE_RULES, createBattle, submitOrder, advanceBattle, getBattleView } from '/game/assets/Battle.ts';
+import { BUILDINGS, UNITS, RESOURCE_KEYS } from '/game/assets/Rules.ts';
+
+let seed = Number(process.argv[2] || 12345);
+const MAX = Number(process.argv[3] || 240);
+const rnd = n => { seed = (Math.imul(seed, 1664525) + 1013903223) >>> 0; return seed % n; };
+const clone = v => JSON.parse(JSON.stringify(v));
+const other = s => (s === 'a' ? 'b' : 'a');
+
+const source = await readFile('/game/assets/ShanheGame.ts', 'utf8');
+function extract(name, start, end, deps) {
+  const raw = source.slice(source.indexOf(start), source.indexOf(end)).replace(`private ${name}()`, `function ${name}()`);
+  if (!raw.trimStart().startsWith(`function ${name}()`)) throw new Error(`extract ${name} failed`);
+  return new Function(...Object.keys(deps), `${stripTypeScriptTypes(raw)}; return ${name};`)(...Object.values(deps));
+}
+const common = { BATTLE_NODES, BATTLE_RULES, ...battleStatus, UNITS, RESOURCE_KEYS,
+  RESOURCE_NAMES: { food: '粮食', wood: '木材', stone: '石料', iron: '铁锭', gold: '银两' },
+  C: { ink: '', muted: '', paper: '', green: '' }, assessLoadout: () => ({ ready: true, reasons: [] }),
+  ORDER_PANEL_HEIGHT: 1400, ORDER_FEEDBACK_Y: 948 };
+const drawOrders = extract('battleOrders', '  private battleOrders() {', '  private codeInput(', common);
+const drawPage = extract('networkPage', '  private networkPage() {', '  private battleOrders() {', common);
+
+const UNIT_BUILDING = { militia: 'barracks', archer: 'archery', cavalry: 'stable', siege: 'workshop' };
+const army = values => Object.assign(Object.fromEntries(UNITS.map(u => [u.id, 0])), values);
+function makeInput() {
+  const hall = 1 + rnd(4);
+  const buildings = Object.fromEntries(BUILDINGS.map(b => [b.id, b.id === 'hall' ? hall : rnd(b.maxLevel + 1)]));
+  const unlocked = UNITS.filter(u => hall >= u.hall && buildings[UNIT_BUILDING[u.id]] >= 1);
+  const units = army({});
+  let troops = 0;
+  for (const u of unlocked) if (rnd(3)) { const n = 1 + rnd(rnd(4) ? 12 : 80); units[u.id] = n; troops += n; }
+  if (!troops) { units.militia = 1 + rnd(60); troops = units.militia; }
+  const rich = rnd(3) > 0;
+  const resources = rich
+    ? { food: 300 + rnd(3000), wood: 50 + rnd(3000), stone: rnd(100), iron: 50 + rnd(3000), gold: 50 + rnd(3000) }
+    : { food: Math.max(Math.ceil(troops / 2), rnd(60)), wood: rnd(40), stone: 0, iron: rnd(40), gold: rnd(60) };
+  const policies = {};
+  for (const i of [0, 1, 2, 3, 4, 5]) if (rnd(2)) policies[String(i)] = rnd(2) ? 'civil' : 'military';
+  return { army: units, resources, buildings, policies };
+}
+const troops = s => Object.values(s.units).reduce((a, b) => a + b, 0);
+function randomCommand(state, side) {
+  const own = state.squads.filter(s => s.side === side);
+  const home = `home-${side}`;
+  const unlocked = UNITS.filter(u => state.players[side].buildings.hall >= u.hall && state.players[side].buildings[UNIT_BUILDING[u.id]] >= 1);
+  const unit = unlocked.length ? unlocked[rnd(unlocked.length)].id : 'militia';
+  const count = rnd(2) ? 5 : 1;
+  if (!own.length) return { type: 'recruit', unit, count, nodeId: home };
+  const squad = own[rnd(own.length)];
+  const kind = rnd(10);
+  if (kind < 4) {
+    if (squad.moving) return { type: 'move', squadId: squad.id, to: rnd(4) ? squad.moving.from : squad.moving.to };
+    const neighbors = BATTLE_NODES.find(n => n.id === squad.nodeId).neighbors;
+    return { type: 'move', squadId: squad.id, to: neighbors[rnd(neighbors.length)] };
+  }
+  if (kind < 6) return { type: 'split', squadId: squad.id, unit: UNITS[rnd(4)].id, count: 5 };
+  if (kind === 6) return { type: 'merge', squadId: squad.id, targetId: own[rnd(own.length)].id };
+  const camp = own.filter(s => !s.moving && (s.nodeId === home || s.nodeId === `camp-${side}`));
+  const nodeId = camp.length && rnd(2) ? camp[rnd(camp.length)].nodeId : home;
+  return { type: 'recruit', unit, count, nodeId };
+}
+
+const snapshots = [];
+let battles = 0;
+while (snapshots.length < MAX && battles < 80) {
+  battles++;
+  let state;
+  try { state = createBattle(makeInput(), makeInput()); } catch { continue; }
+  const horizon = 60 + rnd(200);
+  for (let t = 0; t < horizon && state.status === 'playing'; t++) {
+    for (const side of ['a', 'b']) if (rnd(10) < 7) submitOrder(state, side, randomCommand(state, side));
+    advanceBattle(state);
+    if (state.status === 'playing' && rnd(4) === 0 && snapshots.length < MAX) snapshots.push(clone(state));
+  }
+}
+
+// ---- same-state differential -------------------------------------------------
+const findings = { enabledRejected: [], wrongDisabled: [], hintPairs: new Map(), supplyMismatch: [] };
+const count = key => { findings[key].n = (findings[key].n || 0) + 1; };
+function server(state, side, command) { return submitOrder(clone(state), side, command); }
+function describe(state, side, view, ctx, extra) {
+  const own = view.squads.filter(s => s.side === side).map(s => `${s.id}@${s.nodeId}${s.moving ? `>${s.moving.to}(${s.moving.remaining})` : ''}x${troops(s)}`);
+  return { tick: state.tick, side, own, enemyVisible: view.squads.filter(s => s.side !== side).map(s => `${s.id}@${s.nodeId}${s.moving ? `>${s.moving.to}` : ''}`),
+    owned: view.nodes.filter(n => n.visible && n.owner === side).map(n => n.id), res: view.resources, sel: ctx.selectedSquad, node: ctx.battleNode, unit: ctx.battleUnit, count: ctx.battleRecruitCount, ...extra };
+}
+let draws = 0;
+for (const state of snapshots) {
+  for (const side of ['a', 'b']) {
+    const view = getBattleView(state, side);
+    const ownIds = view.squads.filter(s => s.side === side).map(s => s.id);
+    for (const selected of (ownIds.length ? ownIds : [''])) {
+      const buttons = new Map();
+      const ctx = { online: true, netError: '', toast: '', overlay: () => 0, render() {}, section() {}, rect() {}, text() {}, battleMap() {}, battleReason: () => '',
+        serverView: { room: { code: 'ABCDEF', phase: 'playing', side, players: [], battle: view } },
+        selectedSquad: selected, battleNode: 'center', battleUnit: 'militia', battleRecruitCount: 5,
+        button: (id, label, x, y, w, h, run, style, enabled = true) => buttons.set(id, { label, enabled, run }),
+        battleOrder: command => { ctx.lastOrder = command; } };
+      for (const node of BATTLE_NODES) {
+        ctx.battleNode = node.id; buttons.clear(); ctx.lastOrder = null; drawPage.call(ctx); draws++;
+        const squad = view.squads.find(s => s.id === ctx.selectedSquad);
+        const move = buttons.get('battle-move');
+        if (move.enabled) {
+          move.run(); const r = server(state, side, ctx.lastOrder);
+          if (!r.ok) { count('enabledRejected'); if (findings.enabledRejected.length < 12) findings.enabledRejected.push({ ui: 'battle-move', label: move.label, order: ctx.lastOrder, server: r.message, ...describe(state, side, view, ctx) }); }
+        } else if (squad) {
+          const order = { type: 'move', squadId: squad.id, to: node.id }; const r = server(state, side, order);
+          findings.hintPairs.set(`move | ${move.label} | ${r.ok ? 'ACCEPT' : r.message}`, (findings.hintPairs.get(`move | ${move.label} | ${r.ok ? 'ACCEPT' : r.message}`) || 0) + 1);
+          if (r.ok) { count('wrongDisabled'); if (findings.wrongDisabled.length < 12) findings.wrongDisabled.push({ ui: 'battle-move', label: move.label, order, ...describe(state, side, view, ctx) }); }
+        }
+        for (const unit of UNITS) for (const n of [1, 5]) {
+          ctx.battleUnit = unit.id; ctx.battleRecruitCount = n; buttons.clear(); ctx.lastOrder = null; drawOrders.call(ctx); draws++;
+          for (const [id, intended] of [
+            ['battle-split', squad ? { type: 'split', squadId: squad.id, unit: unit.id, count: 5 } : null],
+            ['battle-recruit', { type: 'recruit', unit: unit.id, count: n, nodeId: node.id }],
+          ]) {
+            const b = buttons.get(id); if (!b) { count(`${id}.missing`); continue; }
+            if (b.enabled) {
+              b.run(); const r = server(state, side, ctx.lastOrder);
+              if (!r.ok) { count('enabledRejected'); if (findings.enabledRejected.length < 12) findings.enabledRejected.push({ ui: id, label: b.label, order: ctx.lastOrder, server: r.message, ...describe(state, side, view, ctx) }); }
+              if (id === 'battle-recruit' && ctx.lastOrder.count !== n) count('recruit.countMismatch');
+            } else {
+              const r = server(state, side, intended);
+              const key = `${id} | ${b.label} | ${r.ok ? 'ACCEPT' : r.message}`;
+              findings.hintPairs.set(key, (findings.hintPairs.get(key) || 0) + 1);
+              if (r.ok) { count('wrongDisabled'); if (findings.wrongDisabled.length < 12) findings.wrongDisabled.push({ ui: id, label: b.label, order: intended, ...describe(state, side, view, ctx) }); }
+            }
+          }
+          const merge = buttons.get('battle-merge');
+          if (merge.enabled) {
+            merge.run(); const r = server(state, side, ctx.lastOrder);
+            if (!r.ok) { count('enabledRejected'); if (findings.enabledRejected.length < 12) findings.enabledRejected.push({ ui: 'battle-merge', label: merge.label, order: ctx.lastOrder, server: r.message, ...describe(state, side, view, ctx) }); }
+          } else if (squad) {
+            for (const t of ownIds.filter(id => id !== squad.id)) {
+              const r = server(state, side, { type: 'merge', squadId: squad.id, targetId: t });
+              if (r.ok) { count('wrongDisabled'); if (findings.wrongDisabled.length < 12) findings.wrongDisabled.push({ ui: 'battle-merge', label: merge.label, order: { type: 'merge', squadId: squad.id, targetId: t }, ...describe(state, side, view, ctx) }); }
+            }
+          }
+          if (unit === 'militia' && n === 1) for (const [id, intended] of [['battle-surrender', { type: 'surrender' }]]) {
+            const b = buttons.get(id); b.run(); if (ctx.modal !== 'surrender') count('surrender.noModal');
+            // dialog(): confirm-surrender -> modal='' + battleOrder(surrender). Not extracted; checked by inspection.
+          }
+        }
+      }
+    }
+    // campSupplyReason vs authority supply check (first unlocked unit, message tells whether supply passed)
+    const firstUnlocked = UNITS.find(u => state.players[side].buildings.hall >= u.hall && state.players[side].buildings[UNIT_BUILDING[u.id]] >= 1);
+    if (firstUnlocked) for (const node of BATTLE_NODES) {
+      if (node.kind !== 'home' && node.kind !== 'camp') continue;
+      if (state.nodes[node.id].owner !== side) continue;
+      const r = server(state, side, { type: 'recruit', unit: firstUnlocked.id, count: 1, nodeId: node.id });
+      const serverSupplyOk = r.message !== '须在己方有补给的本营或营地招募。';
+      const ui = battleStatus.campSupplyReason(view, node.id);
+      if ((ui === '') !== serverSupplyOk) { count('supplyMismatch'); if (findings.supplyMismatch.length < 8) findings.supplyMismatch.push({ node: node.id, ui, server: r.message, ...describe(state, side, view, { selectedSquad: '', battleNode: node.id }) }); }
+    }
+  }
+}
+
+// ---- stale view pass: UI decided at tick T, authority applies after 1..2 more ticks ----
+const stale = new Map();
+let staleChecked = 0;
+for (const state of snapshots) {
+  for (const side of ['a', 'b']) {
+    const view = getBattleView(state, side);
+    const ownIds = view.squads.filter(s => s.side === side).map(s => s.id);
+    for (const selected of (ownIds.length ? ownIds : [''])) for (const ahead of [1, 2]) {
+      const later = clone(state); advanceBattle(later, ahead);
+      if (later.status !== 'playing') continue;
+      const buttons = new Map();
+      const ctx = { online: true, netError: '', toast: '', overlay: () => 0, render() {}, section() {}, rect() {}, text() {}, battleMap() {}, battleReason: () => '',
+        serverView: { room: { code: 'ABCDEF', phase: 'playing', side, players: [], battle: view } },
+        selectedSquad: selected, battleNode: 'center', battleUnit: 'militia', battleRecruitCount: 5,
+        button: (id, label, x, y, w, h, run, style, enabled = true) => buttons.set(id, { label, enabled, run }),
+        battleOrder: command => { ctx.lastOrder = command; } };
+      for (const node of BATTLE_NODES) {
+        ctx.battleNode = node.id; buttons.clear(); ctx.lastOrder = null; drawPage.call(ctx);
+        const move = buttons.get('battle-move');
+        if (move.enabled) { move.run(); const r = server(later, side, ctx.lastOrder); staleChecked++;
+          if (!r.ok) { const k = `+${ahead}s battle-move(${move.label}) -> ${r.message}`; stale.set(k, (stale.get(k) || 0) + 1); }
+          else if (ctx.lastOrder.type === 'move') { // did the executed order mean what the UI showed?
+            const before = view.squads.find(s => s.id === selected), afterSquad = later.squads.find(s => s.id === selected);
+            if (before?.moving && !afterSquad?.moving && later.tick === state.tick + ahead) { /* arrived before order? handled below via clone */ }
+          } }
+        if (node.kind !== 'home' && node.kind !== 'camp') continue;
+        for (const unit of UNITS) for (const n of [1, 5]) {
+          ctx.battleUnit = unit.id; ctx.battleRecruitCount = n; buttons.clear(); ctx.lastOrder = null; drawOrders.call(ctx);
+          for (const id of ['battle-split', 'battle-merge', 'battle-recruit']) {
+            const b = buttons.get(id); if (!b.enabled) continue;
+            b.run(); const r = server(later, side, ctx.lastOrder); staleChecked++;
+            if (!r.ok) { const k = `+${ahead}s ${id}(${b.label}) -> ${r.message}`; stale.set(k, (stale.get(k) || 0) + 1); }
+          }
+        }
+      }
+    }
+  }
+}
+// special: retreat clicked on a marching squad that has already ARRIVED at the authority -> becomes a fresh full march
+let retreatRace = { checked: 0, becameFreshMarch: 0, examples: [] };
+for (const state of snapshots) for (const side of ['a', 'b']) {
+  const view = getBattleView(state, side);
+  for (const s of view.squads.filter(x => x.side === side && x.moving)) {
+    const fresh = clone(state); let arrived = false;
+    for (let k = 1; k <= 3; k++) { advanceBattle(fresh, 1); const q = fresh.squads.find(x => x.id === s.id); if (!q || !q.moving) { arrived = true; break; } }
+    retreatRace.checked++;
+    if (!arrived) continue;
+    const r = submitOrder(fresh, side, { type: 'move', squadId: s.id, to: s.moving.from });
+    if (r.ok) { retreatRace.becameFreshMarch++; const q = fresh.squads.find(x => x.id === s.id); if (retreatRace.examples.length < 5) retreatRace.examples.push({ from: s.moving.from, to: s.moving.to, remainingShown: s.moving.remaining, now: q.moving ? { from: q.moving.from, to: q.moving.to, remaining: q.moving.remaining, total: q.moving.total } : q.nodeId, message: r.message }); }
+  }
+}
+
+console.log(JSON.stringify({ seed: Number(process.argv[2] || 12345), battles, snapshots: snapshots.length, draws, staleChecked,
+  counts: { enabledRejected: findings.enabledRejected.n || 0, wrongDisabled: findings.wrongDisabled.n || 0, supplyMismatch: findings.supplyMismatch.n || 0, recruitCountMismatch: findings['recruit.countMismatch']?.n || 0 },
+  enabledRejected: findings.enabledRejected, wrongDisabled: findings.wrongDisabled, supplyMismatch: findings.supplyMismatch,
+  hintPairs: [...findings.hintPairs].sort(), staleRejections: [...stale].sort(), retreatRace }, null, 1));

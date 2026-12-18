@@ -1,0 +1,100 @@
+from pathlib import Path
+base = Path('/tmp/shanhe-space-051/src')
+
+
+def swap(name, old, new, many=1):
+    p = base / name; t = p.read_text(encoding='utf-8')
+    assert t.count(old) == many, (name, t.count(old), old[:90])
+    p.write_text(t.replace(old, new), encoding='utf-8')
+
+
+P = 'docs-051-part3.py'
+# The final state of a campaign: the same as 050's once the ids a campaign is given at its making are written as 050's.
+swap(P, """assert {key for key in receipt('campaign-again-receipt-346.json')['final'] if receipt('campaign-again-receipt-346.json')['final'][key] != receipt(RUNS['static', 'campaign'][1])['final'].get(key)} == IDS
+""", """assert {key for key in receipt('campaign-again-receipt-346.json')['final'] if receipt('campaign-again-receipt-346.json')['final'][key] != receipt(RUNS['static', 'campaign'][1])['final'].get(key)} == IDS
+
+
+def with_ids_of(run, other):
+    # The final state of a campaign, with the ids the campaign and its archive were given when it was made written as those of another run's.
+    text = json.dumps(run['final'], ensure_ascii=False, sort_keys=True)
+    theirs = [archive[key] for archive in other['final']['archives'] for key in ('id', 'campaignId')] + [other['final']['activeCampaignId']]
+    for mine, theirs_ in zip([archive[key] for archive in run['final']['archives'] for key in ('id', 'campaignId')] + [run['final']['activeCampaignId']], theirs):
+        text = text.replace(mine, theirs_)
+    return json.loads(text)
+
+
+CAMPAIGN_FINAL = [receipt(name)['final'] for name in (RUNS['static', 'campaign'][1], 'campaign-again-receipt-346.json', 'probe-campaign-receipt-350.json', RUNS['main', 'campaign'][1])]
+assert all(with_ids_of({'final': state}, {'final': CAMPAIGN_FINAL[0]}) == CAMPAIGN_FINAL[0] for state in CAMPAIGN_FINAL[1:]) \\
+    and all(with_ids_of({'final': state}, {'final': was(BEFORE[RUNS['static', 'campaign'][0]])['final']}) == was(BEFORE[RUNS['static', 'campaign'][0]])['final'] for state in CAMPAIGN_FINAL), 'the final state of the campaigns, apart from their ids'
+""")
+swap(P, """def pictures_said(group):
+    said = []
+    run, name, total, changed = RUNS[group, 'shell']
+    part = f'网页驱动{total}张里{total - len(changed) - 1}张与050的对应张逐字节相同，多的一张是主屏幕图标'
+    if changed:
+        part += f'，不同的是时机性的{changed[0]}'
+    said.append(part)
+    for kind in ('local360', 'local390', 'window', 'campaign'):
+        run, name, total, count, changed, found, met = RUNS[group, kind] if kind != 'window' else RUNS[group, kind] + (None, None, None)
+        part = f'{KIND_SAID[kind]}{total}张里{total - count}张逐字节相同'
+        if changed:
+            part += f'，不同的是{len(changed)}屏（{screens_said(changed)}）'
+        said.append(part)
+    return '；'.join(said) + '。'
+""", """def pictures_said(group):
+    # What the pictures of the runs of a group are against 050's runs of the same kind, counted from the files: the home-screen icon, which is new; the shell driver's splash, by
+    # when it was taken; and, in the runs of the local driver, the screens where a notice was showing in 050's picture and this one waited for it.
+    said = []
+    run, name, total, changed = RUNS[group, 'shell']
+    said.append(f'网页驱动{total}张里{total - len(changed) - 1}张与050的对应张逐字节相同' + (f'，不同的是时机性的{changed[0]}' if changed else '') + '，多的一张是主屏幕图标')
+    for kind in ('local360', 'local390', 'window', 'campaign'):
+        run, name, total, count, changed, found, met = RUNS[group, kind]
+        said.append(f'{KIND_SAID[kind]}{total}张' + (f'里{total - count}张逐字节相同，不同的是{len(changed)}屏（{screens_said(changed)}）' if changed else '全部逐字节相同'))
+    return '；'.join(said) + '。'
+
+
+SHELL_SPLASH = sorted({screen for group in ('static', 'main') for screen in RUNS[group, 'shell'][3]})
+assert set(SHELL_SPLASH) <= {'load-2-after-500ms'}, SHELL_SPLASH
+""")
+swap(P, """REST = (f"静止下来的画面在每一次运行里都一样：全程战役{run_number(CAMPAIGN_RUNS[0])}、{run_number(CAMPAIGN_RUNS[1])}（051导出）、{run_number(CAMPAIGN_RUNS[2])}（050导出、同一套驱动）与{run_number(CAMPAIGN_RUNS[3])}（主预览）"
+        f"的35张截图两两逐字节相同、83屏的标签与字号逐屏相同；360×640本地{run_number(RUNS['static', 'local360'][1])}（051导出）与{run_number(PROBES[0][1])}（050导出）的21张逐字节相同；"
+        f"主预览上的三次（{run_number(RUNS['main', 'local360'][1])}、{run_number(RUNS['main', 'local390'][1])}、{run_number(RUNS['main', 'campaign'][1])}）与切换前的对应运行截图逐字节相同、标签逐屏相同。")
+""", """PICTURES_OF = {**{item[0]: item[2] for item in STATIC + MAIN}, AGAIN[0]: AGAIN[2], **{item[0]: item[2] for item in PROBES}}
+REST = (f"静止下来的画面在每一次运行里都一样：全程战役{run_number(CAMPAIGN_RUNS[0])}、{run_number(CAMPAIGN_RUNS[1])}（051导出）、{run_number(CAMPAIGN_RUNS[2])}（050导出、同一套驱动）与{run_number(CAMPAIGN_RUNS[3])}（主预览）"
+        f"的{len(pictures(EVdir, PICTURES_OF[CAMPAIGN_RUNS[0]]))}张截图两两逐字节相同、{SCREENS['campaign']}屏的标签与字号逐屏相同；360×640本地{run_number(RUNS['static', 'local360'][1])}（051导出）与{run_number(PROBES[0][1])}（050导出）的{len(pictures(EVdir, PICTURES_OF[RUNS['static', 'local360'][0]]))}张逐字节相同；"
+        f"主预览上的五次（{run_number(RUNS['main', 'shell'][1])}、{run_number(RUNS['main', 'local360'][1])}、{run_number(RUNS['main', 'local390'][1])}、{run_number(RUNS['main', 'window'][1])}、{run_number(RUNS['main', 'campaign'][1])}）与切换前的对应运行标签逐屏相同、截图逐字节相同"
+        + (f"（网页驱动的启动画面{SCREENS and '、'.join(SHELL_SPLASH)}除外，它由截到的迟早决定）" if SHELL_SPLASH else '') + "。")
+""")
+swap(P, "一条3.5秒的提示（载入存档后是5秒）在不在", "一条3.5秒的提示（随存档读进来的说明是5秒，重试联机操作后的回话是4秒）在不在")
+swap(P, "经营画面没有时钟（自动推进关着），等待只改变提示在不在：全程战役的终局存档与050只差随机生成的战役编号。",
+     "经营画面没有时钟（自动推进关着），等待只改变提示在不在：全程战役的终局存档，把随机生成的编号写成050那次的一样之后，与它逐项相同。")
+swap(P, "本地驱动6样（回执的文字、等提示、记下提示、什么时候不等、提示还在就拒绝、末尾那项检查）",
+     "本地驱动6样（050原有的1样——回执记下每个标签的文字与字号——加这一版的5样：等提示、记下提示、什么时候不等、提示还在就拒绝、末尾那项检查）")
+swap(P, """    return f"{KIND_ONLINE[kind]}{entry[2]}屏里除{apart}外，每屏标签数都与050的{before}逐屏相同（共{entry[3]}个）"
+""", """    return f"{KIND_ONLINE[kind]}{entry[2]}屏里除{apart}外，每屏标签数都与050的{before}逐屏相同（共{entry[3]}个，比050多{sum(t - o for _, o, t in found)}个）"
+""")
+swap(P, """APART_SAID = ('跟着对局走的' + str(len(APART)) + '处读数（' + '；'.join(f"{SAID_OF[path]}，051是{mine}、050是{theirs}" for path, mine, theirs in APART) + '）') if APART else '没有别的读数不同'
+""", """APART_SAID = ('跟着对局走的' + str(len(APART)) + '处读数（' + '；'.join(f"{SAID_OF[path]}，051是{mine}、050是{theirs}" for path, mine, theirs in APART) + '）') if APART else ''
+# What else is apart in the receipts of the online runs: the log of the battle and the input timing (not compared: in milliseconds, of the battle as it went), the readings that end in a tick.
+TIMED_PARTS = [said for said, apart in (('对局日志', any(flag[0] for flag in LOG_APART.values())), ('输入计时的毫秒数', any(flag[1] for flag in LOG_APART.values()))) if apart]
+TIMED_PARTS += [f'以Tick结尾的计时项（{"、".join(f"{KIND_ONLINE[kind]}{len(TICKS_APART[kind])}处" for kind in ('touch', 'desktop') if TICKS_APART[kind])}）'] if any(TICKS_APART.values()) else []
+TIMED_SAID = '、'.join(TIMED_PARTS) + (f'，和{APART_SAID}' if APART else '')
+assert TIMED_PARTS, 'nothing of the online receipts would be apart'
+""")
+swap(P, """READY_NOTE = '、'.join(f"{KIND_ONLINE[kind]}的locked-cavalry-panel" for kind, entry in (('touch', TOUCH), ('desktop', DESKTOP)) if entry[8])
+READY_SAID = (f"——差的是点“准备”后页面显示3.5秒的提示“{READY}”在不在（{READY_NOTE}；联机驱动截图前仍不等提示，047起每一版都记过同一屏的这种时机差别）"
+              if NOT_NOW else '')
+""", """READY_KINDS = [KIND_ONLINE[kind] for kind, entry in (('touch', TOUCH), ('desktop', DESKTOP)) if entry[8]]
+READY_SAID = (f"——差的是点“准备”后页面显示3.5秒的提示“{READY}”在不在（{'与'.join(READY_KINDS)}的locked-cavalry-panel；联机驱动截图前仍不等提示，047与050的记录里记过同一屏的这种时机差别）"
+              if READY_KINDS else '')
+READY_LEFT = (f"；这一版{'与'.join(READY_KINDS)}的locked-cavalry-panel比050的对应运行{'各' if len(READY_KINDS) > 1 else ''}多读1个标签，就是这一种"
+              if READY_KINDS else '；这一版两次联机运行每屏的标签数都与050的对应运行相同，没有遇到')
+""")
+swap(P, """截图对050的对应运行——切换前：{PICTURES_TEXT['static']}不同的都是050的截图里带着提示的那几屏（这一版的驱动等它消失之后才截；[逐张的像素差范围]({E}online-picture-differences.txt)）。{REST}""",
+     """截图对050的对应运行——切换前：{PICTURES_TEXT['static']}主预览上：{PICTURES_TEXT['main']}本地与全程战役里不同的是050的截图里还带着提示的那几屏（这一版的驱动等它消失之后才截），网页驱动不同的是时机性的启动画面（[逐张的像素差范围]({E}online-picture-differences.txt)）。{REST}""")
+swap(P, """只差对局日志、输入计时的毫秒数、以Tick结尾的计时项，和{APART_SAID}。""", """只差{TIMED_SAID}。""")
+swap(P, """⑥窗口驱动与联机驱动截图前仍不等提示——只有本地驱动改了（联机的对局里页面自己在走，等多久要另外定{READY_NOTE and '；这一版' + READY_NOTE + '那一屏的标签数与050的对应运行差1个，就是这一种'}）；""",
+     """⑥窗口驱动与联机驱动截图前仍不等提示——只有本地驱动改了（联机的对局里页面自己在走，等多久要另外定{READY_LEFT}）；""")
+swap(P, "问题：页面没有声明主屏幕图标，也没有网页清单——添加到主屏幕时浏览器拿页面截图当图标，安卓上从图标打开仍带着地址栏；",
+     "问题：页面没有声明主屏幕图标，也没有网页清单——按浏览器的通常做法，添加到主屏幕时只能拿页面截图当图标，安卓上从图标打开仍带着地址栏（真机上的样子这里量不了）；")
+print('part 3: 13 edits made')

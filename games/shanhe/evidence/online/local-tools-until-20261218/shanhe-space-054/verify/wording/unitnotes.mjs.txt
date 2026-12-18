@@ -1,0 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { drawnSize, wrappedLines, lineWidth, FONTS } from '/tmp/shanhe-space-054/stage/game/test/text-fit.mjs';
+import { UNITS } from '/tmp/shanhe-space-054/stage/game/assets/Rules.ts';
+const NOTO = FONTS[0][1];
+const page = readFileSync('/tmp/shanhe-space-054/stage/game/assets/ShanheGame.ts', 'utf8');
+const src = stripTypeScriptTypes('class P {\n' + page.match(/  private atMarks\([\s\S]*?\n  \}\n/)[0] + '\n}\n');
+const atMarks = new Function('measureText', src + '\nreturn P.prototype.atMarks;')((t, s) => lineWidth(t, s, NOTO));
+for (const unit of UNITS) {
+  const t = unit.description, w = 318, h = 62, size = 22;
+  const now = wrappedLines(t, drawnSize(t, w, h, size, 31, NOTO), w, NOTO);
+  const given = atMarks(t, size, w), then = wrappedLines(given, drawnSize(given, w, h, size, 31, NOTO), w, NOTO);
+  console.log(`${unit.name}: now ${JSON.stringify(now)} -> atMarks(22,318): ${JSON.stringify(then)}  (given: ${JSON.stringify(given)})`);
+}

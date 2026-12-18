@@ -1,0 +1,49 @@
+// remind.mjs — every sentence the network reminder can show (collected as wrap-readback.mjs collects them), in the three boxes the
+// page draws it in, with and without the page's own atMarks (taken from the source as the harness takes it; measure = Noto widths).
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { drawnSize, wrappedLines, lineWidth, FONTS, scaled } from '/tmp/shanhe-space-054/verify/wording/scratch/ALL/test/text-fit.mjs';
+import { lineHeightOf } from '/tmp/shanhe-space-054/verify/wording/scratch/ALL/test/screen-harness.mjs';
+const G = '/tmp/shanhe-space-054/stage/game/';
+const page = readFileSync(G + 'assets/ShanheGame.ts', 'utf8'), client = readFileSync(G + 'assets/NetworkClient.ts', 'utf8');
+const literals = argument => [...argument.matchAll(/'([^']*)'/g)].map(([, text]) => text);
+const texts = [...new Set([
+  ...[...page.matchAll(/this\.netError = ([^;]*?);/g)].flatMap(([, a]) => literals(a)),
+  ...[...client.matchAll(/new Error\(([^;]*?)\);/g)].flatMap(([, a]) => literals(a)),
+].filter(t => /[一-鿿]/.test(t)))];
+const NOTO = FONTS[0][1];
+const src = stripTypeScriptTypes('class P {\n' + page.match(/  private atMarks\([\s\S]*?\n  \}\n/)[0] + '\n}\n');
+const measure = (t, s) => lineWidth(t, s, NOTO);
+const atMarks = new Function('measureText', src + '\nreturn P.prototype.atMarks;')(measure);
+const withoutClosing = line => line.replace(/[!,.:;'}\]%\?>、‘“》？。，！]+$/, '');
+const wordCount = line => (line.match(/[\dA-Za-z,.]+|\S/g) ?? []).length;
+const LINE_START = /^[；：）】”’〕〉」』]/;
+const faults = (lines, size, font) => [
+  ...(lines.length > 1 && (wordCount(withoutClosing(lines.at(-1))) < 2 || lineWidth(withoutClosing(lines.at(-1)), size, font) < size * 2 - 0.01) ? [`alone:"${lines.at(-1)}"`] : []),
+  ...lines.flatMap((l, i) => i < lines.length - 1 && /[\d,.]$/.test(l) && /^[\d,]/.test(lines[i + 1]) ? ['broken amount'] : []),
+  ...lines.flatMap((l, i) => i < lines.length - 1 && /(?:缺|库存|可采|战力|损失|上限|现有)$/.test(l) && /^\d/.test(lines[i + 1]) ? ['amount off measure'] : []),
+  ...lines.slice(1).filter(l => LINE_START.test(l)).map(l => `starts with "${l}"`),
+];
+const readings = [['noto', NOTO], ['noto-5%', scaled(NOTO, 0.95)], ['noto+5%', scaled(NOTO, 1.05)], ['arial', FONTS[1][1]]];
+const only = process.argv[2];
+for (const [name, [w, h], size] of [['modal', [406, 112], 25], ['band', [508, 112], 25], ['archive', [708, 60], 21]]) {
+  console.log(`\n=== box ${name} ${w}x${h}, written ${size}`);
+  for (const text of texts) {
+    if (only && !text.includes(only)) continue;
+    const lh = lineHeightOf(size, h);
+    const given = atMarks(text, size + 1, w); // the engine draws a wrapped text one above its written size where the box has lines to spare
+    const view = {};
+    for (const [label, font] of readings) {
+      const now = wrappedLines(text, drawnSize(text, w, h, size, lh, font), w, font);
+      const then = wrappedLines(given, drawnSize(given, w, h, size, lh, font), w, font);
+      view[label] = { now, then, fNow: faults(now, drawnSize(text, w, h, size, lh, font), font), fThen: faults(then, drawnSize(given, w, h, size, lh, font), font) };
+    }
+    const v = view.noto, dNow = drawnSize(text, w, h, size, lh, NOTO), dThen = drawnSize(given, w, h, size, lh, NOTO);
+    const changed = given.includes('\n');
+    console.log(`${changed ? '*' : ' '} ${text}`);
+    console.log(`     now (drawn ${dNow}): ${v.now.join(' / ')}  w=${v.now.map(l => Math.round(lineWidth(l, dNow, NOTO))).join(',')}  faults ${JSON.stringify(v.fNow)}`);
+    if (changed) console.log(`     atMarks(${size + 1},${w}) (drawn ${dThen}): ${v.then.join(' / ')}  w=${v.then.map(l => Math.round(lineWidth(l, dThen, NOTO))).join(',')}  faults ${JSON.stringify(v.fThen)}`);
+    const other = readings.slice(1).map(([label]) => `${label}: now ${JSON.stringify(view[label].now)} ${JSON.stringify(view[label].fNow)} | then ${JSON.stringify(view[label].then)} ${JSON.stringify(view[label].fThen)}`).join('\n       ');
+    console.log(`     other readings: ${other}`);
+  }
+}

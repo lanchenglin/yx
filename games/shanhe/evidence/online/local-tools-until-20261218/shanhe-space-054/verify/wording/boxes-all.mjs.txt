@@ -1,0 +1,19 @@
+// boxes.mjs SUBSTRING [SUBSTRING...] — every text box of the harness's screens whose value contains every substring, with its box.
+import { textScreens } from '/tmp/shanhe-space-054/verify/wording/scratch/ALL/test/screen-scenarios.mjs';
+import { drawnSize, wrappedLines, lineWidth, FONTS } from '/tmp/shanhe-space-054/verify/wording/scratch/ALL/test/text-fit.mjs';
+const font = FONTS[0][1];
+const need = process.argv.slice(2);
+const seen = new Map();
+for (const [name, view, dialog] of textScreens()) {
+  for (const box of view.texts) {
+    if (!String(box.value).includes(need[0]) || !need.every(s => String(box.value).includes(s))) continue;
+    const key = JSON.stringify([box.value, box.x, box.y, box.w, box.h, box.size]);
+    const e = seen.get(key) ?? { ...box, where: [] };
+    if (e.where.length < 4 && !e.where.includes(name)) e.where.push(name);
+    seen.set(key, e);
+  }
+}
+for (const e of seen.values()) {
+  const drawn = drawnSize(e.value, e.w, e.h, e.size, e.lineHeight, font), lines = wrappedLines(e.value, drawn, e.w, font);
+  console.log(JSON.stringify({ value: e.value, layer: e.layer, x: e.x, y: e.y, w: e.w, h: e.h, size: e.size, lineHeight: e.lineHeight, align: e.align, drawn, lines, widths: lines.map(l => Math.round(lineWidth(l, drawn, font) * 10) / 10), where: e.where }));
+}

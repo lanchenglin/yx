@@ -1,0 +1,41 @@
+import sys; sys.path.insert(0, '/tmp/shanhe-space-054/verify/geometry')
+from map import *
+def paper_rows(name, im, dx, dy0, dy1):
+    s, ox, oy = geo(name)
+    col = int(round(X(name, dx)))
+    ys = [y for y in range(int(round(Y(name, dy0))), int(round(Y(name, dy1)))) if diff(im.getpixel((col, y)), HEX['paper']) < 6]
+    r = runs(ys)
+    return (r[0][0] / s, (r[-1][1] + 1) / s)
+def colour_rows(name, im, dx, dy0, dy1, colour, tol=8):
+    s, ox, oy = geo(name)
+    col = int(round(X(name, dx)))
+    ys = [y for y in range(int(round(Y(name, dy0))), int(round(Y(name, dy1)))) if diff(im.getpixel((col, y)), colour) < tol]
+    return ' '.join('d%.1f-%.1f' % (a / s, (b + 1) / s) for a, b in runs(ys))
+def ib(name, im, dx0, dy0, dx1, dy1, bg, thr=36):
+    s, ox, oy = geo(name)
+    b = ink_box(im, int(round(X(name, dx0))), int(round(Y(name, dy0))), int(round(X(name, dx1))), int(round(Y(name, dy1))), bg, thr)
+    return 'px(x%d-%d,y%d-%d) d(x%.1f-%.1f, y%.1f-%.1f)' % (b[0], b[2], b[1], b[3], (b[0] - ox) / s, (b[2] + 1 - ox) / s, b[1] / s, (b[3] + 1) / s)
+def report(n, label, card_dx, card_dy0, card_dy1, parts):
+    im = load(n); s, ox, oy = geo(n)
+    top, bottom = paper_rows(n, im, card_dx, card_dy0, card_dy1)
+    print('  %s card paper rows d%.1f-%.1f (1px=%.2f units) at x=%d' % (label, top, bottom, 1 / s, card_dx))
+    for text, (dx0, dy0, dx1, dy1) in parts:
+        print('     %s: %s' % (text, ib(n, im, dx0, dy0, dx1, dy1, HEX['paper'])))
+    return top, bottom
+for n in ['desktop-battle-result-a', 'desktop-battle-result-b', 'touch-battle-result-b']:
+    im = load(n); s, ox, oy = geo(n)
+    print('==', n)
+    report(n, 'result', 700, 1030, 1370, [('title', (40, 1050, 740, 1112)), ('reason', (40, 1114, 740, 1194))])
+    print('     green rows at x=100:', colour_rows(n, im, 100, 1180, 1570, HEX['green']))
+for n in ['desktop-identity-write-rejected', 'desktop-session-capacity-rejected', 'touch-identity-write-rejected']:
+    print('==', n)
+    report(n, 'identity', 700, 400, 1000, [('castle band (ink 416..616)', (40, 416, 740, 616)), ('title', (40, 618, 740, 678)), ('body', (40, 690, 740, 920))])
+    print('     green rows at x=100:', colour_rows(n, im_ := load(n), 100, 1040, 1570, HEX['green']))
+for n in ['desktop-room-waiting', 'touch-room-waiting']:
+    print('==', n)
+    report(n, 'room', 700, 400, 930, [('room-code label', (40, 436, 740, 492)), ('code', (40, 500, 740, 608)), ('hint', (40, 610, 740, 664)), ('players', (40, 710, 740, 860))])
+    print('     green rows at x=100:', colour_rows(n, load(n), 100, 930, 1570, HEX['green']))
+for n in ['desktop-online-empty-archive', 'touch-online-empty-archive']:
+    print('==', n)
+    report(n, 'empty archive', 700, 405, 880, [('castle band (ink 480..616)', (40, 480, 740, 616)), ('title', (40, 618, 740, 676)), ('body', (40, 690, 740, 830))])
+    print('     green rows at x=100:', colour_rows(n, load(n), 100, 1100, 1570, HEX['green']))

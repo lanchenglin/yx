@@ -1,0 +1,71 @@
+
+CW, CC, CL, CS = COUNT['window'], COUNT['campaign'], COUNT['local360'], COUNT['shell']
+# ------------------------------------------------------------------ the online runs, as the texts say of them
+def labels_said(kind, entry, before):
+    # What a run read on its screens against 051's run: the same count of labels everywhere, but where a notice was still showing in one of the two.
+    found = entry[8]
+    if not found:
+        return f"{KIND_ONLINE[kind]}{entry[2]}屏每屏标签数都与051的{before}逐屏相同（共{entry[3]}个）"
+    apart_said = '、'.join(f"{screen}读到{t}个、051是{o}个" for screen, o, t in found)
+    more = sum(t - o for _, o, t in found)
+    return f"{KIND_ONLINE[kind]}{entry[2]}屏里除{apart_said}外，每屏标签数都与051的{before}逐屏相同（共{entry[3]}个，{'比051多' if more > 0 else '比051少'}{abs(more)}个）"
+
+
+SAID_OF = {'retreatUpkeep.foodBefore': '撤军前库存的粮', 'retreatUpkeep.foodAfter': '撤军后库存的粮', 'supplyMatch.troopsAtRecovery': '补给恢复那一刻的兵力', 'naturalMatch.tick': '自然分出胜负的那一刻'}
+APART = [(kind, leaf) for kind in ('touch', 'desktop') for leaf in sorted(ONLINE_APART[kind], key=lambda leaf: list(SAID_OF).index(leaf[0]))]  # as a reader meets them in a battle
+APART_SAID = ('跟着对局走的' + str(len(APART)) + '处读数（' + '；'.join(f"{KIND_ONLINE[kind]}的{SAID_OF[path]}，052是{mine}、051是{theirs}" for kind, (path, mine, theirs) in APART) + '）') if APART else ''
+# What else is apart in the receipts of the online runs: the log of the battle and the input timing (not compared: in milliseconds, of the battle as it went), the readings that end in a tick.
+TIMED_PARTS = [said for said, apart in (('对局日志', any(flag[0] for flag in LOG_APART.values())), ('输入计时的毫秒数', any(flag[1] for flag in LOG_APART.values()))) if apart]
+TICKS_SAID = '、'.join(f"{KIND_ONLINE[kind]}{len(TICKS_APART[kind])}处" for kind in ('touch', 'desktop') if TICKS_APART[kind])
+TIMED_PARTS += [f'以Tick结尾的计时项（{TICKS_SAID}）'] if TICKS_SAID else []
+RECEIPTS_SAID = (('两次回执里除了texts与新添的roomInput，其余读数与051的相同，只差' + '、'.join(TIMED_PARTS) + (f'，和{APART_SAID}' if APART else '') + '。') if TIMED_PARTS
+                 else '两次回执里除了texts与新添的roomInput，其余读数与051的逐项相同。')
+NOT_NOW = len(TOUCH[7]) + len(DESKTOP[7])
+
+
+def online_pictures_said(kind, entry):
+    # Of the pictures of a run against 051's: how many are the same bytes; the home screens (the box of their difference is the village whole); the two of the
+    # lobby (in the input alone); then those a box cannot sort: numbers of the moment (small boxes on battle screens, under the map or in the rectangle of the
+    # village), the notice of '准备' shown in one run alone, and the rest, which go beyond one place — timing is in them (the clock of the room, the code made
+    # anew, the numbers of the match; battle-result-b among them, with the notice moved in 052 in its box).
+    same, total, changed = entry[5], entry[6], entry[7]
+    places, other = PLACES_OF[kind], OTHER_BOXES[kind]
+    home = sorted(name for name, box, where in ONLINE_PICTURES[kind] if box == VILLAGE_PX[kind])
+    small = [name for name, box, where in other if SMALL(box)]
+    notices = [(name, box) for name, box, where in other if not SMALL(box)]
+    words = BEYOND_WORDS[kind]
+    assert notices == ([('locked-cavalry-panel', (475, 583, 805, 646))] if kind == 'desktop' else [])
+    said = [f'{len(home)}张的差别正好是村子那一块（家园屏：{"、".join(home)}）', f'{len(places["input"])}张只在输入框里（{"、".join(places["input"])}）',
+            f'其余{len(changed) - len(home) - len(places["input"])}张只凭像素差的范围分不清是哪一类：被工具归到村子或地图下面的{len(small)}张是落在那一块里的小数字（{"、".join(sorted(small))}）']
+    if notices:
+        said.append('桌面locked-cavalry-panel地图下面的那一片是点“准备”后页面显示3.5秒的提示（见下面）')
+    said.append(f'{"、".join(places["beyond"])}这{len(places["beyond"])}张的范围不止一处（对局的数字与倒计时、服务器给的房号本来就不同，其中{len(words)}张两次运行读到的文字不同），battle-result-b也在其中（对局数字不同，这一版挪动的提示条那处在它的范围里）')
+    return f'{total}张里{same}张逐字节相同，{len(changed)}张不同：' + '；'.join(said)
+
+READY_KINDS = [kind for kind, entry in (('touch', TOUCH), ('desktop', DESKTOP)) if entry[8]]
+READY_MORE = {kind: t - o for kind, entry in (('touch', TOUCH), ('desktop', DESKTOP)) for _screen, o, t in entry[8]}
+READY_WHERE = '、'.join(KIND_ONLINE[kind] for kind in READY_KINDS) + '的locked-cavalry-panel' if READY_KINDS else ''
+READY_SAID = (f"——差的是点“准备”后页面显示3.5秒的提示“{READY}”在不在（{READY_WHERE}；{'、'.join(KIND_ONLINE[kind] + ('上052的运行读到了它、051的没有' if READY_MORE[kind] > 0 else '上051的运行读到了它、052的没有') for kind in READY_KINDS)}；联机驱动截图前仍不等提示，047与050的记录里记过同一屏的这种时机差别）"
+              if READY_KINDS else '')
+READY_LEFT = (('；这一版' + '、'.join(f"{KIND_ONLINE[kind]}的locked-cavalry-panel比051的对应运行{'多' if READY_MORE[kind] > 0 else '少'}读1个标签" for kind in READY_KINDS) + '，就是这一种时机差别') if READY_KINDS else '；这一版两次联机运行每屏的标签数都与051的对应运行相同，没有遇到')
+
+B = [
+    f"  - 实测，都在真实052构建上。切换前在临时静态服务通过{link(f'网页驱动{CS}项', 'shell-receipt-377.json')}、本地{link('360×640', 'local-360-receipt-378.json')}与{link('默认尺寸', 'local-receipt-379.json')}各{CL}项、{link(f'窗口驱动{CW}项', 'window-receipt-380.json')}、{link(f'全程战役{CC}项', 'campaign-receipt-381.json')}（{link('又跑了一遍', 'campaign-again-receipt-382.json')}，{CC}项），主预览上的{link(f'网页驱动{CS}项', 'main-shell-receipt-384.json')}、本地{link('360×640', 'main-local-360-receipt-385.json')}与{link('默认尺寸', 'main-local-receipt-386.json')}各{CL}项、{link(f'窗口驱动{CW}项', 'main-window-receipt-387.json')}、{link(f'全程战役{CC}项', 'main-campaign-receipt-388.json')}（{link('又一遍', 'main-campaign-again-receipt-389.json')}），联机{link(f'390小屏{TOUCH[1]}项', 'touch-receipt-390.json')}与{link(f'391桌面{DESKTOP[1]}项', 'desktop-receipt-391.json')}。检查清单：网页驱动、本地、窗口驱动与全程战役与051相同，联机驱动比051多2项（输入框两个标签的框的位置，空输入与输入之后各一项）。每屏最小字号都与051的对应运行逐屏相同（本地各{SCREENS['local360']}屏，窗口{SCREENS['window']}屏，全程战役{SCREENS['campaign']}屏，联机各{TOUCH[2]}屏）。标签：全程战役的completion-guidance一屏52个，051的对应运行是54个——少的是不再画的两行（“第160日 · …”与另一条“第161日 · …”）；本地与窗口的其余每屏、联机的每屏标签数、文字与字号都与051逐屏相同（联机那边的时机差别见下面“联机”）。提示仍是051的做法（截图前等它消失）：切换前360×640本地378在3屏等到提示——{local_notices_said('static', 'local360')}；默认尺寸379同样这三屏；全程战役381在{len(NOTICES['static', 'campaign'])}屏——{campaign_notices_said('static', 'campaign')}；主预览上的385、386同样这三屏，388同样那四屏。全程战役里除这四屏之外哪几屏还带着提示由时机定，每次运行不尽相同。截图对051的对应运行——切换前：{PICTURES_TEXT['static']}主预览上：{PICTURES_TEXT['main']}本地与全程战役里不同的是村子所在的那几屏（home-initial、home-upgraded、home-regional-power、invalid-save、invalid-save-with-legacy、save-refused；像素差的范围每屏相同：默认尺寸(101, 289, 364, 435)，360宽(108, 219, 309, 330)）与桌面尺寸那一屏(539, 308, 821, 464)，全程战役另有completion-guidance一屏(20, 570, 365, 645)；窗口驱动是portrait、sideways-after-going-on、small-phone三屏；网页驱动是load-3-after-2000ms与loaded（村子）和时机性的load-2-after-500ms；其余逐字节相同（[逐张的像素差范围]({E}static-picture-differences.txt)、[主预览上]({E}main-picture-differences.txt)）。{REST}",
+    f"  - 修复前。输入框在051导出上的读数见上（{link('探针', 'input-051-receipt.json')}，落地之前；前两次读数没有结算——页面被问到一个构建里没有的类——被150秒的超时停掉，没有回执，日志留档）。联机驱动本身没有在051构建上跑过：它的新检查只在真实的052构建上通过，规则（centred_faults）在自检里拿051导出上的读数问过（[读数]({E}driver-check.txt)）。这是对照，不是验收失败。",
+    f"  - 新检查会不会失败，在改过的工具上问过（[变异检查]({E}mutations.txt)第211到253条）：自检的折行规则在三个驱动上各被改坏10处（没有词、没有宽度、行首不带标点、金额被拆、单行的段落也读、末行不清标点、首行的宽当末行的、没有分号、没有冒号、读出别的行也算对），输入框的规则在联机驱动与探针上各被改坏5处（容差放到300、只问左边、读没有显示的标签、不乘缩放、标签显示什么不留），自检都报了出来；联机驱动里“读位置”“问居中”与探针里“判定”三句话各被拿掉一次，自检说它少留了东西。改过的构建这一版没有问（见上一条）。",
+    f"  - 联机。联机驱动改了（多读两个标签的位置、多2项检查）。两次验收（{link('小屏390', 'touch-receipt-390.json')}、{link('桌面391', 'desktop-receipt-391.json')}）各{TOUCH[1]}项（051的363、364各269项），各{TOUCH[2]}屏；新加的两项（“{CENTRED_EMPTY}”“{CENTRED_TYPED}”）都通过，回执 `roomInput` 里每次运行两处读数的faults都是空的，两个标签都是输入框的框（690×120）、中心偏右1个设计单位——读的是标签的框，不是框里的字（字在哪里见下面“没解决的”⓪）；{labels_said('touch', TOUCH, 363)}，{labels_said('desktop', DESKTOP, 364)}{READY_SAID}；每屏最小字号都与051的对应运行逐屏相同（最小{TOUCH[4]}），四类断行问题0处；{RECEIPTS_SAID}截图对051的对应运行——小屏{online_pictures_said('touch', TOUCH)}；桌面{online_pictures_said('desktop', DESKTOP)}（[逐张的像素差范围与所在]({E}online-picture-differences.txt)）。这一版在联机画面上改了三处：家园屏里的村子（小人与旗子）、输入框两屏（标签的框挪到中间）、结算画面的提示条（看图：小屏与桌面的battle-result-b上它已在结算卡片下面，离下面的分段按钮约2个设计单位；房间码的字还在框的上沿，见下面“没解决的”⓪）。",
+    f"  - 量不到的部分，如实写：三处修复与输入框修了的那一半在真机上的样子——没有手机，无头Chrome不是它。量到的只有截图与读数：三个小人站在名字之间的路上、旗子在粮仓名字右边（[360×640]({E}378-360-home-initial.png)与[390×844]({E}379-390-home-initial.png)），输入框两个标签的框居中（360×640触控与1280×900鼠标各读一次，[图]({E}input/room-input-051-against-052.png)；框里的字见下面“没解决的”⓪），提示条在结算卡片下面（联机小屏与桌面各一张）。输入框只在无头Chrome里量过：真机浏览器聚焦时弹出键盘、页面被顶上去之后它是什么样，量不了；聚焦时引擎的HTML输入条不在输入框上，这一条在无头Chrome里量到了（三种尺寸，见下面）。桌面尺寸的截图这一版只看了一半：审读没有交报告（被网关打断），052构建上的桌面截图只有像素差范围与回执里的文字核过，没有再逐张看过。",
+    f"  - 没解决的，如实写：⓪验收都通过之后按像素读052构建上的截图，又看到两处，都在房间码输入框上，053最先做：{INK_HALF}{INK_HTML}（二十次读数都在052导出上、各一个浏览器对一个只服务导出的容器：[读数]({E}ink/ink-readings.txt)、[图]({E}ink/ink-sheet-052.png)、[工具]({E}ink/read-ink.py.txt)）。另：引擎的像素比取窗口的，窗口为3时它取2（画面按2倍渲染）。①审读提出、核过之后不改的：提醒状态下目标行是24号单行、不画状态行（设计如此；“目”字底横还在，不是裁切）；出征编辑器的深色带第一行上面6个设计单位、末行下面2个（没有裁切）；对局中的提示条画在1374、上下各约2个CSS像素（画到不能再低，设计如此）。②列为候选、下一轮再看的：结算画面同时有重试带时，带（1320到1440）仍盖住卡片下沿34个单位（这一版只挪了提示条）；地图底排据点下的兵力贴着面板底边约1个CSS像素；“…完成42”换行“点…”、“…加入6”换行“位码房间…”（数字与量词被拆在两行，是已知的“词被拆在两行”）；编辑器“拥有 6500”对页眉“6,500”；提示“点选建筑 · 安排建设”第一个字压在树尖上；360宽下296px的内容列与32px的深色边；“城/地/领地/据点”用词不一；粮仓在高等级村里有两面绿旗。③联机驱动没有在051构建上跑过——新检查的修复前对照只有探针的读数；桌面尺寸的截图没有逐张看过（见上一条）。④窗口驱动与联机驱动截图前仍不等提示（联机的对局里页面自己在走，等多久要另外定{READY_LEFT}）；⑤网页驱动与窗口驱动在某一项检查失败时退出码仍是0（本地驱动与联机驱动失败时是1）；驱动的自检遇到不存在的文件时以回溯停下；⑥词被拆在两行没有规则看得出（052导出上的读回除那两行外与051逐项相同）；军备政策条目在5位日期下“…战力+4”换行“%，…”（玩家遇不到）；存档代码拼不出来的拼接里有8处孤字、26处行首标点（玩家遇不到）；“将耗尽当前可用预算”“费用超过仓储上限”在理由超过四行时仍走并段；估算器在“一行恰好与框同宽”时会与引擎差一个字；联机驱动其余“按位置找文字”的容差没有收紧；读回清单按“离框边多近”取；⑦主屏幕图标与网页清单在真机上的效果没有量过（051起）。",
+    f"  - 43146与43152都切换到052构建（容器shanhe-online-dev-052与shanhe-online-fresh-052，各自沿用原数据目录；051及更早的工程与导出保留），切换后读回（[读数]({E}switch-readback.txt)）：两个入口的页面、标签图标、清单、四张主屏幕图标、引擎包与游戏脚本包都与导出逐字节相同（各10个文件），三个历史预览仍为HTTP200，不带凭据读战况与不带凭据还回身份都是401，一次公开会话探测（运行号{PROBE_NUMBER}，只探43146）仍为503、未创建身份，43152的库没有被探测。",
+    f"  - 一次性新身份场景使用同052构建的临时shanhe-fault-dev-390与shanhe-fault-dev-391（都仅127.0.0.1:43147，各自的全新私有/tmp/shanhe-fault-authority-390与-391，不携带主库凭据，容量检查仍只访问主43146）；切换前的本地驱动用只读的临时静态服务43150（052导出），读输入框的探针用43154上的五个容器（各一个全新的数据目录/tmp/shanhe-probe-data-*，051导出三个、052导出两个）。这些临时服务在验收结束后停止，数据目录保留；主试玩（shanhe-online-dev-052）、它原来的64个身份、第二个入口（shanhe-online-fresh-052）与三个历史预览保持HTTP200，原身份库未删改。",
+]
+assert len(B) == 8
+P = [
+    f"- **已完成：052 按玩家眼光看截图：村里的小人与旗子、征程记录、结算提示条三处修掉，房间码输入框修了一半。** 问题：051的截图逐张看过之后，四处是玩家一眼看得到的缺陷——村里两个小人站在“农田”“兵营”的名字上、旗杆穿过“粮仓”的名字；征程记录画8条，晚期压在下面三个按钮上；房间码与占位文字贴在输入框左上角（从012起）；对局结束后的提示条压在结算卡片下沿上（[前后对照]({E}four-faults-051-against-052.png)）。验收都通过之后按像素读052构建上的截图，看到输入框那一处只修了一半，另看到聚焦时引擎自己画的输入条不在框上——读数、原因与试过的改法见下面“没解决的”⓪，053最先修。",
+    f"  - 改动。记录只画最近6条；小人挪到名字之间的路上、旗子挪出粮仓的名字；输入框的两个标签设CLAMP（引擎把标签摆在输入框左上角，不设overflow就缩成文字贴在那里；占位文字因此居中，输入的房间码只有左右居中——引擎在赋文字标签时把它设成顶对齐）；对局结束后提示条也画在1374（[差异]({E}ShanheGame.ts.diff)）。规则数值、对局协议、服务端代码未改。",
+    f"  - 测试。页面测试多4项（四条规则，各带自检；全套{FULL}项）：[修复前对照]({E}before-fix.tap)正好4项失败；[变异检查]({E}mutations.txt){MUTATIONS}种全部被发现。",
+    B[0],
+    f"  - 测试工具。夹具多记形状、序号、位置与对齐，输入框有了它在引擎里的模型（[差异]({E}screen-harness.mjs.diff)）；联机驱动读输入框两个标签的框的位置并问它居中（多2项；读的是框，不是字；[差异]({E}online-smoke.py.diff)）；驱动的自检多读探针、逐条问输入框的规则（[补丁]({E}patch-tools.py.txt)、[差异]({E}driver-check.py.diff)）；新工具[room-input-probe.py]({E}test/room-input-probe.py.txt)在051与052两个导出上读输入框。",
+    f"  - 导出与读回。32个文件，只有游戏脚本包不同（[对照]({E}build-against-051.txt)）；读回[{NEW['texts']}个文本盒]({E}wrap-reading-noto.json)，比051多晚期征程记录的两行，其余逐项相同。",
+    B[1], B[2], B[3], B[4], B[5], B[6], B[7],
+]

@@ -1,0 +1,18 @@
+"""Ask the record script whole, as it is assembled, on a draft of all the evidence (what `archive.py local` and `archive.py online` copy on dry
+runs into one draft directory): the script runs as it is, with only the place of the evidence and the place of the four texts changed.
+
+    DRAFT=<the draft evidence directory> python3 -I docs-full-dry.py
+"""
+import os
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+SRC = Path('/tmp/shanhe-space-050/src')
+DRAFT = Path(os.environ['DRAFT'])
+assert not sys.argv[1:] and DRAFT.is_dir() and str(DRAFT).startswith('/tmp/shanhe-space-050/scratch/'), DRAFT
+script = (SRC / 'docs-050.py').read_text(encoding='utf-8')
+old_evidence, old_after = "EVdir = game / 'evidence/online/shortage-list-050'", "AFTER = ROOT / 'records-after'"
+assert script.count(old_evidence) == 1 and script.count(old_after) == 1
+script = script.replace(old_evidence, f"EVdir = Path({str(DRAFT)!r})").replace(old_after, f"AFTER = Path({str(DRAFT / 'records-after-full')!r})")
+exec(compile(script, 'docs-050.py', 'exec'), {'__name__': 'record', '__file__': str(SRC / 'docs-050.py')})

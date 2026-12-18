@@ -1,0 +1,16 @@
+"""The pictures of each 049 run against those of the run it is set against: how many are the same bytes, which differ."""
+import sys
+from pathlib import Path
+
+now_dir, before_dir = Path(sys.argv[1]), Path(sys.argv[2])
+TABLE = {'shell': ('312-', '297-'), 'local360-313': ('313-360-', '298-360-'), 'local390-314': ('314-390-', '299-390-'), 'window-315': ('315-', '300-'),
+         'campaign-317': ('317-campaign-', '301-campaign-'), 'campaign-316': ('316-campaign-failed-', '301-campaign-'),
+         'probe-310': ('before-310-', '298-360-'), 'probe-311': ('before-311-campaign-', '301-campaign-')}
+for kind in sys.argv[3:]:
+    now_prefix, before_prefix = TABLE[kind]
+    now = {name[len(now_prefix):]: name for name in sorted(p.name for p in now_dir.glob(now_prefix + '*.png'))}
+    before = {name[len(before_prefix):]: name for name in sorted(p.name for p in before_dir.glob(before_prefix + '*.png'))}
+    if sorted(now) != sorted(before):
+        print(kind, 'NAMES DIFFER', sorted(set(now) ^ set(before)))
+    same = [name for name in sorted(now) if name in before and (now_dir / now[name]).read_bytes() == (before_dir / before[name]).read_bytes()]
+    print(kind, len(same), 'of', len(now), 'same;', 'changed:', [name for name in sorted(now) if name not in same])

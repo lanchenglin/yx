@@ -1,0 +1,79 @@
+"""A measurement on the real build, not a test: how wide the engine finds a character, and where it breaks
+the lines of a few sentences in the boxes that show them. Opens the local practice of an origin (no identity,
+no server request), adds temporary labels under the page's canvas for a moment and destroys them.
+
+Usage: measure.py <port> <out.json>
+"""
+import json
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+ROOT = "cc.director.getScene().getChildByName('Canvas')"
+# Labels with the settings the page gives its texts, laid out by the engine; read two frames on: the node's
+# content size is then the size of the text as drawn (Overflow NONE: the node takes the text's size).
+MAKE = """items => { const canvas = cc.director.getScene().getChildByName('Canvas'); canvas.getChildByName('Probe')?.destroy();
+  const root = new cc.Node('Probe'); canvas.addChild(root); root.addComponent('cc.UITransform').setContentSize(780, 1688);
+  for (const [index, item] of items.entries()) {
+    const n = new cc.Node('T' + index); root.addChild(n); n.layer = canvas.layer;
+    n.addComponent('cc.UITransform').setContentSize(item.width, 2000);
+    const l = n.addComponent(cc.Label); l.string = item.text; l.fontSize = item.size; l.lineHeight = item.line;
+    l.fontFamily = 'sans-serif'; l.useSystemFont = true; l.isBold = !!item.bold;
+    l.horizontalAlign = cc.Label.HorizontalAlign.LEFT; l.verticalAlign = cc.Label.VerticalAlign.TOP;
+    l.overflow = cc.Label.Overflow.NONE; l.enableWrapText = true;
+  }
+  return items.length; }"""
+READ = """() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {
+  const root = cc.director.getScene().getChildByName('Canvas').getChildByName('Probe'); const out = [];
+  (function walk(n) { const l = n.getComponent(cc.Label); if (l) { const s = n._uiProps.uiTransformComp.contentSize; out.push([l.string, l.fontSize, l.actualFontSize, s.width, s.height, l.lineHeight]); } for (const c of n.children) walk(c); })(root);
+  done(out); })))"""
+DESTROY = "() => { cc.director.getScene().getChildByName('Canvas').getChildByName('Probe')?.destroy(); return true; }"
+
+port, out = int(sys.argv[1]), Path(sys.argv[2])
+SENTENCES = [
+    # text, size, line height, width, bold
+    ['一二三四五六七八九十', 22, 28, 1900, False], ['一二三四五六七八九十', 23, 28, 1900, False], ['一二三四五六七八九十', 25, 28, 1900, False], ['一二三四五六七八九十', 28, 34, 1900, False],
+    ['一二三四五六七八九十', 22, 28, 1900, True], ['，；。：、！？', 22, 28, 1900, False], ['，；。：、！？', 25, 28, 1900, False], ['A1 · 999秒', 28, 34, 1900, False], ['999', 28, 34, 1900, False],
+    ['一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十', 22, 28, 1900, False],
+    # The sentence of the unified land in the home card's note (22 in 684), and what it becomes.
+    ['四十二地已统一，经济状态已冻结；请到档案页查看成果与出征配置。', 22, 28, 684, False],
+    ['四十二地已统一，经济状态已冻结；请到档案页查看成果与出征配置。', 22, 28, 700, False],
+    ['四十二地已统一，经济状态已冻结；请到档案页查看成果与出征配置。', 22, 28, 712, False],
+    ['四十二地已统一，经济已冻结；请到档案页查看成果与出征配置。', 22, 28, 684, False],
+    ['四十二地已统一，经济已冻结；请到档案页查看成果与出征配置。', 23, 28, 684, False],
+    ['四十二地已统一，经济状态已冻结；请到档案页查看成果与出征配置。', 23, 28, 684, False],
+    # The network reminder, as it was and as it is, in its band (25 in 452 / 492).
+    ['上一条指令结果未知，请重试原指令确认。', 25, 28, 452, False], ['上一条指令结果未知，请重试原指令确认。', 25, 28, 492, False], ['上一条指令结果未知，请重试原指令确认。', 25, 28, 480, False],
+    ['上一条指令结果未知，请重试原指令确认。', 25, 28, 478, False], ['上一条指令结果未知，请重试原指令确认。', 25, 28, 476, False],
+    ['已连接本机权威服务器；这是独立成长战役，本地档案不上传兑换。', 23, 28, 684, False], ['已连接本机权威服务器；这是独立成长战役，本地档案不兑换。', 23, 28, 684, False],
+    ['同步失败，请检查连接；共享战场不会暂停。', 25, 28, 492, False], ['同步失败，请检查连接；共享战场不会暂停。', 25, 28, 500, False],
+    ['服务器状态格式不兼容，请勿继续发出指令。', 25, 28, 492, False], ['服务器状态格式不兼容，请勿继续发指令。', 25, 28, 492, False],
+    ['无法安全创建联机身份：请使用支持 Web Locks 的现代浏览器；本地练习不受影响。', 25, 28, 492, False],
+    ['服务器暂时无法创建联机身份，请稍后重连；不要清除原浏览器数据，本地练习不会受影响。', 25, 28, 492, False],
+    # The line of the orders panel and the one under the map (28 in 620).
+    ['999秒 · A1补给中断，战力下降；30秒后开始损耗。', 28, 34, 620, False], ['999秒 · A1补给中断，战力下降；30秒起损耗。', 28, 34, 620, False],
+    ['999秒 · 西芦苇渡—山河中城交锋。', 28, 34, 620, False], ['999秒 · 西前营招募5攻城车，编为A3。', 28, 34, 620, False],
+    # The instructions at the start (bold) and two pages of the rules (38 in 620).
+    ['不必急着出征。让田里有粮，营中有兵，再去争那万里山河。', 26, 34, 640, True], ['不必急着出征。让田里有粮，营中有兵，再争万里山河。', 26, 34, 640, True],
+]
+result = {'port': port, 'readings': []}
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+    page = context.new_page()
+    page.goto(f'http://127.0.0.1:{port}/')
+    page.wait_for_function(f'() => !!(({PROBE})())', timeout=60000)
+    for start in range(0, len(SENTENCES), 20):
+        items = [dict(text=t, size=s, line=l, width=w, bold=b) for t, s, l, w, b in SENTENCES[start:start + 20]]
+        page.evaluate(MAKE, items)
+        lines = page.evaluate(READ)
+        assert len(lines) == len(items), (len(lines), len(items))
+        for item, (text, size, actual, width, height, line) in zip(items, lines):
+            result['readings'].append({**item, 'actual': actual, 'drawnWidth': round(width, 2), 'lines': round(height / line, 3)})
+        page.evaluate(DESTROY)
+    browser.close()
+out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding='utf-8')
+for r in result['readings']:
+    print(f"{r['size']:>3} in {r['width']:>4}: lines {r['lines']:<6} width {r['drawnWidth']:>8} | {r['text']}")

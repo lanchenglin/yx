@@ -1,0 +1,59 @@
+from pathlib import Path
+p = Path('/tmp/shanhe-space-049/src/docs-049-part3.py').read_text(encoding='utf-8')
+
+
+def once(was, now):
+    global p
+    assert p.count(was) == 1, (p.count(was), was[:70])
+    p = p.replace(was, now)
+
+
+once('''LOCAL_SAME, LOCAL_TOTAL = RUNS['main']['local360'][1][0], RUNS['main']['local360'][1][1]
+CAMPAIGN_SAME, CAMPAIGN_TOTAL = RUNS['main']['campaign'][1][0], RUNS['main']['campaign'][1][1]
+assert LOCAL_TOTAL == 22 and CAMPAIGN_TOTAL == 35 and RUNS['main']['window'][1][1] == RUNS['static']['window'][1][1]
+''', '''assert {kind: RUNS['main'][kind][1][1] for kind in MAIN_RUNS} == {'shell': 5, 'local360': 22, 'local390': 22, 'window': 7, 'campaign': 35}, {kind: RUNS['main'][kind][1][1] for kind in MAIN_RUNS}
+''')
+once('''NOTICE_SAID = ''
+if NOTICES:
+    assert len({LOOKED[key] for key in NOTICES}) == 1
+    NOTICE_SAID = (f"少的那一个标签是一条提示（“{LOOKED[next(iter(NOTICES))]}”）：048的截图上它还显示在按钮下方，049的截图上已经消失（{'；'.join(both)}）。"
+                   "提示显示多久这一版没有改，这是截图时机，不是改动。")
+''', '''# The pictures of the runs among those of 048's: what the change made differ, and what differs by when a picture was taken.
+PICTURE_SAID = {'shell': '网页驱动', 'local360': '360×640本地', 'local390': '默认尺寸本地', 'window': '窗口驱动', 'campaign': '全程战役'}
+
+
+def pictures_text(group):
+    said = []
+    for kind in ('shell', 'local360', 'local390', 'window', 'campaign'):
+        same, total, changed = RUNS[group][kind][1]
+        timing = TIMING.get((group, kind), [])
+        assert changed == [name for name in changed if name not in timing] + timing, (group, kind, changed)
+        part = f"{PICTURE_SAID[kind]}{total}张里{same}张逐字节相同"
+        if changed:
+            part += '，不同的是' + '、'.join(name[:-4] for name in BY_CHANGE[kind])
+            if timing:
+                part += '和' + '、'.join(name[:-4] for name in timing)
+        said.append(part)
+    return '；'.join(said)
+
+
+SAME_TIMING = all(TIMING.get(('static', kind), []) == TIMING.get(('main', kind), []) for kind in MAIN_RUNS)
+PICTURES_RUN = (f"截图对048的对应运行，切换前与主预览上差得一样：{pictures_text('main')}。" if SAME_TIMING
+                else f"截图对048的对应运行——切换前：{pictures_text('static')}；主预览上：{pictures_text('main')}。")
+NOTICE_PICTURES = sorted({screen for (_, kind), names in TIMING.items() if kind == 'campaign' for name in names}
+                         | {screen for (_, kind), found in NOTICES.items() if kind == 'campaign' for screen, _, _ in found})
+assert all(screen in NOTICE_PICTURES for (_, kind), found in NOTICES.items() if kind == 'campaign' for screen, _, _ in found), NOTICES
+both = []
+for screen in NOTICE_PICTURES:
+    # Both pictures of the screen from the runs before the switch (which show the notice in 048's and not in 049's).
+    now_name, before_name = pictures(EVdir, '317-campaign-')[screen + '.png'], pictures(PREVdir, '301-campaign-')[screen + '.png']
+    both.append(f"{screen}（[049的]({EV}{now_name})、[048的]({PREV}{before_name})）")
+NOTICE_SAID = ''
+if NOTICE_PICTURES:
+    NOTICE_SAID = (f"提示（“{LOOKED[('static', 'campaign')]}”）显示3.5秒，驱动先截图、两帧之后才读标签：048的截图上它还在按钮下方，049的截图上已经过去——{'、'.join(both)}；"
+                   "读到的标签数随之差一个。048的301对047的285也是这样（full-region-3 66对67、full-region-6 67对66）。这一版没有改提示，是时机。")
+''')
+once('''{READ_SCREENS}{NOTICE_SAID}截图对048的对应运行：本地每次{LOCAL_TOTAL}张里{LOCAL_SAME}张逐字节相同，不同的是{'、'.join(name[:-4] for name in LOCAL_CHANGED)}；全程战役{CAMPAIGN_TOTAL}张里{CAMPAIGN_SAME}张相同，不同的是{'、'.join(name[:-4] for name in CAMPAIGN_CHANGED)}。''',
+     '''{READ_SCREENS}{PICTURES_RUN}{NOTICE_SAID}''')
+Path('/tmp/shanhe-space-049/src/docs-049-part3.py').write_text(p, encoding='utf-8')
+print('part3 ok')

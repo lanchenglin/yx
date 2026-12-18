@@ -1,0 +1,13 @@
+import sys, os, glob; sys.path.insert(0, '/tmp/shanhe-space-054/verify/geometry')
+from map import *
+# every desktop battle picture: is the deep bar present (rows 733..767 deep at x=40)? where is the ink between d1360 and d1441?
+names = sorted(os.path.basename(p)[:-4] for p in glob.glob(EVP + 'desktop-*.png'))
+for n in names:
+    im = load(n)
+    if im.size[1] != 900: continue
+    if not (diff(im.getpixel((int(round(X(n, 40))), 240)), HEX['deep']) < 8 and diff(im.getpixel((int(round(X(n, 40))), 400)), HEX['panel']) < 8): continue
+    bar = diff(im.getpixel((int(round(X(n, 40))), 750)), HEX['deep']) < 8
+    bands = bands_in(n, im, 40, 720, 1358, 1441.5, HEX['bg'], 40)
+    # ended or playing: result card (paper at x=700, d1200) ?
+    ended = diff(im.getpixel((int(round(X(n, 700))), int(round(Y(n, 1200)))), ), HEX['paper']) < 8
+    print('%-28s %s bar=%s | ink rows d1358..1441: %s' % (n[8:], 'ended  ' if ended else 'playing', bar, ' '.join('px%d-%d d%.1f-%.1f' % t for t in bands) or 'none'))

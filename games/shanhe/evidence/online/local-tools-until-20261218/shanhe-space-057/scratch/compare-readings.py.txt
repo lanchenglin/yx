@@ -1,0 +1,68 @@
+"""057 — three ways of reading where the letters stand, tried on the real pictures of the room-code input (the five runs of 055 and 056), beside the
+smallest box of 056: (column) the middle value of the highs and of the lows over the columns; (run) the same over the runs of columns that touch
+(the letters); (mode) the row most columns begin at and the row most end at, a row either way counted with each."""
+import json, sys
+from collections import Counter
+from pathlib import Path
+from PIL import Image
+source = Path('/tmp/shanhe-space-057/stage/game/test/online-smoke.py').read_text(encoding='utf-8')
+space = {'Image': Image}
+exec(source[source.index('def ink_pixels_of('):source.index('def ink_faults(')], space)
+WAS = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-055')
+RUNS = (('055 touch 453', 'online-touch-453', WAS / 'touch-receipt-453.json', Path('/tmp/shanhe-space-055')), ('055 desktop 454', 'online-desktop-454', WAS / 'desktop-receipt-454.json', Path('/tmp/shanhe-space-055')),
+        ('056 touch 476', 'online-touch-476', Path('/tmp/shanhe-space-056/runs/online-touch-476/receipt.json'), Path('/tmp/shanhe-space-056')),
+        ('056 desktop 477', 'online-desktop-477', Path('/tmp/shanhe-space-056/runs/online-desktop-477/receipt.json'), Path('/tmp/shanhe-space-056')),
+        ('056 desktop 478', 'online-desktop-478', Path('/tmp/shanhe-space-056/runs/online-desktop-478/receipt.json'), Path('/tmp/shanhe-space-056')))
+def middle(values):
+    ordered = sorted(values)
+    return (ordered[(len(ordered) - 1) // 2] + ordered[len(ordered) // 2]) / 2
+def column(dark):
+    tops, bottoms = {}, {}
+    for column_, row in dark:
+        tops[column_] = min(tops.get(column_, row), row); bottoms[column_] = max(bottoms.get(column_, row), row)
+    return middle(tops.values()), middle(bottoms.values())
+def runs(dark):
+    tops, bottoms = {}, {}
+    for c, row in dark:
+        tops[c] = min(tops.get(c, row), row); bottoms[c] = max(bottoms.get(c, row), row)
+    letters, current, before = [], [], None
+    for c in sorted(tops):
+        if before is not None and c != before + 1:
+            letters.append(current); current = []
+        current.append(c); before = c
+    letters.append(current)
+    return middle([min(tops[c] for c in letter) for letter in letters]), middle([max(bottoms[c] for c in letter) for letter in letters]), len(letters)
+def mode(dark):
+    tops, bottoms = {}, {}
+    for c, row in dark:
+        tops[c] = min(tops.get(c, row), row); bottoms[c] = max(bottoms.get(c, row), row)
+    def most(values):
+        counted = {}
+        for value in values:
+            counted[value] = counted.get(value, 0) + 1
+        with_either = {row: sum(many for other, many in counted.items() if abs(other - row) <= 1) for row in counted}
+        best = max(with_either.values())
+        tied = [row for row in sorted(counted) if with_either[row] == best]
+        return sum(tied) / len(tied)
+    return most(tops.values()), most(bottoms.values())
+print('picture | the box of 056 (y, height) | columns (y, height) | runs (y, height, letters) | mode (y, height)   — in CSS pixels from the middle of the input')
+for tag, run, receipt, where in RUNS:
+    inks = {entry['stage']: entry for entry in json.loads(receipt.read_text(encoding='utf-8'))['roomInputInk']}
+    for stage in ('empty', 'typing', 'typed'):
+        path = where / 'runs' / run / 'room-input' / f'{stage}.png'
+        if not path.is_file():
+            continue
+        image = Image.open(path); image.load()
+        x, y, w, h = inks[stage]['box']
+        pixels = list(image.convert('RGB').getdata())
+        ratio = image.width / w
+        dark = space['ink_pixels_of'](pixels, image.width, [0, 0, w, h], ratio, 3)
+        ys = [row for _, row in dark]
+        box = ((min(ys) + max(ys) + 1) / 2 / ratio - h / 2, (max(ys) - min(ys) + 1) / ratio)
+        out = [tag, stage, '(%5.2f, %5.2f)' % box]
+        for reading in (column, mode):
+            top, bottom = reading(dark)
+            out.append('(%5.2f, %5.2f)' % ((top + bottom + 1) / 2 / ratio - h / 2, (bottom - top + 1) / ratio))
+        top, bottom, many = runs(dark)
+        out.append('(%5.2f, %5.2f, %d)' % ((top + bottom + 1) / 2 / ratio - h / 2, (bottom - top + 1) / ratio, many))
+        print(' | '.join(out))

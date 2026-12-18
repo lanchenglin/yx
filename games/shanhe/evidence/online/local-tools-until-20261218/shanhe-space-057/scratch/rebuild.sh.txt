@@ -1,0 +1,15 @@
+#!/bin/bash
+# 057 — builds the development copy again from the staged copy with the six scripts (their roots set to a scratch folder) and
+# compares it with the development copy, file for file. Read only for dev/game.
+set -u
+root=/tmp/shanhe-space-057
+r=$root/scratch/rebuild
+for f in "$r"/dev-written*.txt; do [ -e "$f" ] && mv "$f" "$f.$(date +%H%M%S)"; done
+[ -d "$r/dev" ] && mv "$r/dev" "$root/scratch/rebuild-dev-$(date +%H%M%S)"
+mkdir -p "$r/dev" && cp -a "$root/stage/game" "$r/dev/game"
+for s in dev-057.py dev-057-b.py dev-057-c.py dev-057-d.py dev-057-e.py dev-057-f.py; do
+  sed "s#root = Path('/tmp/shanhe-space-057')#root = Path('$r')#" "$root/src/$s" > "$r/src/$s"
+  python3 -I "$r/src/$s" || { echo "STOPPED at $s"; exit 1; }
+done
+diff -rq "$r/dev/game" "$root/dev/game" | grep -v __pycache__
+echo "the comparison is made (nothing above this line: the two are the same, file for file)"

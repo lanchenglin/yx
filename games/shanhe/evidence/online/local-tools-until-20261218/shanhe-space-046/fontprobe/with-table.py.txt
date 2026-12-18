@@ -1,0 +1,17 @@
+"""A copy of the staged game whose estimator reads a table measured elsewhere (the Windows browser's page
+font, or Arial or Microsoft YaHei there), for a probe of what that font does to the texts. Every other rule
+of the estimator stays. Usage: with-table.py <staged game> <measured.js> <copy of the game>"""
+import re
+import shutil
+import sys
+from pathlib import Path
+
+source, table, target = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+assert not target.exists()
+shutil.copytree(source, target)
+fit = target / 'test/text-fit.mjs'
+text = fit.read_text(encoding='utf-8')
+text, count = re.subn(r"const MEASURED = new Map\(\[.*?\.flatMap\(\(\[width, characters\]\) => \[\.\.\.characters\]\.map\(character => \[character, width\]\)\)\);", lambda m: table.read_text(encoding='utf-8').rstrip('\n'), text, flags=re.S)
+assert count == 1, count
+fit.write_text(text, encoding='utf-8')
+print('copied', sum(1 for p in target.rglob('*') if p.is_file()), 'files with the table of', table.name)

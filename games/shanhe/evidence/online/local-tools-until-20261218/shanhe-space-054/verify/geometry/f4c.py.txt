@@ -1,0 +1,31 @@
+import sys, os; sys.path.insert(0, '/tmp/shanhe-space-054/verify/geometry')
+from m import *
+# F4 on other sizes (older runs' pictures of local screens): the card's third line vs the card's bottom edge, and the horizontal placement
+def measure(n, s, ox, im):
+    def X_(d): return ox + d * s
+    def Y_(d): return d * s
+    def inkrows(dx0, dx1, dy0, dy1, bg=HEX['paper'], thr=30):
+        vals = rows_with_ink(im, int(round(X_(dx0))), int(round(X_(dx1))), int(round(Y_(dy0))), int(round(Y_(dy1))), bg, thr)
+        return ' '.join('%d-%d[d%.1f-%.1f]' % (a, b + 1, a / s, (b + 1) / s) for a, b in runs(vals))
+    def inkcols(dx0, dx1, dy0, dy1, bg=HEX['paper'], thr=30):
+        vals = cols_with_ink(im, int(round(X_(dx0))), int(round(X_(dx1))), int(round(Y_(dy0))), int(round(Y_(dy1))), bg, thr)
+        return ' '.join('d%.1f-%.1f' % ((a - ox) / s, (b + 1 - ox) / s) for a, b in runs(vals))
+    print('==', n, im.size, 's=%.5f strip %.1f..%.1f' % (s, ox, ox + 780 * s))
+    for i in range(5):
+        x = 20 + i * 150
+        print('  card%d (x=%d): ink rows %s | below the edge (not bg): %s' % (i, x, inkrows(x + 4, x + 137, 178, 276) or '-',
+              ' '.join('%d-%d[d%.1f-%.1f]' % (a, b + 1, a / s, (b + 1) / s) for a, b in runs(rows_with_ink(im, int(round(X_(x + 4))), int(round(X_(x + 137))), int(round(Y_(276.2))), int(round(Y_(292))), HEX['bg'], 14))) or 'none'))
+    print('  card1 icon+label cols (y184..216):', inkcols(22, 158, 184, 216))
+    print('  card1 number cols     (y222..250):', inkcols(22, 158, 222, 250))
+    print('  card1 rate cols       (y254..280):', inkcols(22, 158, 254, 280))
+for n in ['desktop-identity-write-rejected', 'touch-identity-write-rejected', 'desktop-online-empty-archive', 'touch-online-empty-archive']:
+    im = load(n); s, ox, oy = geo(n); measure(n, s, ox, im)
+for n in ['379-390-home-initial', '378-360-army', '387-main-portrait', '380-small-phone', '377-loaded']:
+    p = EVP + n + '.png'
+    if not os.path.exists(p): print(n, 'missing'); continue
+    im = Image.open(p).convert('RGB'); w, h = im.size
+    y = h // 3
+    xs = [x for x in range(w) if im.getpixel((x, y)) != OUT]
+    s = h / 1688; ox = (w - 780 * s) / 2
+    if abs(min(xs) - ox) > 1.5: print(n, im.size, 'not fitted by height (strip %d..%d, expected margin %.1f)' % (min(xs), max(xs), ox)); continue
+    measure(n, s, ox, im)

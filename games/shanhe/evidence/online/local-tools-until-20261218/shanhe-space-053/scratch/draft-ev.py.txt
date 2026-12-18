@@ -1,0 +1,47 @@
+"""A draft evidence folder with what is on disk now, under the names archive.py gives. The pairs of a file of the root and its name in the
+evidence, the single `put` calls and the lists of runs are read out of archive.py itself. What is not there yet is listed, not made; the
+files archive.py writes itself (the comparisons, the hashes, the type check) are not made here. Never overwrites a folder.
+Usage: draft-ev.py <new folder under /tmp/shanhe-space-053/>"""
+import ast
+import re
+import shutil
+import sys
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-053')
+dest = Path(sys.argv[1])
+assert str(dest).startswith(str(root) + '/scratch/') and not dest.exists(), dest
+source = (root / 'src/archive.py').read_text(encoding='utf-8')
+local_list = source[source.index('if mode == \'local\':'):source.index('    # Kept as they ran, under superseded/')]
+pairs = re.findall(r"put\(root / '([^']+)', '([^']+)'\)", source)  # the puts
+pairs += re.findall(r"\(root / '([^']+)', '([^']+)'\)", local_list) + re.findall(r"\(Path\('([^']+)'\), '([^']+)'\)", local_list)  # the list of the local mode
+pairs += [(str(Path(at)), name) for at, name in re.findall(r"put\(Path\('([^']+)'\), '([^']+)'\)", source)]
+pairs = list(dict.fromkeys(pairs))  # a put written once is found once by each pattern too
+lists = {}
+for node in ast.parse(source).body:  # the assignments of the lists of runs: tuples of names, two of them made by a comprehension over the windows
+    if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id in ('STATIC', 'INPUT', 'CONTROL', 'MAIN', 'ONLINE'):
+        exec(compile(ast.get_source_segment(source, node), 'archive-lists', 'exec'), space := {})
+        lists.update({key: value for key, value in space.items() if key != '__builtins__'})
+assert sorted(lists) == ['CONTROL', 'INPUT', 'MAIN', 'ONLINE', 'STATIC'] and all(isinstance(value, tuple) for value in lists.values()), sorted(lists)
+dest.mkdir(parents=True)  # only once everything is read
+missing = []
+for file, name in pairs:
+    if not Path(file).is_file():
+        missing.append(file)
+        continue
+    assert not (dest / name).exists(), name
+    (dest / name).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(Path(file), dest / name)
+pictures = 0
+for runs in lists.values():
+    for run, receipt, prefix in runs:
+        folder = root / 'runs' / run
+        if not (folder / 'receipt.json').is_file():
+            missing.append('runs/' + run)
+            continue
+        shutil.copyfile(folder / 'receipt.json', dest / receipt)
+        for picture in sorted(folder.glob('*.png')):
+            shutil.copyfile(picture, dest / (prefix + picture.name))
+            pictures += 1
+print('copied', sum(1 for p in dest.rglob('*') if p.is_file()), 'files, of which', pictures, 'pictures | not there yet:', len(missing))
+print('\n'.join(missing))

@@ -1,0 +1,85 @@
+"""055 — the landing and the switch read in the record script from their logs alone (what was done, the counts, the times), instead of times said by hand."""
+from pathlib import Path
+
+part_a = Path('/tmp/shanhe-space-055/src/docs-055-part-a.py')
+part_b2 = Path('/tmp/shanhe-space-055/src/docs-055-part-b2.py')
+
+
+def swap(path, old, new):
+    text = path.read_text(encoding='utf-8')
+    assert text.count(old) == 1, (path.name, text.count(old), old[:90])
+    path.write_text(text.replace(old, new), encoding='utf-8')
+
+
+swap(part_a, """landed = read('land.log').rstrip().splitlines()
+assert landed[-1] == 'land.sh exit 0' and read('workspace-against-stage.txt').strip() == '' and read('restage-difference.txt').strip() == '' and read('workspace-before-the-patch.txt').strip() == '', landed[-1]
+""", """# The landing, in its own words (land.log, 70 lines). The patch was written twice over — to a restaged copy first, then to the workspace —, its nine files each time and the
+# line of its counts as in patch.txt; before it the workspace was 054's file for file, and a copy of it as it was is kept under the working folder's workspace-before/;
+# after it the workspace is the checked staged copy file for file (no 'differ' line follows), and so is the restaged copy of the checked one; the driver-check and the
+# icons passed on the workspace; then the whole suite once and each file's suite.
+PATCHED = ['ShanheGame.ts', 'screen-harness.mjs', 'archives.test.mjs', 'pages.test.mjs', 'wrap-readback.mjs', 'wrap-readback.py', 'driver-check.py', 'browser-smoke.py', 'online-smoke.py']
+DRIVERS = ['browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'room-input-probe.py', 'shell-smoke.py', 'wrap-readback.py', 'make-icons.py']       # what the driver-check reads
+landed = read('land.log').rstrip().splitlines()
+assert len(landed) == 70 and landed[-1] == 'land.sh exit 0' and read('workspace-against-stage.txt').strip() == '' and read('restage-difference.txt').strip() == '' and read('workspace-before-the-patch.txt').strip() == '', landed[-1]
+WRITTEN, COUNTS = [f'055 patch: {name} written' for name in PATCHED], PATCH + '; 5 in the local driver; 1 in the online driver'
+assert landed[:10] == WRITTEN + [COUNTS] and landed[20:30] == WRITTEN + [COUNTS], landed[:10] + landed[20:30]
+assert landed[10].endswith('files that differ between the checked and the restaged copy (none is expected):') and [line.split(':', 1)[0] for line in landed[11:18]] == DRIVERS
+       and all(line.startswith(name + ': every loaded name is defined and every call to a function of this file fits its definition') for line, name in zip(landed[11:18], DRIVERS)), landed[10:18]
+assert landed[18] == "the workspace before the patch: 59 of 59 files of the pristine copy are 054's; others: []" and landed[19] == 'the four folders as they are before the landing are copied under workspace-before/ (61 files with the two lists)', landed[18:20]
+assert landed[30].startswith('workspace against the staged copy') and landed[31:39] == landed[11:18] + ['driver-check exit 0'], landed[30:39]
+assert [line.split(': ', 1)[0] for line in landed[39:43]] == ['apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'] and all(line.endswith(')') and 'the file is what this makes' in line for line in landed[39:43]) \\
+    and landed[43] == 'icons exit 0', landed[39:44]
+SUITES = (('workspace-full', 'rule-tests.tap', FULL, 'workspace-full'), ('workspace-pages', 'pages-tests.tap', PAGES, 'pages'), ('workspace-server', 'server-tests.tap', SERVER, 'server'),
+          ('workspace-battle', 'battle-tests.tap', 48, 'battle'), ('workspace-rules', 'rules-tests.tap', 35, 'rules'), ('workspace-network-client', 'network-client-tests.tap', 27, 'network-client'))
+# [the suite's file, the kind of line, the count]: three lines a suite in the log, then its exit status.
+in_the_log = re.findall(r'^\\S+/(workspace-[a-z-]+)\\.tap:\\d+:# (tests|pass|fail) (\\d+)$', landed[44:], re.M)
+assert [(suite, kind) for suite, kind, _ in in_the_log] == [(suite, kind) for suite, _, _, _ in SUITES for kind in ('tests', 'pass', 'fail')] \\
+    and all(int(many) == (0 if kind == 'fail' else dict((s, m) for s, _, m, _ in SUITES)[suite]) for suite, kind, many in in_the_log), in_the_log
+assert re.findall(r'^\\S+/\\S+\\.tap:\\d+:(\\S+) exit (\\d+)$', landed[44:], re.M) == [(exit_, '0') for _, _, _, exit_ in SUITES], landed[44:]
+for suite, file_, many, _ in SUITES:
+    counts, failed = tap(file_)
+    assert counts == {'tests': many, 'pass': many, 'fail': 0} and not failed, (suite, counts, failed)
+LANDED_AT = re.fullmatch(r'landed (\\d\\d:\\d\\d:\\d\\d)', landed[68]).group(1)
+assert len(landed[44:]) == 26, len(landed[44:])
+""")
+
+swap(part_a, """assert read('switch-055.log').rstrip().splitlines()[-1] == 'switch.sh exit 0'
+""", """# The switch, in its own words (32 lines): what was read of the two containers of 054 — their settings, commands and ports —, then that all was as it must be; the two stopped; the two
+# commands as they were run; the two of 055 answering; what the new containers were made with, read of the containers themselves; the two of 054 gone.
+SETTINGS = 'node:22.19.0-bookworm-slim|1000:1000|true|[ALL]|[no-new-privileges]|/game'
+START = ('docker run -d --name shanhe-online-{name} --rm --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 '
+         '--mount type=bind,src=/home/lan/projects/yx-shanhe-pvp/games/shanhe,dst=/game,readonly --mount type=bind,src=/mnt/d/YXBuilds/shanhe-online-web-055/build/web-mobile,dst=/web,readonly '
+         '--mount type=bind,src={data},dst=/data -p 127.0.0.1:{port}:{port} -w /game node:22.19.0-bookworm-slim node server/main.mjs --host 0.0.0.0 --port {port} --data /data/state.json --web-root /web')
+TWO = (('dev-055', '/tmp/shanhe-online-data-001', '43146'), ('fresh-055', '/tmp/shanhe-online-data-002', '43152'))
+switch = read('switch-055.log').rstrip().splitlines()
+assert len(switch) == 32 and switch[-1] == 'switch.sh exit 0' and switch[:10] == [SETTINGS, '3', SETTINGS, '3'] + [f"[node server/main.mjs --host 0.0.0.0 --port {port} --data /data/state.json --web-root /web]" for _, _, port in TWO] \\
+    + ['{"43146/tcp":[{"HostIp":"127.0.0.1","HostPort":"43146"}]}', '{"43152/tcp":[{"HostIp":"127.0.0.1","HostPort":"43152"}]}', '0', 'read: the two containers of 054 are as they were made, and the two commands are the two they must be'], switch[:10]
+STOPPED_AT = re.fullmatch(r'the two containers of 054 stopped (\\d\\d:\\d\\d:\\d\\d)', switch[10]).group(1)
+assert switch[11:13] == [START.format(name=name, data=data, port=port) for name, data, port in TWO], [line[:120] for line in switch[11:13]]
+ANSWERED_AT = re.fullmatch(r'the two containers of 055 answer (\\d\\d:\\d\\d:\\d\\d)', switch[13]).group(1)
+assert switch[14] == '43146 → HTTP 200; 43152 → HTTP 200' and switch[29:] == ['0', 'the two containers of 054 are gone (they were made with --rm)', 'switch.sh exit 0'], switch[14:15] + switch[29:]
+for at, (name, data, port) in zip((15, 22), TWO):
+    assert switch[at:at + 7] == [f'/shanhe-online-{name}: {SETTINGS}', '  bind rw=false /home/lan/projects/yx-shanhe-pvp/games/shanhe -> /game', '  bind rw=false /mnt/d/YXBuilds/shanhe-online-web-055/build/web-mobile -> /web',
+                                  f'  bind rw=true {data} -> /data', '', f'  Cmd: [node server/main.mjs --host 0.0.0.0 --port {port} --data /data/state.json --web-root /web]',
+                                  '  Ports: {"' + port + '/tcp":[{"HostIp":"127.0.0.1","HostPort":"' + port + '"}]}  AutoRemove: true'], (name, switch[at:at + 7])
+SWITCHED_AT, SECONDS = STOPPED_AT[:5], (int(ANSWERED_AT[3:]) - int(STOPPED_AT[3:])) % 60        # the minute of the stop; from the stop to the two answers
+assert 0 < SECONDS < 60 and STOPPED_AT[:3] == ANSWERED_AT[:3] and STOPPED_AT > LANDED_AT, (STOPPED_AT, ANSWERED_AT, LANDED_AT)
+""")
+
+swap(part_b2, """LANDED_ON, LANDED_AT, SWITCHED_AT = '2026-12-11', '__:__:__', '__:__'      # the day, and the times said by hand of land.log and of the switch's output: read before the writing
+assert re.fullmatch(r'\\d\\d:\\d\\d:\\d\\d', LANDED_AT) and re.fullmatch(r'\\d\\d:\\d\\d', SWITCHED_AT) and '__' not in LANDED_AT + SWITCHED_AT, (LANDED_AT, SWITCHED_AT)
+LANDED = read('land.log').rstrip().splitlines()
+assert LANDED[-2] == f'landed {LANDED_AT}' and LANDED[-1] == 'land.sh exit 0', LANDED[-2:]
+""", """LANDED_ON = '2026-12-11'                                        # the day, said by hand; the times are read of land.log and of the switch's output (part A: LANDED_AT, SWITCHED_AT, SECONDS)
+assert re.fullmatch(r'\\d{4}-\\d\\d-\\d\\d', LANDED_ON)
+""")
+swap(part_b2, """CHANGED = ('assets/ShanheGame.ts', 'test/screen-harness.mjs', 'test/archives.test.mjs', 'test/pages.test.mjs', 'test/wrap-readback.mjs', 'test/wrap-readback.py', 'test/driver-check.py',
+           'test/browser-smoke.py', 'test/online-smoke.py')
+""", """CHANGED = ('assets/ShanheGame.ts', 'test/screen-harness.mjs', 'test/archives.test.mjs', 'test/pages.test.mjs', 'test/wrap-readback.mjs', 'test/wrap-readback.py', 'test/driver-check.py',
+           'test/browser-smoke.py', 'test/online-smoke.py')
+assert [name.split('/')[-1] for name in CHANGED] == PATCHED
+""")
+swap(part_b2, """f"切换（{SWITCHED_AT}，{L('输出', 'switch-055.log')}）：两个入口的容器换成`shanhe-online-dev-055`、`shanhe-online-fresh-055`，数据目录与端口不变。切换脚本把该读的都读完、比对完——导出的指纹与落地、两条启动命令与事先读过的逐字相同、两个旧容器的设置与命令、没有055的容器——才停旧容器，停了就立刻起新的；"
+""", """f"切换（{LANDED_ON} {STOPPED_AT}，{L('输出', 'switch-055.log')}）：两个入口的容器换成`shanhe-online-dev-055`、`shanhe-online-fresh-055`，数据目录与端口不变。切换脚本把该读的都读完、比对完——导出的指纹与落地的输出都在、两条启动命令与它们必须是的那两条逐字相同、两个旧容器的设置、挂载、命令与端口、没有055的容器——才停旧容器，停了就立刻起新的：{STOPPED_AT}停、{ANSWERED_AT}两个入口应答，中间{SECONDS}秒；新容器的设置、挂载、命令与端口是从容器自己读回来的；"
+""")
+print('ok')

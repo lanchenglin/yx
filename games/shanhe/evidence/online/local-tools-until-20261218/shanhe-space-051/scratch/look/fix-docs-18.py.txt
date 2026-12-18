@@ -1,0 +1,21 @@
+from pathlib import Path
+base = Path('/tmp/shanhe-space-051/src')
+
+
+def swap(name, old, new):
+    p = base / name; t = p.read_text(encoding='utf-8')
+    assert t.count(old) == 1, (name, t.count(old), old[:90])
+    p.write_text(t.replace(old, new), encoding='utf-8')
+
+
+P2 = 'docs-051-part2.py'
+# The screen where the ready notice was read by 050's run carries the clock of the room too ("0:02 / 30分"): it says another second in the
+# two runs, so the texts apart on that screen are the notice and two readings of the clock. The clock is let through in pairs, the rest must be the notice.
+swap(P2, "READY = '已准备，等待对手。'\n",
+         "READY = '已准备，等待对手。'\nCLOCK = re.compile(r'^\\d+:\\d+ / \\d+分$')  # the clock of the room, as the driver reads it on the panel\n")
+swap(P2, "        assert sorted(list((mine - theirs).elements()) + list((theirs - mine).elements())) == [READY], (name, screen)\n",
+         "        apart = list((mine - theirs).elements()) + list((theirs - mine).elements())\n"
+         "        clocks = sorted(text for text in apart if CLOCK.match(text))\n"
+         "        assert len(clocks) % 2 == 0 and sum(1 for text in clocks if mine[text] > theirs[text]) == len(clocks) // 2, (name, apart)\n"
+         "        assert sorted(text for text in apart if not CLOCK.match(text)) == [READY], (name, screen, apart)\n")
+print('the clock of the room is let through in pairs; the rest of the label apart must be the notice')

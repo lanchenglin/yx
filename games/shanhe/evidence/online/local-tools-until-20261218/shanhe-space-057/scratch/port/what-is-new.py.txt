@@ -1,0 +1,33 @@
+"""057 — what the receipt of an online run of 057 has more, and has less, than the run of 056 of the same kind: keys, checks, screens; and where the new ones stand. Read only.
+
+    python3 -I what-is-new.py <receipt of 057> <receipt of 056>
+"""
+import json
+import sys
+from pathlib import Path
+
+now, old = [json.loads(Path(name).read_text(encoding='utf-8')) for name in sys.argv[1:3]]
+print('keys more:', sorted(set(now) - set(old)), 'fewer:', sorted(set(old) - set(now)), '| in the same order:', list(now) == list(old))
+a, b = now['checks'], old['checks']
+print('checks:', len(a), 'now,', len(b), 'then; the first n of 057 are 056’s:', a[:len(b)] == b)
+# the places where the lists part: find blocks of new checks by aligning
+import difflib
+blocks = [op for op in difflib.SequenceMatcher(None, b, a, autojunk=False).get_opcodes() if op[0] != 'equal']
+for tag, i1, i2, j1, j2 in blocks:
+    print(f'  {tag}: 056 {i1}..{i2} 057 {j1}..{j2}: {len(a[j1:j2])} now, {len(b[i1:i2])} then')
+    for c in a[j1:j2][:40]:
+        print('     +', (json.dumps(c, ensure_ascii=False) if not isinstance(c, str) else c)[:200])
+    for c in b[i1:i2][:10]:
+        print('     -', (json.dumps(c, ensure_ascii=False) if not isinstance(c, str) else c)[:200])
+sa, sb = [e['screen'] for e in now['text']], [e['screen'] for e in old['text']]
+print('screens:', len(sa), 'now,', len(sb), 'then; new:', sorted(set(sa) - set(sb)), 'gone:', sorted(set(sb) - set(sa)))
+ops = [op for op in difflib.SequenceMatcher(None, sb, sa, autojunk=False).get_opcodes() if op[0] != 'equal']
+for tag, i1, i2, j1, j2 in ops:
+    print(f'  {tag}: 056 {i1}..{i2} 057 {j1}..{j2}: new {sa[j1:j2]} gone {sb[i1:i2]}')
+print('the keys of an entry of text:', sorted({key for e in now['text'] for key in e}))
+print('waitingRoomEnded:', json.dumps(now.get('waitingRoomEnded'), ensure_ascii=False))
+for e in now['text']:
+    if e['screen'] in sorted(set(sa) - set(sb)):
+        print('  new screen', e['screen'], {k: v for k, v in e.items() if k not in ('texts', 'labels')}, 'labels', e.get('labels'))
+        for t in e['texts']:
+            print('      ', t)

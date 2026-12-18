@@ -1,0 +1,55 @@
+"""056 — the page and the client, first changes, on the development copy: the reason under the button of the server campaign is broken by the page
+(connectNote); the sentence of a pending command is the client's, one for the client and the page (PENDING_REMINDER); the two comments over the calls of
+reminder() say what the page does since 055. A line is found by a part of it that is in its file alone; nothing is written unless every edit is found."""
+from pathlib import Path
+
+game = Path('/tmp/shanhe-space-056/dev/game')
+page, client = 'assets/ShanheGame.ts', 'assets/NetworkClient.ts'
+lines = {name: (game / name).read_text(encoding='utf-8').split('\n') for name in (page, client)}
+
+
+def at(name, part):
+    found = [i for i, line in enumerate(lines[name]) if part in line]
+    assert len(found) == 1, (name, part, len(found))
+    return found[0]
+
+
+def change(name, part, old, new):
+    i = at(name, part)
+    assert lines[name][i].count(old) == 1, (name, old)
+    lines[name][i] = lines[name][i].replace(old, new)
+
+
+def after(name, part, new_lines):
+    i = at(name, part)
+    lines[name][i + 1:i + 1] = new_lines
+
+
+change(page, '需要从同源联机预览地址打开', "this.text(this.netError || '需要从同源联机预览地址打开，普通静态预览没有服务器。', 48, 1200, 24,",
+       "this.text(this.connectNote(this.netError || '需要从同源联机预览地址打开，普通静态预览没有服务器。'), 48, 1200, 24,")
+after(page, 'private reminder(text: string, width: number): string {', [])   # the method is there: the place of the new one is below it
+i = at(page, '  private render() {')
+assert lines[page][i - 1] == '  }' and lines[page][i - 2] == '    return text;'
+lines[page][i:i] = '''  // From 056: the reason under the button of the server campaign, where the page stands before it is connected — the sentence of the
+  // client, or the page's own where there is none —. Its box is 684 wide and 110 high: three lines of 34 at 24, and a text is drawn at
+  // 25 where its lines fit at 25. So its lines are made at 25 — where atMarks breaks it, else by its clauses in two or three —: made at
+  // 24, two lines would be drawn at 25, and a line of them that does not fit there is broken by the engine's filling, as three lines
+  // they still fill the box. Where nothing has room at 25, three lines are made at 24: drawn at 25 where they fit there, and where one
+  // does not, four lines do not fill the box, and they are drawn at 24, as they were made. Read on the 055 build: the sentence of the
+  // full library was filled “本机联机身份容量已满，暂不能创建新身份。已有身份请保留” / “原浏览器数据后连接。也可返回家园进行本地练习。”.
+  private connectNote(text: string): string {
+    const at = this.byClauses(text, 25, 684, 3);
+    return at !== text ? at : this.atClauses(text, 24, 684, 3, 3);
+  }'''.split('\n')
+after(client, "export const NETWORK_PENDING_KEY = 'shanhe.pending-action.v1';", '''// From 056: the one sentence of a command whose result is not known. The client throws it where a new command is asked for while one is pending, and
+// the page shows it from its poll for as long as the command stays pending. Until 055 they were two sentences — thrown: “上一条指令结果未知，请先重试
+// 同一指令。”; shown from the poll: “上一条指令结果未知，请重试原指令确认。” —, and within a second the page replaced the first by the second.
+export const PENDING_REMINDER = '上一条指令结果未知，请重试原指令确认。';'''.split('\n'))
+change(client, 'if (this.pending) throw new Error(', "throw new Error('上一条指令结果未知，请先重试同一指令。');", 'throw new Error(PENDING_REMINDER);')
+change(page, "import { NetworkClient, NETWORK_TOKEN_KEY, loadoutLockReason } from './NetworkClient';", 'loadoutLockReason }', 'loadoutLockReason, PENDING_REMINDER }')
+change(page, 'this.netError = this.network!.hasPending ?', "'上一条指令结果未知，请重试原指令确认。'", 'PENDING_REMINDER')
+after(page, '// retry beside it is narrower, 44 CSS pixels wide still.', ['        // From 055: given to reminder() — broken after a mark where one has room, else by its clauses in two or three lines —.'])
+after(page, "which is drawn with the retry's corners.", ['        // From 055: given to reminder() — after a mark where one has room, else by its clauses in two or three lines —.'])
+for name in (page, client):
+    (game / name).write_text('\n'.join(lines[name]), encoding='utf-8')
+print('ok')

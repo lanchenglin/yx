@@ -1,0 +1,55 @@
+"""056 — the page tests: the client's sentence is a stand-in of the poll rule and is asked of the page; the counts of the sentences of the reminder (thirty
+now: the two sentences of a pending command are one); the one text drawn under its size on purpose is found by what it is, not by the number of its screen."""
+from pathlib import Path
+
+game = Path('/tmp/shanhe-space-056/dev/game')
+
+
+class File:
+    def __init__(self, name):
+        self.name, self.path = name, game / name
+        self.lines = self.path.read_text(encoding='utf-8').split('\n')
+
+    def at(self, part):
+        found = [i for i, line in enumerate(self.lines) if part in line]
+        assert len(found) == 1, (self.name, part, len(found))
+        return found[0]
+
+    def edit_line(self, part, old, new):
+        i = self.at(part)
+        assert self.lines[i].count(old) == 1, (self.name, old, self.lines[i].count(old))
+        self.lines[i] = self.lines[i].replace(old, new)
+
+    def after(self, part, contents):
+        i = self.at(part)
+        line = self.lines[i]
+        lead = line[:len(line) - len(line.lstrip(' '))]
+        self.lines[i + 1:i + 1] = [lead + content for content in contents]
+
+    def save(self):
+        self.path.write_text('\n'.join(self.lines), encoding='utf-8')
+
+
+tests = File('test/pages.test.mjs')
+tests.after("import { foeAwayNotice } from '../assets/BattleStatus.ts';", ["// From 056: the client's one sentence of a command whose result is not known, which the page's poll shows.", "import { PENDING_REMINDER } from '../assets/NetworkClient.ts';"])
+tests.edit_line('const standIns = {', 'const standIns = {', 'const standIns = {\n      // From 056: the sentence of a pending command, a name of the client that the page\'s poll shows: a stand-in here, as the rule is run apart from the page.\n      PENDING_REMINDER,')
+tests.after("lost.answer = n => Promise.resolve(n); ask.call(lost, 2000); await settle(); assert.deepEqual([lost.asks, lost.views, lost.netError], [3, [3], '']);", [
+    "    // From 056: a command whose result is not known stays pending: the page shows the client's one sentence of it — the sentence the client throws too, where a",
+    "    // new command is asked for while one is pending (the tests of the client read that) —, and takes it away once nothing is pending. Until 055 they were two.",
+    "    const pending = page(); pending.hasPending = true; ask.call(pending, 0); await settle();",
+    "    assert.deepEqual([pending.netError, pending.drawn], [PENDING_REMINDER, 1], 'the sentence of a pending command is the client\\'s, and the page is drawn with it');",
+    "    pending.hasPending = false; ask.call(pending, 1000); await settle(); assert.equal(pending.netError, '', 'and it goes once nothing is pending');"])
+tests.edit_line("assert.equal(reminders.length, 31, 'thirty-one sentences: six of the page, twenty-five of the network client');", "reminders.length, 31, 'thirty-one sentences: six of the page, twenty-five of the network client'",
+                 "reminders.length, 30, 'thirty sentences: five the page gives, twenty-four the network client throws, and the one sentence of a pending command that both share (from 056)'")
+tests.edit_line("const onPurpose = entry => [entry.declared, entry.rendered, entry.w, entry.h, entry.where.join()].join(' ') === '25 23 470 112 network reminder in the orders panel 16'",
+                 "entry.where.join()].join(' ') === '25 23 470 112 network reminder in the orders panel 16'",
+                 "entry.where.length, entry.where[0]?.startsWith('network reminder in the orders panel ')].join(' ') === '25 23 470 112 1 true'")
+tests.after('// “本机联机身份容量已满，暂不能创建新身” / “份。已有身份请保留原浏览器数据后连” / “接。也可返回家园进行本地练习。” (read on the 054 build).', [
+    '    // From 056 its screen is not named by its number: the sentences are read from the sources of the page and of the client, and their order moves with them.'])
+tests.edit_line("assert.equal(inPanel.length, 31, 'the thirty-one sentences in the orders panel');", "inPanel.length, 31, 'the thirty-one sentences", "inPanel.length, 30, 'the thirty sentences")
+tests.edit_line("assert.equal(screens.length, 93, 'thirty-one sentences in three boxes');", "screens.length, 93, 'thirty-one sentences in three boxes'", "screens.length, 90, 'thirty sentences in three boxes'")
+tests.edit_line("assert.deepEqual(tally, [[19, 12, 0], [5, 26, 0], [15, 16, 0]], 'what becomes of the thirty-one sentences in each box');", "[[19, 12, 0], [5, 26, 0], [15, 16, 0]], 'what becomes of the thirty-one sentences in each box'",
+                "[[19, 11, 0], [5, 25, 0], [15, 15, 0]], 'what becomes of the thirty sentences in each box'")
+tests.edit_line("on the archive views five, twenty-six and none; in the band fifteen, sixteen and none.", "five, twenty-six and none; in the band fifteen, sixteen and none.", "archive views five, twenty-five and none; in the band fifteen, fifteen and none (from 056: thirty sentences, the two of a pending command being one).")
+tests.save()
+print('ok')

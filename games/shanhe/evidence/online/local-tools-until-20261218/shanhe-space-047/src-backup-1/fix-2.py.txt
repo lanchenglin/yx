@@ -1,0 +1,184 @@
+"""047 — the second revision of the patch, after the first round of mutations (14 of 70 not seen): exact,
+single-match replacements on patch.py, rule.py and mutate.py. An anchor that is missing or ambiguous stops it.
+
+  • the rule by words is for an amount of four digits (“7048。”, two em and a fifth), not for “15%。”: the
+    percent sign is a closing mark, and “15” is under two em — the rule of 046 read width only, and would have
+    read it; no scenario drew that map. Said so where the patch said otherwise;
+  • the two scenario pages no test names are left out (the note test reads their states by itself);
+  • the evidence of the page tests, and the tests of the loot and of the harness, read what only one rule finds,
+    what the dialog scenarios draw, and that the state of the fourth region is its first capture;
+  • the drivers' WORD counts no percent sign (a closing mark, not counted), and the text is not stepped past a
+    paragraph's end twice; the widths of the rule's cases are as the page measures them.
+Usage: fix-2.py   (in the directory of the three scripts)
+"""
+from pathlib import Path
+
+
+def revise(name, pairs):
+    path = Path(__file__).with_name(name)
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (name, text.count(old), old[:90])
+        text = text.replace(old, new)
+    path.write_text(text, encoding='utf-8')
+    print(name, len(pairs), 'replacements')
+
+
+def cut(name, first, last):
+    """The lines of a script from the one holding `first` to the one holding `last`, both inclusive, are taken out."""
+    path = Path(__file__).with_name(name)
+    lines = path.read_text(encoding='utf-8').split('\n')
+    starts = [i for i, line in enumerate(lines) if first in line]
+    ends = [i for i, line in enumerate(lines) if last in line]
+    assert len(starts) == 1 and len(ends) == 1 and ends[0] >= starts[0], (name, first[:70], len(starts), len(ends))
+    taken = lines[starts[0]:ends[0] + 1]
+    del lines[starts[0]:ends[0] + 1]
+    path.write_text('\n'.join(lines), encoding='utf-8')
+    print(name, f'lines {starts[0] + 1}–{ends[0] + 1} taken out:')
+    for line in taken:
+        print('   ', line[:150])
+
+
+revise('patch.py', [
+    # ---------------------------------------------------------------- the docstring
+    ('    "15%。" — two em and a trifle wide, so it passed the rule by width; one word. No scenario drew that map;\n',
+     '    "15%。" — one word, and under two em once its closing marks are gone: the rule of 046, which read width\n'
+     '    only, would have read it, but no scenario drew that map;\n'),
+    ('    "7048。", and "16000。" on the first day of a campaign with its stock spent);\n',
+     '    "7048。", and "16000。" on the first day of a campaign with its stock spent) — an amount of four digits is\n'
+     '    two em and a fifth wide, and passed the rule of 046, which read width only; the rule counts words from 047;\n'),
+    ("of 石鹰寨 with loot of three digits an amount). Three maps, a home card late in a campaign with the stock spent,\n"
+     "two reports of won battles and the policy dialog with the other choice are added to the scenarios, so the text\n"
+     "tests read them. Four tests are added: the six descriptions in the box of the map; the loot of the reports the\n"
+     "route reaches and of reports of every magnitude (one to five resources, one to eight digits an amount), drawn by\n"
+     "the page itself; the note of the home card for every building the route can raise, in every state it reaches, with\n"
+     "the stock as it is, spent, and spent with every reserve collected; the two descriptions of the policy dialog.\n",
+     "of 石鹰寨 with loot of three digits an amount). Three maps, two reports of won battles and the policy dialog\n"
+     "with the other choice are added to the scenarios, so the text tests read them. Four tests are added: the six\n"
+     "descriptions in the box of the map; the loot of the reports the route reaches and of reports of every magnitude\n"
+     "(one to five resources, one to eight digits an amount), drawn by the page itself and as the scenarios draw it;\n"
+     "the note of the home card for every building the route can raise, in every state it reaches, with the stock as it\n"
+     "is, spent, and spent with every reserve collected; the two descriptions of the policy dialog.\n"),
+    # ---------------------------------------------------------------- the scenarios: the two pages no test names
+    ('     "  return { poor, building, stocked, drained, spent, buildingShort, maxed: clone(snapshots.won) };\\n"),\n',
+     '     "  return { poor, building, stocked, drained, buildingShort, maxed: clone(snapshots.won) };\\n"),\n'),
+    # ---------------------------------------------------------------- the helpers and the evidence of the page tests
+    ('// The words of such an end: a number with its percent sign is one word, as a run of letters and digits is with\n'
+     '// those signs; any other character is one. “15%” is two em and a trifle wide in Noto Sans SC, and one word: by\n'
+     '// width alone it passed, and the fourth region\'s description ended with “15%。” on the 046 build.\n'
+     'const wordCount = line => (line.match(/[\\dA-Za-z,.%]+|\\S/g) ?? []).length;\n',
+     '// The words of such an end: an amount is one word, its digits with the comma or the dot among them, as a run of\n'
+     '// letters and digits is; any other character is one. The closing marks are gone before it is counted. “7048。”\n'
+     '// is two em and a fifth wide in Noto Sans SC, and one word: by width alone it passed, and the note of the home\n'
+     '// card ended with it on the 046 build.\n'
+     'const wordCount = line => (line.match(/[\\dA-Za-z,.]+|\\S/g) ?? []).length;\n'),
+    ('    "  // A paragraph that wraps keeps two words at least on its last line — a number with its percent sign is one\\n"\n'
+     '    "  // word — and two em at least, in every box it is drawn in, in every reading; no amount is broken between its\\n"\n'
+     '    "  // lines, and no line begins with a closing mark the engine does not carry down. The engine never starts a\\n"\n'
+     '    "  // line with a closing mark of its own list: it carries the character before it,\\n")\n',
+     '    "  // A paragraph that wraps keeps two words at least on its last line — an amount is one — and two em at least,\\n"\n'
+     '    "  // in every box it is drawn in, in every reading; no amount is broken between its lines, and no line begins\\n"\n'
+     '    "  // with a closing mark the engine does not carry down. The engine never starts a line with a closing mark of\\n"\n'
+     '    "  // its own list: it carries the character before it,\\n")\n'),
+    ("  assert.deepEqual(['15%', '置', '65', '两 160', '45人', '1,652', '第5'].map(wordCount), [1, 1, 1, 2, 2, 1, 2], 'a number with its percent sign is one word; a digit run and the character beside it are two');\n",
+     "  assert.deepEqual(['置', '65', '两 160', '45人', '1,652', '第5', '7048'].map(wordCount), [1, 1, 2, 2, 1, 2, 1], 'an amount is one word; a digit run and the character beside it are two');\n"
+     "  assert.deepEqual([faultsOf(['一二三四五六七八九', '7048。'], 23), faultsOf(['一二三四五六七八九', '第5'], 20),\n"
+     "    faultsOf(['一二三四五六七八九银两来源不足', '：库存0、可采0，缺2500；'], 20),\n"
+     "    faultsOf(['缴获：粮食 1,000 · 木材 2,000 · 石料 3,000 · 铁锭 4,000 · 银两 5,', '000 · 铁锭 6,000'], 24)],\n"
+     "  [['ends with “7048。”'], ['ends with “第5”'], ['a line starts with “：库存0、可采0，缺2500；”'], ['broken between “缴获：粮食 1,000 · 木材 2,000 · 石料 3,000 · 铁锭 4,000 · 银两 5,” and “000 · 铁锭 6,000”']],\n"
+     "  'each rule by itself: an amount of four digits alone on the last line, two words under two em, a colon at the start of a line, an amount broken at its separator');\n"
+     "  assert.deepEqual([lineWidth(withoutClosing('7048。'), 23) >= 2 * 23 - 0.01, Math.round(lineWidth('第5', 20) * 100) / 100, wordCount('第5'), wordCount(withoutClosing('7048。'))],\n"
+     "  [true, 31.1, 2, 1], 'the first passes by width and fails by words, the second the other way about');\n"),
+    # ---------------------------------------------------------------- the regions
+    ("  // as the 046 build showed once a campaign of the game's own reached that region (run 278). By width alone\n"
+     "  // “15%。” passed the rule, two em and a trifle; the rule counts words from 047.\n",
+     "  // as the 046 build showed once a campaign of the game's own reached that region (run 278): the rule of 046\n"
+     "  // would have read “15%。” — one word, and under two em once its closing marks are gone — had a scenario\n"
+     "  // drawn that map.\n"),
+    ("  assert.deepEqual([drawnSize(wasFourth, 266, 86, 20, 28), Math.round(lineWidth('15%', 20) * 100) / 100, wordCount('15%')], [20, 40.62, 1], 'drawn at 20; “15%” is two em and a trifle wide, and one word');\n",
+     "  assert.deepEqual(faultsOf(wrappedLines(wasFourth, 20, 266), 20), ['ends with “15%。”'], 'and the rule reads it');\n"
+     "  assert.deepEqual([drawnSize(wasFourth, 266, 86, 20, 28), Math.round(lineWidth(withoutClosing('15%。'), 20) * 100) / 100, wordCount(withoutClosing('15%。'))], [20, 22.2, 1],\n"
+     "    'drawn at 20; “15%。” is one word, and under two em once its closing marks are gone');\n"),
+    # ---------------------------------------------------------------- the loot
+    ("  // 275 and 278 read on the 046 build. Here the reports of two states the route reaches, and reports the page\n"
+     "  // draws of every magnitude: one to five resources, one to eight digits an amount.\n"
+     "  const items = reward =>",
+     "  // 275 and 278 read on the 046 build. Here the reports of two states the route reaches, drawn by the page and\n"
+     "  // as the scenarios draw them, and reports the page draws of every magnitude: one to five resources, one to\n"
+     "  // eight digits an amount. The state of the fourth region is the one after its first capture.\n"
+     "  const screens = [...textScreens()];\n"
+     "  assert.deepEqual([snapshots.fourthRegion.lastBattle.siteId, Object.keys(snapshots.fourthRegion.owned).filter(id => id.startsWith('r4-'))],\n"
+     "    ['r4-bandit', ['r4-bandit']], 'taken after the first capture of the fourth region, before any other of its sites');\n"
+     "  const items = reward =>"),
+    ("    assert.deepEqual(box.value.split('\\n'), [`缴获：${list.slice(0, half).join(' · ')}`, list.slice(half).join(' · ')], `${name}: two lines cut after a separator`);\n",
+     "    assert.deepEqual(box.value.split('\\n'), [`缴获：${list.slice(0, half).join(' · ')}`, list.slice(half).join(' · ')], `${name}: two lines cut after a separator`);\n"
+     "    assert.equal(screens.find(([screen]) => screen === name)[1].texts.find(box => box.layer === 'Overlay' && box.value.startsWith('缴获：'))?.value, box.value,\n"
+     "      `${name}: the scenario draws the same two lines`);\n"),
+    # ---------------------------------------------------------------- the drivers
+    ("    # paragraph of two lines or more keeps two words at least on its last line — a number with its percent sign\n"
+     "    # is one word — and two em at least; no amount is broken between two of its lines, at its thousands separator\n",
+     "    # paragraph of two lines or more keeps two words at least on its last line — an amount is one word — and two\n"
+     "    # em at least; no amount is broken between two of its lines, at its thousands separator\n"),
+    ('WORD = re.compile(r"[\\dA-Za-z,.%]+|\\S")\n', 'WORD = re.compile(r"[\\dA-Za-z,.]+|\\S")\n'),
+    (r"""CLOSING_OLD + 'WORD = re.compile(r"[\\dA-Za-z,.%]+|\\S")\nLINE_START = """,
+     r"""CLOSING_OLD + 'WORD = re.compile(r"[\\dA-Za-z,.]+|\\S")\nLINE_START = """),
+    ("            if text[at:at + 1] == '\\n':\n"
+     "                at += 1\n"
+     "                paragraphs.append(current)\n",
+     "            if text[at:at + 1] == '\\n':\n"
+     "                paragraphs.append(current)\n"),
+    ("    \"                    # The rule of pages.test.mjs: two words at least on a wrapped paragraph's last line — a number with\\n\"\n"
+     "    \"                    # its percent sign is one — and two em at least; and no line begun with a closing mark the engine\\n\"\n"
+     "    \"                    # does not carry down.\\n\"\n",
+     "    \"                    # The rule of pages.test.mjs: two words at least on a wrapped paragraph's last line — an amount is\\n\"\n"
+     "    \"                    # one word — and two em at least; and no line begun with a closing mark the engine does not carry\\n\"\n"
+     "    \"                    # down.\\n\"\n"),
+])
+cut('patch.py', '// The stock spent before the last region', 'clone(snapshots.beforeFinal)')
+cut('patch.py', '("  const { poor, building, stocked, drained, maxed } = campaignStates;', "four resources short', buildingShort, { selected: 'archery' }")
+cut('patch.py', 'HOME_POOR = "')
+
+revise('rule.py', [
+    ("# the 046 build showed, and the endings the page tests read. Each case is [what it shows, a reading as the drivers'\n"
+     "# TEXT_SIZES gives it (the label's string, its written size, its drawn size, the lines the engine keeps, the width\n"
+     "# of each line without its closing marks), what is found: [lone last lines, broken amounts, lines begun with a\n"
+     "# closing mark]].\n",
+     "# the 046 build showed, and the endings the page tests read. Each case is [what it shows, a reading as the drivers'\n"
+     "# TEXT_SIZES gives it (the label's string, its written size, its drawn size, the lines the engine keeps, the width\n"
+     "# of each line without its closing marks, as the page tests measure it in Noto Sans SC on 2026-12-05), what is\n"
+     "# found: [lone last lines, broken amounts, lines begun with a closing mark]].\n"),
+    ("    ['the region note of run 278: “15%。” is two em and a trifle wide, and one word',\n"
+     "     [NOTE, 20, 20, ['苍山重关：石铁采集更快；骑', '兵减弱20%，器械攻坚提高', '15%。'], [260, 240.6, 40.6]], found([lone(NOTE, '15%。')])],\n",
+     "    ['the region note of run 278: the last line “15%。” is one word, and under two em once its closing marks are gone',\n"
+     "     [NOTE, 20, 20, ['苍山重关：石铁采集更快；骑', '兵减弱20%，器械攻坚提高', '15%。'], [260, 240.62, 22.2]], found([lone(NOTE, '15%。')])],\n"),
+    ("[260, 240, 20]], found([lone(CAPITAL, '点。')])],", "[260, 222.82, 20]], found([lone(CAPITAL, '点。')])],"),
+    ("['一二三四五六七八九1,652', '1,652'], [180, 66.1]],", "['一二三四五六七八九1,652', '1,652'], [180, 49.96]],"),
+    ("['每队5名：粮食 45 · 木材 35', '铁锭 15 · 银两 25'], [170, 110]], found()],", "['每队5名：粮食 45 · 木材 35', '铁锭 15 · 银两 25'], [253.42, 162.32]], found()],"),
+    ("[CUT, 23, 24, CUT.split('\\n'), [408.2, 208.1]], found()],", "[CUT, 23, 24, CUT.split('\\n'), [408.19, 208.1]], found()],"),
+    ("'银两 5,', '000'], [610, 33]],", "'银两 5,', '000'], [731.02, 39.96]],"),
+    ("[DECIMAL, 20, 20, ['一二三四五六1.', '5倍'], [136.6, 31.1]],", "[DECIMAL, 20, 20, ['一二三四五六1.', '5倍'], [131.1, 31.1]],"),
+    ("['一二三四五六第3日 ', ' 16队'], [171.1, 42.2]], found()],", "['一二三四五六第3日 ', ' 16队'], [175.58, 46.68]], found()],"),
+    ("['别的文字', '65'], [80, 26.6]], found()],", "['别的文字', '65'], [96, 26.64]], found()],"),
+    ("'；青岚政策亦影响家园。不增加储量或仓容。'], [592.8, 560]],", "'；青岚政策亦影响家园。不增加储量或仓容。'], [567.03, 532]],"),
+    ("'未占领储备不计入，可回退检查点。'], [342, 342, 204, 196]],", "'未占领储备不计入，可回退检查点。'], [679.47, 662.31, 271.26, 330]],"),
+    ("LOOT, 23, 24, ['缴获：粮食 100 · 木材 70 · 石料 40 · 铁锭 10 · 银两', '65'], [596.6, 26.6]]",
+     "LOOT, 23, 24, ['缴获：粮食 100 · 木材 70 · 石料 40 · 铁锭 10 · 银两', '65'], [592.39, 26.64]]"),
+    ("'铁锭 10 · 银两 ', '65'], [602.0, 26.6]]", "'铁锭 10 · 银两 ', '65'], [597.77, 26.64]]"),
+])
+
+revise('mutate.py', [
+    ("A mutation the checks do not see is listed apart,\nwith what became of it.\n",
+     "A mutation the checks do not see is listed apart,\nwith what became of it.\n"
+     "\n"
+     "Left out on purpose, as the checks cannot tell them from the patch: the fourth region said with “器械攻坚” in\n"
+     "place of “攻城车攻坚” — six characters either way, and both the game's own words for the siege engine (the\n"
+     "patch names the unit as the army card does); a percent sign left out of the drivers' WORD and of wordCount — it is\n"
+     "a closing mark, gone before a line is counted; the step past a paragraph's end in wrapped_faults — the loop\n"
+     "skips every space before the next character, the step included.\n"),
+    ("    ['the fourth region with “器械攻坚” kept', RULES, \"骑兵减20%，攻城车攻坚增15%。'\", \"骑兵减20%，器械攻坚提高15%。'\", 'pages'],\n", ''),
+    ("    ['without the home card under construction and short', SCENARIOS, \"    ['home under construction with four resources short', buildingShort, { selected: 'archery' }, ['help', 'build'], 4],\\n\", \"\", 'pages'],\n", ''),
+    ("    ['a percent sign not part of its number', TESTS, \"const wordCount = line => (line.match(/[\\\\dA-Za-z,.%]+|\\\\S/g) ?? []).length;\", \"const wordCount = line => (line.match(/[\\\\dA-Za-z,.]+|\\\\S/g) ?? []).length;\", 'pages'],\n", ''),
+    ("    ['without the late home card', SCENARIOS, \"    ['home without resources late in a campaign', spent, { selected: 'workshop' }, ['help', 'build'], 4],\\n\", \"\", 'pages'],\n", ''),
+    ("    ['a percent sign not part of its number', 'WORD = re.compile(r\"[\\\\dA-Za-z,.%]+|\\\\S\")', 'WORD = re.compile(r\"[\\\\dA-Za-z,.]+|\\\\S\")'],\n", ''),
+    ("    [\"the text not advanced past a paragraph's end\", \"            if text[at:at + 1] == '\\\\n':\\n                at += 1\\n\", \"            if text[at:at + 1] == '\\\\n':\\n                pass\\n\"],\n", ''),
+])

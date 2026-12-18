@@ -1,0 +1,17 @@
+// Exploration: the messages of the storage that the page leaves to the engine in a box of two lines though it breaks them in three — what a
+// notice of three lines becomes where its band has two lines (the archive pages).
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { lineWidth, FONTS } from '/game/test/text-fit.mjs';
+import { storageMessages } from '/game/test/storage-messages.mjs';
+const page = readFileSync('/game/assets/ShanheGame.ts', 'utf8');
+const found = [...page.matchAll(/  private (?:atMarks|atClauses|byClauses)\([\s\S]*?\n  \}\n/g)];
+const wrap = new Function('measureText', `${stripTypeScriptTypes(found.map(each => each[0]).join('\n').replaceAll('private ', 'function '))}; return { atMarks, atClauses, byClauses };`)((text, size) => lineWidth(text, size, FONTS[0][1]));
+const { atOpening, ofASave, notice, met } = storageMessages();
+for (const [name, list, size, width, metList] of [['notice', notice, 23, 684, met.notice], ['save', ofASave, 22, 712, met.ofASave]]) {
+  const three = list.filter(text => wrap.byClauses(text, size, width, 3) !== text && wrap.byClauses(text, size, width, 2) === text);
+  console.log(`${name}: ${three.length} left to the engine in two lines though broken in three; a player can meet ${three.filter(text => metList.includes(text)).length}`);
+  for (const text of three) console.log(`   [${text.length}] ${text.slice(0, 60)}…`);
+}
+const two = notice.filter(text => wrap.byClauses(text, 23, 684, 2) !== text && lineWidth(wrap.byClauses(text, 23, 684, 2).split('\n')[0], 23, FONTS[0][1]) > 684);
+console.log('notices whose two-line making has a line too long:', two.length);

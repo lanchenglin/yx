@@ -1,0 +1,112 @@
+"""Write the 037 acceptance into the records, once both of its online runs have passed.
+
+Exact, single-match replacements; any anchor that is missing or ambiguous stops here, and
+nothing is written unless the archived receipts say what the text will say.
+"""
+import json
+from pathlib import Path
+
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = 'evidence/online/legibility-037/'
+
+
+def receipt(name):
+    return json.loads((game / EV / name).read_text(encoding='utf-8'))
+
+
+def labels(run):
+    return sum(entry['labels'] for entry in run['text'])
+
+
+touch, desktop, failed = receipt('touch-receipt-140.json'), receipt('desktop-receipt-142.json'), receipt('desktop-receipt-141-failed.json')
+assert touch['status'] == 'passed' and len(touch['checks']) == 236, 'touch run 140'
+assert desktop['status'] == 'passed' and len(desktop['checks']) == 236, 'desktop run 142'
+assert failed['status'] == 'failed' and len(failed['checks']) == 176, 'desktop run 141'
+assert touch['checks'] == desktop['checks'], 'both online runs have the same checks'
+assert all('shrunk' in entry and not entry['shrunk'] for run in (touch, desktop) for entry in run['text']), 'every screen read, nothing shrunk'
+for name, count in (('local-full-360-receipt-133.json', 144), ('local-full-390-receipt-134.json', 144), ('local-360-receipt-138.json', 53), ('local-receipt-139.json', 53)):
+    run = receipt(name)
+    assert run['status'] == 'passed' and len(run['checks']) == count, name
+assert receipt('forecast-colours-130.json')['status'] == 'passed'
+for name in ('army-world-receipt-131-360.json', 'army-world-receipt-132-390.json'):
+    assert receipt(name)['status'] == 'passed', name
+build = json.loads((game / EV / 'creator-build.json').read_text(encoding='utf-8'))
+assert build['status'] == 'passed' and build['creatorExit'] == 36
+
+
+def edit(path, pairs):
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (path.name, text.count(old), old[:60])
+        text = text.replace(old, new)
+    path.write_text(text, encoding='utf-8')
+
+
+L = lambda name: f'evidence/online/legibility-037/{name}'  # noqa: E731
+touch_labels, desktop_labels, desktop_screens = labels(touch), labels(desktop), len(desktop['text'])
+window = (
+    f"- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-037`；导出：`D:\\YXBuilds\\shanhe-online-web-037\\build\\web-mobile`。"
+    f"202项测试、变异检查34条全部被发现、新工程strict、Creator退出36/passed、切换前在临时静态服务通过[完整42点360×640的144项]({L('local-full-360-receipt-133.json')})与"
+    f"[390×844的144项]({L('local-full-390-receipt-134.json')})（检查清单与035的118逐条相同，各80屏全部读到字号）、主预览上的[本地360×640的53项]({L('local-360-receipt-138.json')})与"
+    f"[默认尺寸的53项]({L('local-receipt-139.json')})、[140小屏236项]({L('touch-receipt-140.json')})与[142桌面236项]({L('desktop-receipt-142.json')})通过；两次联机的检查集合与120/121逐条相同。"
+    f"桌面第一次[141]({L('desktop-receipt-141-failed.json')})在第176项后中断，是测试驱动的时序缺陷（见下文），游戏未改，驱动更正后重跑通过，失败回执保留。"
+    f"036是同一改动作废的草稿，034是035作废的草稿，见下文。主服务复用原库，临时fault140已在验收结束后停止，数据保留。\n"
+    "- 上一已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-035`；导出：`D:\\YXBuilds\\shanhe-online-web-035\\build\\web-mobile`。"
+)
+regression = (
+    "最新037文字可读性第二轮：**202 tests passed，0 failed**（[完整TAP](" + L('rule-tests.tap') + ")）。在035的200项上增加2项页面节点测试："
+    "①军备卡片“每队5名”的费用分成两行、在分隔处断开，每个数字与资源名同行，两行都按原字号放得下；②天下页战力判断的颜色与规则一致（亮绿、墨色、红、灰四种都被受检局面覆盖）。"
+    f"[035源码](evidence/online/legibility-036/before-fix.tap)上两项失败，[036源码]({L('before-fix.tap')})上颜色一项失败，修改后全部通过。"
+    f"[变异检查]({L('mutations.txt')})34种故意植入的缺陷全部被发现，其中“亮绿改回按钮绿”一条就是036在真实构建上发现的缺陷。"
+    "037新Windows工程strict与Creator构建退出36/passed通过；浏览器验收见下文，不以规则测试代替实测。\n"
+    "上一版035文字可读性第一轮：**200 tests passed"
+)
+entries = (
+    "- **测试驱动的时序缺陷：联机桌面141中断，已更正，游戏未改。** "
+    f"[141]({L('desktop-receipt-141-failed.json')})在第176项之后中断：`open_orders` 断言“点开编队面板前后选中部队不变”，而那一刻权威战报是“230秒 · b1已全军覆没”——"
+    "b方唯一的一支部队恰好在这约100毫秒之间被消灭，轮询把新状态送到后，页面按既有规则把已不存在的选中部队清空（`networkPage`：所选部队不在己方部队里就改选第一支，没有则为空）。"
+    "失败时的快照里b方已无部队、战斗仍在进行，a方视图在同一秒。这是断言过严，不是游戏缺陷：部队还在时断言不变，只允许“所选部队已被权威消灭时改为第一支己方部队或空”。"
+    f"[更正后的联机驱动]({L('online-driver-fixed.py.txt')})自检通过，与上一版通过验收的驱动的差异只有这一处；同一对测试身份的[桌面142]({L('desktop-receipt-142.json')})重跑通过。"
+    "同样的流程此前多次通过，这次取决于b1被消灭的时刻。\n"
+    "- **已完成：037 文字可读性第二轮，双尺寸各236项通过。** 在035的基础上改三处小地方（只动页面脚本与测试，规则、存档、协议、服务端逻辑未改）："
+    "①军备卡片“每队5名”的费用分成两行、在分隔处断开，每个数字都与资源名同行（之前是“…银两 / 40”）；"
+    "②天下页的战力判断按风险着色——优势明显为亮绿 #1c8449、可胜但有伤亡为墨色、兵力不足为红、不能出征时仍为灰色，文字本身不变；"
+    "③地图据点状态从19号调到21号，与据点名同样大。另把节点测试里的费用列表从占位文字换成真实名称与金额（`costs()` 方法按行并入夹具）。"
+    f"测试：[全套202项]({L('rule-tests.tap')})通过，比035多两项；[变异检查]({L('mutations.txt')})34种故意植入的缺陷（行高与家园卡片等此前各种照旧，另加费用两行三种、战力判断颜色四种、费用清单两种、小字回退三种）全部被发现；"
+    f"[035源码](evidence/online/legibility-036/before-fix.tap)上两项失败，[036源码]({L('before-fix.tap')})上颜色一项失败。"
+    f"[第二轮补丁]({L('patch-round2.py.txt')})、[修复脚本]({L('fix.py.txt')})与[页面测试]({L('pages.test.mjs.txt')})留档。"
+    f"新Windows工程037的[strict检查]({L('strict-check.json')})通过、[Creator构建]({L('creator-build.json')})退出36/passed，源assets与Windows副本逐字节一致（构建前后均核对），[源文件哈希]({L('source-sha256.json')})留档。"
+    "实测，都在真实构建上用普通点击：读回战力判断的颜色（[回执](" + L('forecast-colours-130.json') + ")），“优势明显”为 #1C8449、“可胜，仍有伤亡”为 #263C35；"
+    f"[360×640]({L('army-world-receipt-131-360.json')})与[390×844]({L('army-world-receipt-132-390.json')})各八屏（军备卡片、三种战术下的战力判断、打下首寨后的村镇/关隘/矿区/州城），0处文字被缩小，"
+    f"已查看[360军备]({L('360-army-squad-costs.png')})、[360天下]({L('360-world-forecast-steady.png')})与[360矿区]({L('360-world-forecast-r1-mine.png')})：费用两行里每个数字都跟着自己的资源名，亮绿与墨色分得开，据点状态与据点名同样大。"
+    f"切换前在临时静态服务通过[本地完整42点360×640的144项]({L('local-full-360-receipt-133.json')})与[390×844的144项]({L('local-full-390-receipt-134.json')})，检查清单与035的118逐条相同，各80屏全部读到字号、0处被缩小、最小20。"
+    "43146切换到037构建（容器shanhe-online-dev-037，沿用原私有数据目录；036、035、034、033工程与导出保留），切换后一次公开会话探测仍为503容量拒绝、未创建身份，43143/43144/43145历史预览仍为HTTP200；"
+    f"主试玩上的[本地360×640]({L('local-360-receipt-138.json')})与[默认尺寸]({L('local-receipt-139.json')})各53项通过，清单与035的125/119逐条相同。"
+    f"联机实测：[140小屏236项]({L('touch-receipt-140.json')})与[142桌面236项]({L('desktop-receipt-142.json')})通过，检查清单与120/121逐条相同，运行错误与外部请求均为0；"
+    f"小屏{len(touch['text'])}屏{touch_labels}个文字、桌面{desktop_screens}屏{desktop_labels}个文字全部读到字号（联机驱动“读数前等两帧、读不到算失败”的改动这次第一次运行，没有再出现0文字的屏），引擎实测0处被缩小、最小20。"
+    "自然攻营、断供与替代粮道、1兵重建、容量拒绝、身份/journal写入故障、档案反馈与待确认补兵照常通过。"
+    "一次性新身份场景使用同037构建的临时shanhe-fault-dev-140（仅127.0.0.1:43147、全新私有/tmp/shanhe-fault-authority-140，不携带主库凭据，容量检查仍只访问主43146）；"
+    "该临时服务在验收结束后停止，数据目录保留，主试玩（shanhe-online-dev-037）与三个历史预览保持HTTP200，原64身份库未删改。"
+)
+
+edit(game / 'ONLINE-ACCEPTANCE.md', [
+    ("最新035文字可读性第一轮：**200 tests passed", regression),
+    ("- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-035`；导出：`D:\\YXBuilds\\shanhe-online-web-035\\build\\web-mobile`。", window),
+    ("- 独立服务容器：`shanhe-online-dev-035`；", "- 独立服务容器：`shanhe-online-dev-037`；"),
+    ("- **进行中：037 文字可读性第二轮。** 在035的基础上改三处小地方：①军备卡片“每队5名”的费用分成两行、在分隔处断开，数字不再与资源名分离（之前是“…银两 / 40”）；②天下页的战力判断按风险着色——优势明显为亮绿、可胜但有伤亡为墨色、兵力不足为红、不能出征时仍为灰色，文字本身不变；③地图据点状态从19号调到21号，与据点名同样大小。另把节点测试里的费用列表从占位文字换成真实名称与金额（`costs()` 方法按行并入夹具）。测试：暂存副本里全套202项通过，比035多两项（费用两行且每个数字与资源名同行；战力判断的颜色与规则一致，且四种情况都被受检局面覆盖）；[035源码](evidence/online/legibility-036/before-fix.tap)上这两项失败，[036源码](evidence/online/legibility-037/before-fix.tap)上颜色一项失败。尚未构建、未实测，不宣称通过。\n", entries),
+])
+
+edit(game / 'README.md', [
+    ("## 公共战场操作（Online-035）", "## 公共战场操作（Online-037）"),
+    ("当前运行035处理小屏文字被引擎自动缩小、",
+     "当前运行037接着改了三处小地方：军备卡片“每队5名”的费用分成两行、在分隔处断开，数字不再与资源名分离；天下页的战力判断按风险着色（优势明显亮绿、可胜但有伤亡墨色、兵力不足红、不能出征灰），文字不变；"
+     "地图据点状态从19号调到21号。202项测试（新增2项页面节点测试）、新工程strict、构建通过；主试玩切换前在临时静态服务通过本地完整42点360×640与390×844各144项，"
+     f"切换后本地两个尺寸各53项、[小屏140]({L('touch-receipt-140.json')})与[桌面142]({L('desktop-receipt-142.json')})各236项通过。"
+     f"桌面第一次[141]({L('desktop-receipt-141-failed.json')})中断是测试驱动的时序缺陷：b方唯一的部队恰在点开编队面板的约100毫秒之间被全歼，游戏按规则清空了选中部队，而驱动断言选中部队不变；驱动更正后重跑通过，游戏未改。"
+     "036是同一改动的第一次构建（战力判断用的绿色与墨色太接近），没有部署。逐版证据见 [legibility-037](evidence/online/legibility-037/)。\n\n上一版035处理小屏文字被引擎自动缩小、"),
+    ("此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-035`。导出：`D:\\YXBuilds\\shanhe-online-web-035\\build\\web-mobile`。034（作废的草稿）、033、",
+     "此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-037`。导出：`D:\\YXBuilds\\shanhe-online-web-037\\build\\web-mobile`。036与034（作废的草稿）、035、033、"),
+    ('--project "D:\\YXGames\\Shanhe-Online-035" --creator', '--project "D:\\YXGames\\Shanhe-Online-037" --creator'),
+    ("`test/pages.test.mjs`（032新增、033扩展、035加入文字与编译安全检查，共11项；", "`test/pages.test.mjs`（032新增、033扩展、035加入文字与编译安全检查、037加入费用两行与战力判断着色，共13项；"),
+])
+print('037 written into ONLINE-ACCEPTANCE.md and README.md')

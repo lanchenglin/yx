@@ -1,0 +1,39 @@
+// Exploration (not evidence): of the texts a driver read on the runs of 054, which the page of 055 draws otherwise — computed by the page's own functions of the
+// development copy (reminder(), byClauses()) on the sentence with its breaks taken out, in each box the page has for it; only the texts the page breaks itself:
+// the sentences of the reminder, and the messages of the storage. Run in a container with the development copy at /game and the evidence of 054 at /was:
+//   node --no-warnings /scratch/what-055-draws.mjs <receipt name>...
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { lineWidth, FONTS } from '/game/test/text-fit.mjs';
+import { storageMessages } from '/game/test/storage-messages.mjs';
+const page = readFileSync('/game/assets/ShanheGame.ts', 'utf8'), client = readFileSync('/game/assets/NetworkClient.ts', 'utf8');
+const helpers = [...page.matchAll(/  private (?:atMarks|atClauses|byClauses|reminder)\([\s\S]*?\n  \}\n/g)].map(found => found[0]).join('\n');
+const wrap = new Function('measureText', `${stripTypeScriptTypes(helpers.replaceAll('private ', 'function '))}; return { atMarks, atClauses, byClauses, reminder };`)((text, size) => lineWidth(text, size, FONTS[0][1]));
+const literals = argument => [...argument.matchAll(/'([^']*)'/g)].map(([, text]) => text);
+const sentences = new Set([...[...page.matchAll(/this\.netError = ([^;]*?);/g)].flatMap(([, assignment]) => literals(assignment)), ...[...client.matchAll(/new Error\(([^;]*?)\);/g)].flatMap(([, argument]) => literals(argument))].filter(text => /[一-鿿]/.test(text)));
+const { atOpening, ofASave, notice } = storageMessages();
+const messages = new Set([...atOpening, ...ofASave, ...notice]);
+console.log(`${sentences.size} sentences of the reminder; ${messages.size} messages of the storage`);
+const plain = text => text.replaceAll('\n', '');
+const show = text => text.replaceAll('\n', '⏎');
+for (const name of process.argv.slice(2)) {
+  const receipt = JSON.parse(readFileSync(`/was/${name}`, 'utf8'));
+  let differing = 0;
+  const seen = new Set();
+  for (const entry of receipt.text) for (const [text, size] of entry.texts) {
+    const sentence = plain(text);
+    let made;
+    if (sentences.has(sentence)) made = [['the orders panel 470', [wrap.reminder(sentence, 470)]], ['the band 508', [wrap.reminder(sentence, 508)]]];
+    else if (messages.has(sentence)) made = [['the notice 23/684', [2, 3].map(lines => wrap.byClauses(sentence, 23, 684, lines))], ['the warning 22/712', [1, 2].map(lines => wrap.byClauses(sentence, 22, 712, lines))]];
+    else continue;
+    const changed = made.filter(([, list]) => list.some(one => one !== text));
+    if (!changed.length) continue;
+    differing++;
+    const key = `${entry.screen}|${text}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    console.log(`${name}  ${entry.screen}  [${size}]  054: ${show(text)}`);
+    for (const [box, list] of changed) console.log(`        in ${box}: ${list.map(show).join('   |   ')}`);
+  }
+  console.log(`${name}: ${differing} readings the page of 055 makes otherwise`);
+}

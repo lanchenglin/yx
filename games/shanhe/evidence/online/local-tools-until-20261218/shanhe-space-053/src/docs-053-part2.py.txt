@@ -1,0 +1,125 @@
+
+# ------------------------------------------------------------------ the readings of the input on the two exports
+# The probe reads the room-code input on the 052 export (before the build) and on the 053 export, at three windows: the boxes of the
+# labels (052's rule); from 053 what is drawn in the input by pixels — empty, while a code is being typed and after — and the input
+# the engine itself shows while the input has the focus.
+WINDOWS = (('touch', '360×640触控', (360, 640), 1), ('desktop', '1280×900鼠标', (1280, 900), 1), ('phone', '360×800触控、像素比3', (360, 800), 3))
+PICTURES_OF_INPUT = ['room-input-empty.png', 'room-input-empty-box.png', 'room-input-focused-box.png', 'room-input-typing-box.png', 'room-input-filled.png', 'room-input-typed-box.png']
+
+
+def num(value):
+    # A reading as the text says it: two decimals at most, without a trailing zero.
+    return f'{round(value, 2):.2f}'.rstrip('0').rstrip('.')
+
+
+readings = {(build, window): receipt(f'input-{build}-{window}-receipt.json') for build in ('052', '053') for window, _, _, _ in WINDOWS}
+typed_ink, engine_off, scrolled, typing_ink, ink_centres = {}, {}, {}, {}, {}
+for (build, window), reading in readings.items():
+    size, dpr = next((size, dpr) for name, _, size, dpr in WINDOWS if name == window)
+    assert reading['status'] == 'read' and reading['centred'] is True and reading['errors'] == [] and reading['offOrigin'] == [], (build, window)
+    assert reading['typed'] == {'letters': 6, 'aRoomHasIt': False} and reading['physicalDevice'] is False and reading['input'] == 'real browser ' + ('mouse' if window == 'desktop' else 'touch') + '/keyboard only', (build, window)
+    assert (reading['viewport']['width'], reading['viewport']['height'], reading['dpr']) == (size[0], size[1], dpr) and reading['pictures'] == PICTURES_OF_INPUT, (build, window)
+    assert sorted(pictures(EVdir, f'{build}-{window}-')) == sorted(PICTURES_OF_INPUT), (build, window)
+    empty, typed = reading['readings']
+    assert [one['stage'] for one in reading['readings']] == ['empty', 'typed'] and empty['box'] == [692, 120] and empty['faults'] == [] and typed['faults'] == [], (build, window)
+    # What the labels hold: on the 052 export the engine has set the label of the code to the top; on the 053 export the page sets it to the middle again.
+    top = 0 if build == '052' else 1
+    assert typed['held'] == [{'verticalAlign': top, 'horizontalAlign': 1, 'overflow': 1, 'lineHeight': 40, 'fontSize': 32},
+                             {'verticalAlign': 1, 'horizontalAlign': 1, 'overflow': 1, 'lineHeight': 40, 'fontSize': 27}], (build, window, typed['held'])
+    assert [(label['name'], label['active'], label['verticalAlign'], [round(side, 2) for side in label['off']], label['letters']) for label in typed['labels']] == [('Value', True, top, [1, 0], 6), ('Placeholder', False, 1, [1, 0], 9)], (build, window)
+    ink = {entry['stage']: entry for entry in reading['ink']}
+    ink_centres[build, window] = {stage: ink[stage]['centre'] for stage in ('empty', 'typing', 'typed')}
+    assert list(ink) == ['empty', 'focused', 'typing', 'typed'] and ink['empty']['faults'] == [] and ink['focused']['faults'] == [] and ink['focused']['centre'] is None, (build, window)
+    assert all(abs(ink['empty']['centre'][side]) <= 1 for side in (0, 1)), (build, window, ink['empty'])
+    assert reading['htmlInputRighted'] is (True if build == '053' else None), (build, window, reading['htmlInputRighted'])
+    typed_ink[build, window] = ink['typed']['centre']
+    typing_ink[build, window] = (ink['typing']['centre'], ink['typing']['faults'])
+    engine = {entry['stage']: entry for entry in reading['htmlInput']}
+    assert list(engine) == ['focused', 'typing'] and all(entry['shown'] is True and entry['focused'] is True and entry['fontSize'] == '32px' and entry['textAlign'] == 'center' for entry in engine.values()), (build, window)
+    assert engine['focused']['letters'] == 0 and engine['typing']['letters'] == 6 and engine['focused']['faults'] == engine['typing']['faults'], (build, window)
+    shown = engine['typing']
+    scrolled[build, window] = shown['scroll']
+    if build == '052':
+        # The code typed stands at the top, by 15 CSS pixels or more; nothing is drawn in the box while a code is typed; the engine's input lies off the
+        # box and outside a 360-wide window, which the browser then scrolled to.
+        assert abs(typed_ink[build, window][0]) <= 1 and typed_ink[build, window][1] < -15 and ink['typed']['faults'] == [typed_ink[build, window]], (window, ink['typed'])
+        assert typing_ink[build, window] == (None, ['nothing is drawn in the input']) and shown['left'] == '2px', (window, typing_ink[build, window], shown['left'])
+        assert len(shown['faults']) == (1 if window == 'desktop' else 2), (window, shown['faults'])
+        engine_off[build, window] = shown['faults'][0]
+        assert engine_off[build, window][0] > 180 and engine_off[build, window][1] < -390, (window, shown['faults'])
+        assert (scrolled[build, window][0] > 0) is (window != 'desktop') and scrolled[build, window][1] == 0 and (len(shown['faults']) == 2) is (window != 'desktop'), (window, shown['faults'], scrolled[build, window])
+    else:
+        # In the middle at the three readings; the engine's input on the box, one design unit to the right, the window not scrolled.
+        assert all(abs(typed_ink[build, window][side]) <= 1 for side in (0, 1)) and ink['typed']['faults'] == [], (window, ink['typed'])
+        assert typing_ink[build, window][1] == [] and all(abs(typing_ink[build, window][0][side]) <= 1 for side in (0, 1)), (window, typing_ink[build, window])
+        assert shown['faults'] == [] and scrolled[build, window] == [0, 0] and shown['scroll'] == [0, 0], (window, shown['faults'], shown['scroll'])
+        dx, dy = shown['rect'][0] - shown['box'][0], shown['rect'][1] - shown['box'][1]
+        assert 0 < dx <= 0.6 and abs(dy) <= 0.6 and abs(shown['rect'][2] - shown['box'][2]) <= 0.6 and abs(shown['rect'][3] - shown['box'][3]) <= 0.6, (window, shown['rect'], shown['box'])
+        engine_off[build, window] = [round(dx, 2), round(dy, 2)]
+# One design unit in CSS pixels at each window, as the scale of the page says: what the page sets the engine's input to the right (`left`), as the browser
+# prints it (the scale of the matrix and the left are the same six digits).
+UNIT = {window: round(reading['scale'], 4) for (build, window), reading in readings.items() if build == '053'}
+MATRIX = {window: [float(part) for part in readings['053', window]['htmlInput'][1]['transform'][7:-1].split(',')] for window, _, _, _ in WINDOWS}
+assert all(float(readings['053', window]['htmlInput'][1]['left'][:-2]) == MATRIX[window][0] for window in UNIT), 'the left is not the unit'
+# How far the element then is from the box, and why it is not quite the unit: the engine rounds the origin of its viewport to whole device pixels (view.ts,
+# in the strategies' apply), so its own arithmetic puts the element off the canvas by what the rounding moved — at 360x640 a seventh of a pixel, at 1280x900 a
+# sixteenth, at 360x800 nothing (the width fits). With the righting, the translation of the matrix is the engine's origin plus the box's own left: the matrix
+# less the box is the engine's origin less the canvas's margin.
+VIEWPORT_ROUNDED = {}
+for window, size, dpr in ((window, size, dpr) for window, _, size, dpr in WINDOWS):
+    shown = readings['053', window]['htmlInput'][1]
+    VIEWPORT_ROUNDED[window] = round(MATRIX[window][4] - shown['box'][0], 3)
+    margin = (size[0] - 780 * MATRIX[window][0]) / 2  # the canvas's margin at the scale of the matrix
+    assert abs(VIEWPORT_ROUNDED[window] - (round(margin) - margin)) <= 0.01, (window, VIEWPORT_ROUNDED[window], round(margin) - margin)
+    assert abs(engine_off['053', window][0] - (MATRIX[window][0] + VIEWPORT_ROUNDED[window])) <= 0.02, (window, engine_off['053', window], MATRIX[window][0] + VIEWPORT_ROUNDED[window])
+# Where the code is drawn while it is typed (the middle of the engine's element) against where it is drawn after (the middle of the box of its label, which
+# stands one design unit right of the middle of the input): apart by a fifth of a CSS pixel at most.
+SHIFT, INK_SHIFT = {}, {}
+for window, _, _, _ in WINDOWS:
+    reading = readings['053', window]
+    shown, typed = reading['htmlInput'][1], reading['readings'][1]['labels'][0]
+    unit = UNIT[window]
+    element = (shown['rect'][0] + shown['rect'][2] / 2, shown['rect'][1] + shown['rect'][3] / 2)
+    label = (shown['box'][0] + shown['box'][2] / 2 + typed['off'][0] * unit, shown['box'][1] + shown['box'][3] / 2 - typed['off'][1] * unit)
+    SHIFT[window] = (round(element[0] - label[0], 2), round(element[1] - label[1], 2))
+    assert all(abs(side) <= 0.2 for side in SHIFT[window]), (window, SHIFT[window])
+    INK_SHIFT[window] = (round(ink_centres['053', window]['typing'][0] - ink_centres['053', window]['typed'][0], 2), round(ink_centres['053', window]['typing'][1] - ink_centres['053', window]['typed'][1], 2))
+    assert all(abs(side) <= 1.01 for side in INK_SHIFT[window]), (window, INK_SHIFT[window])
+ABOVE = {window: -typed_ink['052', window][1] for window, _, _, _ in WINDOWS}
+assert all(15 < value < 25 for value in ABOVE.values()) and max(ABOVE.values()) - min(ABOVE.values()) > 5, ABOVE  # the widest window shows it most: the scale is the greatest
+
+# The control: the online driver of the staged copy, with the reads of 053, on the 052 export (the main preview before the switch); the common
+# flow only. It fails on the check of the engine's input, the first of 053 it meets that does not hold on 052 — after the reading of the empty
+# input, which holds there (the placeholder is in the middle). A check that fails is not counted among the checks of the receipt: thirty-one
+# were passed, the last on a code of letters that are not letters; the one it failed on is kept apart, as the failure. It is met once a code
+# of six letters has been typed: the engine's input is read then, off the box by 244 and 524 CSS pixels, in a window the browser scrolled
+# by 195 to follow it — and nothing more is asked.
+control = receipt('control-receipt-408.json')
+said = read('online-control.log')
+assert said.count('online-control-408 exit 1 failed 31 checks ' + INK[1]) == 1 and control['status'] == 'failed' and control['failure'] == INK[1], (said[-300:], control.get('failure'))
+assert said.rstrip().splitlines()[-1] == 'online control done 05:04:42' and said.count('online control done') == 2, said[-200:]
+CONTROL_CHECKS = len(control['checks'])
+# Of the rules of 053 only the first of the ink is among them: the rule of the labels, as the online driver words it, comes just before it.
+assert CONTROL_CHECKS == 31 and [name for name in control['checks'] if name in INK + RULES] == INK[:1], control['checks'][-3:]
+assert control['checks'][21:23] == ['room input labels stand centred in its box (empty)', INK[0]], control['checks'][20:24]
+assert control['checks'][-1] == 'nonletter room code sends no command' and control['errors'] == [] and control['offOrigin'] == [] and control['viewport'] == {'width': 360, 'height': 640}, (control['checks'][-1], control['errors'], control['offOrigin'], control['viewport'])
+assert control['roomInputInk'] == [{'stage': 'empty', 'box': [48.82, 322.27, 262.37, 45.5], 'centre': [0.5, 0.28], 'faults': []}], control['roomInputInk']
+assert [(entry['stage'], entry['faults']) for entry in control['roomInput']] == [('empty', [])], control['roomInput']
+assert len(control['htmlInput']) == 1, control['htmlInput']
+engine = control['htmlInput'][0]
+assert 'stage' not in engine and engine['faults'] == [[244.0, -524.0], ['scrolled', [195, 0]]] and engine['scroll'] == [195, 0], (engine['faults'], engine['scroll'])
+# The box as the scrolled window shows it: the box of the input less the scroll. The element: the same width and height, off to the right and far above.
+assert engine['box'] == [round(48.82 - 195, 2), 322.27, 262.37, 45.5] and [round(side, 2) for side in engine['rect']] == [97.82, -201.73, 262.37, 45.5], (engine['box'], engine['rect'])
+assert engine['left'] == '2px' and engine['letters'] == 6 and engine['fontSize'] == '32px' and engine['textAlign'] == 'center', (engine['left'], engine['letters'])
+assert 'htmlInputRighted' not in control and [entry['screen'] for entry in control['text']] == ['player-0-connected', 'player-1-connected', 'archive-supplies-large-targets', 'archive-troops-large-targets', 'archive-summary-large-targets', 'room-waiting', 'room-input-empty', 'failure-0', 'failure-1'], sorted(control)
+CONTROL_PICTURES = sorted(pictures(EVdir, '408-control-'))
+assert CONTROL_PICTURES == sorted(['archive-summary-large-targets.png', 'archive-supplies-large-targets.png', 'archive-troops-large-targets.png', 'failure-0.png', 'failure-1.png', 'player-0-connected.png', 'player-1-connected.png', 'room-input-empty.png', 'room-waiting.png']), CONTROL_PICTURES
+# The first attempt of the control (run 392) never came to the input: its launcher had no --full, and the room code is typed in the flow of --full alone. It
+# connected the two players, passed three checks and stopped at the end on the count of the screens whose label sizes were read. Kept whole under
+# superseded/, with the line its launcher wrote of it; the number was not used again.
+first = receipt('superseded/online-control-392/receipt.json')
+assert first['status'] == 'failed' and first['failure'] == 'every captured screen had its label sizes read' and len(first['checks']) == 3, (first.get('failure'), len(first['checks']))
+assert not any(key in first for key in ('roomInput', 'roomInputInk', 'htmlInput')) and [entry['screen'] for entry in first['text']] == ['player-0-connected', 'player-1-connected', 'failure-0', 'failure-1'], sorted(first)
+assert read('superseded/online-control-392/online-control-392.log').rstrip().splitlines()[-1] == 'AssertionError: every captured screen had its label sizes read'
+assert read('superseded/online-control-392/online-control.txt').rstrip().splitlines() == ['online-control-392 exit 1 failed 3 checks every captured screen had its label sizes read', 'online control done 05:03:04']
+assert said.index('online-control-392 exit 1 failed') < said.index('online-control-408 exit 1 failed'), said  # the launcher's log keeps both lines

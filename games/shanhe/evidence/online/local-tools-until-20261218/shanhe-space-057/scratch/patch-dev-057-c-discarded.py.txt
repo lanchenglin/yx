@@ -1,0 +1,55 @@
+"""057 — corrects two slips of the third part (dev-057-c.py) in the script and in the development copy it wrote: the page kept the
+line that opened the old branch, and the server test did not give the second player a session of the restarted server. Each
+replacement is found exactly once. Run once.
+
+    python3 -I patch-dev-057-c.py
+"""
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-057')
+S = root / 'src/dev-057-c.py'
+s = S.read_text(encoding='utf-8')
+
+
+def once(old, new):
+    global s
+    assert s.count(old) == 1, (s.count(old), old[:70])
+    s = s.replace(old, new)
+
+
+once("     \"        // The reason the server gives for a room it lost already says that the match was interrupted.\\n\"\n"
+     "     \"        this.text(`${room.reason === 'server restart' ? '' : '对局已中断：'}",
+     "     \"      } else {\\n\"\n"
+     "     \"        // The reason the server gives for a room it lost already says that the match was interrupted.\\n\"\n"
+     "     \"        this.text(`${room.reason === 'server restart' ? '' : '对局已中断：'}")
+once("     \"    a = await serverPlayer(f.base, sessionA);\\n\"\n"
+     "     \"    assert.deepEqual([a.state.room.phase, a.state.room.reason, a.state.room.battle, a.state.room.result], ['ended', 'both-disconnected', null, undefined]);\\n\"\n"
+     "     \"  });\\n\"",
+     "     \"    a = await serverPlayer(f.base, sessionA); b = await serverPlayer(f.base, sessionB);\\n\"\n"
+     "     \"    assert.deepEqual([a.state.room.phase, a.state.room.reason, a.state.room.battle, a.state.room.result], ['ended', 'both-disconnected', null, undefined]);\\n\"\n"
+     "     \"    assert.equal(b.state.room, null);\\n\"\n"
+     "     \"  });\\n\"")
+S.write_text(s, encoding='utf-8')
+
+game = root / 'dev/game'
+
+
+def fix(name, old, new):
+    path = game / name
+    text = path.read_text(encoding='utf-8')
+    assert text.count(old) == 1, (name, text.count(old), old[:70])
+    path.write_text(text.replace(old, new), encoding='utf-8')
+
+
+fix('assets/ShanheGame.ts',
+    "      } else {\n      } else if (room.reason === 'server restart') {\n",
+    "      } else if (room.reason === 'server restart') {\n")
+fix('test/server.test.mjs',
+    "    a = await serverPlayer(f.base, sessionA);\n"
+    "    assert.deepEqual([a.state.room.phase, a.state.room.reason, a.state.room.battle, a.state.room.result], ['ended', 'both-disconnected', null, undefined]);\n"
+    "  });\n",
+    "    a = await serverPlayer(f.base, sessionA); b = await serverPlayer(f.base, sessionB);\n"
+    "    assert.deepEqual([a.state.room.phase, a.state.room.reason, a.state.room.battle, a.state.room.result], ['ended', 'both-disconnected', null, undefined]);\n"
+    "    assert.equal(b.state.room, null);\n"
+    "  });\n")
+print('the two slips are corrected in the script and on the development copy')

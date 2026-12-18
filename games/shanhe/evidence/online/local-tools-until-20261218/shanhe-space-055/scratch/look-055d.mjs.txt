@@ -1,0 +1,40 @@
+// 055 — what the page makes of five messages of the storage (the ones the reading of the 054 build found faults in), and how many lines each box
+// gives; and the tally of every message in four boxes, the notice on an archive page included. Run in the node image (see look-055.mjs).
+import { snapshots, screen } from '/game/test/screen-harness.mjs';
+import { archived } from '/game/test/screen-scenarios.mjs';
+import { storageMessages } from '/game/test/storage-messages.mjs';
+import { drawnSize, wrappedLines, FONTS } from '/game/test/text-fit.mjs';
+
+const { atOpening, ofASave, notice, met } = storageMessages();
+const page = screen(snapshots.firstRegion, { tab: 'home' });
+const editor = { tab: 'archives', archiveView: 'loadout', ...archived() };
+const linesOf = box => Math.round(box.h / box.lineHeight);
+const PLACES = [['Notice', 23, snapshots.firstRegion, { tab: 'home' }, notice], ['SaveWarning', 22, snapshots.firstRegion, { tab: 'home' }, [...atOpening, ...ofASave]],
+  ['SaveWarning', 22, snapshots.won, editor, ofASave], ['Notice', 23, snapshots.won, editor, notice]];
+const shown = (message, place) => {
+  const [layer, , state, setup] = place;
+  return screen(state, { ...setup, [layer === 'Notice' ? 'toast' : 'saveError']: message }).texts.find(box => box.layer === layer);
+};
+const tally = [[0, 0, 0], [0, 0, 0], [0, 0], [0, 0, 0]];
+for (const place of PLACES) tally[PLACES.indexOf(place)] = [0, 0, 0];
+for (const [at, place] of PLACES.entries()) for (const message of place[4]) {
+  const box = shown(message, place), made = String(page.ctx.byClauses(message, place[1], box.w, linesOf(box)));
+  if (String(box.value) !== made) console.log('NOT WHAT THE PAGE MAKES', place[0], message);
+  const own = made.split('\n'), engine = wrappedLines(made, box.size, box.w).length > 1;
+  tally[at][own.length > 1 ? 0 : engine ? 2 : 1]++;
+  if (own.length > 1) {
+    const size = drawnSize(made, box.w, box.h, box.size, box.lineHeight), lines = wrappedLines(made, size, box.w);
+    if (lines.join('\n') !== made || size < box.size) console.log('TROUBLE', place[0], size, message, lines);
+  }
+}
+console.log(JSON.stringify(tally));
+const five = [...notice, ...ofASave].filter(message => /上限为24份|档案存在非有限数字|无效：必须为普通对象|不能开始无法封存|战役与统一档案未写入：本地档案或编队无效：摘要与最终战役状态不一致|战役标识须为/.test(message) && !/出征草案/.test(message) || /战役标识须为/.test(message));
+for (const message of [...new Set(five)]) {
+  for (const place of PLACES) {
+    if (!place[4].includes(message)) continue;
+    const box = shown(message, place);
+    console.log(`${place[0]}@${place[3].tab} ${box.w}x${box.h}/${box.lineHeight} lines ${linesOf(box)}  ${message}`);
+    console.log(`   engine on the message: ${JSON.stringify(wrappedLines(message, box.size, box.w))}`);
+    console.log(`   page: ${JSON.stringify(String(page.ctx.byClauses(message, place[1], box.w, linesOf(box))))}  drawn ${drawnSize(String(page.ctx.byClauses(message, place[1], box.w, linesOf(box))), box.w, box.h, box.size, box.lineHeight)}`);
+  }
+}

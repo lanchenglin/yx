@@ -1,0 +1,44 @@
+(async () => {
+  const sameOrigin = href => new URL(href, location.href).origin === location.origin;
+  const icon = document.querySelector('link[rel~="icon"]');
+  let served = null;
+  if (icon) {
+    const reply = await fetch(icon.href);
+    const text = await reply.text();
+    served = { status: reply.status, contentType: reply.headers.get('content-type'), bytes: text.length,
+      colours: [...new Set((text.match(/#[0-9a-f]{6}/gi) || []).map(colour => colour.toUpperCase())].sort(),
+      bars: (text.match(/<rect [^>]*rx="1"\/>/g) || []).length };
+  }
+  // From 051: what a home screen is given, read the way the browser reads it. The manifest is fetched and parsed; the icon
+  // the page names for Apple and every picture of the manifest are fetched and decoded, and each is drawn to a canvas to
+  // ask what four places show, in the units of the tab icon (64 to the side): the middle of the middle stroke (32, 32), the
+  // seal a little inside its top-left corner (8, 8), the very corner (1, 1), and the top of the middle stroke (32, 16) —
+  // which the picture made for a launcher that cuts its own shape out of it leaves to the seal.
+  const shown = (image, x, y) => { const canvas = document.createElement('canvas'); canvas.width = canvas.height = image.naturalWidth;
+    const context = canvas.getContext('2d'); context.drawImage(image, 0, 0);
+    return [...context.getImageData(Math.round(x / 64 * image.naturalWidth), Math.round(y / 64 * image.naturalHeight), 1, 1).data]; };
+  const link = rel => document.querySelector(`link[rel="${rel}"]`);
+  let manifest = null;
+  if (link('manifest')) {
+    const reply = await fetch(link('manifest').href);
+    manifest = { href: link('manifest').getAttribute('href'), sameOrigin: sameOrigin(link('manifest').href), status: reply.status,
+      contentType: reply.headers.get('content-type'), data: reply.ok ? await reply.json() : null };
+  }
+  const pictures = [];
+  const asked = [{ href: link('apple-touch-icon')?.getAttribute('href') ?? null, kind: 'apple-touch-icon' },
+                 ...((manifest?.data?.icons || []).map(icon => ({ href: icon.src, kind: icon.purpose, sizes: icon.sizes })))];
+  for (const one of asked) {
+    if (!one.href) continue;
+    const image = new Image();
+    image.src = new URL(one.href, location.href).href;
+    await image.decode();
+    const reply = await fetch(image.src);
+    pictures.push({ kind: one.kind, href: one.href, sameOrigin: sameOrigin(one.href), status: reply.status, contentType: reply.headers.get('content-type'),
+      width: image.naturalWidth, height: image.naturalHeight, middle: shown(image, 32, 32), seal: shown(image, 8, 8), corner: shown(image, 1, 1), stroke: shown(image, 32, 16) });
+  }
+  return { title: document.title, description: document.querySelector('meta[name="description"]')?.content ?? null,
+    themeColor: document.querySelector('meta[name="theme-color"]')?.content ?? null,
+    bodyBackground: getComputedStyle(document.body).backgroundColor,
+    icon: icon ? { href: icon.getAttribute('href'), type: icon.type, sameOrigin: sameOrigin(icon.href), served } : null,
+    manifest, pictures };
+})

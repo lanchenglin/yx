@@ -1,0 +1,25 @@
+import sys; sys.path.insert(0, '/tmp/shanhe-space-054/verify/geometry')
+from map import *
+for n in ['desktop-home-threat-map', 'desktop-natural-home-victory-a', 'desktop-natural-home-victory-b', 'touch-home-threat-map', 'touch-natural-home-victory-a', 'touch-natural-home-victory-b', 'desktop-battle-a-start', 'touch-battle-a-start']:
+    im = load(n); s, ox, oy = geo(n)
+    print('==', n, 's=%.5f' % s)
+    # panel top/bottom on a column left of every node (x=40): panel colour
+    r0, r1, d0, d1 = edges(n, im, 40, 520, 1046, HEX['panel'])
+    print('  panel full rows %d-%d = d%.1f-%.1f (design 532..1034; px %.2f..%.2f)' % (r0, r1 - 1, d0, d1, Y(n, 532), Y(n, 1034)))
+    # banner bottom: deep rows on the same column
+    b0, b1, bd0, bd1 = edges(n, im, 40, 400, 545, HEX['deep'])
+    print('  banner full rows %d-%d = d%.1f-%.1f (design 412..532; px %.2f..%.2f)' % (b0, b1 - 1, bd0, bd1, Y(n, 412), Y(n, 532)))
+    # top circle: ink rows near tower-a (x 225..270) from the panel top
+    col = int(round(X(n, 247)))
+    ys = [y for y in range(int(Y(n, 532)), int(Y(n, 600))) if diff(im.getpixel((col, y)), HEX['panel']) > 20]
+    print('  tower-a column: first non-panel row %d = d%.1f -> %.1f units below the panel top (panel row %d)' % (ys[0], ys[0] / s, ys[0] / s - 532, int(round(Y(n, 532)))))
+    # per bottom-row node: ink rows between the pill bottom (1002) and the panel bottom
+    for node in ['iron-a', 'ford-a', 'ford-b', 'iron-b']:
+        x, y = NODES[node]
+        b = bands_in(n, im, x - 45, x + 45, 975, 1046, HEX['panel'], 28)
+        print('  %s (x=%d): bands below d975: %s' % (node, x, ' '.join('px%d-%d d%.1f-%.1f' % t for t in b) or 'none'))
+    # left/right: pill columns on the row 990 (through the bottom pills)
+    row = int(round(Y(n, 990)))
+    xs = [xx for xx in range(im.size[0]) if diff(im.getpixel((xx, row)), HEX['paper']) < 8]
+    rr = runs(xs)
+    print('  paper cols on row d990: first %d (d%.1f) last %d (d%.1f); panel cols %.2f..%.2f' % (rr[0][0], (rr[0][0] - ox) / s, rr[-1][1], (rr[-1][1] + 1 - ox) / s, (X(n, 24) - ox) / s, (X(n, 756) - ox) / s))

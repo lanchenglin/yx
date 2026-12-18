@@ -1,0 +1,26 @@
+import json, re, sys
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+src = Path(sys.argv[1]).read_text()
+INPUT_LOG = re.search(r'INPUT_LOG = """(.*?)"""\n', src, re.S).group(1)
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    ctx = browser.new_context(viewport={'width': 360, 'height': 640}, is_mobile=True, has_touch=True, locale='zh-CN')
+    ctx.add_init_script('(' + INPUT_LOG + ')()')
+    page = ctx.new_page(); errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.goto('http://127.0.0.1:43146/')
+    page.wait_for_function("() => {const s=(" + PROBE + ")(); return s && s.tab==='home';}")
+    def tap(id):
+        b = next(b for b in page.evaluate(PROBE)['buttons'] if b['id'] == id and b['enabled'])
+        box = page.locator('#GameCanvas').bounding_box(); scale = min(box['width'] / 780, box['height'] / 1688)
+        page.touchscreen.tap(box['x'] + (box['width'] - 780 * scale) / 2 + b['x'] * scale, box['y'] + (box['height'] - 1688 * scale) / 2 + b['y'] * scale)
+        page.wait_for_timeout(120)
+    tap('help'); before = page.evaluate('window.__shanheInputLog'); modal1 = page.evaluate(PROBE)['modal']
+    page.reload()
+    page.wait_for_function("() => {const s=(" + PROBE + ")(); return s && s.tab==='home';}")
+    tap('help'); after = page.evaluate('window.__shanheInputLog'); modal2 = page.evaluate(PROBE)['modal']
+    tap('close')
+    print(json.dumps({'errors': errors, 'modalBeforeReload': modal1, 'modalAfterReload': modal2, 'beforeReload': before, 'afterReload': after}, ensure_ascii=False))
+    browser.close()

@@ -1,0 +1,54 @@
+"""A reading only (not a test): the wrapping of given texts as test/text-fit.mjs would estimate it, done in Python
+so that it can be read while no node container may run. The tables are read from the staged text-fit.mjs."""
+import re, sys
+from pathlib import Path
+src = Path('/tmp/shanhe-space-046/stage/game/test/text-fit.mjs').read_text(encoding='utf-8')
+def table(name):
+    body = src[src.index(f'const {name} = widthsOf(['):]
+    body = body[:body.index(']);')]
+    return {char: float(w) for w, chars in re.findall(r"\[([0-9.]+), '([^']*)'\]", body) for char in chars}
+NOTO, ARIAL = table('NOTO'), table('ARIAL')
+CLOSE, QUOTE, OPENING = '，。、：）》」』】〉〕', '；“”‘’·', '（《「『【〈〔'
+NOT_AT_LINE_START = re.compile(r"^[!,.:;'}\]%\?>、‘“》？。，！]")
+def closer(font, before, after):
+    if not font_is_noto(font) or not before or not after: return 0
+    if before == '—' and after == '—': return 0.112
+    if (before in CLOSE and after in CLOSE + OPENING) or (before in QUOTE and after in QUOTE) or (before in OPENING and after in OPENING): return 0.5
+    return 0
+def font_is_noto(font): return font is NOTO or font.get('·') == 1.0
+def advance(char, font):
+    if char in font: return font[char]
+    code = ord(char)
+    return 1
+def line_width(text, size, font):
+    width, before = 0, ''
+    for char in text:
+        width += advance(char, font) * size - closer(font, before, char) * size; before = char
+    return width
+def wrapped(text, size, width, font=NOTO):
+    lines = []
+    for paragraph in str(text).split('\n'):
+        parts = re.findall(r'[a-zA-Z0-9]+|\s|\S', paragraph)
+        widths = [line_width(p, size, font) for p in parts]
+        start, current, line = 0, 0, ''
+        for i, part in enumerate(parts):
+            nearer = closer(font, parts[i - 1], part) * size if i > start else 0
+            if current - nearer + widths[i] > width + 0.01 and i > start:
+                carry = 1 if NOT_AT_LINE_START.match(part) and i - 1 > start else 0
+                start = i - carry
+                lines.append(line[:-len(parts[i - 1])] if carry else line)
+                line = parts[i - 1] if carry else ''
+                current = widths[i - 1] + widths[i] - nearer if carry else widths[i]
+            else:
+                current += widths[i] - nearer
+            line += part
+        lines.append(line)
+    return lines
+if __name__ == '__main__':
+    first = '点「编队 / 补兵」：每方最多3队。可'
+    print('check', round(line_width(first, 39, NOTO), 3), round(line_width(first, 39, ARIAL), 3), [line_width(p, 10, NOTO) for p in ('」。', '。」', '，。', '——')], [line_width(p, 10, ARIAL) for p in ('”。', '““')])
+    for size, width in ((20, 266), (20, 264), (19, 266)):
+        for font, name in ((NOTO, 'noto'), (ARIAL, 'arial')):
+            for label, text in (('old', '玄京重防：银税征收更快，城防提高10%；必须占领全部42点。'), ('new', '玄京重防：银税征收更快，城防增10%；须占全部42点。')):
+                lines = wrapped(text, size, width, font)
+                print(size, width, name, label, [round(line_width(l, size, font), 1) for l in lines], lines)

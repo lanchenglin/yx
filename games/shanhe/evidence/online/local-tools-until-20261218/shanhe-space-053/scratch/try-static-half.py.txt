@@ -1,0 +1,25 @@
+"""The local-runs loop of the records script for the static group alone, on a draft evidence folder (the main group has not run yet: its table is emptied
+for the time of the call, and the part is read up to the launcher lines). Usage: try-static-half.py <draft evidence folder>"""
+import sys as the_sys
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-053')
+folder = Path(the_sys.argv[1])
+assert (folder / 'static-picture-differences.txt').is_file()
+one = (root / 'src/docs-053-part1.py').read_text(encoding='utf-8')
+head = one[:one.index('# ------------------------------------------------------------------ the tests')]
+head = head.replace("EVdir = game / 'evidence/online/room-input-053'", f'EVdir = Path({str(folder)!r})').replace("AFTER = ROOT / 'records-after'", f"AFTER = Path({str(folder / 'records-after')!r})")
+code = head + (root / 'src/docs-053-part2.py').read_text(encoding='utf-8') + (root / 'src/docs-053-part3.py').read_text(encoding='utf-8')
+cut = "# What the launchers wrote: a run's line"
+assert code.count(cut) == 1 and code.count("for group, table, differences_file in (('static', STATIC, 'static-picture-differences.txt'), ('main', MAIN, 'main-picture-differences.txt')):") == 1
+code = code[:code.index(cut)].replace("for group, table, differences_file in (('static', STATIC, 'static-picture-differences.txt'), ('main', MAIN, 'main-picture-differences.txt')):", "for group, table, differences_file in (('static', STATIC, 'static-picture-differences.txt'),):")
+kept = the_sys.argv
+the_sys.argv = []
+try:
+    space = {'__name__': 'x', '__file__': str(root / 'src/docs-053.py')}
+    exec(compile(code, 'static-half-tried', 'exec'), space)
+finally:
+    the_sys.argv = kept
+print('the static half of the local runs read without a failed assertion')
+print('RUNS', {k: v[:4] for k, v in space['RUNS'].items()})
+print('NOTICES', space['NOTICES'])

@@ -1,0 +1,139 @@
+
+# ------------------------------------------------------------------ the change is in the home card alone
+# The page differs from 049's in two hunks: the two private methods added between objective() and home(), and the lines of home() that call them.
+# Nothing else — the notice, the online pages, the shell — is touched.
+page_diff = read('page.diff').splitlines()
+hunks = [[int(number) for number in re.match(r'@@ -(\d+)(?:,\d+)? \+(\d+)(?:,(\d+))? @@', line).groups()] for line in page_diff if line.startswith('@@')]
+assert hunks == [[495, 495, 48], [513, 555, 20]], hunks
+GAME_LINES = GAME_PAGE.splitlines()
+at = lambda begins: [number for number, line in enumerate(GAME_LINES, 1) if line.startswith(begins)]
+objective_at, home_at, village_at = at('  private objective() {')[0], at('  private home() {')[0], at('  private village() {')[0]
+assert [objective_at, home_at, village_at] == [489, 540, 580] and 'toast' not in '\n'.join(page_diff), (objective_at, home_at, village_at)
+kept, number = [], hunks[0][1]
+for line in page_diff[page_diff.index('@@ -495,6 +495,48 @@') + 1:]:
+    if line.startswith('@@'):
+        number = hunks[1][1]
+    elif line[:1] in (' ', '+'):
+        kept.append(number)
+        number += 1
+# Every line the new file has where the old had others: between objective() and home(), or inside home().
+assert all(objective_at < n < home_at for n in kept if n < home_at) and all(home_at <= n < village_at for n in kept if n >= home_at), (kept[:3], kept[-3:])
+assert kept == list(range(495, 543)) + list(range(555, 575))
+
+# ------------------------------------------------------------------ the numbers the text carries
+assert new['texts'] == 1233
+N = {kind: len(OF_050[kind]) for kind in OF_050}
+assert N['the list'] + N['the tests'] + TOOL_ASKS == 34  # the two mutations asked of each of the three drivers are named once
+E = EV
+KIND_SAID = {'shell': '网页驱动', 'local360': '360×640本地', 'local390': '默认尺寸本地', 'window': '窗口驱动', 'campaign': '全程战役'}
+WHERE_RUN = {'probe': '049导出上', 'static': '切换前', 'main': '主预览上'}
+ORDER = ('shell', 'local360', 'local390', 'window', 'campaign')
+# The mutation pass: from the end of the step before it to the end of its own list, read in the working folder.
+MINUTES = round(((ROOT / 'mutations.txt').stat().st_mtime - (ROOT / 'control/archives-tests.tap').stat().st_mtime) / 60)
+assert 10 <= MINUTES <= 13, MINUTES
+
+
+def notices_said(group):
+    # What the runs of one place read against 049's: every screen the same count of labels, but where a notice was still showing.
+    same = '、'.join(KIND_SAID[kind] + run_number(RUNS[group, kind][1]) for kind in ORDER if (group, kind) in RUNS and (group, kind) not in NOTICES)
+    apart = [f"{KIND_SAID[kind]}{run_number(RUNS[group, kind][1])}有{len(NOTICES[group, kind])}屏各比049的{run_number(RUNS[group, kind][2])}多1个标签（{'、'.join(screen for screen, _, _ in NOTICES[group, kind])}）"
+             for kind in ORDER if (group, kind) in NOTICES]
+    return f"{WHERE_RUN[group]}{same}每屏标签数都与049的对应运行逐屏相同" + ('；' + '；'.join(apart) if apart else '')
+
+
+def pictures_text(group):
+    said = []
+    for kind in ORDER:
+        run, name, before_name, same, total, changed = RUNS[group, kind][:6]
+        by_tool = [item for item in changed if item in BY_TOOL.get((group, kind), [])]
+        timing = [item for item in changed if item not in by_tool]
+        part = f"{KIND_SAID[kind]}{total}张里{same}张逐字节相同"
+        if changed:
+            part += '，不同的是' + '和'.join(piece for piece in (('工具改了造成的' + '、'.join(item[:-4] for item in by_tool)) if by_tool else '',
+                                                             ('时机性的' + '、'.join(item[:-4] for item in timing)) if timing else '') if piece)
+        said.append(part)
+    return '；'.join(said) + '。'
+
+
+READ_SCREEN_TEXT = f"每屏最小字号都与049的对应运行逐屏相同（本地各{SCREENS['local360']}屏，窗口{SCREENS['window']}屏，全程战役{SCREENS['campaign']}屏）；{notices_said('static')}；{notices_said('main')}。"
+PICTURES = {group: pictures_text(group) for group in ('static', 'main')}
+# What differs, as the runs read it: before the switch one picture of the engine's splash and the three screens of the notice; on the main preview
+# the icon, the splash, and no picture of the campaign.
+assert [RUNS['static', kind][5] for kind in ORDER] == [['load-2-after-500ms.png'], [], [], [], ['full-region-3.png', 'full-region-5.png', 'full-region-6.png']]
+assert [RUNS['main', kind][5] for kind in ORDER] == [['icon.png', 'load-2-after-500ms.png'], [], [], [], []]
+assert [screen for screen, _, _ in NOTICES['static', 'campaign']] == [screen for screen, _, _ in NOTICES['probe', 'campaign']] == ['full-region-3', 'full-region-5', 'full-region-6']
+assert [screen for screen, _, _ in NOTICES['main', 'campaign']] == ['full-region-3', 'full-region-6']
+SHOWN = sorted(screen[:-4] for screen in NOTICE_SCREENS)
+CAMPAIGN_RUNS = '、'.join(WHERE_RUN[group] + '的' + run_number(RUNS[group, 'campaign'][1]) for group in CAMPAIGNS)
+TIMING_SAID = (f"其余不同的是截图的迟早。网页外壳的load-2-after-500ms是引擎自己的启动画面淡入到哪一步（049对048也是这一张不同）。"
+               f"全程战役的{'、'.join(SHOWN)}是买攻城车时规则写的一条提示（“{TOAST}”，页面显示3.5秒）还在不在：驱动先截图、两帧之后才读标签。"
+               f"050的三次全程战役（{CAMPAIGN_RUNS}）在这几屏的截图彼此相同，里面都有这条提示（[050的330与049的317并排]({E}tools/readings/toast-band/full-region-3-330-left-317-right.png)）；"
+               f"049切换前那次（317）的截图里没有——与050相差的只有提示条那一带（[逐张的像素差范围]({E}online-picture-differences.txt)），读标签时也没有；"
+               f"049主预览那次（323）的截图与050相同，但读标签时{'、'.join(screen for screen, _, _ in NOTICES['main', 'campaign'])}已经过去（050读到的比它多1个标签的就是这两屏）。"
+               "这是时机，不是改动：页面这一版没有改提示。")
+
+# ------------------------------------------------------------------ the probes before the fix
+P360, PCAMPAIGN = PROBE_360['text'], PROBE_CAMPAIGN['text']
+PROBE_SAY = (f"两次都走完了全部画面并通过（360×640的{len(P360)}屏、全程战役{len(PCAMPAIGN)}屏，每屏最小字号与049的313、317相同，金额离开量词与四类断行问题都是0处；"
+             f"{notices_said('probe').replace('每屏标签数都与049的对应运行逐屏相同', '每屏标签数相同')}，同一条入列提示的时机）。"
+             "驱动的玩法没有走到“四种资源都缺”的说明行——这条规则在049构建上的读数来自读回工具（见上面“起因”），不来自驱动。这是对照，不是验收失败。")
+
+# ------------------------------------------------------------------ the online runs
+def online_pictures_said(kind, entry):
+    # Of the pictures of a run that are not 049's bytes, how many also differed between 049's run and 048's.
+    same, total, changed = entry[5], entry[6], entry[7]
+    if not changed:
+        return f"{total}张全部逐字节相同"
+    both = [name for name in changed if ONLINE_PICTURES[kind][name][2] != 'the same bytes']
+    return f"{total}张里{same}张逐字节相同，{len(changed)}张不同，其中{len(both)}张在049对048那一次也不同、{len(changed) - len(both)}张那一次相同"
+
+
+TOUCH_LABELS, DESKTOP_LABELS = sum(entry['labels'] for entry in was('touch-receipt-324.json')['text']), sum(entry['labels'] for entry in was('desktop-receipt-325.json')['text'])
+# How many pictures of 049's runs were not 048's bytes, when nothing of the online pages had changed either.
+WAS_NOT = {line.split()[0]: int(line.rstrip().rsplit(' ', 2)[1]) for line in (PREVdir / 'online-picture-differences.txt').read_text(encoding='utf-8').splitlines() if line.startswith(('touch (', 'desktop ('))}
+assert WAS_NOT == {'touch': 32, 'desktop': 29}, WAS_NOT
+NOT_NOW = len(TOUCH[7]) + len(DESKTOP[7])
+TIMING_ONLINE = ((f"不同的是时机（实时对局、倒计时、提示在不在：049对048、联机页面同样没有改，也各有{WAS_NOT['touch']}张与{WAS_NOT['desktop']}张不同），逐张的像素差范围在[读数]({E}online-picture-differences.txt)。") if NOT_NOW
+                  else f"两次运行的截图都与049的对应运行逐字节相同（[读数]({E}online-picture-differences.txt)）。")
+KIND_ONLINE = {'touch': '小屏', 'desktop': '桌面'}
+
+
+def labels_said(kind, entry, before):
+    # What a run read on its screens against 049's run of the same size: the same count of labels everywhere, but where a notice was still showing.
+    found = entry[8]
+    if not found:
+        return f"{KIND_ONLINE[kind]}{entry[2]}屏每屏标签数都与049的{before}逐屏相同（共{entry[3]}个）"
+    apart = '、'.join(f"{screen}读到{t}个、049是{o}个" for screen, o, t in found)
+    return f"{KIND_ONLINE[kind]}{entry[2]}屏里除{apart}外，每屏标签数都与049的{before}逐屏相同（共{entry[3]}个，比049多{len(found)}个）"
+
+
+# The readings that differ besides: each is a number of the battle read at another moment of it.
+SAID_OF = {'retreatUpkeep.foodBefore': '撤军前库存的粮', 'retreatUpkeep.foodAfter': '撤军后库存的粮', 'supplyMatch.troopsAtRecovery': '补给恢复那一刻的兵力', 'naturalMatch.tick': '自然分出胜负的那一刻'}
+APART = [leaf for kind in ('touch', 'desktop') for leaf in sorted(ONLINE_APART[kind], key=lambda leaf: list(SAID_OF).index(leaf[0]))]  # as a reader meets them in a battle
+assert all(path in SAID_OF for path, _, _ in APART)
+APART_SAID = '跟着对局走的' + str(len(APART)) + '处读数（' + '；'.join(f"{SAID_OF[path]}，050是{mine}、049是{theirs}" for path, mine, theirs in APART) + '）'
+# The record of 047 already says of this screen: the notice the page shows for 3.5 seconds once "准备" is pressed.
+RECORD = (game / 'ONLINE-ACCEPTANCE.md').read_text(encoding='utf-8')
+assert RECORD.count('locked-cavalry-panel是点“准备”后出现、3.5秒后自行消失的“已准备，等待对手。”提示') == 1
+READY_Said = (f"——多的是点“准备”后页面显示3.5秒的提示“{READY}”：050这次截图和读标签时它还在，049那次已经过去（[并排：050在左、049在右]({E}tools/readings/toast-band/locked-cavalry-panel-050-left-049-right.png)；047的记录里记过同一屏的同样的时机差别）"
+              if DESKTOP[8] or TOUCH[8] else '')
+
+# ------------------------------------------------------------------ the acceptance record
+A = [
+    f"最新050资源不足时说明行两个一行、测试工具读得出标签文字：**{FULL} tests passed，0 failed**（[完整TAP]({E}rule-tests.tap)）。测试项数与049相同（[页面测试]({E}stage-pages-tests.tap)仍{PAGES}项：断言加在已有的两项里——折行规则多一条，家园卡片说明行的形状与清单本身；[档案测试{ARCHIVES}项]({E}archives-tests.tap)、[对局测试{BATTLE}项]({E}battle-tests.tap)、[规则测试{RULES}项]({E}rules-tests.tap)、[网络客户端{CLIENT}项]({E}network-client-tests.tap)与[存档测试{STORAGE}项]({E}archive-storage-tests.tap)的文件未改）。规则数值、对局协议、服务端与网页模板未改；改的是家园卡片说明行在理由超过四行时的排法（页面差异只有两处：家园卡片前面的两个私有方法，与卡片里调用它们的几行），以及测试工具（三个驱动的回执与规则、读回工具、网页驱动的图标截图、驱动的自检）。",
+    f"起因：家园卡片的说明行（684宽、114高、22号、四行）在理由超过四条时并成一段交给引擎。049构建上读回（[读数]({E}wrap-reading-on-the-049-build.json)，050的读回工具配049的清单）：“储备花光时”这一条画成“需要议事厅4级。木材来源不足，库存0、可采0，缺3750。石料来源不”换行“足，库存0、可采0，缺3000。铁锭来源不足，库存0、可采0，缺”换行“2000。银两来源不足，库存0、可采0，缺2500。”，末行是检查点提示——词被拆（来源不|足）、数字掉到下一行（缺|2000）、前导理由粘在同一段里。它不违反当时的任何一条规则（末行不是独词、数字没有在中间断开、行首没有标点），所以从047起每屏读断行的驱动、每版都在真实构建上读一遍的读回工具，都没有报过它。另一种形式（规则写的“库存不足：需40，现有0，可采14000”）在库存花光、前面又有议事厅理由时也一样：049的页面配上050的规则，读出“…石料库存不”换行“足，需…”换行“两库存不足，…”（[修复前对照]({E}before-fix.tap)）。卡片不能加高：下面紧挨着提示条。",
+    f"改动（[页面差异]({E}page.diff)）：页面加listedNote——理由超过四行时，把短缺的资源两个一行放在一个标题后：“来源不足：木材缺3750、石料缺3000；”“铁锭缺2000、银两缺2500；”，再一行“库存加可采仍不够；未占领储备不计入，可回退检查点。”；规则写另一种短缺时同样排：“库存不足，可采补足：木材缺40、石料缺30；”——数字是相对标题所数的还差多少（前一种连可采一起算，后一种只算库存）。前导理由（“需要议事厅N级。”）独占第一行；别的理由各占一行。每行都在引擎会画的字号下量过放得下（说明行空出一行时引擎会画大一号，所以三行的说明按23号量），行数不超过四；量不下就原样回到从前的并段（现在写成mergedNote）。不超过四条时照旧一条一段。卡片、提示条与按钮的位置都没动。",
+    f"测试：页面测试的断言加在已有的两项里（[差异]({E}pages.test.mjs.diff)）。①折行规则多一条——金额离开量词：一行以缺、库存、可采、战力、损失、上限、现有收尾、下一行以数字起头。驱动的规则与读回工具也各加这一条。②家园卡片说明行：每个存档局面×三种库存×每座还能升的建筑，共16种形状，全部按规则读；清单式的每一行都整行画出；两种清单的原样写进断言（“需要议事厅N级。”/“来源不足：木材缺N、石料缺N；”/“铁锭缺N、银两缺N；”/“库存加可采仍不够；未占领储备不计入，可回退检查点。”，与“需要议事厅N级。”/“库存不足，可采补足：木材缺N、石料缺N；”/“铁锭缺N、银两缺N。”）；不再有“来源不足，”“库存不足，需”这样的并段。③listedNote直接问13条：两种形式、混在一起（一种一行）、没有提示时末行以句号收尾、一行在23号放不下时不给（数字位数从宽度表取，16位）、前导理由太长时不给、五行不给、没有短缺资源时不给；mergedNote两条（并段怎么收尾）。",
+    f"测试工具（[补丁]({E}patch-tools.py.txt)）：①三个驱动（本地、窗口、联机）回执的每一屏多一项texts——页面给每个标签的文字与引擎实际画的字号；两版的差别可以直接从回执里读出来（049对048那几屏差1个标签，只能翻截图）。②三个驱动的规则与读回工具新增“金额离开量词”；清单（[差异]({E}wrap-readback.mjs.diff)）多13条清单式的说明行（从受检局面取，因为它们的行不再折、也不再贴近框边，原清单会漏掉）。③读回工具（[差异]({E}wrap-readback.py.diff)）开头先读一条金丝雀——一句已知会被页面在标点后断开的话（“一二三四五六，一二三四五六七八九十。”，10号、150宽）必须读回两行，否则停下、不写读数：049那次把字号当成断行规则的错，就是这样被挡住的（[证据]({E}tools/readings/canary-1/faulty.log.txt)：049的写法放回去，断言停下、没有读数；[改好的工具]({E}tools/readings/canary-1/tool.log.txt)读回两行）。④网页驱动的图标截图：从047起主预览上那张一直是空框（[049的]({PREV}319-icon.png)；[三张并排：049主预览、050切换前、050主预览]({E}tools/readings/toast-band/icons-left-319-middle-326-right-334.png)），原因不是时机——驱动用set_content写出来的那一页没有源，游戏服务器给图标文件带X-Content-Type-Options: nosniff，浏览器对它取SVG时拦下（net::ERR_BLOCKED_BY_ORB，[读数]({E}tools/readings/icon-load-2-game-server/reading.json.txt)）；临时静态服务不带这个头，所以切换前那张是对的。现在这一页用服务器自己的源打开（地址由驱动应答，不问服务器），等图片解码完成再截，回执记iconDrawn（150×150）；两处的截图现在逐字节相同。⑤驱动的自检（[差异]({E}driver-check.diff)）多读读回工具；“金额离开量词”放进已知读数（21条到23条）；每个工具的源码里必须留着这一版加的东西（回执的文字、图标那一页的源与解码、金丝雀、金额规则）——没有一样是一次完整的运行以外能看出来的。050的自检查049的五个工具，13行不合（[对照]({E}tools/readings/self-check-control.txt.txt)）。",
+    f"[变异检查]({E}mutations.txt)：{MUTATIONS}种故意植入的缺陷全部被发现——049的124条原样保留（“说明行不成段”“总成段”“最多三行”“前导理由独占一行”四条的锚点随页面改到新的一行），这一版34条：清单{N['the list']}条（不提供、前导理由写进第一行、一行挤三个、每种短缺前都有标题或都没有标题、行尾用句号、没有提示也用分号收尾、三行时按22号量、四行时按23号量、多出一行也提供、前导理由不计数、不量、都不量、没有短缺资源也提供、不认“库存不足”那一种、金额用费用而不是差额、提示不带前半句、没有提示、别的理由丢掉、按560宽量、按29的行高量），测试{N['the tests']}条，工具{TOOL_ASKS}条（问驱动的自检；其中“规则不数推开的金额”“回执不留文字”各问三个驱动）。整遍约{MINUTES}分钟。写的时候先在开发副本上问过一遍（[留档]({E}superseded/mutations-on-a-development-copy.txt)）：158条里4条没被发现——“并段”那两条（清单之后没有任何形状落到并段那一步：并段写成了方法，直接问它）、“按600宽量”（没有一行在600与684之间：改成560）、“读回工具去掉金额规则”（自检问的是名字，打印那一行也带着它：改问那一行）。",
+    f"[修复前对照]({E}before-fix.tap)：049的页面配上050的测试，{FULL}项里正好4项失败——折行规则（库存不足的并段里“现有”换行“0”）、说明行的形状、家园卡片说明、直接问清单（页面没有这个方法）（[页面单跑]({E}before/pages-tests.tap){PAGES}项里这4项）；[档案测试]({E}before/archives-tests.tap){ARCHIVES}项都过。",
+    f"在050导出上读回（[读数]({E}wrap-reading-noto.json)）：Noto Sans SC下{new['texts']}个文本盒（{new['paragraphs']}段、{new['lines']}行），缩字0、字号不同0、断行不同0、金额离开量词0；清单式说明行13条，每行都与页面写出的一样：7条四行、22号（前导理由加“来源不足：…”的形式，末行是检查点提示）；6条三行、23号——说明行空出一行，引擎画大一号，页面就是按这个字号量的——其中3条是前导理由加“库存不足，可采补足：…”（只差库存时没有检查点提示），3条没有前导理由；其余与049相同：770个该在标点处断开的句子里{BROKEN}个由页面断开，12个交给引擎（军备政策遇到4位与5位日期；5位日期的6个第一行不以标点收尾，玩家遇不到），末行独词8、行首标点26（存档代码拼不出来的拼接，玩家遇不到）。读回工具先读的金丝雀读回“一二三四五六，”与“一二三四五六七八九十。”两行、10号。",
+]
+B = [
+    f"  - 实测，都在真实050构建上。切换前在临时静态服务通过[网页驱动7项]({E}shell-receipt-326.json)、本地[360×640]({E}local-360-receipt-327.json)与[默认尺寸]({E}local-receipt-328.json)各{COUNT['local360']}项、[窗口驱动{COUNT['window']}项]({E}window-receipt-329.json)、[全程战役{COUNT['campaign']}项]({E}campaign-receipt-330.json)，主预览上的[网页驱动7项]({E}shell-receipt-334.json)、本地[360×640]({E}main-local-360-receipt-335.json)与[默认尺寸]({E}main-local-receipt-336.json)各{COUNT['local360']}项、[窗口驱动{COUNT['window']}项]({E}window-receipt-337.json)、[全程战役{COUNT['campaign']}项]({E}main-campaign-receipt-338.json)，[小屏339的{TOUCH[1]}项]({E}touch-receipt-339.json)与[桌面340的{DESKTOP[1]}项]({E}desktop-receipt-340.json)；检查清单与049相同。{READ_SCREEN_TEXT}截图对049的对应运行——切换前：{PICTURES['static']}主预览上：{PICTURES['main']}主预览上网页驱动的图标从049的空框变成印章（工具改了：见上面“测试工具”），切换前那张049起就是印章。{TIMING_SAID}",
+    f"  - 修复前，050的驱动在049构建上（[360×640]({E}probe-360-receipt-331.json)、[全程战役]({E}probe-campaign-receipt-332.json)，临时静态服务43150，落地之前）：{PROBE_SAY}",
+    f"  - 联机。联机驱动的改动是回执每屏多一项texts与规则多一条“金额离开量词”；这一版没有联机的修复前对照（驱动的玩法走不到短缺的说明行：上面两次探针在049构建上读出0处）。两次验收（[小屏339]({E}touch-receipt-339.json)、[桌面340]({E}desktop-receipt-340.json)）的检查清单与049的324、325相同（各{TOUCH[1]}项），各{TOUCH[2]}屏；{labels_said('touch', TOUCH, 324)}，{labels_said('desktop', DESKTOP, 325)}{READY_Said}；每屏最小字号都与049的对应运行逐屏相同（最小{TOUCH[4]}），四类断行问题0处；两次回执里除了texts，其余读数与049的相同，只差对局日志、输入计时的毫秒数、以Tick结尾的计时项，和{APART_SAID}。联机页面的文字与版面这一版没有改（页面差异只在经营页的家园卡片）。截图对049的对应运行——小屏{online_pictures_said('touch', TOUCH)}；桌面{online_pictures_said('desktop', DESKTOP)}。{TIMING_ONLINE}",
+    f"  - 没解决的，如实写：①军备政策条目在5位日期下“…全军基础战力+4”换行“%，六州…”（第一分句比一行还长，页面找不到有余量的标点；玩家遇不到）；②存档代码拼不出来的拼接里有8处孤字、26处行首标点，没有管；③词被拆在两行（“来源不”换行“足”这一类）没有规则看得出：引擎在任意两个字之间断开，没有一张表能说一个词到哪里为止——这一版之后清单式的说明行不再有；050导出上玩家遇得到的文字里引擎自己断开的{MET_BREAKS}处都在标点之后、两个字之间0处，遇不到的文字里有{UNMET_INSIDE}处在两个字之间（多数把词拆开），以后加文字时仍可能有；④估算器在“一行恰好与框同宽”时会与引擎差一个字（这一版的读回里没有遇到）；⑤联机驱动其余“按位置找文字”的容差没有收紧；⑥本地驱动先截图、两帧后才读标签，一条3.5秒的提示在不在会让截图与读数不同（回执里现在有文字，读得出来；截图本身的时机没有改）；⑦规则写的“将耗尽当前可用预算”“费用超过仓储上限”在理由超过四行时仍走并段（16种形状里没有遇到，先量有没有）；⑧构建出来的网页里两个苹果主屏幕图标链接指向空的文件名（“.png”：模板里是注释着的，构建后放开）。",
+    f"  - 43146与43152都切换到050构建（容器shanhe-online-dev-050与shanhe-online-fresh-050，各自沿用原数据目录；049及更早的工程与导出保留），切换后读回（[读数]({E}switch-readback.txt)）：两个入口的页面、图标、引擎包与游戏脚本包都与导出逐字节相同，三个历史预览仍为HTTP200，不带凭据读战况与不带凭据还回身份都是401，一次公开会话探测（运行号333，只探43146）仍为503、未创建身份，43152的库没有被探测。",
+    f"  - 一次性新身份场景使用同050构建的临时shanhe-fault-dev-339与shanhe-fault-dev-340（都仅127.0.0.1:43147，各自的全新私有/tmp/shanhe-fault-authority-339与-340，不携带主库凭据，容量检查仍只访问主43146）；切换前的本地驱动与探针用两个只读的临时静态服务：43150（049导出）与43151（050导出）。这些临时服务在验收结束后停止，数据目录保留；主试玩（shanhe-online-dev-050）、它原来的64个身份、第二个入口（shanhe-online-fresh-050）与三个历史预览保持HTTP200，原身份库未删改。",
+]

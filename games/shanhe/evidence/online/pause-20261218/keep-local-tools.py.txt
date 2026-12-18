@@ -1,0 +1,200 @@
+"""2026-12-18 — before /tmp is cleaned: what lies under /tmp/shanhe-* that is in no committed file and is worth keeping goes into the
+evidence, so that nothing a later resumption of the work could want is lost with the temporary folders.
+
+  1. evidence/online/local-tools-until-20261218/ : the tools and notes of the runs 031 to 067 that existed only under /tmp — probes,
+     measuring tools, patches, the scripts of the records as they were being written, working notes, the reviews that read pictures.
+     Chosen from local-only.json (every text file under /tmp/shanhe-* whose bytes are in no committed file). Left out: drafts and
+     copies of the game's own files, trial copies, previews and backups of the records, the notes of the assistant, anything that
+     does not pass the look for credentials.
+  2. evidence/online/pause-20261218/ : the scripts and logs of this day (the records, the commits, the push, the look for what is
+     local only) and, under housekeeping/, the report of the cleanup of the Creator caches.
+
+Each file is copied under its path with .txt added; nothing is opened of the browsers' private contexts or of the servers' data.
+
+    python3 -I keep-local-tools.py --dry
+    python3 -I keep-local-tools.py
+"""
+import collections
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+WRAP = Path('/tmp/shanhe-wrap-20261218')
+REPO = Path('/home/lan/projects/yx-shanhe-pvp')
+GAME = REPO / 'games/shanhe'
+EV_LOCAL = GAME / 'evidence/online/local-tools-until-20261218'
+EV_PAUSE = GAME / 'evidence/online/pause-20261218'
+HK = Path.home() / '.hermes/reports/filesystem-housekeeping/shanhe-cleanup-20261218-011822'
+DRY = sys.argv[1:] == ['--dry']
+assert DRY or not sys.argv[1:], sys.argv
+assert not subprocess.run(['git', '-C', str(REPO), 'status', '--porcelain'], capture_output=True, text=True).stdout.strip(), 'the tree is not clean'
+
+SCRIPTS = {'.py', '.sh', '.mjs', '.js', '.ts', '.conf'}
+DRAFT = re.compile(r'/(game|stage|control|control-game|dev|base|variant|variant-banner|variant-reasons|mutations|rehearsal|records-before|records-after|records-preview|memory-before|memory-preview|memory-after|'
+                   r'preview[a-z0-9-]*|trial[a-z0-9-]*|dev-game-[a-z0-9-]+|rebuild[a-z0-9-]*|patch-try[a-z0-9-]*|mutant-try|block-trial|stage-patched|stage-before[a-z0-9-]*|export|draft-[0-9]+|build|before|after|out|output|logs)(/|$)')
+NOTE_OF_THE_ASSISTANT = re.compile(r'(?i)^(memory.*|interim-memory\.py|.*[-_]memory[-_].*|MEMORY\.md|shanhe-pvp-status\.md|shanhe-light-flow.*\.md|wsl-disk-space-reclaim\.md)$')   # scripts that write the notes carry its text
+OWN = ('ShanheGame|Rules|Archives|ArchiveStorage|Battle|BattleStatus|CampaignStorage|NetworkClient|SheetFit|online-smoke|browser-smoke|window-smoke|shell-smoke|driver-check|'
+       'pages\.test|rules\.test|storage\.test|archives\.test|battle\.test|network-client\.test|server\.test|archive-storage\.test|room-input-probe|wrap-readback|screen-harness|'
+       'screen-scenarios|storage-messages|text-fit|font-widths|campaign-helper|server-campaign-helper|balance-snapshot|game-server|make-icons')
+OWN_FILE = re.compile(r'^(' + OWN + r')([.\-_]\d|[.\-_](before|after|worktree|first|second|third|dry|trial|append|with|part|stand|fixed|instrumented|old|new|v[0-9])|[.\-]?$)', re.I)
+SECRET = [
+    ('bearer-value', re.compile(rb'(?i)bearer\s+[a-z0-9._~+/-]{16,}')),
+    ('jwt', re.compile(rb'eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}')),
+    ('private-key', re.compile(rb'-----BEGIN [A-Z ]*PRIVATE KEY-----')),
+    ('assigned-secret', re.compile(rb'(?i)(api[_-]?key|secret[_-]?key|client[_-]?secret|access[_-]?token|auth[_-]?token|password|passwd)\s*[:=]\s*["\'][^"\'\s]{8,}["\']')),
+    ('token-like-value', re.compile(rb'(?i)(token|bearer|authorization|credential)[^\n]{0,40}[a-f0-9]{32,}')),
+    ('e-mail', re.compile(rb'[A-Za-z0-9._%+-]+@[A-Za-z0-9-]*[A-Za-z][A-Za-z0-9-]*\.[A-Za-z]{2,}')),       # a name of a screen such as 150-390x844@3.png is not one
+]
+
+
+def own_names():
+    names = set()
+    for folder in ('assets', 'test', 'server', 'web-template'):
+        for d, subs, files in os.walk(GAME / folder):
+            names.update(files)
+    return names
+
+
+OWN_NAMES = own_names()
+assert {'ShanheGame.ts', 'online-smoke.py', 'main.mjs', 'store.mjs', 'http.mjs'} <= OWN_NAMES
+
+
+def why_not(r):
+    path, base = r['path'], os.path.basename(r['path'])
+    rel, ext = path[len('/tmp/'):], os.path.splitext(base)[1].lower()
+    if r['folder'] == 'shanhe-wrap-20261218':
+        return 'the folder of this day: taken under pause-20261218'
+    if DRAFT.search(rel):
+        return 'a draft, a copy of the game, a trial, a preview or a backup of the records'
+    if r['bytes'] >= 400000:
+        return '400 KB or more'
+    if NOTE_OF_THE_ASSISTANT.match(base):
+        return 'a note of the assistant'
+    if ext == '.md':
+        if not (re.match(r'(?i)(NOTES|working-notes).*\.md$', base) or 'review' in rel.lower() or base == 'shanhe-pvp-outline-20261203.md'):
+            return 'a copy or a preview of the records'
+    elif ext in SCRIPTS:
+        if base in OWN_NAMES or OWN_FILE.match(base):
+            return "a draft of one of the game's own files"
+    else:
+        return 'neither a script nor a note'
+    return None
+
+
+rows = json.loads((WRAP / 'local-only.json').read_text(encoding='utf-8'))['files']
+left_out = collections.Counter()
+taken, refused = [], []
+for r in rows:
+    if not r['script']:
+        continue
+    reason = why_not(r)
+    if reason:
+        left_out[reason] += 1
+        continue
+    data = Path(r['path']).read_bytes()
+    assert len(data) == r['bytes'], r['path']
+    if b'\0' in data[:8000]:
+        left_out['binary'] += 1
+        continue
+    assert hashlib.sha256(data).hexdigest()  # (the file is read whole)
+    hit = next((label for label, rx in SECRET if rx.search(data)), None)
+    if hit:
+        refused.append((hit, r['path']))
+        continue
+    taken.append((r['path'], data))
+for hit, path in refused:
+    print(f'REFUSED ({hit}): {path}')
+print('notes taken:', [p[len('/tmp/'):] for p, _ in taken if p.endswith('.md')])
+print('left out for size:', [r['path'][5:] for r in rows if r['script'] and why_not(r) == '400 KB or more'])
+print(f'local-only scripts and notes: {sum(1 for r in rows if r["script"])}; taken: {len(taken)} ({sum(len(d) for _, d in taken)/1048576:.2f} MiB)')
+for reason, n in left_out.most_common():
+    print(f'   left out, {n:5d}: {reason}')
+by = collections.Counter(p.split('/')[2] for p, _ in taken)
+print('taken by folder:', ', '.join(f'{k} {v}' for k, v in sorted(by.items(), key=lambda kv: (-kv[1], kv[0]))[:40]))
+exts = collections.Counter(os.path.splitext(p)[1] for p, _ in taken)
+print('taken by kind:', dict(exts))
+assert not taken or all('/tmp/shanhe-' in p for p, _ in taken)
+assert not any('private-contexts' in p or 'online-data' in p or 'fault-authority' in p for p, _ in taken)
+
+# ------------------------------------------------------------------ this day's scripts, logs and the housekeeping report
+DAY = ('pause-records.py', 'verify-staged.py', 'commit-evidence.py', 'push.sh', 'shanhe-cleanup.py', 'records-after-cleanup.py', 'after-cleanup.py', 'local-only.py', 'keep-local-tools.py',
+       'push.log', 'precommit-scan.txt', 'precommit-scan-2.txt', 'msg-1.txt', 'msg-a.txt', 'msg-b.txt', 'msg-c.txt', 'msg-d.txt',
+       'msg-e.txt', 'msg-f.txt', 'msg-docs.txt', 'msg-housekeeping.txt')
+HOUSE = ('REPORT.md', 'manifest.json', 'deletions.jsonl', 'containers-before.txt', 'containers-after.txt', 'inventory-windows-sizes.txt', 'inventory-tmp-shanhe-sizes.txt', 'plan.json')
+for name in DAY:
+    assert (WRAP / name).is_file(), name
+for name in HOUSE:
+    assert (HK / name).is_file(), name
+for name in DAY + HOUSE:
+    source = (WRAP if name in DAY else HK) / name
+    data = source.read_bytes()
+    assert b'\0' not in data[:8000], name
+    trailer = data.replace(b'noreply@anthropic.com', b'')          # the attribution line every commit message ends with
+    hit = next((label for label, rx in SECRET if rx.search(trailer)), None)
+    assert not hit, (name, hit)
+print(f"this day: {len(DAY)} scripts and logs, {sum((WRAP / n).stat().st_size for n in DAY)/1024:.0f} KiB; housekeeping: {len(HOUSE)} files, {sum((HK / n).stat().st_size for n in HOUSE)/1024:.0f} KiB")
+
+SAID = {'a draft, a copy of the game, a trial, a preview or a backup of the records': '游戏源码的草稿副本、试做副本、变异副本，以及记录的预览和备份——写定的版本都在仓库里',
+        "a draft of one of the game's own files": '游戏自己某个文件的草稿（驱动、页面测试等的中间版本）——最终版都在仓库里',
+        'a copy or a preview of the records': '记录文档的副本或预览',
+        'a note of the assistant': '助手的私人笔记和写笔记用的脚本——不进仓库',
+        '400 KB or more': '400 KB 以上（都是验收记录的预览）', 'binary': '二进制的'}
+WHERE = ''.join(f'{hashlib.sha256(d).hexdigest()}  {path[len("/tmp/"):]}.txt\t<- {path}\n' for path, d in sorted(taken))
+ALL = ''.join(f'{r["bytes"]:9d}  {r["place"]:60s}  {r["path"]}\n' for r in rows)
+STATUS = f"""# 只在 /tmp 里有的工具与笔记（到 2026-12-18 为止）
+
+2026-12-18 用户叫停开发后要求：能入库的先入库，然后清理本地。清理 `/tmp/shanhe-*` 之前，把里面只存在于本地、没进过仓库、将来可能用得上的脚本和笔记收在这里。
+
+**怎么选的**：把 `/tmp/shanhe-*` 下所有文本文件（不打开浏览器的私有上下文和服务器的数据目录）逐个算 sha256，与分支上已提交文件的 sha256 比；不相同的那 {len(rows)} 个里，取扩展名是 .py .sh .mjs .js .ts .conf 的脚本，以及 NOTES、working-notes、大纲草稿这类笔记。共 {len(taken)} 个文件、{sum(len(d) for _, d in taken)/1048576:.2f} MiB，按它们在 /tmp 里的路径放在各自的文件夹下，名字后面加 `.txt`。每个文件的原路径与 sha256 在 `where-they-were.txt`；只在本地的全部 {len(rows)} 个文件（含没取的）列在 `what-was-local-only.txt`。
+
+**没取的，为什么**（数字是选的时候数出来的）：
+{chr(10).join(f'- {n} 个：{SAID.get(reason, reason)}' for reason, n in left_out.most_common() if reason != 'the folder of this day: taken under pause-20261218')}
+- 这一天收尾的脚本与日志不在这里，在 [pause-20261218](../pause-20261218/)。
+
+**怎么用**：这些都是某一版工作时的探针、量测工具、补丁脚本、写记录用的脚本和草稿，按版放在 `shanhe-space-0NN/…` 或 `shanhe-<名字>-NNN/…` 下。每一版正式用到的脚本早已在它自己的证据文件夹里（名字后加 `.txt`）；这里收的是当时没进证据的那些，留作参考，不是流程的一部分。轻流程（058–067）的脚本集以 [screens-067](../screens-067/) 里的为准，它不读这里的任何东西，也不读 `/tmp` 里工作目录以外的任何东西。
+"""
+for data in (WHERE.encode('utf-8'), ALL.encode('utf-8'), STATUS.encode('utf-8')):
+    assert not any(rx.search(data.replace(b'noreply@anthropic.com', b'')) for _, rx in SECRET), 'a credential in what was written about the files'
+if DRY:
+    out = WRAP / 'keep-preview'
+    assert not out.exists()
+    (out / 'local-tools-until-20261218').mkdir(parents=True)
+    (out / 'pause-20261218' / 'housekeeping').mkdir(parents=True)
+    for path, data in taken:
+        target = out / 'local-tools-until-20261218' / (path[len('/tmp/'):] + '.txt')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    for name in DAY + HOUSE:
+        source = (WRAP if name in DAY else HK) / name
+        target = out / 'pause-20261218' / (('housekeeping/' if name in HOUSE else '') + name + ('' if name in HOUSE or not name.endswith(('.py', '.sh')) else '.txt'))
+        target.write_bytes(source.read_bytes())
+    (out / 'local-tools-until-20261218' / 'where-they-were.txt').write_bytes(WHERE.encode('utf-8'))
+    (out / 'local-tools-until-20261218' / 'what-was-local-only.txt').write_bytes(ALL.encode('utf-8'))
+    (out / 'local-tools-until-20261218' / 'STATUS.md').write_text(STATUS, encoding='utf-8')
+    (out / 'taken.json').write_text(json.dumps([{'from': p, 'bytes': len(d), 'sha256': hashlib.sha256(d).hexdigest()} for p, d in taken], ensure_ascii=False, indent=1), encoding='utf-8')
+    print(f'dry: nothing written into the repository; {sum(1 for _ in out.rglob("*") if _.is_file())} files as they would be are in keep-preview/')
+    sys.exit(0)
+
+# ------------------------------------------------------------------ write
+assert not EV_LOCAL.exists(), EV_LOCAL
+assert sorted(p.name for p in EV_PAUSE.iterdir()) == ['before-the-commit.txt', 'credential-scan.txt', 'readback-20261218.txt', 'workspace-full-20261218.tap'], sorted(p.name for p in EV_PAUSE.iterdir())
+EV_LOCAL.mkdir()
+for path, data in taken:
+    target = EV_LOCAL / (path[len('/tmp/'):] + '.txt')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+(EV_PAUSE / 'housekeeping').mkdir()
+for name in DAY + HOUSE:
+    source = (WRAP if name in DAY else HK) / name
+    target = EV_PAUSE / (('housekeeping/' if name in HOUSE else '') + name + ('' if name in HOUSE or not name.endswith(('.py', '.sh')) else '.txt'))
+    shutil.copyfile(source, target)
+(EV_LOCAL / 'where-they-were.txt').write_bytes(WHERE.encode('utf-8'))
+(EV_LOCAL / 'what-was-local-only.txt').write_bytes(ALL.encode('utf-8'))
+(EV_LOCAL / 'STATUS.md').write_text(STATUS, encoding='utf-8')
+print(f'written: {len(taken)} files and three more that say what it is into {EV_LOCAL}; {len(DAY) + len(HOUSE)} files into {EV_PAUSE}')
+json.dump([{'from': p, 'bytes': len(d), 'sha256': hashlib.sha256(d).hexdigest()} for p, d in taken], open(WRAP / 'taken.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=1)

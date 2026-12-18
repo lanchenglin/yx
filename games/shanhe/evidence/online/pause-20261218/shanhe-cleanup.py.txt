@@ -1,0 +1,230 @@
+"""2026-12-18 — housekeeping asked by the user for the game 山河起业 once its development is paused: the caches its work left.
+Nothing is deleted on a guess: every target is looked at, classed, measured and asked again right before it goes, and every step goes
+into a manifest under the housekeeping reports.
+
+What goes:
+  * in each Windows project copy of the game under D:\\YXGames (everything there whose name holds "shanhe"), the folders `library` and
+    `temp`: what Creator 3.8.8 makes when it imports and builds a project. The project's own build script (build.sh of every version)
+    starts a new copy from the previous one's settings, profiles, package.json and tsconfig.json only — "Creator makes library and temp
+    itself" — so nothing reads them after the build of their version. They are asked to be untouched since that build.
+  * one container left in the Created state by a run of 2026-12-11 (a test that never started).
+
+What stays, and why:
+  * Shanhe-Online-067, the project of the version that runs: whole.
+  * Shanhe-Online-039/temp: its declarations are what the strict check of every version since 039 reads (dev-tests.sh).
+  * the exports under D:\\YXBuilds (the previews of every version), the sources of every project copy (assets, settings, profiles,
+    package.json, tsconfig.json, build-templates), the identity stores and the private contexts under /tmp, the whole of the runs
+    under /tmp (they do not give space back to D: unless the disk image of WSL is compacted, which stops WSL), the images of docker
+    in use, and everything that belongs to another project.
+
+Before a folder goes it is renamed; on Windows that fails if anything in it is open in another program (the editor is running), and
+such a folder is left alone.
+
+    python3 -I shanhe-cleanup.py --dry     looks at everything and prints the plan; writes the inventory into the report folder only
+    python3 -I shanhe-cleanup.py
+"""
+import datetime
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+DRY = sys.argv[1:] == ['--dry']
+assert DRY or not sys.argv[1:], sys.argv
+NOW = datetime.datetime.now()
+REPORTS = Path.home() / '.hermes/reports/filesystem-housekeeping'
+OUT = REPORTS / f'shanhe-cleanup-{NOW:%Y%m%d-%H%M%S}'
+WRAP = Path('/tmp/shanhe-wrap-20261218')
+GAMES = Path('/mnt/d/YXGames')
+BUILDS = Path('/mnt/d/YXBuilds')
+NAME = re.compile(r'shanhe', re.I)
+KEEP_WHOLE = {'Shanhe-Online-067'}      # the project of the version that runs on the two entrances
+KEEP_TEMP = {'Shanhe-Online-039'}       # temp/declarations is read by the strict check of every version since 039
+UNTOUCHED_SINCE = datetime.datetime(2026, 12, 16).timestamp()      # the last build of the game was on 2026-12-15 23:24
+CACHES = ('library', 'temp')
+STALE = 'quizzical_poitras'
+STALE_CREATED = '2026-12-11T02:37'
+STALE_MOUNTS_UNDER = '/tmp/shanhe-space-057/'
+
+
+def stamp():
+    return datetime.datetime.now().astimezone().isoformat(timespec='seconds')
+
+
+def run(*args):
+    done = subprocess.run(args, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise RuntimeError(f'{args[0]} exited {done.returncode}: {done.stderr[-400:]}')
+    return done.stdout
+
+
+def free_bytes(path):
+    s = os.statvfs(path)
+    return s.f_bavail * s.f_frsize
+
+
+def measure(folder):
+    """Files, logical bytes and the newest mtime under a folder; links are counted and not followed."""
+    files = size = links = 0
+    newest = 0.0
+    for d, subs, names in os.walk(folder, followlinks=False):
+        for n in names:
+            st = os.lstat(os.path.join(d, n))
+            if stat.S_ISLNK(st.st_mode):
+                links += 1
+            elif stat.S_ISREG(st.st_mode):
+                files += 1
+                size += st.st_size
+            newest = max(newest, st.st_mtime)
+    return {'files': files, 'bytes': size, 'links': links, 'newest': datetime.datetime.fromtimestamp(newest).isoformat(timespec='seconds') if newest else None,
+            'newest_ts': newest}
+
+
+def containers():
+    rows = []
+    for line in run('docker', 'ps', '-a', '--no-trunc', '--format', '{{.ID}}\t{{.Names}}\t{{.State}}\t{{.Image}}').splitlines():
+        cid, name, state, image = line.split('\t')
+        rows.append({'id': cid, 'name': name, 'state': state, 'image': image})
+    return rows
+
+
+def journal(kind, **row):
+    row = {'kind': kind, 'at': stamp(), **row}
+    with open(OUT / 'deletions.jsonl', 'a', encoding='utf-8') as f:
+        f.write(json.dumps(row, ensure_ascii=False) + '\n')
+    return row
+
+
+# ------------------------------------------------------------------------------ look
+OUT.mkdir(mode=0o700, parents=True, exist_ok=False)
+(OUT / 'deletions.jsonl').write_text('', encoding='utf-8')
+started = stamp()
+d_free_before, wsl_free_before = free_bytes('/mnt/d'), free_bytes('/')
+before = containers()
+(OUT / 'containers-before.txt').write_text(''.join(f"{c['id']} {c['state']:9s} {c['name']}\n" for c in before), encoding='utf-8')
+for name in ('windows-sizes.txt', 'tmp-shanhe-sizes.txt', 'readback-20261218.txt'):
+    if (WRAP / name).is_file():
+        shutil.copyfile(WRAP / name, OUT / ('inventory-' + name))
+
+projects, plan, kept, exports = [], [], [], []
+for entry in sorted(GAMES.iterdir()):
+    if not NAME.search(entry.name):
+        continue
+    st = entry.lstat()
+    assert stat.S_ISDIR(st.st_mode) and not entry.is_symlink(), entry
+    projects.append(entry)
+    for cache in CACHES:
+        target = entry / cache
+        if not target.exists():
+            continue
+        if entry.name in KEEP_WHOLE or (cache == 'temp' and entry.name in KEEP_TEMP):
+            kept.append({'path': str(target), 'bytes': measure(target)['bytes'],
+                         'why': 'the project of the version that runs, kept whole' if entry.name in KEEP_WHOLE else 'temp/declarations is read by the strict check of every version since 039'})
+            continue
+        m = measure(target)
+        plan.append({'path': str(target), 'project': entry.name, 'cache': cache, **m})
+for entry in sorted(BUILDS.iterdir()):
+    if NAME.search(entry.name) and entry.is_dir():
+        exports.append(entry)
+export_bytes = sum(measure(e)['bytes'] for e in exports)
+stale = [c for c in before if c['name'] == STALE]
+
+summary = {
+    'projects': len(projects), 'targets': len(plan), 'target_files': sum(p['files'] for p in plan), 'target_bytes': sum(p['bytes'] for p in plan),
+    'target_links': sum(p['links'] for p in plan), 'touched_since': [p['path'] for p in plan if p['newest_ts'] >= UNTOUCHED_SINCE],
+    'exports': len(exports), 'export_bytes': export_bytes, 'kept': kept, 'stale': stale,
+}
+print(json.dumps(summary, ensure_ascii=False, indent=1))
+(OUT / 'plan.json').write_text(json.dumps({'summary': summary, 'targets': plan}, ensure_ascii=False, indent=1), encoding='utf-8')
+
+# ------------------------------------------------------------------------------ the guards on the stale container
+if stale:
+    info = json.loads(run('docker', 'inspect', STALE))[0]
+    assert info['State']['Status'] == 'created' and info['HostConfig']['AutoRemove'] is True, 'not the never-started test container'
+    assert info['Created'].startswith(STALE_CREATED), info['Created']
+    assert info['Mounts'] and all(m['Source'].startswith(STALE_MOUNTS_UNDER) for m in info['Mounts']), [(m['Source'], m['Destination']) for m in info['Mounts']]
+    summary['stale_created'] = info['Created']
+    summary['stale_mounts'] = [(m['Source'], m['Destination'], m['RW']) for m in info['Mounts']]
+assert all(p['links'] == 0 for p in plan), 'a link inside a cache folder: look before going on'
+
+if DRY:
+    print(f'dry: nothing deleted. The inventory is in {OUT}')
+    sys.exit(0)
+
+# ------------------------------------------------------------------------------ go
+steps = []
+for p in plan:
+    target = Path(p['path'])
+    assert target.name in CACHES and target.parent.parent == GAMES and NAME.search(target.parent.name), target
+    if not target.is_dir() or target.is_symlink() or os.path.realpath(target) != str(target):
+        journal('skipped', path=str(target), why='no longer a plain folder')
+        continue
+    if subprocess.run(['mountpoint', '-q', str(target)]).returncode == 0:
+        journal('skipped', path=str(target), why='a mount point')
+        continue
+    again = measure(target)                                   # asked again right before it goes
+    if again['newest_ts'] >= UNTOUCHED_SINCE:
+        journal('skipped', path=str(target), why=f'written since {datetime.datetime.fromtimestamp(UNTOUCHED_SINCE)}: {again["newest"]}')
+        continue
+    moved = target.with_name(target.name + '.deleting-20261218')
+    assert not os.path.lexists(moved), moved
+    try:
+        os.rename(target, moved)                              # fails on Windows while anything inside is open elsewhere
+    except OSError as e:
+        journal('skipped', path=str(target), why=f'in use or not to be renamed: {e.strerror}')
+        continue
+    row = journal('renamed', path=str(target), files=again['files'], bytes=again['bytes'])
+    try:
+        shutil.rmtree(moved, onerror=lambda f, p, e: (_ for _ in ()).throw(RuntimeError(f'{f.__name__} {p}: {e[1]}')))
+    except Exception as e:
+        journal('stopped', path=str(moved), why=str(e)[:400])
+        row['error'] = str(e)[:400]
+        steps.append({**row, 'verified_absent': False})
+        break
+    absent = not os.path.lexists(moved) and not os.path.lexists(target)
+    row = journal('deleted', path=str(target), files=again['files'], bytes=again['bytes'], verified_absent=absent, d_free_after=free_bytes('/mnt/d'))
+    steps.append(row)
+    print(f'{"deleted" if absent else "NOT gone"}  {again["bytes"]/1048576:6.1f} MiB {again["files"]:4d} files  {target}', flush=True)
+
+if stale:
+    run('docker', 'rm', STALE)
+    gone = all(c['name'] != STALE for c in containers())
+    steps.append(journal('container-removed', name=STALE, created=summary.get('stale_created'), verified_absent=gone))
+    print(f'container {STALE}: removed' if gone else f'container {STALE}: NOT removed', flush=True)
+
+# ------------------------------------------------------------------------------ read back
+after = containers()
+(OUT / 'containers-after.txt').write_text(''.join(f"{c['id']} {c['state']:9s} {c['name']}\n" for c in after), encoding='utf-8')
+ids_before = {c['id'] for c in before if c['name'] != STALE}
+ids_after = {c['id'] for c in after}
+gone_total = [s for s in steps if s.get('kind') == 'deleted' and s.get('verified_absent')]
+skipped = [json.loads(l) for l in (OUT / 'deletions.jsonl').read_text(encoding='utf-8').splitlines() if json.loads(l)['kind'] == 'skipped']
+entrances = run('docker', 'ps', '--filter', 'name=shanhe-online', '--format', '{{.Names}} {{.State}}').split()
+d_free_after, wsl_free_after = free_bytes('/mnt/d'), free_bytes('/')
+manifest = {
+    'title': '山河起业暂停开发后的清理（2026-12-18，用户要求：清理这个仓库相关的缓存、镜像之类，腾磁盘空间）',
+    'started': started, 'finished': stamp(),
+    'd_free_before_bytes': d_free_before, 'd_free_after_bytes': d_free_after, 'd_freed_bytes': d_free_after - d_free_before,
+    'wsl_free_before_bytes': wsl_free_before, 'wsl_free_after_bytes': wsl_free_after,
+    'deleted': {'folders': len(gone_total), 'files': sum(s['files'] for s in gone_total), 'logical_bytes': sum(s['bytes'] for s in gone_total)},
+    'skipped': skipped,
+    'container_removed': STALE if stale and not any(c['name'] == STALE for c in after) else None,
+    'other_containers_unchanged': ids_before == ids_after,
+    'entrances_after': entrances,
+    'retained': {
+        'project_copies_kept_whole_or_partly': kept,
+        'exports': {'folders': len(exports), 'bytes': export_bytes, 'why': 'the preview of every version'},
+        'tmp_runs': 'see inventory-tmp-shanhe-sizes.txt: 471 entries, 3.96 GiB; two identity stores and the private contexts are in use; the rest is the whole of the runs. Space inside WSL does not return to D: unless its disk image is compacted.',
+        'git': 'the garbage pack (17.28 MiB) and the loose objects were cleared by git itself when the commits of 2026-12-18 were made (count-objects before: 1170 loose, 1 garbage; after: 13 loose, 0 garbage)',
+        'docker': 'no image of this game is out of use: node:22.19.0-bookworm-slim is what its two entrances run on (and three containers of other projects); yx-daemon (the strict toolchain) runs a container of another project. The unused images and the build cache docker reports belong to other projects.',
+    },
+    'steps': steps,
+}
+(OUT / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding='utf-8')
+print(json.dumps({k: manifest[k] for k in ('d_freed_bytes', 'deleted', 'skipped', 'container_removed', 'other_containers_unchanged', 'entrances_after')}, ensure_ascii=False, indent=1))
+print(f'manifest: {OUT}')

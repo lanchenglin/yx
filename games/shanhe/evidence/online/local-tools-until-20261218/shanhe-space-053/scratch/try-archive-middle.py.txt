@@ -1,0 +1,24 @@
+"""The middle of archive.py's local mode — from the comparison of the two exports to the self-check on the workspace and the hashes — asked of the staged
+copy (which is what the workspace is after the landing), into a folder of the scratch. Usage: try-archive-middle.py <new folder under the scratch>"""
+import sys
+import textwrap
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-053')
+dest = Path(sys.argv[1])
+assert str(dest).startswith(str(root / 'scratch')) and not dest.exists()
+dest.mkdir(parents=True)
+src = (root / 'src/archive.py').read_text(encoding='utf-8')
+a = src.index("    # The comparison of the two exports: 32 files then, 32 now, the same names.")
+b = src.index("    # The six readings of the input, three on the 052 export")
+head = src[:src.index("if mode == 'local':")]
+head = head.replace("root = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else Path('/tmp/shanhe-space-053')", "root = Path('/tmp/shanhe-space-053')")
+head = head.replace("game = Path(sys.argv[4]).resolve() if len(sys.argv) > 4 else Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')", f"game = root / 'stage/game'")
+head = head.replace("EV = Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else game / 'evidence/online/room-input-053'", f"EV = Path({str(dest)!r})")
+lines = [line for line in head.split('\n') if not line.startswith("assert str(root).startswith(") and not line.startswith("assert len(sys.argv) in")]  # of the command line only
+code = '\n'.join(lines) + textwrap.dedent(src[a:b])
+import shutil
+shutil.copyfile(root / 'workspace-driver-check.txt', dest / 'workspace-driver-check.txt')  # put by the list of the local mode, before this section
+exec(compile(code, 'archive-middle', 'exec'), {'__name__': 'x', '__file__': str(root / 'src/archive.py')})
+print('the middle of the local mode, as archive.py asks it of the staged copy: without a failed assertion')
+print(sorted(p.name for p in dest.iterdir()))

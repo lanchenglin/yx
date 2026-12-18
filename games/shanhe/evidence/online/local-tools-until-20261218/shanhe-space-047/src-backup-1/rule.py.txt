@@ -1,0 +1,73 @@
+# The rule of a wrapped paragraph's lines (wrapped_faults of the drivers; pages.test.mjs, "no wrapped text leaves
+# one character alone on its last line") on the lines it is known by: the reports, the note and the descriptions
+# the 046 build showed, and the endings the page tests read. Each case is [what it shows, a reading as the drivers'
+# TEXT_SIZES gives it (the label's string, its written size, its drawn size, the lines the engine keeps, the width
+# of each line without its closing marks), what is found: [lone last lines, broken amounts, lines begun with a
+# closing mark]].
+LOOT = '缴获：粮食 100 · 木材 70 · 石料 40 · 铁锭 10 · 银两 65'
+NOTE = '苍山重关：石铁采集更快；骑兵减弱20%，器械攻坚提高15%。'
+CAPITAL = '玄京重防：银税征收更快，城防提高10%；须占全部42点。'
+CUT = '缴获：粮食 150 · 木材 100 · 石料 25\n铁锭 12 · 银两 125'
+BROKEN = '缴获：粮食 1,000 · 木材 2,000 · 石料 3,000 · 铁锭 4,000 · 银两 5,000'
+DECIMAL = '一二三四五六1.5倍'
+CIVIL = '民生：本州粮税收集速度+50%，其他采集+25%；青岚政策亦影响家园。不增加储量或仓容。'
+SPENT = '木材来源不足：库存0、可采0，缺3750；石料来源不足：库存0、可采0，缺3000；铁锭来源不足：库存0、可采0，缺2000；银两来源不足：库存0、可采0，缺2500；\n未占领储备不计入，可回退检查点。'
+lone = lambda text, line: [text[:40], line]
+cut = lambda text, end, start: [text[:40], end[-12:], start[:12]]
+mark = lambda text, line: [text[:40], line[:12]]
+found = lambda alone=[], broken=[], marks=[]: [alone, broken, marks]
+RULE_CASES = [
+    ['the report of run 275: the last amount alone on the second line',
+     [LOOT, 23, 24, ['缴获：粮食 100 · 木材 70 · 石料 40 · 铁锭 10 · 银两', '65'], [596.6, 26.6]], found([lone(LOOT, '65')])],
+    ['the same, with the space the engine keeps at the end of the first line',
+     [LOOT, 23, 24, ['缴获：粮食 100 · 木材 70 · 石料 40 · 铁锭 10 · 银两 ', '65'], [602.0, 26.6]], found([lone(LOOT, '65')])],
+    ['the region note of run 278: “15%。” is two em and a trifle wide, and one word',
+     [NOTE, 20, 20, ['苍山重关：石铁采集更快；骑', '兵减弱20%，器械攻坚提高', '15%。'], [260, 240.6, 40.6]], found([lone(NOTE, '15%。')])],
+    ['the capital as it was to 045',
+     [CAPITAL, 20, 20, ['玄京重防：银税征收更快，城', '防提高10%；须占全部42', '点。'], [260, 240, 20]], found([lone(CAPITAL, '点。')])],
+    ['two characters kept', ['一二三四五六七八九十乙', 20, 20, ['一二三四五六七八九', '十乙'], [180, 40]], found()],
+    ['a number and its unit kept', ['一二三四五六七八九45人', 20, 20, ['一二三四五六七八九', '45人'], [180, 42.2]], found()],
+    ['two words under two em', ['一二三四五六七八九第5', 20, 20, ['一二三四五六七八九', '第5'], [180, 31.1]], found([lone('一二三四五六七八九第5', '第5')])],
+    ['an amount alone, however wide', ['一二三四五六七八九1,652', 20, 20, ['一二三四五六七八九', '1,652'], [180, 66.1]], found([lone('一二三四五六七八九1,652', '1,652')])],
+    ['two lines of two paragraphs are not a wrapped paragraph',
+     ['每队5名：粮食 45 · 木材 35\n铁锭 15 · 银两 25', 20, 21, ['每队5名：粮食 45 · 木材 35', '铁锭 15 · 银两 25'], [170, 110]], found()],
+    ['the loot on two lines cut after a separator', [CUT, 23, 24, CUT.split('\n'), [408.2, 208.1]], found()],
+    ['a second paragraph that wraps: its last line is read by itself',
+     ['甲\n一二三四五六七八九十乙', 20, 20, ['甲', '一二三四五六七八九十', '乙'], [20, 200, 20]], found([lone('甲\n一二三四五六七八九十乙', '乙')])],
+    ['an amount broken at its separator: broken, and its end alone',
+     [BROKEN, 23, 24, ['缴获：粮食 1,000 · 木材 2,000 · 石料 3,000 · 铁锭 4,000 · 银两 5,', '000'], [610, 33]],
+     found([lone(BROKEN, '000')], [cut(BROKEN, '缴获：粮食 1,000 · 木材 2,000 · 石料 3,000 · 铁锭 4,000 · 银两 5,', '000')])],
+    ['a decimal broken at its dot: broken, and under two em',
+     [DECIMAL, 20, 20, ['一二三四五六1.', '5倍'], [136.6, 31.1]], found([lone(DECIMAL, '5倍')], [cut(DECIMAL, '一二三四五六1.', '5倍')])],
+    ['a number at the start of the second line after a space is not a broken amount',
+     ['一二三四五六第3日 16队', 20, 20, ['一二三四五六第3日 ', ' 16队'], [171.1, 42.2]], found()],
+    ['nor when the engine leaves the space out of the end of the first line',
+     ['一二三四五六第3日 16队', 20, 20, ['一二三四五六第3日', '16队'], [171.1, 42.2]], found()],
+    ['lines that spell something else are not read', [LOOT, 23, 24, ['别的文字', '65'], [80, 26.6]], found()],
+    ['a line begun with a semicolon: the engine carries no “；” down',
+     [CIVIL, 27, 28, ['民生：本州粮税收集速度+50%，其他采集+25%', '；青岚政策亦影响家园。不增加储量或仓容。'], [592.8, 560]],
+     found(marks=[mark(CIVIL, '；青岚政策亦影响家园。不增加储量或仓容。')])],
+    ['a line begun with a colon, and the hint of another paragraph after it',
+     [SPENT, 22, 22, ['木材来源不足：库存0、可采0，缺3750；石料来源不足：库存0、可采', '0，缺3000；铁锭来源不足：库存0、可采0，缺2000；银两来源不足', '：库存0、可采0，缺2500；', '未占领储备不计入，可回退检查点。'], [342, 342, 204, 196]],
+     found(marks=[mark(SPENT, '：库存0、可采0，缺2500；')])],
+    ['a line begun with a full stop is never drawn: the engine carries it down', ['一二三四五。六七八', 20, 20, ['一二三四', '五。六七八'], [80, 100]], found()],
+]
+
+
+def rule_faults(source: str) -> list[str]:
+    """wrapped_faults of a driver on RULE_CASES; nothing where it reads each as written, or keeps no such rule."""
+    tree = ast.parse(source)
+    kept = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name == 'wrapped_faults')
+            or (isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id in ('CLOSING', 'WORD', 'LINE_START') for target in node.targets))]
+    if not kept:
+        return []
+    space = {'re': re}
+    exec(compile(ast.Module(body=kept, type_ignores=[]), '<rule>', 'exec'), space)
+    faults = []
+    for what, reading, expected in RULE_CASES:
+        read = list(space['wrapped_faults']([reading]))
+        if read != expected:
+            faults.append(f'wrapped_faults reads "{what}" as {read}, not as {expected}')
+    return faults
+
+

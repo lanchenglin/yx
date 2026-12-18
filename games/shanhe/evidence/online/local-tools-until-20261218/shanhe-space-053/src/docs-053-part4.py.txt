@@ -1,0 +1,148 @@
+
+# ------------------------------------------------------------------ the online runs
+READY = '已准备，等待对手。'
+# What the page says on the tab of the online game when it comes back to a room and finds it ended: both players gone, nothing to restore, no victory given.
+INTERRUPTED_WORDS = ['双人逐鹿', '分兵争路，凭险守城。共享战场由服务器统一推进。', '战场规则', '对局已中断：双方断线，对局中止\n没有可恢复的终局记录，不自动授予胜利。', '返回房间大厅', '返回共享战场', '菜单']
+CLOCK = re.compile(r'^\d+:\d+ / \d+分$')  # the clock of the room, as the driver reads it on the panel
+
+
+def passed(run):
+    # An online run that passed: so it says, and nothing of a failure is kept.
+    return run['status'] == 'passed' and not run.get('failure') and not run.get('error')
+
+
+# [kind, receipt here, prefix of the pictures here, receipt of 052, the run number, the number of the run of 052]
+ONLINE = (('touch', 'touch-receipt-406.json', 'touch-', 'touch-receipt-390.json', 406, 390), ('desktop', 'desktop-receipt-407.json', 'desktop-', 'desktop-receipt-391.json', 407, 391))
+
+
+def online(kind, name, prefix_now, before_name, number, was_number):
+    # The online driver changed: it reads what is drawn in the room-code input from a picture of it (empty, while a code is being typed, after), reads the
+    # input the engine itself shows while the input has the focus and asks the snapshot whether the page rights it (five checks more); it takes no picture
+    # otherwise. A run of 053 reads as 052's did, but where a clock of the room or the notice the page shows once "准备" was pressed was showing in one of the two.
+    run, before = receipt(name), was(before_name)
+    assert passed(run) and not run.get('errors') and texts_kept(run) and run['viewport'] == before['viewport'] and not run.get('runtimeErrors'), name
+    assert not [entry for entry in run['text'] if entry.get('shrunk')] and not SECRET.search(json.dumps(run, ensure_ascii=False)), name
+    assert not any(entry.get(kind_) for entry in run['text'] for kind_ in ('alone', 'split', 'marks', 'elsewhere')), name
+    checks = list(run['checks'])
+    assert [check for check in checks if check in INK] == INK and len(checks) == len(before['checks']) + len(INK), name
+    assert [check for check in checks if check not in INK] == before['checks'], name
+    # Where the five stand: the first after the labels of the empty input were asked; the next three together, once a code of six letters is typed and while
+    # the input still has the focus (the engine's input read, the code being typed read by pixels, the snapshot asked whether the page rights the input); the
+    # last after the input was left, the code survived a redraw and the labels of the typed input were asked.
+    at = [checks.index(check) for check in INK]
+    assert checks[at[0] - 1] == 'room input labels stand centred in its box (empty)' and checks[at[1] - 1] == 'nonletter room code sends no command' and at[2] == at[1] + 1 and at[3] == at[2] + 1 \
+        and checks[at[3] + 1:at[3] + 3] == ['ending room input does not refocus replacement', 'room code survives redraw without ghost labels'] and at[4] == at[3] + 4 \
+        and checks[at[4] - 1] == 'room input labels stand centred in its box (typed)', (name, at)
+    # What was read of the labels of the input, twice (052's reading): those shown centred in their box, no fault found.
+    read_ = run['roomInput']
+    assert [entry['stage'] for entry in read_] == ['empty', 'typed'] and [entry['faults'] for entry in read_] == [[], []], name
+    for entry in read_:
+        assert [(label['name'], label['active'], [round(side, 2) for side in label['off']]) for label in entry['labels']] == [('Value', entry['stage'] == 'typed', [1, 0]), ('Placeholder', entry['stage'] == 'empty', [1, 0])], (name, entry)
+    # What is drawn in the input, three times: the middle of the ink within two CSS pixels of the middle of the input, no fault found; the pictures of the input
+    # alone are kept in room-input/ of the run's folder, and in the evidence apart from the run's own pictures (input-alone-…).
+    ink = run['roomInputInk']
+    assert [(entry['stage'], entry['faults']) for entry in ink] == [('empty', []), ('typing', []), ('typed', [])], name
+    INK_ONLINE[kind] = {entry['stage']: entry['centre'] for entry in ink}
+    # Within two CSS pixels by the rule; by what was read: at most 1.5 (the code being typed at 1280x900, where a pixel of ink is a whole CSS pixel and the
+    # middle of the ink moves by half a pixel as the letters come), at most 0.6 otherwise.
+    assert all(abs(entry['centre'][0]) <= 2 and abs(entry['centre'][1]) <= 2 for entry in ink) and max(abs(entry['centre'][0]) for entry in ink) <= 1.5 and max(abs(entry['centre'][1]) for entry in ink) <= 0.6, (name, ink)
+    # The input the engine itself shows while the input has the focus: on the box, one design unit to the right (the `left` the page sets, less what the engine's
+    # rounding of the origin of its viewport moves: a sixth of a CSS pixel at most at these windows), the window not scrolled. That the page rights it is the
+    # fourth of the five checks; the snapshot it was asked of is not kept in the receipt.
+    element = run['htmlInput']
+    assert len(element) == 1 and 'stage' not in element[0] and element[0]['faults'] == [] and element[0]['scroll'] == [0, 0] and element[0]['letters'] == 6, (name, element)
+    assert 'htmlInputRighted' not in run and INK[3] in checks, name
+    dx, dy = element[0]['rect'][0] - element[0]['box'][0], element[0]['rect'][1] - element[0]['box'][1]
+    assert 0 < dx <= 0.6 and abs(dy) <= 0.6 and 0 < float(element[0]['left'][:-2]) - dx <= 0.16, (name, element[0], dx, dy)
+    ENGINE_ONLINE[kind] = (round(dx, 2), round(dy, 2))
+    assert sorted(p.name for p in (root_runs / f'online-{kind}-{number}' / 'room-input').glob('*.png')) == ['empty.png', 'typed.png', 'typing.png'], kind  # sorted: `typed` before `typing`
+    assert sorted(pictures(EVdir, f'input-alone-{kind}-')) == ['empty.png', 'typed.png', 'typing.png'] and pictures(EVdir, f'{kind}-room-input-') == {'empty.png': f'{kind}-room-input-empty.png', 'filled.png': f'{kind}-room-input-filled.png'}, kind  # the two screens of the input, among the run's own
+    assert [entry['screen'] for entry in run['text']] == [entry['screen'] for entry in before['text']] and len(run['text']) == 65, name
+    found = differences(run, before)
+    entries = {entry['screen']: entry for entry in run['text']}
+    was_entries = {entry['screen']: entry for entry in before['text']}
+    # A screen reads another count of labels in one run of this version alone: the first of the touch run. It resumed the contexts of the control run, which
+    # stopped in the room (on the check of this version); the page of the first player came back on the tab of the online game and found the room ended — it
+    # says the match was interrupted, both gone, with no terminal record to restore and no victory given —, where 052's run, resuming the contexts of a run
+    # that had ended, came back on the home tab: seven words of the tab and of the notice for twenty-seven of the home tab, 41 labels to 61. A state the page
+    # is made to show (a room that is no longer there), met here because of where the control stopped; no run met the notice shown once “准备” was pressed.
+    if kind == 'touch':
+        assert found == [('player-0-connected', 61, 41)], (name, found)
+        mine, theirs = Counter(text for text, _ in entries['player-0-connected']['texts']), Counter(text for text, _ in was_entries['player-0-connected']['texts'])
+        assert sorted((mine - theirs).elements()) == sorted(INTERRUPTED_WORDS) and len(sorted((theirs - mine).elements())) == 27, (name, sorted((mine - theirs).elements()))
+    else:
+        assert found == [], (name, found)
+    mine, theirs = pictures(EVdir, prefix_now), pictures(PREVdir, prefix_now)
+    assert sorted(mine) == sorted(theirs), (name, sorted(set(mine) ^ set(theirs)))
+    changed = [screen for screen in sorted(mine) if (EVdir / mine[screen]).read_bytes() != (PREVdir / theirs[screen]).read_bytes()]
+    was_labels = sum(entry['labels'] for entry in before['text'])
+    assert sum(entry['labels'] for entry in run['text']) == was_labels + sum(t - o for _, o, t in found), name
+    return run, len(run['checks']), len(run['text']), sum(entry['labels'] for entry in run['text']), min(entry['smallest'] for entry in run['text']), len(mine) - len(changed), len(mine), changed, found, was_labels, number, was_number
+
+
+INK_ONLINE, ENGINE_ONLINE = {}, {}
+root_runs = ROOT / 'runs'
+TOUCH = online('touch', *ONLINE[0][1:])
+DESKTOP = online('desktop', *ONLINE[1][1:])
+assert TOUCH[1] == DESKTOP[1] == 276 and TOUCH[2] == DESKTOP[2] == 65 and TOUCH[4] == DESKTOP[4] == 19, (TOUCH[1:5], DESKTOP[1:5])
+assert TOUCH[3] == TOUCH[9] + sum(t - o for _, o, t in TOUCH[8]) and DESKTOP[3] == DESKTOP[9] + sum(t - o for _, o, t in DESKTOP[8])
+# What the launcher wrote of each run: a container of its own with a new private data directory, the run, the container stopped.
+for kind, run, number in (('touch', TOUCH[0], 406), ('desktop', DESKTOP[0], 407)):
+    said = read(f'online-{kind}.log')
+    assert said.count(f'fault container shanhe-fault-dev-{number} up (HTTP 200), serving the 053 export, data /tmp/shanhe-fault-authority-{number}') == 1 and said.count(' stopped\n') == 1, kind
+    assert f'online-{kind}-{number} exit 0 passed {len(run["checks"])} checks' in said and not re.search(r'(?i)bearer\s+\S{16,}', said), kind
+# What picture-differences.py read straight from the pictures in the folders of the runs, after the runs: of each picture that is not 052's bytes, the box of the
+# differing pixels and whether the one place the page draws otherwise (the input) holds it, or it goes beyond (timing).
+DIFFERENCES = read('online-picture-differences.txt').splitlines()
+headed = [line for line in DIFFERENCES if line.startswith('# ')]
+assert DIFFERENCES[:len(headed)] == headed and len(headed) >= 5, 'online-picture-differences.txt'
+ONLINE_PICTURES, picture_kind = {}, None
+for line in DIFFERENCES[len(headed):]:
+    if line.startswith(('touch (', 'desktop (')):
+        picture_kind = line.split(' ')[0]
+        assert picture_kind not in ONLINE_PICTURES, line
+        ONLINE_PICTURES[picture_kind] = []
+    else:
+        found = re.match(r'^  (\S+)  053/052 \((\d+), (\d+), (\d+), (\d+)\)  (input|beyond)$', line)
+        assert found and picture_kind, line
+        ONLINE_PICTURES[picture_kind].append((found.group(1), tuple(int(found.group(at)) for at in range(2, 6)), found.group(6)))
+assert sorted(ONLINE_PICTURES) == ['desktop', 'touch'] and sorted(name + '.png' for name, _, _ in ONLINE_PICTURES['touch']) == TOUCH[7] and sorted(name + '.png' for name, _, _ in ONLINE_PICTURES['desktop']) == DESKTOP[7]
+IN_THE_INPUT = {kind: [name for name, _, where in ONLINE_PICTURES[kind] if where == 'input'] for kind in ONLINE_PICTURES}
+BEYOND = {kind: [(name, box) for name, box, where in ONLINE_PICTURES[kind] if where == 'beyond'] for kind in ONLINE_PICTURES}
+
+
+def read_on(run, screen):
+    return [text for entry in run['text'] if entry['screen'] == screen for text, _ in entry['texts']]
+
+
+# Of the pictures that go beyond the one place: in which the two runs read other words (a clock, the code of the room, numbers of the battle as it went), and in
+# which they read the same words and the page draws otherwise in more than one place or by a notice that came or went between the picture and the reading.
+BEYOND_WORDS = {kind: [name for name, _ in BEYOND[kind] if read_on(entry[0], name) != read_on(was(name_), name)] for (kind, entry), (_, _, _, name_, _, _) in zip((('touch', TOUCH), ('desktop', DESKTOP)), ONLINE)}
+BEYOND_SAME = {kind: [name for name in BEYOND[kind] if name not in BEYOND_WORDS[kind]] for kind in BEYOND}
+
+
+def untimed(value):
+    if isinstance(value, dict):
+        return {key: untimed(item) for key, item in value.items() if not key.endswith('Tick')}
+    return [untimed(item) for item in value] if isinstance(value, list) else value
+
+
+def apart_leaves(now, before, path=''):
+    # Where two readings differ, once the keys that end in a tick of the clock are left out: the place of each, what each says.
+    now, before = untimed(now), untimed(before)
+    if isinstance(now, dict) and isinstance(before, dict):
+        assert set(now) == set(before), (path, sorted(set(now) ^ set(before)))
+        return [leaf for key in sorted(now) for leaf in apart_leaves(now[key], before[key], key if not path else path + '.' + key)]
+    if isinstance(now, list) and isinstance(before, list) and len(now) == len(before):
+        return [leaf for mine, theirs in zip(now, before) for leaf in apart_leaves(mine, theirs, path)]
+    return [] if now == before else [(path, now, before)]
+
+
+KEPT_OUT = ('text', 'checks', 'battleLog', 'inputTiming', 'roomInput', 'roomInputInk', 'htmlInput')  # the texts of the screens; the list of checks; the log of the battle and the input timing, in milliseconds; the readings of the input, two of which no receipt of 052 has
+TIMED = {'retreatUpkeep.foodAfter', 'retreatUpkeep.foodBefore', 'supplyMatch.troopsAtRecovery', 'naturalMatch.tick'}  # read at another moment of the battle
+ONLINE_APART = {kind: apart_leaves({key: value for key, value in run.items() if key not in KEPT_OUT}, {key: value for key, value in was(name).items() if key not in KEPT_OUT})
+                for kind, run, name in (('touch', TOUCH[0], ONLINE[0][3]), ('desktop', DESKTOP[0], ONLINE[1][3]))}
+# The online driver reads the input as it never did: those readings (roomInputInk, htmlInput) are in the receipt of 053 and in none of 052's; every
+# other leaf that differs is a reading taken at another moment of the battle.
+assert all(path in TIMED for kind in ONLINE_APART for path, _, _ in ONLINE_APART[kind]), ONLINE_APART
+assert sorted(set(was(ONLINE[0][3])) ^ set(TOUCH[0])) == ['htmlInput', 'roomInputInk'] and sorted(set(was(ONLINE[1][3])) ^ set(DESKTOP[0])) == ['htmlInput', 'roomInputInk']

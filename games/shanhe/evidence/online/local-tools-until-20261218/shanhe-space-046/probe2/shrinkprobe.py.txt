@@ -1,0 +1,39 @@
+"""A measurement on the real build: the size the engine draws the page's own text() at, for a sentence that
+wraps in a box with spare height, and for the prefixes of it in boxes of one line and of four. Temporary
+nodes under the page's layer; destroyed afterwards. Not a test.
+
+Usage: shrinkprobe.py <port> <out directory>
+"""
+import json
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+SENTENCES = ['四十二地已统一，经济状态已冻结；请到档案页查看成果与出征配置。', '上一条指令结果未知，请重试原指令确认。', '每级提高每日收粮24；只提速，不增加有限收获额度。']
+port, out = int(sys.argv[1]), Path(sys.argv[2])
+out.mkdir(parents=True, exist_ok=True)
+MAKE = """([text, size, h]) => { const page = cc.director.getScene().getChildByName('Canvas').getComponent('ShanheGame');
+  const l = page.text(text, 48, 1190, size, '#6b6b60', 684, 'left', h); window.__probeLabels = (window.__probeLabels || []).concat([l]); return true; }"""
+READ = "() => (window.__probeLabels || []).map(l => [l.string.slice(0, 6), l.fontSize, l.actualFontSize, l.lineHeight, l.node._uiProps.uiTransformComp.contentSize.height])"
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+    page = context.new_page()
+    page.goto(f'http://127.0.0.1:{port}/')
+    page.wait_for_function(f'() => !!(({PROBE})())', timeout=60000)
+    rows = []
+    for sentence in SENTENCES:
+        for size, h in ((22, 114), (22, 28), (22, 56), (22, 84), (23, 56), (23, 114), (25, 112), (25, 28)):
+            for n in range(len(sentence) - 3, len(sentence) + 1):
+                page.evaluate(MAKE, [sentence[:n], size, h])
+                rows.append([sentence[:n], size, h])
+    # Read again and again until every label is laid out (a new label has no size until the engine has drawn it).
+    for attempt in range(20):
+        page.wait_for_timeout(200)
+        reading = page.evaluate(READ)
+        if len(reading) == len(rows) and all(r[2] > 0 for r in reading): break
+    for row, r in zip(rows, reading):
+        print(f"size {row[1]} box 684x{row[2]:>3}: drawn at {r[2]} lineHeight {r[3]} height {r[4]} | {row[0]}")
+    browser.close()

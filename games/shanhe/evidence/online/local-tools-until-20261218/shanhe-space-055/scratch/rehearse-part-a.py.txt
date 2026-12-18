@@ -1,0 +1,32 @@
+"""055 — the block of part A about the first six local runs, the trials and what tail-b.sh reads, run on a stand-in evidence folder made of what is there now
+(the first runs, the trials and their logs under their names in the evidence; nothing of tail-b yet — that part is cut off)."""
+import json
+import re
+import shutil
+import sys
+from collections import Counter
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-055')
+stand = root / 'scratch/evidence-standin-1'
+stand.mkdir(exist_ok=True)
+(stand / 'trials').mkdir(parents=True, exist_ok=True)
+FIRST = (('shell-425', 'first-shell-receipt-425.json'), ('local360-426', 'first-local-360-receipt-426.json'), ('local390-427', 'first-local-receipt-427.json'),
+         ('window-428', 'first-window-receipt-428.json'), ('campaign-429', 'first-campaign-receipt-429.json'), ('campaign-430', 'first-campaign-again-receipt-430.json'))
+TRIALS = (('shell-431', 'trial-shell-receipt-431.json'), ('local360-432', 'trial-local-360-receipt-432.json'), ('local390-433', 'trial-local-receipt-433.json'),
+          ('window-434', 'trial-window-receipt-434.json'), ('campaign-435', 'trial-campaign-receipt-435.json'), ('online-trialcap-438', 'trial-online-capacity-receipt-438.json'))
+for run, name in FIRST + TRIALS:
+    (stand / name).exists() or shutil.copyfile(root / 'runs' / run / 'receipt.json', stand / name)
+for source, name in (('logs/online-trialcap-438.txt', 'trials/online-capacity-trial.log'), ('logs/online-trialcap-436-stopped-1.txt', 'trials/online-capacity-trial-436-stopped-1.txt'),
+                     ('logs/online-trialcap-437-stopped-1.txt', 'trials/online-capacity-trial-437-stopped-1.txt')):
+    (stand / name).exists() or shutil.copyfile(root / source, stand / name)
+
+source = (root / 'src/docs-055-part-a.py').read_text(encoding='utf-8')
+begin = source.index('# ------------------------------------------------------------------ the first six local runs, the trials with the two drivers changed, and what tail-b.sh read before the runs were made again')
+end = source.index('# What tail-b.sh read before the six local runs were made again')
+block = source[begin:end]
+WAS = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-054')
+read = lambda name: (stand / name).read_text(encoding='utf-8')
+receipt = lambda name: json.loads(read(name))
+exec(block, {**globals(), **{}})
+print('the block of part A about the first six local runs and the trials holds on the stand-in')

@@ -1,0 +1,18 @@
+// rem.mjs — every text box on layer NetworkError in every harness screen, with box and estimated lines
+import { textScreens } from '/tmp/shanhe-space-054/stage/game/test/screen-scenarios.mjs';
+import { drawnSize, wrappedLines, lineWidth, FONTS } from '/tmp/shanhe-space-054/stage/game/test/text-fit.mjs';
+const font = FONTS[0][1];
+const seen = new Map();
+for (const [name, view] of textScreens()) {
+  for (const box of view.texts) {
+    if (box.layer !== 'NetworkError') continue;
+    const key = JSON.stringify([box.value, box.x, box.w, box.h, box.size]);
+    const e = seen.get(key) ?? { ...box, where: [] };
+    if (!e.where.includes(name)) e.where.push(name);
+    seen.set(key, e);
+  }
+}
+for (const e of seen.values()) {
+  const drawn = drawnSize(e.value, e.w, e.h, e.size, e.lineHeight, font), lines = wrappedLines(e.value, drawn, e.w, font);
+  console.log(JSON.stringify({ value: e.value, x: e.x, y: e.y, w: e.w, h: e.h, size: e.size, drawn, lines, widths: lines.map(l => Math.round(lineWidth(l, drawn, font))), where: e.where.slice(0, 5) }));
+}

@@ -1,0 +1,114 @@
+# 050 — working notes (kept for continuing after a context compaction)
+
+Started 2026-12-05 17:24 CST, right after 049 was closed (records, links 1511/0 broken, memory).
+Working dir `/tmp/shanhe-space-050/`. Staged copy `stage/game` = the checked staged copy of 049 (52 files,
+`stage-of-049.sha256` = 049's `checked-stage.sha256`), NOT patched yet. Keep `/tmp/shanhe-space-049` untouched.
+
+## Why (read on the 049 build, `049/readback/wrap-reading-noto.json`, "home when the reserves are spent")
+
+With four resources short the home card's note (box 684x114 at 22, lineHeight 28, four lines) merges everything into one paragraph:
+  需要议事厅4级。木材来源不足，库存0、可采0，缺3750。石料来源不 / 足，库存0、可采0，缺3000。铁锭来源不足，库存0、可采0，缺 / 2000。银两来源不足，库存0、可采0，缺2500。 / 未占领储备不计入，可回退检查点。
+Words cut ("来源不|足", "银|两"), an amount pushed to the next line ("缺|2000"), the lead reason glued to the shortage.
+It passes the driver's rules (no orphan, no split amount, no closing mark at a line start), so no check ever saw it.
+Page code: `home()` in assets/ShanheGame.ts (lines ~503–533): `apart = !!budget && (lead ? 1 : 0) + listed.length <= 4`; else one paragraph.
+Layout facts: card rect(24, 932, 732, 380) → bottom 1312; toast rect at y=1320 (2 lines to 1388, 3 lines to 1416); action row `next-day` at
+y=1442 h=120. So the card must NOT grow past ~1312: no room without overlapping the toast.
+`text()`: SHRINK; `lineHeight(size, h)`: natural = ceil(size*1.4) (31 at 22), lines = round(h/natural), lineHeight = min(natural, floor(h/lines)).
+
+## Plan (050)
+
+A. Page: when the note has more than four paragraphs (four short resources, the hint, a lead reason), the short resources become one sentence
+   "来源不足：木材缺3750、石料缺3000、铁锭缺2000、银两缺2500。" (through atMarks, one or two lines), then a line
+   "库存与可采都不够；未占领储备不计入，可回退检查点。"; the lead reason always has a line of its own. Four paragraphs or fewer: as now
+   (a paragraph a reason). If even that is more than four lines: the merged paragraph of today (fallback, said in the record).
+B. Tests: pages.test.mjs — the shapes of the note (around line 960–990), every reading: no shrink, no faults; the readback list follows.
+C. Local driver (browser-smoke.py): every screen's label texts in the receipt (`strings`), so a difference between two versions can be read from
+   the receipts (049 could only count labels).
+D. Readback tool (wrap-readback.py): a built-in canary before every reading — a text known to be broken by the page's atMarks must come back broken,
+   or the reading stops (the fault of 049: the tool handed the size where the marks should be).
+E. Shell driver (shell-smoke.py): the icon picture is taken after the image is decoded, not after a fixed 200 ms (on the game server the icon was
+   not drawn yet).
+
+Flow as 049's: patch → checks (self-check, full suite, before-fix, mutations, strict, report, boxes) → build 050 → readback + probes → land →
+switch 43146 and 43152 → switch readback → main runs → online touch, desktop → archive → records → memory.
+Run numbers: first 326. Temporary static service for the 049 export: port 43150; the 050 export: 43151.
+
+## Progress
+(18:03) Status — the patches are written and tried on development copies; **`scratch/dev-14/game` is the reference copy**
+(page and page tests byte-identical to dev-13, where the full suite is 232/232 and tsc exit 0; tools as dev-14 after a
+name clash was fixed). `src/patch.py` (page 3 replacements, pages.test.mjs 7) and `src/patch-tools.py` are final unless a check fails.
+Helper scripts: `src/method.txt` + `src/put-method.py` (the method is written once, unescaped: edit method.txt, run put-method.py),
+`src/add-direct-test.py`, `src/edit-tests-2.py`, `src/edit-tests-3.py`, `src/fix-escape*.py` (run once each; not to be run again).
+
+What changed against the plan above:
+- A now covers BOTH forms the rules write (Rules.ts ~297): `X来源不足：库存a、可采b，缺c；未占领储备…` AND `X库存不足：需a，现有b，可采c`
+  (short in stock alone; collecting makes it up). The second was found by the new rule (F) in the page tests: with the stock spent and a
+  hall reason the note was `需要议事厅4级。木材库存不足，需40，现有0，可采14000。石料库存不` / `足，…` / `两库存不足，…`.
+  listedNote groups by kind, two to a row: `来源不足：木材缺3750、石料缺3000；` and `库存不足，可采补足：木材缺40、石料缺30；`
+  (amount = 需 − 现有). Kinds walked from an Array (the page tests forbid for…of over a Set / spreads: 034's “[object Set]”).
+  After it: 16 shapes of the note, 0 with a paragraph of more than one reason (`scratch/look/shapes.mjs`).
+- A direct test of listedNote inside the atMarks rule test (page.ctx.listedNote): both forms, mixed kinds, a row too wide at 23 (digits
+  count taken from the widths table: 16), a reason too long, five lines, no short resource.
+- F (new): rule “an amount pushed off the word that measures it” (line ends with 缺|库存|可采|战力|损失|上限|现有, next starts with a digit)
+  in pages.test.mjs faultsOf, in the three drivers' wrapped_faults (a `split` finding → the screen fails), and in the readback tool (`amounts`).
+- G (new): driver-check reads wrap-readback.py too; RULE_CASES 21 → 23 (the 049 note as drawn; the 050 list); the old SPENT case now
+  also reports `可采` / `0，缺3000`; KEPT: static asks of each tool's source (texts kept; icon page of own origin + decoded; canary; amounts).
+- D: canary = `一二三四五六，一二三四五六七八九十。` at 10/150 → `一二三四五六，\n一二三四五六七八九十。`. Proved on the 049 build
+  (`scratch/look/canary-1/`): the tool with 049's destructuring is stopped (AssertionError, no reading written); the 050 tool passes.
+- E: cause is NOT timing: game server sends `X-Content-Type-Options: nosniff` and a set_content page (no origin) gets
+  `net::ERR_BLOCKED_BY_ORB` for the SVG (`scratch/look/icon-load-2-*`). Fix: page routed at `<origin>/__icon-of-the-shell-driver`
+  (fulfilled html), wait for naturalWidth > 0 and `img.decode()`; receipt `iconDrawn: [150, 150]`. Icon picture now `29f0cb2ffb8b…` on
+  the static AND the game server (`scratch/look/tools-on-049/`); until 049 the main-preview picture (319/302/288) was an empty frame
+  `4ed994db79e2…` — so the main icon picture will differ from 049's and equal the static one.
+- C verified on the 049 export (`scratch/look/tools-on-049/local360-static`): 29 screens, every entry has `labels` texts, smallest = min.
+- The 050 self-check on the 049 tools (control): exit 1, 14 lines (`scratch/look/self-check-control.txt`).
+- Readback with the 050 tool on the 049 build (43150, the 049 list): `readback/reading-on-the-049-build.json|log` — the reading before the fix.
+
+Next: make-mutate.py → mutate.py (049's list + 050's), checks.sh, verify-checks.py, make-scripts.py, archive.py, docs-050, memory-050; then the flow.
+(18:24) More status — **dev-23 is the reference copy** (page/tests byte-identical to dev-21: 232/232, tsc exit 0). Changes since 18:03:
+- listedNote now also has `mergedNote` (the fallback paragraph, asked directly by the rule test: two carried mutations were otherwise unseen).
+- `wrap-readback.mjs` list takes the listed notes whatever their width (13 boxes → 1233 / 770 marked / 637 met).
+- wrap-readback.py: its own JS constant `MEASURE` was shadowed by my regex → renamed `MEASURE_END` (found only by running on the real build).
+- driver-check: RULE_CASES 23; KEPT asks (the readback tool's ask is the append line); `rule_faults`/`mark_faults_of` return [] for a file without the function.
+- mutate.py: 158 (049's 124 + 34; four 049 anchors moved to the new line; width mutation 560; icon mutation = another address;
+  driver_check's "found" = any non-success line of a tool). Dev run on dev-14: 154/158 (kept as superseded evidence); the four are seen on dev-21..23.
+- Scripts written: `src/checks.sh` (no rm; refuses existing outputs), `src/verify-checks.py`, `src/make-scripts.py` → build/land/local/campaign/online/
+  switch-readback/probe-before/static-runs/reapply .sh (050, ports 43150=049 export, 43151=050 export; run numbers: static 326–329, campaign 330,
+  probes 331/332, session probe 333, main 334–337, campaign 338, online 339/340), `src/archive.py` (evidence `games/shanhe/evidence/online/shortage-list-050/`),
+  `src/docs-050-part1.py` (facts; to be completed), `-part2.py` (runs; DRAFT, has placeholders), `-part3.py` (text; DRAFT: TIMING_SAID used before
+  definition, online sentence placeholders) — parts 2–4 must be finished AFTER the runs, from the dry run's output.
+- **Official checks run 1 is running** (started 18:17:30, `logs/checks-run-1.out`, background b8mjulaz8); mutations ~6/min → done ≈ 18:45.
+- Readback of the 049 build with the 050 tool: `readback/reading-on-the-049-build.json` — canary passed; counts as 049's; `amounts` = 1 (the home note).
+- Found while reading index.html: `<link rel="apple-touch-icon" href=".png" />` (empty name) in web-template — a candidate for 051 (small), not touched.
+- PROGRESS.md still says "停掉容器 `shanhe-online-fresh-048`" for 43152 (049's record missed it): fix in docs-050 (fresh-050).
+Next: checks 20/20 → build.sh → static 43151 → readback on 43151 (boxes-050) → static-runs.sh → stop 43150/43151 → land.sh → switch containers →
+switch-readback.sh 333 → local.sh main 334 + campaign 338 → online touch 339 / desktop 340 → picture-differences → archive (dry) → docs (dry, finish parts) → write → links → memory → ScheduleWakeup.
+(18:36) Official checks run 1: **20 of 20**, 158/158 mutations seen (pages 110, pages+storage 2, storage 1, driver 45), `logs/checks-run-1.out`.
+Build 050 passed 18:32:33 (Creator 36; export 27 files; only `assets/main/index.js` differs: 8177aeb2…). Static service 43151 (050 export) is up (bpsefgg6y).
+Readback on the 050 build (`readback/wrap-reading-noto.json`): 1233 texts / 2036 paragraphs / 2209 lines; 0 shrink, 0 amounts; orphans 8, marks 26, unmarked 6;
+listed notes 13 = 10 with a lead (22, four lines) + 3 without (23, three lines) — all lines as the page wrote them.
+`src/static-runs.sh` running in background (bhcr3av76): local 326–329, campaign 330, probes 331/332 (done ≈ 19:05).
+`src/memory-050.py` drafted and dry-run on copies OK (anchors match); run once at the end with the real time.
+docs parts 2/3 still DRAFT (run-dependent sentences) — finish from the dry run.
+
+## Progress 19:14 — the main preview runs are over; the online runs are going
+- Main preview (after the switch): shell-334 7, local360-335 61/29 screens, local390-336 61, window-337 21, campaign-338 152/83 — all passed (`logs/local-main.txt`, `logs/campaign-main.txt`, launcher `bz0unlogd` finished 19:04:18). Against 049's 319–323: every picture the same bytes except the shell's icon (now the stamp: 326 = 334 = 049's 312, not 049's 319) and load-2-after-500ms (timing).
+- Notices: 330 and 332 read 67 labels against 049's 317's 66 on full-region-3/5/6 and their pictures differ from 317's in one band (16, 660, 374, 694) = the notice strip. 338 read 67 against 049's 323's 66 on full-region-3 and -6 only, and its 35 pictures are byte for byte 323's: the notice is in the pictures of both and had passed when 049 read the labels. So the assertion "a screen that read a notice has a different picture" was too strong: pictures may be equal while the labels differ (both orders met). Side-by-side crop: `scratch/look/toast-band/full-region-3-330-left-317-right.png` (archived by archive.py local as tools/readings/toast-band/…).
+- Online: `b7mzpxy41` = online.sh 339 touch then 340 desktop (logs `logs/online-touch.{txt,out}`, `logs/online-desktop.{txt,out}`).
+- Record scripts: part2/3 rewritten against the real data; part4 candidates of 051 rewritten (9 + "需要你定的"; the section has 10 bullets). Rehearsals: `scratch/look/docs-runs-dry.py` (12 runs), `docs-local-dry.py` (parts 1–3 on a draft of the local evidence), `docs-part4-dry.py` (part4 with placeholders). All hold.
+- Facts corrected by the readings: the 13 listed notes are 7 four-line at 22 (lead + "来源不足", last line the hint) and 6 three-line at 23 (3 lead + "库存不足，可采补足", no hint; 3 without a lead) — not "10 four-line, 3 three-line" (fixed in part1, part3, part4, memory-050.py). The mutation pass took about 11 minutes (18:19–18:30), not half an hour (now read from file times: MINUTES).
+- archive.py: three assertions of the script itself were wrong and are fixed (the single-tool self-check line ends without "; " and with a newline — compare the split line; every tool changed since 049, so none of 049's hashes may remain, and the readback tool is in the list from 050; picture-differences.py is copied with the online evidence, not with the tools). Dry run of `archive.py local` passes (`scratch/ev-archive-dry-4`, 403 files). The real archive is not done yet.
+- `scratch/probe/picture-differences.py` now also writes the local runs with a differing picture (332, 330, 338, 326, 334) after the two online runs; header lines say "N pictures (sizes), A the same bytes, B not".
+- Next: wait for b7mzpxy41 → picture-differences.py → `archive.py online` dry on a copy that has the local evidence (e.g. scratch/ev-archive-dry-4) → `archive.py local` real → `archive.py online` real → assemble → `docs-050.py` dry → read records-after → `--write` once → links → memory-050.py (real UTC time; re-take the before-copies if the memory changed after 18:34) → this file → ScheduleWakeup.
+
+## Progress 19:43 — 050 is closed
+- Online: touch-339 passed 269 checks / 65 screens (labels 4926 = 049's 324), desktop-340 passed 269 / 65 (labels 4927: locked-cavalry-panel read 91 against 049's 90 — the 3.5 s notice "已准备，等待对手。" after "准备" was still showing; the record of 047 already describes this screen). Pictures: touch 43/65 the same bytes (22 not), desktop 37/65 (28 not); none of the eight archive-editor pictures differs now. Four other receipt readings differ, all read at another moment of the battle (foodBefore/foodAfter 190/188 vs 188/186, troopsAtRecovery 37 vs 35, naturalMatch.tick 155 vs 150).
+- `online-picture-differences.txt` (72 lines): the two online runs, then 332/330 (3 pictures: the strip (16, 660, 374, 694)), 338 (0), 326 (load-2: box (140, 273, 250, 430)), 334 (icon (0, 0, 25, 25) + load-2). An online run has one picture in another size (window-notice-during-match: 640x360 / 1280x450).
+- Archive (real): `archive.py local` 405 files, `archive.py online` 541 → `games/shanhe/evidence/online/shortage-list-050/` (542 with docs-050.py.txt). No credential-like string in the 127 text files.
+- Records: `docs-050.py` dry run (1611 local links resolve) → read → `--write` once at 19:40:58 (ONLINE-ACCEPTANCE.md 335 lines, PROGRESS.md 74, README.md 256, workflow 217); the four files are byte for byte the rehearsed texts; every link of the four documents resolves.
+- Memory: `memory-050.py` ran at 2026-12-05T11:41:34.000Z (status file + the one index line; the other four memory files unchanged).
+- Nothing committed or pushed (HEAD 0b54ec02; the whole M1–M5 work is in the working tree as before).
+- Services now: 43143/43144/43145 historical previews; shanhe-online-dev-050 @43146 (data-001, identity library full); shanhe-online-fresh-050 @43152 (data-002; never probe its session). 43147 free; fault containers stopped.
+- Next version 051: candidates are in PROGRESS.md "下一轮" (nine, then what the user is to decide). Nothing of 051 is started: no working folder yet (`/tmp/shanhe-space-051/`), the staged copy to copy from is `/tmp/shanhe-space-050/stage/game` (identical to the landed workspace).
+- Thought for choosing 051: the text candidates left are all "a player cannot meet" or tooling; consider a player-facing one first — e.g. the two apple-touch-icon links of the built page point to an empty file name (".png": commented out in `web-template/web-mobile/index.html`, uncommented by the build) — adding the page to a home screen would give no icon; and look at real screenshots with a player's eye for the next thing worth doing.
+- 20:05 Correction after the closing (a slip of mine, not of the game): the two apple-touch-icon lines are commented out in the built page as well as in the template — I had read a `grep -o` fragment without its comment markers. The four places in PROGRESS.md (lines 24, 39) and ONLINE-ACCEPTANCE.md ("没解决的" ⑧, twice) are corrected directly with a script of exact replacements; the texts as the record script wrote them are kept in `records-after/*.before-the-correction`; `evidence/online/shortage-list-050/docs-050.py.txt` still carries the wrong phrase (it is the script as it ran). The memory is corrected too. The record of 051 is to say so.

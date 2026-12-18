@@ -1,0 +1,348 @@
+"""Write the records of 056 as a version accepted (2026-12-11): Online-056 “联机页按钮下那句提示按子句折行、‘指令结果未知’并成一句、驱动截图前先读标签”. The acceptance record
+(ONLINE-ACCEPTANCE.md) has one entry more, PROGRESS.md and README.md say 056 is the running version, the workflow document has its lessons, and the STATUS.md of the evidence says what
+the folder holds and what went wrong on the way. Every number is read of the evidence in the tree and asserted before a word is written; the workspace is read against the finger-prints of
+the landing, the export on disk against its own, and the two entrances are read over HTTP (127.0.0.1 alone) and must serve the files of the 056 export.
+
+    python3 -I docs-056.py                     reads everything and writes nothing in the tree: the five texts as they would be are kept under
+                                                /tmp/shanhe-space-056/records-after/, to be read before the writing.
+    python3 -I docs-056.py --write             keeps the records as they are under records-before/, writes the five texts, then copies this file
+                                                into the evidence as docs-056.py.txt.
+    python3 -I docs-056.py --draft <folder>    the same, of a draft of the evidence (what the archive script's modes make under the working folder),
+                                                the texts kept under records-draft/: the rehearsal of this script, before the archive goes into the tree.
+
+To be run with --write exactly once (the keeping of the records before the writing is what stops a second run). Made by make-docs-056.py of its parts.
+"""
+import hashlib
+import json
+from datetime import datetime
+import re
+import shutil
+import sys
+import urllib.request
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+E = 'evidence/online/screens-056/'
+EVdir = game / 'evidence/online/screens-056'
+args = sys.argv[1:]
+DRAFT = len(args) == 2 and args[0] == '--draft'
+WRITE = args == ['--write']
+assert WRITE or DRAFT or not args, 'no argument, --write, or --draft <folder of the evidence>'
+if DRAFT:
+    EVdir = Path(args[1]).resolve()
+    assert EVdir.is_dir() and str(EVdir).startswith('/tmp/shanhe-space-056/') and not EVdir.is_relative_to(game), EVdir
+AFTER = ROOT / ('records-draft' if DRAFT else 'records-after')
+BEFORE_DIR = ROOT / 'records-before'
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')  # a credential after "Bearer"; the read-back says "without a bearer → HTTP 401"
+WAS = game / 'evidence/online/screens-055'
+EXPORT = Path('/mnt/d/YXBuilds/shanhe-online-web-056/build/web-mobile')
+SERVED = ('index.html', 'favicon.svg', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'cocos-js/_virtual_cc-Bp5iGE8z.js',
+          'assets/main/index.js', 'application.js')  # the ten files the read-back of the switch compares
+
+
+def read(name):
+    return (EVdir / name).read_text(encoding='utf-8')
+
+
+def receipt(name):
+    return json.loads(read(name))
+
+
+def once(text, was_, now, where):
+    assert text.count(was_) == 1, (where, text.count(was_), was_[:70])
+    return text.replace(was_, now)
+
+
+def line_at(lines, begins, where):
+    found = [at for at, line in enumerate(lines) if line.startswith(begins)]
+    assert len(found) == 1, (where, begins, len(found))
+    return found[0]
+
+
+def tap(name):
+    """The counts of a TAP file and the tests that failed."""
+    text = read(name)
+    counts = {key: int(found.group(1)) for key in ('tests', 'pass', 'fail') for found in [re.search(rf'^# {key} (\d+)$', text, re.M)] if found}
+    return counts, re.findall(r'^not ok \d+ - (.+)$', text, re.M)
+
+
+# ------------------------------------------------------------------ the checks on the staged copy
+checks = read('checks.out').rstrip().splitlines()
+STEPS = 31
+assert checks[-3:] == [f'{STEPS} of {STEPS} steps as expected', 'verify exit 0', 'checks.sh exit 0'], checks[-3:]
+assert sum(line.startswith('ok       ') for line in checks) == STEPS and not any(line.startswith('NOT AS') for line in checks)
+DONE_AT = re.search(r'^checks done (\d\d:\d\d:\d\d)$', '\n'.join(checks), re.M).group(1)
+def said(begins):
+    """What one step of the checks says, without its 'ok' and without the words it is found by."""
+    found = [line for line in checks if line.startswith('ok       ' + begins)]
+    assert len(found) == 1, (begins, len(found))
+    return found[0][len('ok       ') + len(begins):]
+assert said('the staged copy before the patch: ') == "055's checked staged copy, file for file"
+PATCH = said('the patch: ')
+PARTS = {'page': 6, 'client of the network': 2, 'harness': 2, 'scenarios': 3, 'tests of the pages': 10, 'tests of the client': 3, 'tests of the battles': 1, 'list of the readback': 4,
+         'tool of the readback': 8, 'self-check of the drivers': 6, 'local driver': 3, 'driver of the window': 3, 'online driver': 3}
+FILES_CHANGED, REPLACEMENTS = 13, 54
+assert PATCH.startswith('54 replacements in 13 files (') and PATCH.endswith('), as patch.py names them; exit 0'), PATCH
+assert {name: int(many) for many, name in re.findall(r'(\d+) in the ([a-z-]+(?: [a-z-]+)*?)(?:,|\))', PATCH)} == PARTS and len(PARTS) == FILES_CHANGED and sum(PARTS.values()) == REPLACEMENTS, PATCH
+FILES_CHANGED = 13
+REPLACEMENTS = 54
+assert said('patch-again.txt: ').startswith('run twice, the patch refuses')
+assert 'it stops before writing anything' in said('patch-canary.txt: ')
+assert said('kept-canary.txt: ').startswith('five copies the self-check refuses')
+TESTS = 246
+ONE_SENTENCE = 'the sentence of a command whose result is not known is one: the client throws it, and the page shows the same from its poll'
+UNDER_BUTTON = 'the reason under the button of the server campaign is broken by the page, in two or three lines at 25, and keeps its lines'
+ALONE = 'no wrapped text leaves one character alone on its last line'
+assert tap('full-stage.tap') == ({'tests': TESTS, 'pass': TESTS, 'fail': 0}, []) and tap('rule-tests.tap') == ({'tests': TESTS, 'pass': TESTS, 'fail': 0}, [])
+APART = {'stage/pages-tests.tap': 48, 'stage/network-client-tests.tap': 28, 'stage/archives-tests.tap': 21, 'stage/archive-storage-tests.tap': 29, 'stage/server-tests.tap': 20}
+for name, many in APART.items():
+    assert tap(name) == ({'tests': many, 'pass': many, 'fail': 0}, []), name
+WORKSPACE = {'pages-tests.tap': 48, 'server-tests.tap': 20, 'battle-tests.tap': 48, 'rules-tests.tap': 35, 'network-client-tests.tap': 28}
+for name, many in WORKSPACE.items():
+    assert tap(name) == ({'tests': many, 'pass': many, 'fail': 0}, []), name
+names = lambda text: set(re.findall(r'^\s*(?:not )?ok \d+ - (.+)$', text, re.M))
+was_names, now_names = names((WAS / 'rule-tests.tap').read_text(encoding='utf-8')), names(read('rule-tests.tap'))
+assert now_names == names(read('full-stage.tap')) and now_names - was_names == {ONE_SENTENCE, UNDER_BUTTON} and not was_names - now_names, (sorted(now_names - was_names), sorted(was_names - now_names))
+BEFORE_THE_FIX = (ONE_SENTENCE, ALONE, UNDER_BUTTON)
+assert tap('before-fix.tap') == ({'tests': TESTS, 'pass': TESTS - 3, 'fail': 3}, list(BEFORE_THE_FIX))
+assert tap('before/pages-tests.tap') == ({'tests': 48, 'pass': 46, 'fail': 2}, [ALONE, UNDER_BUTTON])
+assert tap('before/network-client-tests.tap') == ({'tests': 28, 'pass': 27, 'fail': 1}, [ONE_SENTENCE])
+assert tap('before/archives-tests.tap') == ({'tests': 21, 'pass': 21, 'fail': 0}, []) and tap('before/server-tests.tap') == ({'tests': 20, 'pass': 20, 'fail': 0}, [])
+# What the rule of 055 finds in the box under the button on the page of 055 (its estimate; the 055 build filled the first of them another way): three sentences.
+before_pages = read('before/pages-tests.tap')
+ON_055 = sorted(set(re.findall(r"\+   'network connect reason \d+: “(.+?)” at 24→25 in 684x110 \(in [^)]*\) (.+?)',", before_pages[before_pages.index('not ok 25 - ' + ALONE):before_pages.index('not ok 48 - ' + UNDER_BUTTON)])))
+assert [finding for _, finding in ON_055] == ['a line starts with “；本地练习不受影响。”', 'ends with “试。”', 'ends with “复。”'], ON_055
+assert [sentence for sentence, _ in ON_055] == ['无法安全创建联机身份：请使用支持 Web Locks 的现代浏览器；本地练习不受影响。', '服务器暂不可用，指令结果未知；已保留原指令，请稍后重试。', '服务器身份已失效；原凭据未删除，请检查服务器数据是否恢复。'], ON_055
+MUTATIONS = 590
+mutations = read('mutations.txt')
+assert mutations.splitlines()[1] == f'{MUTATIONS} mutations; every anchor found once'
+assert f'{MUTATIONS} of {MUTATIONS} mutations seen ({MUTATIONS} in the list); not seen: []' in mutations.splitlines()
+numbered = [line for line in mutations.splitlines() if re.match(r'^\d\d\d? (?!mutations|of )', line)]  # 055's are numbered 01 to 99, 056's own 100 to 590
+assert [int(line.split(' ', 1)[0]) for line in numbered] == list(range(1, MUTATIONS + 1)), (len(numbered), numbered[0][:60])
+assert len(numbered) == MUTATIONS and all(': seen by ' in line for line in numbered)
+OF = {name: int(many) for name, many in re.findall(r'([a-z+]+) (\d+)', re.search(r'by which check — (.+)$', '\n'.join(checks), re.M).group(1))}
+assert sum(OF.values()) == MUTATIONS and OF['pages'] == 391 and OF['driver'] == 158, OF
+assert read('strict.out') == 'tsc exit 0\n'
+STRICT_CONTROL = read('strict-control.out')
+assert 'tsc exit 2' in STRICT_CONTROL and '../../src/ShanheGame.ts(677,82)' in STRICT_CONTROL and '../../src/ShanheGame.ts(684,115)' in STRICT_CONTROL
+report = read('text-fit-report.txt')
+TEXT_BOXES, SPARE = 690, 381
+assert report.startswith(f'distinct text boxes: {TEXT_BOXES}\n') and report.count('shrunk by the engine (1):') == 2 and report.count(f'lines to spare ({SPARE}):') == 2
+listed = said('readback/boxes-056.json: ')
+LIST = {key: int(re.search(pattern, listed).group(1)) for key, pattern in (
+    ('texts', r'(\d+) texts in 2 fonts'), ('marks', r'(\d+) the page breaks at a mark'), ('clauses', r'(\d+) by its clauses'), ('reminder', r'(\d+) by reminder\(\)'),
+    ('note', r'(\d+) by connectNote\(\)'), ('met', r'(\d+) a player can meet'), ('as listed', r'(\d+) the note as the page lists it'), ('sentences', r'(\d+) sentences of the reminder'),
+    ('units', r'(\d+) notes of the units with marks'))}
+assert LIST == {'texts': 1373, 'marks': 804, 'clauses': 245, 'reminder': 60, 'note': 30, 'met': 766, 'as listed': 13, 'sentences': 90, 'units': 4}, LIST
+assert listed.endswith('; exit 0') and len(json.loads(read('wrap-boxes.json'))['boxes']) == LIST['texts']
+against = re.search(r"readback/boxes-056.json against 055's: (\d+) more \((.*)\) and (\d+) fewer \((.*)\); nothing else differs \(0 more, 0 fewer\)$", '\n'.join(checks), re.M)
+MORE, FEWER = int(against.group(1)), int(against.group(3))
+assert (MORE, FEWER) == (47, 18) and against.group(2).startswith('30 reasons under the button with note; ') and 'the sentence thrown until 055, in its three boxes' in against.group(4)
+assert said('the staged copy: ') == 'no __pycache__ left in it (0)'
+
+# ------------------------------------------------------------------ the rehearsal of the checks, and the trials before them
+REHEARSAL_STEPS, REHEARSAL_NOT = 26, [21, 22, 23, 28, 30]
+rehearsal = read('rehearsal/checks.out').rstrip().splitlines()
+assert rehearsal[-3] == f'{REHEARSAL_STEPS} of {STEPS} steps as expected — NOT AS EXPECTED: {REHEARSAL_NOT}' and rehearsal[-2:] == ['verify exit 1', 'checks.sh exit 1'], rehearsal[-3:]
+rehearsal_mutations = [line for line in read('rehearsal/mutations.txt').splitlines() if 'mutations seen' in line]
+NOT_SEEN = ('the readback tool without its canary', 'connectNote asked in a box one narrower', 'connectNote said to hold two lines', 'the clauses at 24 asked at 23', 'the clauses at 24 asked to make four')
+assert rehearsal_mutations == [f"583 of 588 mutations seen (588 in the list); not seen: {list(NOT_SEEN)}"], rehearsal_mutations
+CONTROL_055 = read('wrap-reading-055-export.log')
+assert CONTROL_055.rstrip().endswith('readback exit 1') and 'the tool does not hand its text to the page, or the page does not break the reason under its button by its clauses' in CONTROL_055
+assert 'the page of 055 has no connectNote' in read('tail-a.log')
+TRIAL_READING = read('trials/reading-trial-build.log')
+assert TRIAL_READING.rstrip().endswith('readback exit 0') and '1373 texts, 2342 paragraphs, 2419 lines' in TRIAL_READING
+TIMES = {'trial built': (r'^trial build started (\d\d:\d\d:\d\d)$', 'trials/trial-build.out'), 'trial built, done': (r'^trial build finished (\d\d:\d\d:\d\d)$', 'trials/trial-build.out'),
+         'trial local, done': (r'^campaign trial done (\d\d:\d\d:\d\d)$', 'trials/campaign-trial-launcher.out'), 'trial whole, done': (r'^online-trial-462 done (\d\d:\d\d:\d\d)$', 'trials/online-full-trial-launcher.out'),
+         'rehearsed': (r'^the rehearsal started (\d\d:\d\d:\d\d)$', 'rehearsal/launcher.out'), 'rehearsed, done': (r'^the rehearsal ended (\d\d:\d\d:\d\d)$', 'rehearsal/launcher.out')}
+CLOCK = {name: re.search(pattern, read(file_), re.M).group(1) for name, (pattern, file_) in TIMES.items()}
+assert CLOCK['rehearsed, done'] == re.search(r'^checks done (\d\d:\d\d:\d\d)$', '\n'.join(rehearsal), re.M).group(1) == '04:39:12'
+
+# ------------------------------------------------------------------ the local runs: the trials on the trial build, the six on the export, the six on the main preview
+
+
+def local_run(name, many, screens, retaken=0):
+    """A local run as its receipt tells it: passed, so many checks, so many screens read; no reading unavailable, no runtime error, no request off the origin, no text shrunk; so many
+    screens taken again; [the labels, the smallest size]."""
+    r = receipt(name)
+    text = r.get('text', [])  # the shell driver reads no screen
+    assert r['status'] == 'passed' and len(r['checks']) == many and len(text) == screens, (name, r['status'], len(r['checks']), len(text))
+    assert not any('unavailable' in screen for screen in text) and not r['runtimeErrors'] and not r['offOrigin'] and not any(screen['shrunk'] for screen in text), name
+    again = [screen['screen'] for screen in text if screen.get('retaken')]
+    assert len(again) == retaken and all(screen.get('retaken') in (None, 2, 3) for screen in text), (name, again)
+    return [sum(screen['labels'] for screen in text), min((size for screen in text for _, size in screen['texts']), default=None)], again
+
+
+TRIALS = (('trial-shell-receipt-455.json', 11, 0), ('trial-local-360-receipt-456.json', 62, 29), ('trial-local-receipt-457.json', 62, 29), ('trial-window-receipt-458.json', 21, 7),
+          ('trial-campaign-receipt-459.json', 153, 83))
+for name, many, screens in TRIALS:
+    assert local_run(name, many, screens)[1] == [], name
+# The online driver on the trial build, with new identities on authorities made for the trials alone (their receipts are in the evidence of the checks; the runs themselves are read in part a2).
+FAULTS, CAPACITY, WHOLE = receipt('trial-online-faults-receipt-460.json'), receipt('trial-online-capacity-receipt-461.json'), receipt('trial-online-full-receipt-462.json')
+assert FAULTS['status'] == 'failed' and len(FAULTS['checks']) == 27 and len(FAULTS['text']) == 14 and FAULTS['failure'] == 'every captured screen had its label sizes read'
+assert CAPACITY['status'] == 'failed' and len(CAPACITY['checks']) == 4 and len(CAPACITY['text']) == 2 and CAPACITY['capacityRejection']['status'] == 503 and CAPACITY['capacityRejection']['sessionRequests'] == 1
+assert 'capacity guidance is actually rendered' in CAPACITY['checks'] and not any('unavailable' in screen for screen in CAPACITY['text'] + FAULTS['text'])
+assert WHOLE['status'] == 'passed' and len(WHOLE['checks']) == 361 and len(WHOLE['text']) == 67 and not any('unavailable' in screen for screen in WHOLE['text'])
+TRIAL_RETAKEN = [screen['screen'] for screen in WHOLE['text'] if screen.get('retaken')]
+assert TRIAL_RETAKEN == ['battle-a-start', 'battle-b-start', 'battle-help-3', 'invalid-orders-explained', 'single-rebuild-ready'] and all(screen['retaken'] == 2 for screen in WHOLE['text'] if screen.get('retaken'))
+assert sum(screen['labels'] for screen in WHOLE['text']) == 5075 and min(size for screen in WHOLE['text'] for _, size in screen['texts']) == 19
+assert not WHOLE['errors'] and not WHOLE['offOrigin'] and not any(screen['shrunk'] for screen in WHOLE['text'])
+TRIAL_SCREENS = [screen['screen'] for screen in WHOLE['text']]
+# The trial had new identities, whose campaigns the driver plays first: three screens 055's runs do not have; and it had no full library, so one screen less.
+FORMAL_055 = json.loads((WAS / 'touch-receipt-453.json').read_text(encoding='utf-8'))
+FORMAL_SCREENS_055 = {screen['screen'] for screen in FORMAL_055['text']}
+assert sorted(set(TRIAL_SCREENS) - FORMAL_SCREENS_055) == ['player-a-unified', 'player-b-unified', 'room-gated'] and FORMAL_SCREENS_055 - set(TRIAL_SCREENS) == {'session-capacity-rejected'}
+assert len(FORMAL_055['checks']) == 277 and len(FORMAL_055['text']) == 65 and len(WHOLE['checks']) - len(FORMAL_055['checks']) == 84
+CAPACITY_CHECKS = [check for check in FORMAL_055['checks'] if check in CAPACITY['checks']]
+assert len(CAPACITY_CHECKS) == 4 and [check for check in FORMAL_055['checks'] if check not in WHOLE['checks']] == CAPACITY_CHECKS + ['resumed test player retains earned42 archive'] * 2
+STATIC = (('shell-receipt-463.json', 11, 0), ('local-360-receipt-464.json', 62, 29), ('local-receipt-465.json', 62, 29), ('window-receipt-466.json', 21, 7), ('campaign-receipt-467.json', 153, 83),
+          ('campaign-again-receipt-468.json', 153, 83))
+MAIN = (('main-shell-receipt-470.json', 11, 0), ('main-local-360-receipt-471.json', 62, 29), ('main-local-receipt-472.json', 62, 29), ('main-window-receipt-473.json', 21, 7),
+        ('main-campaign-receipt-474.json', 153, 83), ('main-campaign-again-receipt-475.json', 153, 83))
+READ = [[], []]
+for list_, into in ((STATIC, 0), (MAIN, 1)):
+    for name, many, screens in list_:
+        labels, again = local_run(name, many, screens)
+        assert again == [], name
+        READ[into].append(labels)
+assert READ[0] == READ[1] and [labels[0] for labels in READ[0]] == [0, 2009, 2009, 482, 5861, 5861] and [labels[1] for labels in READ[0]] == [None, 20, 20, 20, 19, 19], READ
+LABELS = sum(labels[0] for labels in READ[0])
+RUNS = ('static-runs.log', 'main-runs.log')
+for name, numbers in zip(RUNS, (('11', '62', '62', '21', '153', '153'), ('11', '62', '62', '21', '153', '153'))):
+    lines = [line for line in read(name).splitlines() if ' passed ' in line]
+    assert [line.split(' passed ')[1].split(' checks')[0] for line in lines] == list(numbers) and all(' exit 0 passed ' in line for line in lines), name
+STATIC_DONE = re.search(r'^static runs done (\d\d:\d\d:\d\d)$', read('static-runs.log'), re.M).group(1)
+MAIN_DONE = re.search(r'^main runs done (\d\d:\d\d:\d\d)$', read('main-runs.log'), re.M).group(1)
+
+
+def against(name, same):
+    """What runs-against.py says of six local runs against 055's of the same kind: six runs, every check the same one by one; the screens in the same order; on so many screens all that the
+    driver wrote the same but the time it waited (given: the five that read screens); no text the version's, no other difference. The texts are what the tool wrote."""
+    text = read(name)
+    blocks = re.findall(r'^(\S+) against 055.s ([\w-]+): passed and passed; the \d+ checks the same one by one; no runtime error, no request off the origin; (.*)$', text, re.M)
+    assert len(blocks) == 6, name
+    screens = [re.match(r'(?:the shell of the page .*?; the page playing first after \d+ ms \(055: \d+\); 3 moments of the load|(\d+) and \d+ screens, in the same order; on (\d+) of \d+ all the driver wrote of the screen is the same but the time it waited and what it says of its own reading)', rest) for _, _, rest in blocks]
+    assert all(matched for matched in screens) and [(m.group(1), m.group(2)) for m in screens if m.group(1)] == same, (name, [(m.group(1), m.group(2)) if m.group(1) else 'shell' for m in screens])
+    lines = re.findall(r'^  texts not the same: (\d+) on (\d+) screens are the version.s .*?; (\d+) differ otherwise$', text, re.M)
+    assert len(lines) == 5 and set(lines) == {('0', '0', '0')}, (name, lines)
+    return [(int(many), int(on), int(other)) for many, on, other in lines]
+
+
+SCREENS = [('29', '29'), ('29', '29'), ('7', '7'), ('83', '83'), ('83', '83')]
+
+
+def pictures(name):
+    """What picture-differences.py says of six local runs against 055's pictures: {run: [the pictures, those of the same bytes, the others; [[the picture, its differing pixels, how many lie
+    outside every place the patch touched]]]}, and [the pictures, the same, the others; the others, their pixels outside]."""
+    text = read(name)
+    runs = re.findall(r'^(\S+) \(.*\): (\d+) pictures \([^)]*\), (\d+) the same bytes, (\d+) not\n((?:  .*\n?)*)', text, re.M)
+    assert len(runs) == 6, name
+    out = {}
+    for run, many, same, other, rest in runs:
+        found = re.findall(r'^  (\S+)  056/055 \([^)]*\)  (\d+) pixels: (.*); outside every place (\d+)$', rest, re.M)
+        assert int(many) == int(same) + int(other) and len(found) == int(other), (name, run)
+        out[run] = (int(many), int(same), int(other), found)
+    return out, (sum(run[0] for run in out.values()), sum(run[1] for run in out.values()), sum(run[2] for run in out.values()),
+                 sum(run[2] for run in out.values() if any(int(f[3]) for f in run[3])), sum(int(f[3]) for run in out.values() for f in run[3]))
+
+
+# [the screens 056's run read, those where all the driver wrote is 055's too but the time it waited]: on `full-region-3` of the second campaign on the export, 056's run waited a notice out and 055's found none.
+AGAINST = {'static': against('static-against-055.txt', [('29', '29'), ('29', '29'), ('7', '7'), ('83', '83'), ('83', '82')]), 'main': against('main-against-055.txt', SCREENS)}
+
+
+def waited(now, was):
+    """Of a campaign of 056 and 055's of the same kind: the screens where the driver wrote something else than the texts and the time it waited — [the screen, what 056's read, what 055's]."""
+    pairs = [(screen, old) for screen, old in zip(receipt(now)['text'], json.loads((WAS / was).read_text(encoding='utf-8'))['text'])]
+    assert [screen['screen'] for screen, _ in pairs] == [old['screen'] for _, old in pairs]
+    return [(screen['screen'], {k: v for k, v in screen.items() if k != 'texts' and k != 'noticeWaitMs'}, {k: v for k, v in old.items() if k != 'texts' and k != 'noticeWaitMs'})
+            for screen, old in pairs if {k: v for k, v in screen.items() if k not in ('texts', 'noticeWaitMs')} != {k: v for k, v in old.items() if k not in ('texts', 'noticeWaitMs')}]
+
+
+CAMPAIGNS = {'campaign-receipt-467.json': 'campaign-receipt-444.json', 'campaign-again-receipt-468.json': 'campaign-again-receipt-445.json',
+             'main-campaign-receipt-474.json': 'main-campaign-receipt-451.json', 'main-campaign-again-receipt-475.json': 'main-campaign-again-receipt-452.json'}
+WAITED = {now: waited(now, was) for now, was in CAMPAIGNS.items()}
+assert [len(WAITED[now]) for now in CAMPAIGNS] == [0, 1, 0, 0] and WAITED['campaign-again-receipt-468.json'][0][0] == 'full-region-3', WAITED
+(_, NOTICE_NOW, NOTICE_WAS), = WAITED['campaign-again-receipt-468.json']
+assert {k: v for k, v in NOTICE_NOW.items() if k != 'notice'} == {k: v for k, v in NOTICE_WAS.items() if k != 'notice'} and 'notice' not in NOTICE_WAS, (NOTICE_NOW, NOTICE_WAS)
+NOTICE_056 = NOTICE_NOW['notice']
+NOTICE_WAITED = next(screen for screen in receipt('campaign-again-receipt-468.json')['text'] if screen['screen'] == 'full-region-3')['noticeWaitMs']
+assert isinstance(NOTICE_WAITED, int)
+
+
+PICTURES, COUNTED = {}, {}
+for kind, run, pixels in (('static', 'shell-463', '12149'), ('main', 'shell-470', '12102')):
+    PICTURES[kind], COUNTED[kind] = pictures(f'{kind}-picture-differences.txt')
+    assert COUNTED[kind] == (127, 126, 1, 1, int(pixels)) and PICTURES[kind][run][3] == [('load-2-after-500ms', pixels, '', pixels)] and all(not run_[3] for name, run_ in PICTURES[kind].items() if name != run), kind
+OUTSIDE = read('main-outside-where.txt').splitlines()
+assert len(OUTSIDE) == 1 and OUTSIDE[0].startswith('shell-470 load-2-after-500ms 390x844: 12102 px outside, in 3 band(s): ') and 'rows 564..858 cols 284..496 (148x107 px, 12100 px)' in OUTSIDE[0], OUTSIDE
+for name in ('campaign-repeat-static.txt', 'campaign-repeat-main.txt'):
+    text = read(name)
+    assert 'pictures: 35 of 35 byte for byte the same; different: []' in text and 'entries whose labels and sizes read the same: 83 of 83' in text and text.rstrip().endswith('exit 0'), name
+# Each tool of the comparisons ended well, as its own output says (the texts above are what the tools wrote; these are the launchers'). The launcher of the static comparison says
+# exit 1: the script, as it was then, left the status of the last test of its loop for its own; its three tools each ended with exit 0 (read above), and the script was mended before the other two.
+for name in ('runs-against-static.log', 'runs-against-main.log', 'picture-differences-static.log', 'picture-differences-main.log', 'outside-where-main.log', 'compare-main.log'):
+    assert read(name).rstrip().splitlines()[-1].endswith('exit 0'), (name, read(name).rstrip().splitlines()[-1])
+assert read('compare-static.log').rstrip().splitlines()[-1] == 'compare-056.sh static exit 1'
+EYE = sorted(path.name for path in (EVdir / 'review/crops-of-056/eye').glob('*.png'))
+assert len(EYE) == 14 and {'static-load-2-after-500ms.png', 'main-load-2-after-500ms.png'} <= set(EYE), EYE
+for side in ('before', 'after'):
+    assert read(f'eye/{side}.log').rstrip().endswith(f'12 pictures in /tmp/shanhe-space-056/runs/eye-056/{side}; page errors: 0') and len(list((EVdir / f'eye/{side}').glob('*.png'))) == 12
+
+# ------------------------------------------------------------------ the build and the reading on the build
+built = json.loads(read('creator-build.json'))
+assert built['status'] == 'passed' and built['creatorExit'] == 36 and built['version'] == '3.8.8' and built['project'] == 'D:\\YXGames\\Shanhe-Online-056', built
+BUILT_AT = re.search(r'^(\d\d:\d\d:\d\d) build.sh exit 0$', read('tail-a.log'), re.M).group(1)  # the clock here; Creator's log is in UTC
+assert datetime.fromisoformat(built['finishedAt'].replace('Z', '+00:00')).astimezone().strftime('%Y-%m-%d %H:%M:%S') == f'2026-12-11 {BUILT_AT}', (built['finishedAt'], BUILT_AT)
+fingerprint = read('export-056.sha256').splitlines()
+EXPORTED = {line.split('  ./', 1)[1]: line.split('  ', 1)[0] for line in fingerprint}
+assert len(fingerprint) == len(EXPORTED) == 32 and set(SERVED) <= set(EXPORTED)
+for name, sha in EXPORTED.items():
+    assert hashlib.sha256((EXPORT / name).read_bytes()).hexdigest() == sha, name
+BUILD_AGAINST = read('build-against-055.txt').splitlines()
+assert BUILD_AGAINST[0].startswith('# The 056 export against the 055 export: 32 files then, 32 now; the same names; the lines that differ.') and len(BUILD_AGAINST) == 3, BUILD_AGAINST
+assert [line.split('  ./', 1)[1] for line in BUILD_AGAINST[1:]] == ['assets/main/index.js'] * 2 and BUILD_AGAINST[2].split('  ')[0] == '+ ' + EXPORTED['assets/main/index.js'] and BUILD_AGAINST[1].split('  ')[0] != '- ' + EXPORTED['assets/main/index.js'], BUILD_AGAINST
+reading = json.loads(read('wrap-reading-noto.json'))
+assert (reading['texts'], reading['paragraphs'], reading['lines']) == (LIST['texts'], 2342, 2419) and reading['font'] == 'Noto Sans SC' and reading['scriptSha256'] == EXPORTED['assets/main/index.js']
+READING = {key: len(reading[key]) for key in ('drawnDiffer', 'linesDiffer', 'orphans', 'marks', 'shrunk', 'unmarked', 'recut', 'amounts')}
+assert READING == {'drawnDiffer': 0, 'linesDiffer': 0, 'orphans': 0, 'marks': 0, 'shrunk': 2, 'unmarked': 9, 'recut': 0, 'amounts': 0}, READING
+SUMMARY = [line for line in read('wrap-reading-noto.log').splitlines() if ' texts, ' in line]
+assert len(SUMMARY) == 1 and SUMMARY[0].startswith('1373 texts, 2342 paragraphs, 2419 lines read on http://127.0.0.1:43150 in Noto Sans SC: ') and SUMMARY[0].endswith(
+    'of the 1139 texts the page breaks itself (245 by its clauses, 60 by reminder, 30 by connectNote), 894 broken by the page, 9 drawn with a first line that does not end with a mark (0 a player can meet), '
+    '0 broken by the page and wrapped again by the engine, an amount off its measure or off what follows in 0 (0 a player can meet)'), SUMMARY[0]
+
+# ------------------------------------------------------------------ the landing and the switch
+landing = read('land.log').rstrip().splitlines()
+LANDED = re.fullmatch(r'landed (\d\d:\d\d:\d\d)', landing[-2]).group(1)
+assert landing[-1] == 'land.sh exit 0'
+assert 'the workspace before the patch: 59 of 59 files of the pristine copy are 055\'s; others: []' in landing
+assert read('workspace-against-stage.txt') == '' and read('workspace-before-the-patch.txt') == '' and read('restage-difference.txt') == ''
+assert read('checked-stage.sha256') == read('restaged.sha256') and 'driver-check exit 0' in landing and 'icons exit 0' in landing
+PRINTS = read('restaged.sha256').splitlines()
+assert len(PRINTS) == 59
+for line in PRINTS:
+    sha, name = line.split('  ./', 1)
+    assert hashlib.sha256((game / name).read_bytes()).hexdigest() == sha, ('the workspace is not as it was landed', name)
+assert read('workspace-driver-check.txt').rstrip().endswith('driver-check exit 0')
+
+
+def served(port, name):
+    with urllib.request.urlopen(f'http://127.0.0.1:{port}/{name}', timeout=20) as answer:
+        assert answer.status == 200, (port, name, answer.status)
+        return hashlib.sha256(answer.read()).hexdigest()
+
+
+for port in (43146, 43152):
+    assert [served(port, name) for name in SERVED] == [EXPORTED[name] for name in SERVED], port
+switch = read('switch-056.log').splitlines()
+STOPPED = re.search(r'^the two containers of 055 stopped (\d\d:\d\d:\d\d)$', '\n'.join(switch), re.M).group(1)
+ANSWERED = re.search(r'^the two containers of 056 answer (\d\d:\d\d:\d\d)$', '\n'.join(switch), re.M).group(1)
+assert LANDED < STOPPED < ANSWERED and switch[-2:] == ['the two containers of 055 are gone (they were made with --rm)', 'switch.sh exit 0'] and [line for line in switch if 'HTTP 200' in line] == ['43146 \u2192 HTTP 200; 43152 \u2192 HTTP 200'], (LANDED, STOPPED, ANSWERED)
+assert 'read: the two containers of 055 are as they were made, and the two commands are the two they must be' in read('switch-056-read-only-rehearsal.log')
+SWITCH_READBACK = read('switch-readback.txt').rstrip().splitlines()
+assert sum(line.startswith('same  ') for line in SWITCH_READBACK) == 20 and not any('DIFFERENT' in line for line in SWITCH_READBACK), SWITCH_READBACK
+assert all(f'historical preview {port} → HTTP 200' in SWITCH_READBACK for port in (43143, 43144, 43145))
+assert f'POST /api/session (the one public session probe of this switch, run number 469) \u2192 HTTP 503' in SWITCH_READBACK[17] and 'GET /api/state without a bearer \u2192 HTTP 401' in SWITCH_READBACK[14] and 'DELETE /api/session without a bearer \u2192 HTTP 401' in SWITCH_READBACK[15]
+assert 'HTTP 503' in SWITCH_READBACK[17] and SWITCH_READBACK[17].endswith('; no identity was created and the answer\'s body was not read') and len(SWITCH_READBACK) == 32

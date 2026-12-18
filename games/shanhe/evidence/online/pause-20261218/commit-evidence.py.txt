@@ -1,0 +1,98 @@
+"""2026-12-18 — the evidence of each version committed in six parts by the number of the run, so that no push carries more than about
+190 MiB. For each part: stage it, ask of every staged file that the bytes in the index are the bytes on disk, commit, and print what
+the commit holds. Stops at the first thing that is not as it should be.
+
+    python3 -I commit-evidence.py
+"""
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+R = '/home/lan/projects/yx-shanhe-pvp'
+W = Path('/tmp/shanhe-wrap-20261218')
+ONLINE = 'games/shanhe/evidence/online/'
+PARTS = (
+    ('a', 'M1, M2 and the online runs up to 037', 'the folders evidence/m1, evidence/m2, the files directly under evidence/ and evidence/online/, and the folders of the online runs numbered up to 037 (boundary-006 to legibility-037)'),
+    ('b', 'the online runs 038 to 044', 'the folders of the online runs numbered 038 to 044 (window-038 to identity-release-043, with heartbeat-045 and supply-cutoff-045 left for the next part by their number)'),
+    ('c', 'the online runs 045 to 050', 'the folders of the online runs numbered 045 to 050 (heartbeat-045 to shortage-list-050)'),
+    ('d', 'the online runs 051 to 053', 'the folders of the online runs numbered 051 to 053 (home-screen-051 to room-input-053)'),
+    ('e', 'the runs 054 to 056', 'the folders of the runs numbered 054 to 056 (screens-054, screens-055, screens-056)'),
+    ('f', 'the runs 057 to 067 and the recheck of 2026-12-18', 'the folders of the runs numbered 057 to 067 (screens-057 to screens-067, pending-recruit-selection-063, score-victory-065) and pause-20261218 (the whole suite on the workspace, the readback of the two entrances, the look for credentials and what was measured before these commits, all of 2026-12-18)'),
+)
+
+
+def git(*args, **kw):
+    done = subprocess.run(['git', '-C', R, *args], capture_output=True, text=True, **kw)
+    if done.returncode != 0:
+        sys.exit(f'git {" ".join(args[:3])} failed ({done.returncode}):\n{done.stdout[-800:]}\n{done.stderr[-1500:]}')
+    return done.stdout
+
+
+def group_of(top):
+    m = re.search(r'-(\d{3})$', top)
+    if m:
+        k = int(m.group(1))
+        return 'a' if k <= 37 else 'b' if k <= 44 else 'c' if k <= 50 else 'd' if k <= 53 else 'e' if k <= 56 else 'f'
+    return None
+
+
+untracked = [n for n in git('status', '--porcelain=v1', '-uall', '-z').split('\0') if n]
+RECORDS = {'docs/yx/new-game-workflow.zh-CN.md', 'games/shanhe/README.md', 'games/shanhe/PROGRESS.md', 'games/shanhe/ONLINE-ACCEPTANCE.md', 'games/shanhe/M1-ACCEPTANCE.md', 'games/shanhe/M2-ACCEPTANCE.md', 'games/shanhe/PVP-DESIGN.md'}
+paths = {k: [] for k, _, _ in PARTS}
+for entry in untracked:
+    name = entry[3:]
+    if not name.startswith('games/shanhe/evidence/'):
+        assert name in RECORDS, f'neither evidence nor one of the records: {name}'      # the records are committed after the evidence
+        continue
+    if name.startswith(ONLINE):
+        rest = name[len(ONLINE):]
+        top = rest.split('/')[0]
+        if '/' in rest:
+            g = 'f' if top == 'pause-20261218' else group_of(top)
+            assert g, name
+            folder = ONLINE + top
+            if folder not in paths[g]: paths[g].append(folder)
+        else:
+            if name not in paths['a']: paths['a'].append(name)
+    else:
+        rest = name[len('games/shanhe/evidence/'):]
+        if '/' in rest:
+            folder = 'games/shanhe/evidence/' + rest.split('/')[0]
+            if folder not in paths['a']: paths['a'].append(folder)
+        elif name not in paths['a']:
+            paths['a'].append(name)
+assert all(paths[k] for k, _, _ in PARTS), {k: len(v) for k, v in paths.items()}
+assert not git('diff', '--cached', '--name-only').strip(), 'something is staged already'
+
+log = []
+for key, title, what in PARTS:
+    spec = W / f'paths-{key}.txt'
+    spec.write_text('\n'.join(paths[key]) + '\n', encoding='utf-8')
+    git('add', '--pathspec-from-file=' + str(spec))
+    seen = subprocess.run([sys.executable, '-I', str(W / 'verify-staged.py')], capture_output=True, text=True)
+    print(f'[{key}] staged {len(paths[key])} paths;', seen.stdout.strip().replace('\n', ' | '), flush=True)
+    if seen.returncode != 0:
+        sys.exit(seen.stdout + seen.stderr)
+    m = re.search(r'the coming commit holds (\d+) files.*?\(([\d.]+) MiB\), (\d+) as 755', seen.stdout)
+    files, mib, exe = m.group(1), m.group(2), m.group(3)
+    biggest = sorted(((os.path.getsize(os.path.join(R, n)), n) for n in git('diff', '--cached', '--name-only', '-z').split('\0') if n), reverse=True)[0]
+    body = f'''docs(shanhe): add the acceptance evidence of {title}
+
+What the acceptance records of these versions point at: {what}. Receipts, readings, screenshots,
+the scripts of each run as it was made, and the failures kept beside the passes. {files} files,
+{mib} MiB; the largest one {biggest[0]/1048576:.2f} MiB ({biggest[1].split("/")[-1]}{", " + str(exe) + " carry an executable bit they got from the Windows side" if exe != "0" else ""}).
+Stored as the bytes on disk: asked of every file that what is in the index is what is on disk.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+'''
+    (W / f'msg-{key}.txt').write_text(body, encoding='utf-8')
+    git('commit', '-q', '-F', str(W / f'msg-{key}.txt'))
+    sha = git('rev-parse', 'HEAD').strip()
+    log.append((key, sha, files, mib))
+    print(f'[{key}] {sha[:10]}  {files} files  {mib} MiB  — {title}', flush=True)
+left = [n for n in git('status', '--porcelain=v1', '-uall', '-z').split('\0') if n]
+print('left uncommitted:', len(left))
+for n in left: print('   ', n[:110])
+(W / 'commits.txt').write_text(''.join(f'{k} {s} {f} {m}\n' for k, s, f, m in log), encoding='utf-8')

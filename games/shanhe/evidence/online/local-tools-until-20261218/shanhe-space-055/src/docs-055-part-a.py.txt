@@ -1,0 +1,488 @@
+"""Write the records of 055 as a version accepted (2026-12-11): Online-055“提示句与存档消息按子句折行”. The acceptance record (ONLINE-ACCEPTANCE.md) has one entry more, PROGRESS.md and
+README.md say 055 is the running version, the workflow document has one lesson more, and the STATUS.md of the evidence says what the folder holds and what went wrong on the way.
+Every number is read of the evidence in the tree and asserted before a word is written; the workspace is read against the finger-prints of the landing, and the two entrances are read
+over HTTP (127.0.0.1 alone) and must serve the script of the 055 export.
+
+    python3 -I docs-055.py           reads everything and writes nothing in the tree: the five texts as they would be are kept under
+                                      /tmp/shanhe-space-055/records-after/, to be read before the writing.
+    python3 -I docs-055.py --write   keeps the records as they are under records-before/, writes the five texts, then copies this file
+                                      into the evidence as docs-055.py.txt.
+
+To be run with --write exactly once (the keeping of the records before the writing is what stops a second run). Made by make-docs-055.py of this part, the texts (part B) and the
+writing (part C).
+"""
+import ast
+import hashlib
+import json
+import re
+import shutil
+import sys
+import urllib.request
+from collections import Counter
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EVdir = game / 'evidence/online/screens-055'
+EV = 'evidence/online/screens-055/'
+E = EV
+AFTER = ROOT / 'records-after'
+BEFORE_DIR = ROOT / 'records-before'
+WRITE = sys.argv[1:] == ['--write']
+assert WRITE or not sys.argv[1:], 'no argument, or --write'
+SECRET = re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}')  # a credential after "Bearer"; the read-back says "without a bearer → HTTP 401"
+WAS = game / 'evidence/online/screens-054'
+
+
+def read(name):
+    return (EVdir / name).read_text(encoding='utf-8')
+
+
+def receipt(name):
+    return json.loads(read(name))
+
+
+def once(text, was_, now, where):
+    assert text.count(was_) == 1, (where, text.count(was_), was_[:70])
+    return text.replace(was_, now)
+
+
+def line_at(lines, begins, where):
+    found = [at for at, line in enumerate(lines) if line.startswith(begins)]
+    assert len(found) == 1, (where, begins, len(found))
+    return found[0]
+
+
+def tap(name):
+    """The counts of a TAP file and the tests that failed."""
+    text = read(name)
+    counts = {key: int(found.group(1)) for key in ('tests', 'pass', 'fail') for found in [re.search(rf'^# {key} (\d+)$', text, re.M)] if found}
+    return counts, re.findall(r'^not ok \d+ - (.+)$', text, re.M)
+
+
+# ------------------------------------------------------------------ the checks on the staged copy, the build and the reading on the build
+checks = read('checks.out').rstrip().splitlines()
+STEPS = 28
+assert checks[-3:] == [f'{STEPS} of {STEPS} steps as expected', 'verify exit 0', 'checks.sh exit 0'], checks[-3:]
+assert re.fullmatch(r'checks done \d\d:\d\d:\d\d', checks[15]), checks[15]
+THIRD_DONE = checks[15][len('checks done '):]
+FULL, PAGES, ARCHIVES, STORAGE, SERVER = 244, 47, 21, 29, 20
+for name, expected in (('full-stage.tap', FULL), ('rule-tests.tap', FULL), ('stage/pages-tests.tap', PAGES), ('pages-tests.tap', PAGES), ('stage/archives-tests.tap', ARCHIVES),
+                       ('stage/archive-storage-tests.tap', STORAGE), ('stage/server-tests.tap', SERVER), ('server-tests.tap', SERVER)):
+    counts, failed = tap(name)
+    assert counts == {'tests': expected, 'pass': expected, 'fail': 0} and not failed, (name, counts, failed)
+BEFORE_THE_FIX = sorted([
+    'no text is shrunk by its box, and no label is below 19 design pixels',
+    'the report of a unified land says where it stands online, and when the final state was not saved',
+    'the network reminder is broken by the page in each of its three boxes: after a mark where one has room, else by its clauses',
+    'every message of the storage is broken by the page — after a mark where one has room, else by its clauses — and keeps its lines',
+])
+counts, failed = tap('before/pages-tests.tap')
+assert counts == {'tests': PAGES, 'pass': PAGES - 4, 'fail': 4} and sorted(failed) == BEFORE_THE_FIX, (counts, failed)
+for name in ('before/archives-tests.tap', 'before/server-tests.tap'):
+    counts, failed = tap(name)
+    assert counts['fail'] == 0 and not failed, (name, counts, failed)
+MUTATIONS, OF_054 = 530, 67
+mutations = read('mutations.txt').rstrip().splitlines()
+numbered = [line for line in mutations if re.match(r'^\d+ .+: (?:NOT SEEN|seen) by ', line)]
+assert mutations[-2:] == [f'{MUTATIONS} of {MUTATIONS} mutations seen ({MUTATIONS} in the list); not seen: []', 'mutations exit 0'], mutations[-2:]
+assert len(numbered) == MUTATIONS and not any('NOT SEEN' in line for line in numbered)
+assert mutations[1] == f'{MUTATIONS} mutations; every anchor found once'
+# The checks ran three times. The first (22:05 to 22:33) missed one mutation of the old list; the second (23:08 to 23:40) was as expected, with a patch of seven files — it
+# had not the two drivers, which are 055's from the first six local runs on —; the third is the one the staged copy was landed from. Each is kept whole under superseded/formal-run-<n>/.
+SECOND = read('superseded/formal-run-2/checks.out').rstrip().splitlines()
+assert SECOND[15] == 'checks done 23:40:35' and SECOND[-3:] == [f'{STEPS} of {STEPS} steps as expected', 'verify exit 0', 'checks.sh exit 0'], SECOND[15:16] + SECOND[-3:]
+assert read('superseded/formal-run-2/mutations.txt').rstrip().splitlines()[-2] == f'{MUTATIONS} of {MUTATIONS} mutations seen ({MUTATIONS} in the list); not seen: []'
+PATCH = '055 patch: 5 in the page; 2 in the harness; 6 in the tests of the archives; 24 in the tests of the pages; 7 in the list of the readback; 11 in the tool of the readback; 2 in the self-check of the drivers'
+for name, last in (('patch.txt', PATCH + '; 5 in the local driver; 1 in the online driver'), ('superseded/formal-run-2/logs/patch.txt', PATCH)):
+    lines = read(name).rstrip().splitlines()
+    assert lines[-2:] == [last, 'patch exit 0'], (name, lines[-2:])
+
+
+def saw(line):
+    found = []
+    for part in (line.split(' — ', 1)[1] if ' — ' in line else '').split(' | '):
+        if 'test(s): ' in part:
+            found += [name.strip() for name in part.split('test(s): ', 1)[1].split('; ')]
+    return found
+
+
+CARRIED, NEWER = (1, MUTATIONS - OF_054), (MUTATIONS - OF_054 + 1, MUTATIONS)
+SEERS = {group: Counter(name for line in numbered[first - 1:last] for name in set(saw(line))) for group, (first, last) in (('carried', CARRIED), ('of 055', NEWER))}
+NEW_RULES = ['the network reminder is broken by the page in each of its three boxes: after a mark where one has room, else by its clauses',
+             'every message of the storage is broken by the page — after a mark where one has room, else by its clauses — and keeps its lines']
+BY_A_NEW_RULE = {group: sum(1 for line in numbered[first - 1:last] if set(saw(line)) & set(NEW_RULES)) for group, (first, last) in (('carried', CARRIED), ('of 055', NEWER))}
+# The mutations of 055 by the file they are made in, read of the list itself.
+tree = ast.parse((ROOT / 'src/mutate.py').read_text(encoding='utf-8'))
+lists = {node.targets[0].id: node.value.elts for node in tree.body if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and isinstance(node.value, ast.List)}
+OF = {name: len(lists[name]) for name in ('PAGE_OF_055', 'TESTS_OF_055', 'ARCHIVES_OF_055', 'HARNESS_OF_055', 'TOOL_OF_055', 'LIST_OF_055')}
+CARRIED_LISTS = ('MUTATIONS', 'WHOLE', 'KEPT_OF_052', 'KEPT_OF_053', 'PAGE_OF_054', 'TESTS_OF_054', 'HARNESS_OF_054', 'SCENARIOS_OF_054', 'KEPT_OF_054', 'LIST_OF_054')
+CARRIED_MANY = sum(len(lists[name]) for name in CARRIED_LISTS) + 3 * len(lists['RULE_MUTATIONS']) + len(lists['CENTRE_DRIVERS']) * len(lists['CENTRE_MUTATIONS']) \
+    + len(lists['INK_DRIVERS']) * len(lists['INK_MUTATIONS']) + len(lists['CAPITAL_DRIVERS']) * len(lists['CAPITAL_MUTATIONS']) + 3   # the last three: the rule of an amount in three drivers
+assert sum(OF.values()) == OF_054 and CARRIED_MANY == MUTATIONS - OF_054, (OF, CARRIED_MANY)
+assert read('strict.out').rstrip().splitlines() == ['tsc exit 0']
+CONTROL = re.findall(r'^(\S+\(\d+,\d+\)): error (TS\d+): (.+)$', read('strict-control.out'), re.M)
+assert [(where, code) for where, code, _ in CONTROL] == [('../../src/ShanheGame.ts(664,82)', 'TS2322'), ('../../src/ShanheGame.ts(671,115)', 'TS2345')], CONTROL
+assert read('strict-control.out').rstrip().splitlines()[-1] == 'tsc exit 2'
+TEXT_BOXES = 663
+fit = read('text-fit-report.txt')
+assert [line for line in fit.rstrip().splitlines() if not line.startswith('(')][0] == f'distinct text boxes: {TEXT_BOXES}'
+assert re.findall(r'shrunk by the engine \((\d+)\):', fit) == ['1', '1'] and fit.count('25→23 (8.7/11.5px at 360x640/390x844) 470x112 3行') == 2
+BOXES = json.loads(read('wrap-boxes.json'))
+assert sorted(BOXES) == ['boxes', 'fonts'] and len(BOXES['boxes']) == 1344
+
+# The build, and what it is against 054's.
+built = json.loads(read('creator-build.json'))
+assert built['status'] == 'passed' and built['creatorExit'] == 36 and built['version'] == '3.8.8' and built['project'] == 'D:\\YXGames\\Shanhe-Online-055', {key: built[key] for key in ('status', 'creatorExit', 'version', 'project')}
+assert [line[2:].split('  ')[1] for line in read('build-against-054.txt').splitlines() if line.startswith('+ ')] == ['./assets/main/index.js']
+assert [line[2:].split('  ')[1] for line in read('build-against-054.txt').splitlines() if line.startswith('- ')] == ['./assets/main/index.js']
+
+# What the engine drew on the real 055 build, in Noto Sans SC.
+OLD = json.loads((WAS / 'wrap-reading-noto.json').read_text(encoding='utf-8'))
+NEW = json.loads(read('wrap-reading-noto.json'))
+
+
+def sizes(reading):
+    """What a reading says, in a line: its texts, the lists it keeps."""
+    return (reading['texts'], len(reading['drawnDiffer']), len(reading['linesDiffer']), len(reading['orphans']), len(reading['marks']), len(reading['shrunk']), len(reading['unmarked']), len(reading['recut']), len(reading['amounts']))
+
+
+assert OLD['font'] == NEW['font'] == 'Noto Sans SC'
+assert sizes(OLD) == (1341, 0, 0, 8, 26, 0, 18, 0, 1), sizes(OLD)                 # 054's reading, read here again: what this version set out from
+assert sizes(NEW) == (1344, 0, 0, 0, 0, 2, 9, 0, 0), sizes(NEW)
+CAPACITY_LINES = ['本机联机身份容量已满，暂不能创建新身份。', '已有身份请保留原浏览器数据后连接。', '也可返回家园进行本地练习。']
+# The one text drawn under its written size, on purpose: the reminder of the full library in the panel of orders, 25 written and 23 drawn, in three lines. The reading keeps
+# it twice — of the list (the sixteenth sentence of the panel of orders) and of the sweep's screen —: it is one sentence in one box.
+assert len(NEW['shrunk']) == 2 and all(len(entry['where']) == 1 for entry in NEW['shrunk'])
+assert {entry['where'][0] for entry in NEW['shrunk']} == {'network reminder in the orders panel 16', 'network reminder as the page breaks it in the orders panel'}
+assert all(entry['drawn'] == 23 and entry['box'] == '470x112, 25 written, line height 35' and entry['real'] == CAPACITY_LINES for entry in NEW['shrunk'])
+# The entry of the list carries the lines the page made; the entry of the sweep's screen the sentence whole, with what it was given and by what the page broke it.
+on_the_screen, in_the_list = sorted(NEW['shrunk'], key=lambda entry: chr(10) in entry['text'])
+assert in_the_list['where'] == ['network reminder in the orders panel 16'] and in_the_list['text'] == '\n'.join(CAPACITY_LINES) and in_the_list['met'] is False, in_the_list
+assert on_the_screen['where'] == ['network reminder as the page breaks it in the orders panel'] and on_the_screen['text'] == ''.join(CAPACITY_LINES) and on_the_screen['met'] is True and on_the_screen['brokenBy'] == 'reminder', on_the_screen
+# What is left to the engine's filling: no sentence of the reminder; six entries of the chronicle a player does not meet (a day of five digits) — the same six as in 054's reading —;
+# and the reason the storage gives for a campaign's id that is not one, three messages in five places (“数字、” has three characters: no line can be made to end there), which a
+# player meets only when a save has been changed by hand. In 054's reading the three were in no list: nothing was asked of them then that they did not hold.
+CHRONICLE = [entry for entry in NEW['unmarked'] if entry['where'][0].startswith('an entry of the chronicle')]
+IDENTITY = [entry for entry in NEW['unmarked'] if not entry['where'][0].startswith('an entry of the chronicle')]
+REASON = '本地档案或编队无效：战役标识须为1至64位ASCII字母、数字、下划线或连字符，且以字母或数字开头'
+assert len(CHRONICLE) == 6 and not any(entry['met'] for entry in CHRONICLE)
+assert len(IDENTITY) == 3 and sorted(len(entry['where']) for entry in IDENTITY) == [1, 2, 2] and sum(len(entry['where']) for entry in IDENTITY) == 5
+assert all(entry['text'].endswith(REASON) and entry['met'] is False and entry['given'] == entry['text'] and entry['brokenBy'] == 'clauses' for entry in IDENTITY)
+assert sorted(entry['where'][0] for entry in IDENTITY) == ['a notice of the storage', 'the warning of a failed save', 'the warning of a failed save'] and len({entry['where'][1] for entry in IDENTITY if len(entry['where']) == 2}) == 1
+assert all(entry['real'][-2:] == [entry['text'][:-len('ASCII字母、数字、下划线或连字符，且以字母或数字开头')], 'ASCII字母、数字、下划线或连字符，且以字母或数字开头'] for entry in IDENTITY)
+assert not [entry for entry in NEW['unmarked'] if entry['where'][0].startswith('network reminder')]
+LEFT_IN_054 = [entry for entry in OLD['unmarked'] if not entry['where'][0].startswith('network reminder')]
+assert sorted(entry['text'] for entry in LEFT_IN_054) == sorted(entry['text'] for entry in CHRONICLE) and len(OLD['unmarked']) == len(LEFT_IN_054) + 12
+LEFT_TEXTS = {entry['text'] for entry in IDENTITY}
+assert not [entry for key in ('orphans', 'marks', 'unmarked', 'shrunk', 'amounts') for entry in OLD[key] if entry['text'] in LEFT_TEXTS]
+# The fourth message with that reason — the notice of a cancelled new campaign — was in 054's marks (a line begun with “：”); in 055 the page breaks it, and it is in no list.
+assert [entry['text'] for entry in OLD['marks'] if entry['text'].endswith(REASON)] == ['新建战役已取消，原档案与当前进度未更改：' + REASON]
+# The tool of the reading on the 054 export stops on its canary: a build whose page does not break the messages by its clauses.
+before_tool = read('wrap-reading-054-export.log')
+assert 'the page does not break them by its clauses' in before_tool and before_tool.rstrip().splitlines()[-1] == 'readback exit 1', before_tool[-300:]
+
+# ------------------------------------------------------------------ the first six local runs, the trials with the two drivers changed, and what tail-b.sh read before the runs were made again
+# The first six local runs on the 055 export (425 to 430), made after the second run with the drivers as they were until 054. The shell driver and the window driver
+# passed, their checks the same as 054's. The local driver stopped at its fourteenth check three times: it looked for the text of the band whole in the label, and the
+# label now carries the lines the page made (the page is right: the band says the message in two lines).
+REFUSED = 'a save the browser refuses is said in the band'
+REFUSED_BAND = '本机存储写入失败；战役、统一档案与草案均未提交。\n请勿关闭页面，可重试保存；旧存档未更改，已有备份会保留。'
+FIRST_RUNS = (('first-shell-receipt-425.json', 'shell-receipt-409.json', 'passed', 11), ('first-local-360-receipt-426.json', 'local-360-receipt-410.json', 'failed', 13),
+              ('first-local-receipt-427.json', 'local-receipt-411.json', 'failed', 13), ('first-window-receipt-428.json', 'window-receipt-412.json', 'passed', 21),
+              ('first-campaign-receipt-429.json', 'campaign-receipt-413.json', 'failed', 13), ('first-campaign-again-receipt-430.json', 'campaign-again-receipt-414.json', 'failed', 13))
+for name, was_name, status, many in FIRST_RUNS:
+    now, old = receipt(name), json.loads((WAS / was_name).read_text(encoding='utf-8'))
+    assert now['status'] == status and now['runtimeErrors'] == [] and now['offOrigin'] == [] and len(now['checks']) == many, name
+    if status == 'passed':
+        assert now['checks'] == old['checks'] and not now.get('error'), name
+    else:
+        assert now['checks'] == old['checks'][:many] and old['checks'][many] == REFUSED and now['error'] == REFUSED and len(now['text']) == 12, name
+        # Eleven screens as 054's run has them, then the screen of its failure, where 054's run goes on to its twelfth (the refused save).
+        assert [e['screen'] for e in now['text'][:11]] == [e['screen'] for e in old['text'][:11]] and now['text'][11]['screen'] == 'failure' and old['text'][11]['screen'] == 'save-refused', name
+        assert [text for text, _ in now['text'][-1]['texts'] if text.startswith('本机存储写入失败')] == [REFUSED_BAND], name
+# The trials, on the 055 export, with the two drivers changed (the development copy's, which are the staged copy's once patched: tail-b.sh says so): five local runs that pass,
+# their checks and their screens the same as 054's.
+TRIALS = (('trial-shell-receipt-431.json', 'shell-receipt-409.json', 11), ('trial-local-360-receipt-432.json', 'local-360-receipt-410.json', 62), ('trial-local-receipt-433.json', 'local-receipt-411.json', 62),
+          ('trial-window-receipt-434.json', 'window-receipt-412.json', 21), ('trial-campaign-receipt-435.json', 'campaign-receipt-413.json', 153))
+for name, was_name, many in TRIALS:
+    now, old = receipt(name), json.loads((WAS / was_name).read_text(encoding='utf-8'))
+    assert now['status'] == 'passed' and not now.get('error') and now['runtimeErrors'] == [] and now['offOrigin'] == [] and now['checks'] == old['checks'] and len(now['checks']) == many, name
+    assert ('text' in now) == ('text' in old) and ('text' not in now or [e['screen'] for e in now['text']] == [e['screen'] for e in old['text']]), name   # the shell driver keeps no screens
+# The trial of the online driver's one check that 055 changes (the guidance of a full library): on a disposable authority of its own, filled to its cap by the public
+# session request alone, the four checks of the scenario passed; then the run stopped, as it was to — the players' pages cannot connect to a full library.
+CAPACITY_CHECKS = ['full main authority explains identity capacity without entering campaign', 'capacity rejection sends only one session request and stores no bearer',
+                   'capacity guidance is actually rendered', 'local practice remains accessible after capacity rejection']
+trial = receipt('trial-online-capacity-receipt-438.json')
+assert trial['status'] == 'failed' and trial['checks'] == CAPACITY_CHECKS, (trial['status'], trial['checks'])
+trial_log = read('trials/online-capacity-trial.log').rstrip().splitlines()
+assert [line for line in trial_log if line.startswith('  passed: ')] == ['  passed: ' + name for name in CAPACITY_CHECKS], trial_log
+assert 'identities made by POST /api/session, bodies not read: 64; the next request, a minute after the last one made, answered 503' in trial_log and trial_log[-1].startswith('shanhe-trial-authority-438 stopped; its data directory /tmp/shanhe-trial-authority-438 is kept'), trial_log[-3:]
+assert sum(line.endswith('a minute waited for the authority\'s rate window') for line in trial_log) == 3, trial_log
+# The two attempts of the trial that stopped before the driver ran, kept: the script took 200 for the answer of a session made (it is 201); then it asked for the sixty-five in a breath.
+assert read('trials/online-capacity-trial-436-stopped-1.txt').rstrip().splitlines()[1:3] == ['identities made by POST /api/session, bodies not read: 0; the next request answered 201', 'the disposable authority is not full as expected: 0 made, then 201']
+assert read('trials/online-capacity-trial-437-stopped-1.txt').rstrip().splitlines()[1:3] == ['identities made by POST /api/session, bodies not read: 20; the next request answered 429', 'the disposable authority is not full as expected: 20 made, then 429']
+# What tail-b.sh read before the six local runs were made again: the staged copy the third run checked is the second run's — which the build was made from — but for the two
+# drivers; the inputs of the build are the same files by hash; the export on disk is the one that was read back and photographed; the list of the readback is the same file.
+TAIL_B = read('tail-b.log').rstrip().splitlines()
+# The last two lines are the script's: that all its steps are done, and — by its trap at the exit — that the temporary service is stopped.
+assert TAIL_B[-2].endswith(' tail-b done') and TAIL_B[-1].endswith(' 43150 stopped') and not any('still listens' in line for line in TAIL_B), TAIL_B[-2:]
+assert TAIL_B[0].endswith("; only there then: []; only there now: []; different: ['./test/browser-smoke.py', './test/online-smoke.py']"), TAIL_B[0]
+assert sum(line.endswith('the two drivers are the files the trials ran (431 to 438), and every other file is the one the build was made from') for line in TAIL_B) == 1
+for said in ("the assets the project was made from are the staged copy's, file for file:", "the web template the project was made from is the staged copy's, file for file:",
+             'the export on disk is the one that was read back and photographed:', "the list of the readback of the third run is the second's file"):
+    assert sum(said in line for line in TAIL_B) == 1, said
+assert re.findall(r'^[+-] [0-9a-f]{64}  (\S+)$', read('stage-against-built.txt'), re.M) == ['./test/browser-smoke.py'] * 2 + ['./test/online-smoke.py'] * 2
+assert read('stage-assets.sha256') == read('stage-assets-third-run.sha256') == read('project-assets.sha256') and read('stage-template.sha256') == read('stage-template-third-run.sha256') == read('project-template.sha256')
+assert read('export-055.sha256') == read('export-055-again.sha256') and read('wrap-boxes.json') == read('superseded/formal-run-2/readback/boxes-055.json')
+# Its first start stopped at the second step (two paths written under build/ that are at the root): the first step said, the second not, nothing moved.
+STOPPED = read('tail-b-stopped-1.log').rstrip().splitlines()
+assert len(STOPPED) == 4 and STOPPED[0] == TAIL_B[0] and STOPPED[1].endswith('the two drivers are the files the trials ran (431 to 438), and every other file is the one the build was made from') \
+    and STOPPED[2].endswith('the assets of the staged copy are not the files the project was made from') and STOPPED[3].endswith('43150 stopped'), STOPPED
+
+# ------------------------------------------------------------------ the landing, the switch, the runs
+# The landing, in its own words (land.log, 70 lines). The patch was written twice over — to a restaged copy first, then to the workspace —, its nine files each time and the
+# line of its counts as in patch.txt; before it the workspace was 054's file for file, and a copy of it as it was is kept under the working folder's workspace-before/;
+# after it the workspace is the checked staged copy file for file (no 'differ' line follows), and so is the restaged copy of the checked one; the driver-check and the
+# icons passed on the workspace; then the whole suite once and each file's suite.
+PATCHED = ['ShanheGame.ts', 'screen-harness.mjs', 'archives.test.mjs', 'pages.test.mjs', 'wrap-readback.mjs', 'wrap-readback.py', 'driver-check.py', 'browser-smoke.py', 'online-smoke.py']
+DRIVERS = ['browser-smoke.py', 'online-smoke.py', 'window-smoke.py', 'room-input-probe.py', 'shell-smoke.py', 'wrap-readback.py', 'make-icons.py']       # what the driver-check reads
+landed = read('land.log').rstrip().splitlines()
+assert len(landed) == 70 and landed[-1] == 'land.sh exit 0' and read('workspace-against-stage.txt').strip() == '' and read('restage-difference.txt').strip() == '' and read('workspace-before-the-patch.txt').strip() == '', landed[-1]
+WRITTEN, COUNTS = [f'055 patch: {name} written' for name in PATCHED], PATCH + '; 5 in the local driver; 1 in the online driver'
+assert landed[:10] == WRITTEN + [COUNTS] and landed[20:30] == WRITTEN + [COUNTS], landed[:10] + landed[20:30]
+assert landed[10].endswith('files that differ between the checked and the restaged copy (none is expected):') and [line.split(':', 1)[0] for line in landed[11:18]] == DRIVERS \
+       and all(line.startswith(name + ': every loaded name is defined and every call to a function of this file fits its definition') for line, name in zip(landed[11:18], DRIVERS)), landed[10:18]
+assert landed[18] == "the workspace before the patch: 59 of 59 files of the pristine copy are 054's; others: []" and landed[19] == 'the four folders as they are before the landing are copied under workspace-before/ (61 files with the two lists)', landed[18:20]
+assert landed[30].startswith('workspace against the staged copy') and landed[31:38] == [line[:200] for line in landed[11:18]] and landed[38] == 'driver-check exit 0', landed[30:39]       # on the workspace the same lines, cut at 200 characters
+assert [line.split(': ', 1)[0] for line in landed[39:43]] == ['apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'] and all(line.endswith(')') and 'the file is what this makes' in line for line in landed[39:43]) \
+    and landed[43] == 'icons exit 0', landed[39:44]
+SUITES = (('workspace-full', 'rule-tests.tap', FULL, 'workspace-full'), ('workspace-pages', 'pages-tests.tap', PAGES, 'pages'), ('workspace-server', 'server-tests.tap', SERVER, 'server'),
+          ('workspace-battle', 'battle-tests.tap', 48, 'battle'), ('workspace-rules', 'rules-tests.tap', 35, 'rules'), ('workspace-network-client', 'network-client-tests.tap', 27, 'network-client'))
+# [the suite's file, the kind of line, the count]: three lines a suite in the log, then its exit status.
+in_the_log = re.findall(r'^\S+/(workspace-[a-z-]+)\.tap:\d+:# (tests|pass|fail) (\d+)$', chr(10).join(landed[44:]), re.M)
+assert [(suite, kind) for suite, kind, _ in in_the_log] == [(suite, kind) for suite, _, _, _ in SUITES for kind in ('tests', 'pass', 'fail')] \
+    and all(int(many) == (0 if kind == 'fail' else dict((s, m) for s, _, m, _ in SUITES)[suite]) for suite, kind, many in in_the_log), in_the_log
+assert re.findall(r'^\S+/\S+\.tap:\d+:(\S+) exit (\d+)$', chr(10).join(landed[44:]), re.M) == [(exit_, '0') for _, _, _, exit_ in SUITES], landed[44:]
+for suite, file_, many, _ in SUITES:
+    counts, failed = tap(file_)
+    assert counts == {'tests': many, 'pass': many, 'fail': 0} and not failed, (suite, counts, failed)
+LANDED_AT = re.fullmatch(r'landed (\d\d:\d\d:\d\d)', landed[68]).group(1)
+assert len(landed[44:]) == 26, len(landed[44:])
+stage = [line.split('  ', 1) for line in read('checked-stage.sha256').splitlines()]  # [the sum, the path]
+assert len(stage) == 59 and all(hashlib.sha256((game / name.lstrip('./')).read_bytes()).hexdigest() == digest for digest, name in stage), 'a file of the workspace is not as it was landed'
+FILES = ['index.html', 'favicon.svg', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'cocos-js/_virtual_cc-Bp5iGE8z.js', 'assets/main/index.js', 'application.js']
+readback = read('switch-readback.txt').splitlines()
+assert len(readback) == 32 and [line.split('  ')[2] for line in readback if line.startswith('same  ')] == FILES * 2, readback[:3]
+assert not [line for line in readback if 'DIFFERENT' in line or line.lower().startswith('missing')] and all(f'historical preview {port} → HTTP 200' in readback for port in (43143, 43144, 43145))
+second = [at for at, line in enumerate(readback) if line.startswith('# The second entrance')]
+assert len(second) == 1 and readback.count('GET /api/state without a bearer → HTTP 401') == 2 and readback.count('DELETE /api/session without a bearer → HTTP 401') == 1
+assert readback.index('DELETE /api/session without a bearer → HTTP 401') < second[0]
+probed = [at for at, line in enumerate(readback) if line.startswith('POST ')]
+assert [readback[at] for at in probed] == ["POST /api/session (the one public session probe of this switch, run number 446) → HTTP 503; no identity was created and the answer's body was not read"] and len(probed) == 1 and probed[0] < second[0], [readback[at] for at in probed]
+# The switch, in its own words (32 lines): what was read of the two containers of 054 — their settings, commands and ports —, then that all was as it must be; the two stopped; the two
+# commands as they were run; the two of 055 answering; what the new containers were made with, read of the containers themselves; the two of 054 gone.
+SETTINGS = 'node:22.19.0-bookworm-slim|1000:1000|true|[ALL]|[no-new-privileges]|/game'
+START = ('docker run -d --name shanhe-online-{name} --rm --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 '
+         '--mount type=bind,src=/home/lan/projects/yx-shanhe-pvp/games/shanhe,dst=/game,readonly --mount type=bind,src=/mnt/d/YXBuilds/shanhe-online-web-055/build/web-mobile,dst=/web,readonly '
+         '--mount type=bind,src={data},dst=/data -p 127.0.0.1:{port}:{port} -w /game node:22.19.0-bookworm-slim node server/main.mjs --host 0.0.0.0 --port {port} --data /data/state.json --web-root /web')
+TWO = (('dev-055', '/tmp/shanhe-online-data-001', '43146'), ('fresh-055', '/tmp/shanhe-online-data-002', '43152'))
+switch = read('switch-055.log').rstrip().splitlines()
+assert len(switch) == 32 and switch[-1] == 'switch.sh exit 0' and switch[:10] == [SETTINGS, '3', SETTINGS, '3'] + [f"[node server/main.mjs --host 0.0.0.0 --port {port} --data /data/state.json --web-root /web]" for _, _, port in TWO] \
+    + ['{"43146/tcp":[{"HostIp":"127.0.0.1","HostPort":"43146"}]}', '{"43152/tcp":[{"HostIp":"127.0.0.1","HostPort":"43152"}]}', '0', 'read: the two containers of 054 are as they were made, and the two commands are the two they must be'], switch[:10]
+STOPPED_AT = re.fullmatch(r'the two containers of 054 stopped (\d\d:\d\d:\d\d)', switch[10]).group(1)
+assert switch[11:13] == [START.format(name=name, data=data, port=port) for name, data, port in TWO], [line[:120] for line in switch[11:13]]
+ANSWERED_AT = re.fullmatch(r'the two containers of 055 answer (\d\d:\d\d:\d\d)', switch[13]).group(1)
+assert switch[14] == '43146 → HTTP 200; 43152 → HTTP 200' and switch[29:] == ['0', 'the two containers of 054 are gone (they were made with --rm)', 'switch.sh exit 0'], switch[14:15] + switch[29:]
+for at, (name, data, port) in zip((15, 22), TWO):
+    assert switch[at:at + 7] == [f'/shanhe-online-{name}: {SETTINGS}', '  bind rw=false /home/lan/projects/yx-shanhe-pvp/games/shanhe -> /game', '  bind rw=false /mnt/d/YXBuilds/shanhe-online-web-055/build/web-mobile -> /web',
+                                  f'  bind rw=true {data} -> /data', '', f'  Cmd: [node server/main.mjs --host 0.0.0.0 --port {port} --data /data/state.json --web-root /web]',
+                                  '  Ports: {"' + port + '/tcp":[{"HostIp":"127.0.0.1","HostPort":"' + port + '"}]}  AutoRemove: true'], (name, switch[at:at + 7])
+of_the_day = lambda at: int(at[:2]) * 3600 + int(at[3:5]) * 60 + int(at[6:])
+SWITCHED_AT, SECONDS = STOPPED_AT[:5], of_the_day(ANSWERED_AT) - of_the_day(STOPPED_AT)        # the minute of the stop; from the stop to the two answers
+assert 0 < SECONDS < 60 and LANDED_AT < STOPPED_AT and STOPPED_AT[:5] == ANSWERED_AT[:5], (LANDED_AT, STOPPED_AT, ANSWERED_AT)
+script = Path('/mnt/d/YXBuilds/shanhe-online-web-055/build/web-mobile/assets/main/index.js').read_bytes()
+served = [line.split('  ')[1] for line in readback if line.endswith('  assets/main/index.js')]
+assert len(served) == 2 and {hashlib.sha256(script).hexdigest(), NEW['scriptSha256'], *served} == {hashlib.sha256(script).hexdigest()}, (NEW['scriptSha256'], served)
+export = {line.split()[1].lstrip('./'): line.split()[0] for line in read('export-055.sha256').splitlines()}
+assert len(export) == 32 and export['assets/main/index.js'] == NEW['scriptSha256']
+for port in (43146, 43152):
+    assert urllib.request.urlopen(f'http://127.0.0.1:{port}/assets/main/index.js', timeout=10).read() == script, port
+RUNS = (('shell-receipt-440.json', 'shell-receipt-409.json', 11, None), ('local-360-receipt-441.json', 'local-360-receipt-410.json', 62, 29), ('local-receipt-442.json', 'local-receipt-411.json', 62, 29),
+        ('window-receipt-443.json', 'window-receipt-412.json', 21, 7), ('campaign-receipt-444.json', 'campaign-receipt-413.json', 153, 83), ('campaign-again-receipt-445.json', 'campaign-again-receipt-414.json', 153, 83),
+        ('main-shell-receipt-447.json', 'main-shell-receipt-417.json', 11, None), ('main-local-360-receipt-448.json', 'main-local-360-receipt-418.json', 62, 29), ('main-local-receipt-449.json', 'main-local-receipt-419.json', 62, 29),
+        ('main-window-receipt-450.json', 'main-window-receipt-420.json', 21, 7), ('main-campaign-receipt-451.json', 'main-campaign-receipt-421.json', 153, 83), ('main-campaign-again-receipt-452.json', 'main-campaign-again-receipt-422.json', 153, 83))
+for name, was_name, many, screens in RUNS:
+    now, old = receipt(name), json.loads((WAS / was_name).read_text(encoding='utf-8'))
+    assert now['status'] == 'passed' and not now.get('failure') and not now.get('errors') and now['runtimeErrors'] == [] and now['offOrigin'] == [] and now['checks'] == old['checks'] and len(now['checks']) == many, name
+    if screens is not None:
+        assert [e['screen'] for e in now['text']] == [e['screen'] for e in old['text']] and len(now['text']) == screens and all(not e['shrunk'] for e in now['text']), name
+for first, second_ in (('campaign-receipt-444.json', 'campaign-again-receipt-445.json'), ('main-campaign-receipt-451.json', 'main-campaign-again-receipt-452.json')):
+    assert [e['texts'] for e in receipt(first)['text']] == [e['texts'] for e in receipt(second_)['text']]
+# The full campaign run twice on each of the two: against each other, the pictures byte for byte the same, what was read of every screen the same, and the notices the driver waited
+# for. On the export the first run came to full-region-3 while the notice “5名攻城车入列…” was still shown and waited 82 ms for it to go; the second came to it after it was gone,
+# and has no notice on that screen — the two receipts differ in that one notice waited for, not in a label nor in a picture. On the main preview both waited for it (358 and 322 ms).
+CAMPAIGN_PICTURES = None
+for name in ('campaign-repeat-static.txt', 'campaign-repeat-main.txt'):
+    again = read(name).rstrip().splitlines()
+    found = [re.fullmatch(r'pictures: (\d+) of (\d+) byte for byte the same; different: \[\]', line) for line in again]
+    assert again[-1] == name + ' exit 0' and len([line for line in found if line]) == 1 and found[1], (name, again[-2:])     # compare-055.sh keeps the tool's exit status under its file's name
+    many = int(found[1].group(1))
+    assert many == int(found[1].group(2)) and CAMPAIGN_PICTURES in (None, many), (name, many)
+    CAMPAIGN_PICTURES = many
+    assert again[2] == 'entries whose labels and sizes read the same: 83 of 83' and not [line for line in again if line.startswith('   differ:')] and len(again) == 8 and \
+        again[6] == "final: keys that differ: ['activeCampaignId', 'archives', 'savedLoadouts', 'selectedArchiveId']", (name, again[2], again[6])
+    first, second_ = [ast.literal_eval(line[len('notices A: '):]) for line in again if line.startswith(('notices A: ', 'notices B: '))]
+    waited = [{entry[:2]: entry[2] for entry in notices} for notices in (first, second_)]        # {(the screen, the notice): the ms the driver waited for it to go}
+    NOTICE = ('full-region-3', '5名攻城车入列；驻军无日耗，出征另需粮草。')
+    if name == 'campaign-repeat-static.txt':
+        assert again[5] == 'the same screens with a notice, saying the same: False' and NOTICE not in waited[1] and waited[0].pop(NOTICE) == 82 and waited[0].keys() == waited[1].keys(), (again[5], waited)
+    else:
+        assert again[5] == 'the same screens with a notice, saying the same: True' and waited[0].keys() == waited[1].keys() and [notice[NOTICE] for notice in waited] == [358, 322], (again[5], waited)
+ONLINE = (('touch', 'touch-receipt-453.json', 'touch-receipt-423.json', 'online-touch-453'), ('desktop', 'desktop-receipt-454.json', 'desktop-receipt-424.json', 'online-desktop-454'))
+ONLINE_READ = {}
+for kind, name, was_name, run in ONLINE:
+    now, old = receipt(name), json.loads((WAS / was_name).read_text(encoding='utf-8'))
+    assert now['status'] == 'passed' and not now.get('failure') and not now.get('errors') and now['checks'] == old['checks'] and len(now['checks']) == 277 and len(now['text']) == 65, name
+    assert [e['screen'] for e in now['text']] == [e['screen'] for e in old['text']], name
+    differing = [(e['screen'], e['labels'], f['labels']) for e, f in zip(now['text'], old['text']) if e['labels'] != f['labels']]
+    assert differing == ([('player-0-connected', 61, 41)] if kind == 'touch' else []), (name, differing)
+    for e, f in zip(now['text'], old['text']):
+        if (kind, e['screen']) == ('touch', 'player-0-connected'):
+            continue            # of two pages: read just below
+        assert e['labels'] == f['labels'] and e['smallest'] == f['smallest'] and e.get('shrunk') == f.get('shrunk') == [], (kind, e['screen'])
+    assert not any(e.get(kind_) for e in now['text'] for kind_ in ('alone', 'split', 'marks')), name
+    ONLINE_READ[kind] = (now, old)
+# The one screen that reads otherwise than 054's, and it is not the version's: player-0-connected of the touch run, of two pages. A run that resumes the browsers' contexts of
+# the run before it — the touch run resumes the desktop run of the version before — connects as that run left the match of the test identities on the main preview. 054's touch
+# run (423), which resumed the desktop run of 053, found their match interrupted: its page stood on the page of the network, with the notice of it and the two ways back.
+# 055's (453), which resumed the desktop run of 054 (424), found nothing of the kind: its page stood on the home page — as both desktop runs (424 and 454) read it after the
+# touch run of their own version. 055's patch touches the breaking of texts alone (its diff of the page has no line of navigation in it).
+def texts_of(kind, screen, which=0):
+    # The texts of a screen as a run read them: [the text, the size]. which: 0 of this version's run, 1 of 054's.
+    return [tuple(t) for t in next(e for e in ONLINE_READ[kind][which]['text'] if e['screen'] == screen)['texts']]
+
+
+both_desktop = lambda screen: (texts_of('desktop', screen), texts_of('desktop', screen, 1))
+
+
+INTERRUPTED = '对局已中断：双方断线，对局中止\n没有可恢复的终局记录，不自动授予胜利。'
+assert len(texts_of('touch', 'player-0-connected')) == 61 == len(texts_of('desktop', 'player-0-connected')) == len(texts_of('desktop', 'player-0-connected', 1)) and len(texts_of('touch', 'player-0-connected', 1)) == 41
+assert ('青禾村', 34) in texts_of('touch', 'player-0-connected') and ('玩法', 25) in texts_of('touch', 'player-0-connected') and not [t for t in texts_of('touch', 'player-0-connected') if t[1] in (30, 33)]
+assert [t for t in texts_of('touch', 'player-0-connected', 1) if t[1] in (30, 33)] == [(INTERRUPTED, 30), ('返回房间大厅', 33)] and ('返回共享战场', 31) in texts_of('touch', 'player-0-connected', 1) and ('菜单', 29) in texts_of('touch', 'player-0-connected', 1)
+assert not [t for t in texts_of('touch', 'player-0-connected', 1) if t[0] in ('青禾村', '玩法')] and ('青禾村', 34) in texts_of('desktop', 'player-0-connected') and ('青禾村', 34) in texts_of('desktop', 'player-0-connected', 1)
+ONLINE_LABELS = {kind: sum(e['labels'] for e in now['text'] if (kind, e['screen']) != ('touch', 'player-0-connected')) for kind, (now, old) in ONLINE_READ.items()}
+assert ONLINE_LABELS == {'touch': 4865, 'desktop': 4926} and all(min(e['smallest'] for e in now['text']) == 19 for now, old in ONLINE_READ.values()), ONLINE_LABELS
+# The readings against 054's runs: the version's texts are what the page makes of the messages of the storage; nothing differs otherwise.
+TOTALS = {}
+SHAPE = r'(\d+) on (\d+) screens are the version\'s \(a message of the storage, the same characters, broken by the page where 054 left it to the engine\); (\d+) differ otherwise'
+for name in ('static-against-054.txt', 'main-against-054.txt'):
+    found = re.findall(SHAPE, read(name))
+    # Five runs keep screens — four local ones with the three screens of the storage each, the window driver with none —; the shell driver keeps none, and has no such line.
+    assert len(found) == 5 and Counter(tuple(int(value) for value in row) for row in found) == Counter({(3, 3, 0): 4, (0, 0, 0): 1}) and len(re.findall(r'^\S+ against 054\'s ', read(name), re.M)) == 6, (name, found)
+    TOTALS[name] = Counter(found)
+against = read('online-against-054.txt')
+ONLINE_TOTALS = re.findall(r'texts not the same: (\d+) on (\d+) screens are the version\'s \(broken by the page where 054 left it\); (\d+) on (\d+) screens are timing .*?; (\d+) otherwise', against)
+assert [tuple(int(value) for value in row) for row in ONLINE_TOTALS] == [(0, 0, 110, 31, 0), (0, 0, 150, 30, 0)], ONLINE_TOTALS
+assert re.findall(r'screens 65 and 65, in the same order; on every screen(?: but player-0-connected)? the labels \((\d+) in all\), the smallest size \((\d+)\) and the shrunk texts \(none\): the same; no fault of the text read on any screen', against) == \
+    [(str(ONLINE_LABELS['touch']), '19'), (str(ONLINE_LABELS['desktop']), '19')] and against.count('player-0-connected is read otherwise, and is not the version\'s: 61 labels where 054\'s run read 41') == 1, against[:3000]
+# The reminder of a command whose result is not known has two sentences in the code, 054's and 055's alike: the network client's, thrown when a command is sent while one is
+# pending, and the page's own, set at its next poll. On pending-cleanup-rejected of the touch run 054's run read the first and 055's the other — two moments of one screen. The
+# client's file is 054's, byte for byte; the page's diff has no line with either sentence in it.
+CLIENT, PAGE = '上一条指令结果未知，请先重试同一指令。', '上一条指令结果未知，请重试原指令确认。'
+assert (PAGE, 26) in texts_of('touch', 'pending-cleanup-rejected') and (CLIENT, 26) not in texts_of('touch', 'pending-cleanup-rejected') and (CLIENT, 26) in texts_of('touch', 'pending-cleanup-rejected', 1) and (PAGE, 26) not in texts_of('touch', 'pending-cleanup-rejected', 1)
+assert all((PAGE, 26) in texts and (CLIENT, 26) not in texts for texts in both_desktop('pending-cleanup-rejected'))       # the desktop runs read it after the poll, both
+client, page = (game / 'assets/NetworkClient.ts').read_text(encoding='utf-8'), (game / 'assets/ShanheGame.ts').read_text(encoding='utf-8')
+assert client.count(CLIENT) == 1 and CLIENT not in page and page.count(PAGE) == 1 and page.count('请重试原指令确认') == 2          # once as here, once behind “已恢复待确认指令，”
+was_054 = dict(line.split('  ', 1)[::-1] for line in read('stage-before-the-patch.sha256').splitlines())
+assert was_054['./assets/NetworkClient.ts'] == dict(line.split('  ', 1)[::-1] for line in read('checked-stage.sha256').splitlines())['./assets/NetworkClient.ts'] \
+    and not [line for line in read('ShanheGame.ts.diff').splitlines() if line[:1] in '+-' and (CLIENT in line or PAGE in line)]
+assert against.count('of the timing, on pending-cleanup-rejected: the reminder of a command whose result is not known has two sentences in the code, 054\'s and 055\'s alike') == 1, against[3000:6000]
+# ------------------------------------------------------------------ the pictures against 054's
+def pictures(name):
+    """Of each run in a comparison of pictures: [the run, its pictures, those of the same bytes as 054's, the others; of the others how many differ outside every
+    place the patch touched; and, picture by picture, [the screen, the pixels that differ, {the place: its pixels}, the pixels outside every place]]."""
+    text = read(name)
+    heads = re.findall(r'^(.+?) \(.+?\): (\d+) pictures \([^)]*\), (\d+) the same bytes, (\d+) not\n  differing outside every place the patch touched: (\d+) of \d+ pictures \((\d+) pixels in all\)\n((?:  .*\n)*)', text, re.M)
+    assert heads and len(heads) == len(re.findall(r'^.+? \(.+?\): \d+ pictures \(', text, re.M)), name
+    runs = []
+    for run, many, same, other, out_many, out_pixels, detail in heads:
+        found = re.findall(r'^  (\S+)  055/054 \([^)]*\)  (\d+) pixels: (.*?)(?:; outside every place (\d+))?$', detail, re.M)
+        assert len(found) == int(other), (run, len(found), other)
+        runs.append((run, int(many), int(same), int(other), int(out_many), int(out_pixels),
+                     [(screen, int(pixels), {place: int(many_) for place, many_ in re.findall(r'([^,]+?) (\d+)(?:, |$)', places)}, int(outside or 0)) for screen, pixels, places, outside in found]))
+    for run in runs:
+        assert run[1] == run[2] + run[3] and run[4] == sum(1 for picture in run[6] if picture[3]) and run[5] == sum(picture[3] for picture in run[6]), run[:6]
+    return runs
+
+
+def counted(picture_runs):
+    """[The pictures, those of the same bytes as 054's, the others; the others that differ outside every place the patch touched; their pixels outside]."""
+    return [sum(run[at] for run in picture_runs) for at in (1, 2, 3)] + [sum(run[4] for run in picture_runs), sum(run[5] for run in picture_runs)]
+
+
+STORAGE_SCREENS = ['invalid-save-with-legacy', 'invalid-save', 'save-refused']        # the three screens where a message of the storage is drawn, as the tool lists them
+STORAGE_PLACES = {'the notice', 'the reminder in the band', 'the band of a failed save above the footer'}
+# The six local runs on the export and the six on the main preview, each against 054's of the same kind: of 127 pictures 114 the same bytes; the thirteen others are the shell
+# driver's loading picture — the engine's own splash at another moment of its fading, every pixel outside the places the patch touched — and, in each of the four local runs,
+# the three screens of the storage, every pixel in a place the patch touched. The two comparisons count the same in every screen but the loading picture.
+LOCAL_PICTURES = (('static-picture-differences.txt', ['shell-440', 'local360-441', 'local390-442', 'window-443', 'campaign-444', 'campaign-445'], 15242),
+                  ('main-picture-differences.txt', ['shell-447', 'local360-448', 'local390-449', 'window-450', 'campaign-451', 'campaign-452'], 15243))
+read_local = []
+for name, runs_, splash in LOCAL_PICTURES:
+    picture_runs = pictures(name)
+    assert [run[0] for run in picture_runs] == runs_, [run[0] for run in picture_runs]
+    assert [(run[1], run[2], run[3]) for run in picture_runs] == [(6, 5, 1), (22, 19, 3), (22, 19, 3), (7, 7, 0), (35, 32, 3), (35, 32, 3)], [run[1:4] for run in picture_runs]
+    assert [[picture[0] for picture in run[6]] for run in picture_runs] == [['load-2-after-500ms'], STORAGE_SCREENS, STORAGE_SCREENS, [], STORAGE_SCREENS, STORAGE_SCREENS], [[picture[0] for picture in run[6]] for run in picture_runs]
+    for run in (picture_runs[1], picture_runs[2], picture_runs[4], picture_runs[5]):
+        for screen, pixels, places, outside in run[6]:
+            assert set(places) == STORAGE_PLACES and pixels == sum(places.values()) and outside == 0, (run[0], screen, pixels, places, outside)
+    assert picture_runs[0][6] == [('load-2-after-500ms', splash, {}, splash)] and counted(picture_runs) == [127, 114, 13, 1, splash], (name, counted(picture_runs))
+    read_local.append(picture_runs)
+STATIC_PICTURES, MAIN_PICTURES = read_local
+assert [run[6] for run in MAIN_PICTURES[1:]] == [run[6] for run in STATIC_PICTURES[1:]]       # the same screens, the same counts, pixel for pixel as 054's runs of each kind
+# What the twelve pictures of the storage count, screen by screen (the 360x640 runs and the runs of the default size).
+assert [(picture[0], picture[1], tuple(picture[2].items())) for picture in STATIC_PICTURES[1][6]] == [
+    ('invalid-save-with-legacy', 2825, (('the notice', 2736), ('the reminder in the band', 70), ('the band of a failed save above the footer', 19))),
+    ('invalid-save', 1177, (('the notice', 1131), ('the reminder in the band', 36), ('the band of a failed save above the footer', 10))),
+    ('save-refused', 1698, (('the notice', 1652), ('the reminder in the band', 36), ('the band of a failed save above the footer', 10)))]
+assert [(picture[0], picture[1], tuple(picture[2].items())) for picture in STATIC_PICTURES[2][6]] == [
+    ('invalid-save-with-legacy', 4906, (('the notice', 4733), ('the reminder in the band', 118), ('the band of a failed save above the footer', 55))),
+    ('invalid-save', 2016, (('the notice', 1928), ('the reminder in the band', 56), ('the band of a failed save above the footer', 32))),
+    ('save-refused', 2800, (('the notice', 2715), ('the reminder in the band', 59), ('the band of a failed save above the footer', 26)))]
+# Where the pixels outside every place lie on the main preview's loading picture: one band, the engine's logo in the middle of the page. (The tool that finds the bands makes the
+# difference grey before it asks whether a pixel differs, so it counts fewer pixels than the comparison does: the place is what it is read for.)
+outside = read('main-outside-where.txt').rstrip().splitlines()
+assert outside == ['shell-447 load-2-after-500ms 390x844: 15101 px outside, in 1 band(s): rows 546..858 cols 280..498 (157x110 px, 15101 px)'], outside
+# ------------------------------------------------------------------ the online pictures against 054's
+ONLINE_PICTURES = pictures('online-picture-differences.txt')
+assert [run[0] for run in ONLINE_PICTURES] == ['touch', 'desktop'] and [(run[1], run[2], run[3], run[4], run[5]) for run in ONLINE_PICTURES] == [(65, 41, 24, 22, 102080), (65, 39, 26, 25, 8643)], [run[:6] for run in ONLINE_PICTURES]
+# The pictures with pixels in a place the patch touched — eighteen, each looked at with a player's eye: the numbers of the match as it went that are drawn in those places
+# (the log's seconds where the reminder of the orders panel has its box, the clock's digit over the band of the notice), and on three the two moments of a reminder or two pages.
+IN_A_PLACE = {'touch': ['connected-capture-supplied', 'home-threat-map', 'home-threat-panel', 'locked-cavalry-panel', 'player-0-connected', 'recruitment-cost-preview', 'retreat-food-tick',
+                        'supply-cutoff-attrition', 'supply-cutoff-panel', 'supply-detour-camp-enabled'],
+              'desktop': ['connected-capture-supplied', 'pending-quantity-blocked', 'recruitment-cost-preview', 'retreat-food-tick', 'supply-cutoff-attrition', 'supply-cutoff-panel',
+                          'supply-detour-camp-enabled', 'supply-detour-restored']}
+assert {run[0]: [picture[0] for picture in run[6] if picture[2]] for run in ONLINE_PICTURES} == IN_A_PLACE, [[picture[0] for picture in run[6]] for run in ONLINE_PICTURES]
+assert [[picture[0] for picture in run[6] if not picture[3]] for run in ONLINE_PICTURES] == [['home-threat-panel', 'recruitment-cost-preview'], ['supply-cutoff-panel']]
+assert counted(ONLINE_PICTURES) == [130, 80, 50, 47, 110723], counted(ONLINE_PICTURES)
+by_picture = {(run[0], picture[0]): picture for run in ONLINE_PICTURES for picture in run[6]}
+assert by_picture[('touch', 'player-0-connected')][1] == 111410 and by_picture[('touch', 'player-0-connected')][3] == 94850 and by_picture[('touch', 'locked-cavalry-panel')][1:4] == (10530, {'the reminder in the orders panel': 7920}, 2610) \
+    and by_picture[('desktop', 'pending-quantity-blocked')][1:4] == (1110, {'the reminder in the orders panel': 969}, 141)
+# Where the pixels outside every place lie (outside-where.py; it makes the difference grey first, so it counts a few fewer): forty-seven pictures; the bands larger than a digit
+# or a line are the room code made anew and what was typed in its input — and the two pictures of a reminder at two moments or of two pages.
+bands = read('online-outside-where.txt').rstrip().splitlines()
+WHERE = r'(touch|desktop) (\S+) (\d+)x(\d+): (\d+) px outside, in (\d+) band\(s\): (.*)'
+read_bands = re.findall(WHERE, '\n'.join(bands), re.M)
+assert len(read_bands) == 47 and sorted((kind, screen) for kind, screen, *_ in read_bands) == sorted((run[0], picture[0]) for run in ONLINE_PICTURES for picture in run[6] if picture[3]) \
+    and all(int(outside) == sum(int(many) for _, _, many in re.findall(r'\((\d+)x(\d+) px, (\d+) px\)', said_)) for kind, screen, width, height, outside, many_, said_ in read_bands)
+assert {(kind, screen): int(outside) for kind, screen, width, height, outside, many_, said_ in read_bands}['touch', 'player-0-connected'] == 94835
+assert sorted((kind, screen) for kind, screen, width, height, outside, many_, said_ in read_bands if any(int(w) > 30 and int(h) > 30 for w, h, _ in re.findall(r'\((\d+)x(\d+) px, (\d+) px\)', said_))) == \
+    [('touch', 'locked-cavalry-panel'), ('touch', 'player-0-connected')]
+# The room code made anew, on three pictures of each run (the line of the code in the room), and what was typed in its input: the only bands of the size of a word.
+room_code = sorted((kind, screen) for kind, screen, width, height, outside, many_, said_ in read_bands if re.search(r'\((?:17x94|24x119) px', said_))
+assert room_code == [(kind, screen) for kind in ('desktop', 'touch') for screen in ('frames-back-room', 'opponent-away-room', 'room-waiting')] and     sorted(screen for kind, screen, width, height, outside, many_, said_ in read_bands if screen == 'room-input-filled') == ['room-input-filled', 'room-input-filled'], room_code
+print('read: the three runs of the checks, the build, the reading on the build, the first six local runs, the trials, what tail-b.sh read, the landing, the switch, the twelve local runs, '
+      'the two online runs, their readings and their pictures against 054\'s are in the evidence; the workspace is as it was landed; 43146 and 43152 serve the 055 script')

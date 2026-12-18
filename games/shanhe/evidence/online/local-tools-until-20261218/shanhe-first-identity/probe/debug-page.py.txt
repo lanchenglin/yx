@@ -1,0 +1,17 @@
+import asyncio, sys
+from playwright.async_api import async_playwright
+async def main():
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True,
+            args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+        context = await browser.new_context(locale='zh-CN', service_workers='block')
+        page = await context.new_page()
+        page.on('console', lambda m: print('console', m.type, m.text))
+        page.on('pageerror', lambda e: print('pageerror', str(e)[:500]))
+        page.on('requestfailed', lambda r: print('requestfailed', r.url, r.failure))
+        await page.goto('http://127.0.0.1:43151/?pair=999&tab=0&delay=0', wait_until='load')
+        await page.wait_for_timeout(1500)
+        print('done flag', await page.evaluate('() => window.done'))
+        print('events', await page.evaluate('() => typeof events === "undefined" ? "no events" : JSON.stringify(events)'))
+        await browser.close()
+asyncio.run(main())

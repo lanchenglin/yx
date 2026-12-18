@@ -1,0 +1,18 @@
+"""Turn a measured table (character -> width in em) into the JavaScript of text-fit.mjs's MEASURED map.
+Usage: table.py <widths.json> <out.js snippet>"""
+import json
+import sys
+from pathlib import Path
+
+widths = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
+groups = {}
+for char, width in sorted(widths.items()):
+    if len(char) != 1 or width >= 1:
+        continue  # one em is the estimator's rule for the rest; measured to confirm it
+    groups.setdefault(width, []).append(char)
+rows = sorted(groups.items(), key=lambda item: (item[0], ''.join(item[1])))
+def quote(chars):
+    return "'" + ''.join(c if c not in "'\\" else '\\' + c for c in chars) + "'"
+text = 'const MEASURED = new Map([' + ', '.join(f'[{width}, {quote(chars)}]' for width, chars in rows) + ']\n  .flatMap(([width, characters]) => [...characters].map(character => [character, width])));'
+Path(sys.argv[2]).write_text(text + '\n', encoding='utf-8')
+print(len(rows), 'widths,', sum(len(chars) for _, chars in rows), 'characters under one em')

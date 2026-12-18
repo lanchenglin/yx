@@ -1,0 +1,13 @@
+"""Whether two pairs of pictures differ in the same region: the box of the differing pixels of each pair.
+
+    python -I same-boxes.py <a1> <b1> <a2> <b2> [...]   (pairs: now/before of one run, now/before of another)
+"""
+import sys
+from PIL import Image, ImageChops
+
+for a1, b1, a2, b2 in zip(sys.argv[1::4], sys.argv[2::4], sys.argv[3::4], sys.argv[4::4]):
+    boxes = []
+    for a, b in ((a1, b1), (a2, b2)):
+        x, y = Image.open(a).convert('RGB'), Image.open(b).convert('RGB')
+        boxes.append(None if x.size != y.size else ImageChops.difference(x, y).getbbox())
+    print(a1.rsplit('/', 1)[-1], '|', a2.rsplit('/', 1)[-1], '→', boxes, 'same' if boxes[0] == boxes[1] and boxes[0] else 'DIFFERENT')

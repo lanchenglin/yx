@@ -1,0 +1,127 @@
+"""Write the 039 acceptance into the records, once its runs on the main preview have passed.
+
+Exact, single-match replacements; any anchor that is missing or ambiguous stops here, and
+nothing is written unless the archived receipts say what the text will say.
+"""
+import json
+from pathlib import Path
+
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = 'evidence/online/shell-039/'
+L = lambda name: EV + name  # noqa: E731
+
+
+def receipt(name):
+    return json.loads((game / EV / name).read_text(encoding='utf-8'))
+
+
+def same_as(run, other, label_counts=True):
+    old = json.loads((game / other).read_text(encoding='utf-8'))
+    same = run['status'] == 'passed' and run['checks'] == old['checks'] and [t['screen'] for t in run['text']] == [t['screen'] for t in old['text']]
+    if label_counts:
+        same = same and [t.get('labels') for t in run['text']] == [t.get('labels') for t in old['text']]
+    return same
+
+
+for name, other in (('local-360-receipt-163.json', 'evidence/online/window-038/local-360-receipt-145.json'),
+                    ('local-receipt-164.json', 'evidence/online/window-038/local-receipt-146.json'), ('window-receipt-165.json', 'evidence/online/window-038/window-receipt-144.json'),
+                    ('main-local-360-receipt-169.json', 'evidence/online/window-038/main-local-360-receipt-153.json'),
+                    ('main-local-receipt-170.json', 'evidence/online/window-038/main-local-receipt-154.json'), ('window-receipt-171.json', 'evidence/online/window-038/window-receipt-152.json'),
+                    ('touch-receipt-172.json', 'evidence/online/window-038/touch-receipt-155.json')):
+    run = receipt(name)
+    assert same_as(run, other), name
+    assert all(not entry.get('shrunk') for entry in run['text']), name
+# The desktop run read one more label on one screen than 038's: the ordinary "ready" notice
+# (shown for 3.5 seconds after the server's reply) was still up when that screen was captured.
+desktop, old_desktop = receipt('desktop-receipt-173.json'), json.loads((game / 'evidence/online/window-038/desktop-receipt-159.json').read_text(encoding='utf-8'))
+assert same_as(desktop, 'evidence/online/window-038/desktop-receipt-159.json', label_counts=False), 'desktop checklist'
+assert all(not entry.get('shrunk') for entry in desktop['text']), 'desktop shrunk'
+label_counts = [(n['screen'], n.get('labels'), o.get('labels')) for n, o in zip(desktop['text'], old_desktop['text']) if n.get('labels') != o.get('labels')]
+assert label_counts == [('locked-cavalry-panel', 91, 90)], label_counts
+for name in ('shell-receipt-162.json', 'shell-receipt-166.json', 'shell-receipt-168.json'):
+    run = receipt(name)
+    assert run['status'] == 'passed' and len(run['checks']) == 7, name
+touch, desktop = receipt('touch-receipt-172.json'), receipt('desktop-receipt-173.json')
+build = json.loads((game / EV / 'creator-build.json').read_text(encoding='utf-8'))
+assert build['status'] == 'passed' and build['creatorExit'] == 36
+compare = (game / EV / 'build-against-038.txt').read_text(encoding='utf-8')
+assert './index.html' in compare and './favicon.svg' in compare and 'identical' in compare
+
+
+def edit(path, pairs):
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (path.name, text.count(old), old[:60])
+        text = text.replace(old, new)
+    path.write_text(text, encoding='utf-8')
+
+
+regression = (
+    "最新039网页外壳：**206 tests passed，0 failed**（[完整TAP](" + L('rule-tests.tap') + ")）。在038的205项上增加1项节点测试：网页模板就是引擎为这个工程生成的页面"
+    "（夹具是 Creator 3.8.8 写出的那一页），只把标题那一行换成标题、说明、主题色和图标四行，其余逐字相同，所以自定义页面不可能漏掉启动脚本；"
+    "图标用页头红印的红色和纸色、四笔“山”；页面故意不声明语言。"
+    f"[变异检查]({L('mutations.txt')})9种故意植入的缺陷全部被发现（标题留成引擎默认、漏掉一个启动脚本、图标指向没发布的文件名、主题色与页面底色不一致、说明为空、页面被加上语言声明、图标用错红色、笔画用错白色、图标少一笔）。"
+    f"新测试放到038源码上时因没有模板而失败（[修复前]({L('before-fix.tap')})）。构建器把工程的 `build-templates/web-mobile/` 原样复制到导出目录上（不走模板语法），"
+    f"所以模板必须与默认产物的脚本名一致；039导出里的 `index.html` 和 `favicon.svg` 与模板逐字节相同，其余25个文件与已通过双尺寸验收的038导出逐字节相同（[对照]({L('build-against-038.txt')})）。"
+    "页面脚本、规则、存档、协议与服务端逻辑未改。浏览器验收见下文，不以规则测试代替实测。\n"
+    "上一版038窗口过小的提示：**205 tests passed"
+)
+window = (
+    "- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-039`；导出：`D:\\YXBuilds\\shanhe-online-web-039\\build\\web-mobile`。"
+    f"206项测试、变异检查9条全部被发现、Creator退出36/passed（没有改TypeScript源码，strict沿用038）；导出与038相比只有 `index.html` 不同、`favicon.svg` 新增（[对照]({L('build-against-038.txt')})）。"
+    f"切换前在临时静态服务通过[网页驱动7项]({L('shell-receipt-166.json')})、本地[360×640]({L('local-360-receipt-163.json')})与[默认尺寸]({L('local-receipt-164.json')})各53项、[窗口驱动20项]({L('window-receipt-165.json')})；"
+    f"主预览上的[网页驱动7项]({L('shell-receipt-168.json')})、本地[360×640]({L('main-local-360-receipt-169.json')})与[默认尺寸]({L('main-local-receipt-170.json')})各53项、[窗口驱动20项]({L('window-receipt-171.json')})、[172小屏239项]({L('touch-receipt-172.json')})与[173桌面239项]({L('desktop-receipt-173.json')})通过；"
+    "以上每一项的检查清单与038的对应运行逐条相同（173有一屏多读到一行短提示，见下文）。没有失败运行。036、034是作废的草稿，见下文。主服务复用原库，临时fault172已在验收结束后停止，数据保留。\n"
+    "- 上一已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-038`；导出：`D:\\YXBuilds\\shanhe-online-web-038\\build\\web-mobile`。"
+)
+entries = (
+    "- **已完成：039 网页外壳——标签标题、说明、主题色与图标。** "
+    "问题：浏览器那一层一直是引擎的默认页面——标签标题是“Cocos Creator | shanhe”，没有图标（见下面038时的观察）。"
+    "改动（只动网页模板与测试，游戏代码一行未改）：工程的 `build-templates/web-mobile/` 放两份文件，构建器原样复制到导出目录上——`index.html`（留在 `web-template/web-mobile/`）是引擎为这个工程生成的页面，"
+    "只把标题行换成四行：标题“山河起业”、一句页面说明、与页面底色一致的主题色（#333333）、指向 `favicon.svg` 的图标；`favicon.svg` 是页头红印的图标——红底、纸色的四笔“山”，用形状画成，各设备显示一致。"
+    f"页面不声明语言，原因见下一条。[页面模板]({L('index.html.txt')})、[图标]({L('favicon.svg.txt')})、[生成脚本]({L('make-template.py.txt')})、[引擎原页面夹具]({L('engine-web-page-3.8.8.html.txt')})、[测试补丁]({L('patch.py.txt')})、[变异脚本]({L('mutate.py.txt')})与[页面测试]({L('pages.test.mjs.txt')})留档。"
+    f"测试与构建对照见上文回归一节。新驱动 `test/shell-smoke.py`（[留档]({L('shell-driver.py.txt')})）在真实导出上读标签标题、说明、主题色与图标，并记录加载过程中的几屏；"
+    f"变异脚本第一次运行在预检时中断（读文件时把页面的CRLF换行翻译掉了，一条锚点找不到），没有产生结果；改为原样读写后重跑得到这份结果。"
+    f"实测，都在真实构建上：切换前在临时静态服务（039构建）[网页驱动7项]({L('shell-receipt-166.json')})通过——标签标题是“山河起业”，页面说明以游戏名开头，主题色 #333333 与页面底色相同，"
+    "图标从同一来源以 image/svg+xml 返回、内容是红印的两种颜色和四笔，游戏从这页正常启动，没有运行时错误和外部请求；已查看[图标]({L('166-icon.png')})与[各尺寸预览]({L('icon-at-tab-sizes-161.png')})。"
+    f"本地回归[360×640]({L('local-360-receipt-163.json')})与[默认尺寸]({L('local-receipt-164.json')})各53项、[窗口驱动20项]({L('window-receipt-165.json')})通过，每屏文字数与038逐屏相同。"
+    "43146切换到039构建（容器shanhe-online-dev-039，沿用原私有数据目录；038及更早的工程与导出保留），切换后读回：页面标题是“山河起业”，图标以 image/svg+xml 返回，页面脚本与038导出逐字节相同，三个历史预览仍为HTTP200，一次公开会话探测仍为503、未创建身份；"
+    f"主预览上的[网页驱动7项]({L('shell-receipt-168.json')})、本地[360×640]({L('main-local-360-receipt-169.json')})与[默认尺寸]({L('main-local-receipt-170.json')})各53项、[窗口驱动20项]({L('window-receipt-171.json')})通过。"
+    f"联机实测：[172小屏239项]({L('touch-receipt-172.json')})与[173桌面239项]({L('desktop-receipt-173.json')})通过，检查清单与038的155/159逐条相同，运行错误与外部请求均为0。"
+    "每屏文字数：172与155逐屏相同；173的58屏里有57屏与159相同，编队面板那一屏多出一行仍在显示的“已准备，等待对手。”——这是服务器回复后显示3.5秒的常规提示，那一屏截取时恰好还在显示时间内，它没有被缩小。"
+    "截图：本地两个尺寸与窗口驱动的47张与038逐字节相同；联机截图里172有30张、173有40张与038逐字节相同，其余是带计时、兵力或房间码的对局画面。"
+    "一次性新身份场景使用同039构建的临时shanhe-fault-dev-172（仅127.0.0.1:43147、全新私有/tmp/shanhe-fault-authority-172，不携带主库凭据，容量检查仍只访问主43146）；"
+    "该临时服务在验收结束后停止，数据目录保留，主试玩（shanhe-online-dev-039）与三个历史预览保持HTTP200，原64身份库未删改。启动画面仍是引擎自带的那一屏，没有改动。\n"
+    "- **仍未改动：启动画面与页面语言。** "
+)
+observation_old = "- **观察，未改动：网页外壳与启动画面。** 在038构建上看了浏览器那一层（"
+observation_new = "- **仍未改动：启动画面与页面语言。** 在038构建上看了浏览器那一层（"
+
+edit(game / 'ONLINE-ACCEPTANCE.md', [
+    ("最新038窗口过小的提示：**205 tests passed", regression),
+    ("- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-038`；导出：`D:\\YXBuilds\\shanhe-online-web-038\\build\\web-mobile`。", window),
+    ("- 独立服务容器：`shanhe-online-dev-038`；", "- 独立服务容器：`shanhe-online-dev-039`；"),
+    ("标签标题是引擎默认的“Cocos Creator | shanhe”，没有图标，页面没有声明语言；进入游戏前先显示约4秒引擎自带的Cocos启动画面（headless Chrome，软件渲染下的时间）。",
+     "当时标签标题是引擎默认的“Cocos Creator | shanhe”，没有图标，页面没有声明语言；进入游戏前先显示约4秒引擎自带的Cocos启动画面（headless Chrome，软件渲染下的时间）。标签标题与图标已在039改掉（见上一条）。"),
+    (observation_old, entries),
+    ("标签标题与图标可以用自定义网页模板改，留作下一步候选。\n", "\n"),
+])
+
+edit(game / 'README.md', [
+    ("## 公共战场操作（Online-038）", "## 公共战场操作（Online-039）"),
+    ("当前运行038处理窗口太小的情况：",
+     "当前运行039把浏览器那一层改成游戏自己的：标签标题“山河起业”、一句页面说明、与页面底色一致的主题色，以及页头红印的“山”图标。只动了网页模板（`web-template/web-mobile/`），游戏代码未改——导出里除 `index.html` 和新增的 `favicon.svg` 外，每个文件都与038导出逐字节相同。"
+     f"[网页驱动7项]({L('shell-receipt-168.json')})、本地两个尺寸各53项、窗口驱动20项、[小屏172]({L('touch-receipt-172.json')})与[桌面173]({L('desktop-receipt-173.json')})各239项通过，清单与038逐条相同。启动时仍是引擎自带的启动画面（自定义或移除要在 Cocos 开发者后台申请）。逐版证据见 [shell-039](evidence/online/shell-039/)。\n\n上一版038处理窗口太小的情况："),
+    ("后续改源码，复制到新的未使用 Windows 工程目录（含 assets/.meta、settings、package.json、tsconfig.json），不要覆盖另一个游戏。使用全新输出目录：",
+     "后续改源码，复制到新的未使用 Windows 工程目录（含 assets/.meta、settings、package.json、tsconfig.json），不要覆盖另一个游戏。"
+     "构建前把本目录的 `web-template/web-mobile/` 复制成工程的 `build-templates/web-mobile/`：构建器会把它原样复制到导出目录上，`index.html` 是游戏自己的网页页面（标签标题“山河起业”、说明、主题色、图标），`favicon.svg` 是标签图标；不复制就会得到引擎默认的页面（标题是“Cocos Creator | 工程名”）。"
+     "`test/pages.test.mjs` 把这页钉在引擎为这个工程生成的页面上（夹具 `test/fixtures/engine-web-page-3.8.8.html`），只允许标题行不同；升级 Creator 后要先更新夹具。使用全新输出目录："),
+    ("此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-038`。导出：`D:\\YXBuilds\\shanhe-online-web-038\\build\\web-mobile`。036与034（作废的草稿）、037、035、033、",
+     "此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-039`。导出：`D:\\YXBuilds\\shanhe-online-web-039\\build\\web-mobile`。036与034（作废的草稿）、038、037、035、033、"),
+    ('--project "D:\\YXGames\\Shanhe-Online-038" --creator', '--project "D:\\YXGames\\Shanhe-Online-039" --creator'),
+    ("038加入窗口过小的提示，共16项；配套 `test/screen-harness.mjs`、`screen-scenarios.mjs`、`text-fit.mjs`）",
+     "038加入窗口过小的提示、039加入网页模板，共17项；配套 `test/screen-harness.mjs`、`screen-scenarios.mjs`、`text-fit.mjs`、`fixtures/engine-web-page-3.8.8.html`）"),
+    ("本地模式触控/鼠标回归（服务器同源，不加online参数）：",
+     "真实导出上的另外两个驱动：`test/window-smoke.py`（038）在游戏打开后改变窗口，核对横屏、分屏与过矮窗口的提示；`test/shell-smoke.py`（039）读浏览器那一层——标签标题、说明、主题色与图标。两个都只发真实触摸、只读快照。\n\n本地模式触控/鼠标回归（服务器同源，不加online参数）："),
+])
+print('039 written into ONLINE-ACCEPTANCE.md and README.md')

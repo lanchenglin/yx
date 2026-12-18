@@ -1,0 +1,26 @@
+from pathlib import Path
+p = Path('/tmp/shanhe-space-049/src/docs-049-part3.py').read_text(encoding='utf-8')
+
+
+def once(was, now):
+    global p
+    assert p.count(was) == 1, (p.count(was), was[:70])
+    p = p.replace(was, now)
+
+
+# the sentence of the notice written before the runs of the main preview were read: it gave way to the one above
+a = p.index("               '全程战役另有统一后的指引（纪事最后一条断在“四十二地已统一，”后）和出征配置两处（编队页说明行从一行18号变成两行19号）。')\n")
+b = p.index("# ------------------------------------------------------------------ the text: the acceptance record\n")
+assert p[a:b].count("NOTICE_SAID = ''") == 1 and p[a:b].count("if NOTICE_PICTURES:") == 1, p[a:b][:200]
+end_of_change = p.index("变成两行19号）。')\n", a) + len("变成两行19号）。')\n")
+p = p[:end_of_change] + "\n" + p[b:]
+once('''        if changed:
+            part += '，不同的是' + '、'.join(name[:-4] for name in BY_CHANGE[kind])
+            if timing:
+                part += '和时机性的' + '、'.join(name[:-4] for name in timing)
+''', '''        if changed:
+            by_change, by_timing = '、'.join(name[:-4] for name in BY_CHANGE[kind]), '、'.join(name[:-4] for name in timing)
+            part += '，不同的是' + (by_change + '和时机性的' + by_timing if by_change and by_timing else '时机性的' + by_timing if by_timing else by_change)
+''')
+Path('/tmp/shanhe-space-049/src/docs-049-part3.py').write_text(p, encoding='utf-8')
+print('ok')

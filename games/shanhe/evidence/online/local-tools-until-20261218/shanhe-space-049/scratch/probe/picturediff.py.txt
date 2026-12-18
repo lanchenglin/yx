@@ -1,0 +1,19 @@
+"""Where two pictures of one screen differ: the box of the differing pixels, and a picture of the two crops one above the other.
+
+    python -I picturediff.py <now.png> <before.png> <out.png>
+"""
+import sys
+from PIL import Image, ImageChops, ImageDraw
+
+now, before = Image.open(sys.argv[1]).convert('RGB'), Image.open(sys.argv[2]).convert('RGB')
+assert now.size == before.size, (now.size, before.size)
+box = ImageChops.difference(now, before).getbbox()
+print(sys.argv[1].rsplit('/', 1)[-1], now.size, 'differing box', box)
+if box is None:
+    sys.exit()
+left, top, right, bottom = (max(box[0] - 12, 0), max(box[1] - 12, 0), min(box[2] + 12, now.size[0]), min(box[3] + 12, now.size[1]))
+a, b = now.crop((left, top, right, bottom)), before.crop((left, top, right, bottom))
+out = Image.new('RGB', (a.size[0], a.size[1] * 2 + 30), (255, 0, 255))
+out.paste(a, (0, 0))
+out.paste(b, (0, a.size[1] + 30))
+out.save(sys.argv[3])

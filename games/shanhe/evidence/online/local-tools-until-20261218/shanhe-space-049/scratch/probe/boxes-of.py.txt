@@ -1,0 +1,21 @@
+"""For pictures that differ between two runs: the box of the differing pixels, and whether the same picture differed between two earlier runs.
+
+    python -I boxes-of.py <now dir> <before dir> <earlier now dir> <earlier before dir> <prefix> <screen> [<screen> ...]
+"""
+import sys
+from pathlib import Path
+from PIL import Image, ImageChops
+
+now_dir, before_dir, was_dir, was_before_dir = [Path(p) for p in sys.argv[1:5]]
+prefix = sys.argv[5]
+for screen in sys.argv[6:]:
+    name = prefix + screen + '.png'
+    now, before = Image.open(now_dir / name).convert('RGB'), Image.open(before_dir / name).convert('RGB')
+    box = None if now.size != before.size else ImageChops.difference(now, before).getbbox()
+    was = None
+    try:
+        a, b = Image.open(was_dir / name).convert('RGB'), Image.open(was_before_dir / name).convert('RGB')
+        was = ImageChops.difference(a, b).getbbox() if a.size == b.size else 'size'
+    except FileNotFoundError:
+        was = 'missing'
+    print(f'{screen:34s} now/before {now.size} box {box}; 048/047 box {was}')

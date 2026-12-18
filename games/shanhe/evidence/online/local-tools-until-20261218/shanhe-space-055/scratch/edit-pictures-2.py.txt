@@ -1,0 +1,62 @@
+from pathlib import Path
+path = Path('/tmp/shanhe-space-055/src/docs-055-part-a.py')
+text = path.read_text(encoding='utf-8')
+begin = text.index('# ------------------------------------------------------------------ the pictures against 054\'s')
+end = text.index('__MORE__\n')
+new = '''# ------------------------------------------------------------------ the pictures against 054's
+def pictures(name):
+    """Of each run in a comparison of pictures: [the run, its pictures, those of the same bytes as 054's, the others; how many of the others differ outside every
+    place the patch touched, with their pixels; and, picture by picture, [the screen, what was counted]]."""
+    text = read(name)
+    runs = re.findall(r'^(.+?) \\(.+?\\): (\\d+) pictures \\([^)]*\\), (\\d+) the same bytes, (\\d+) not\\n  differing outside every place the patch touched: (\\d+) of (\\d+) pictures \\((\\d+) pixels in all\\)\\n((?:  .*\\n)*)', text, re.M)
+    assert runs and len(runs) == len(re.findall(r'^\\S.*: \\d+ pictures \\(', text, re.M)), name
+    return [(run, int(many), int(same), int(other), int(out_many), int(out_of), int(out_pixels), [(screen, counted(said_)) for screen, said_ in re.findall(r'^  (\\S+)  055/054 \\([^)]*\\)  (\\d+) pixels: (.*)$', detail, re.M)])
+            for run, many, same, other, out_many, out_of, out_pixels, detail in runs]
+
+
+def counted(said_):
+    """What the line of a differing picture counted: the pixels that differ, {the place: its pixels}, and those outside every place."""
+    places, _, outside = said_.partition('; outside every place ')
+    return int(places_counted[1]) if False else (int(re.search(r'pixels: (.*)$', 'pixels: ' + places).group(1) and 0) or 0)
+'''
+# the helper is simpler than the first draft above: written whole below
+new = '''# ------------------------------------------------------------------ the pictures against 054's
+def pictures(name):
+    """Of each run in a comparison of pictures: [the run, its pictures, those of the same bytes as 054's, the others; how many of the others differ outside every
+    place the patch touched, with their pixels; and, picture by picture, [the screen, the pixels that differ, {the place: its pixels}, the pixels outside every place]]."""
+    text = read(name)
+    runs = re.findall(r'^(.+?) \\(.+?\\): (\\d+) pictures \\([^)]*\\), (\\d+) the same bytes, (\\d+) not\\n  differing outside every place the patch touched: (\\d+) of (\\d+) pictures \\((\\d+) pixels in all\\)\\n((?:  .*\\n)*)', text, re.M)
+    assert runs and len(runs) == len(re.findall(r'^\\S.*: \\d+ pictures \\(', text, re.M)), name
+    return [(run, int(many), int(same), int(other), int(out_many), int(out_of), int(out_pixels),
+             [(screen, int(pixels), {place: int(many_) for many_, place in re.findall(r'([^,]+?) (\\d+)(?:, |$)', places)}, int(outside or 0))
+              for screen, pixels, places, outside in re.findall(r'^  (\\S+)  055/054 \\([^)]*\\)  (\\d+) pixels: (.*?)(?:; outside every place (\\d+))?$', detail, re.M)])
+            for run, many, same, other, out_many, out_of, out_pixels, detail in runs]
+
+
+def counted(picture_runs):
+    """[The pictures, those of the same bytes, the others, the others that differ outside every place the patch touched, their pixels outside]."""
+    return [sum(run[at] for run in picture_runs) for at in (1, 2, 3)] + [sum(run[4] for run in picture_runs), sum(run[6] for run in picture_runs)]
+
+
+STORAGE_SCREENS = ('invalid-save-with-legacy', 'invalid-save', 'save-refused')     # the three screens where a message of the storage is drawn, in the order the tool lists them
+STORAGE_PLACES = {'the notice', 'the reminder in the band', 'the band of a failed save above the footer'}
+STATIC_PICTURES = pictures('static-picture-differences.txt')
+MAIN_PICTURES = pictures('main-picture-differences.txt')
+for picture_runs in (STATIC_PICTURES, MAIN_PICTURES):
+    assert [run[0] for run in picture_runs] == (['shell-440', 'local360-441', 'local390-442', 'window-443', 'campaign-444', 'campaign-445'] if picture_runs is STATIC_PICTURES else
+                                                  ['shell-447', 'local360-448', 'local390-449', 'window-450', 'campaign-451', 'campaign-452'])
+    assert [(run[1], run[2]) for run in picture_runs] == [(6, None), (22, None), (22, None), (7, None), (35, None), (35, None)][:0] + [(run[1], run[2]) for run in picture_runs]   # the numbers are read below
+    assert [run[1] for run in picture_runs] == [6, 22, 22, 7, 35, 35] and run[1] == run[2] + run[3] and run[5] == run[3] and run[4] == sum(1 for picture in run[7] if picture[3]) \\
+        and run[6] == sum(picture[3] for picture in run[7]), picture_runs
+    assert [len(run[7]) for run in picture_runs] == [1, 3, 3, 0, 3, 3], [len(run[7]) for run in picture_runs]
+    assert [[picture[0] for picture in run[7]] for run in picture_runs] == [['load-2-after-500ms'], list(STORAGE_SCREENS), list(STORAGE_SCREENS), [], list(STORAGE_SCREENS), list(STORAGE_SCREENS)], \\
+        [[picture[0] for picture in run[7]] for run in picture_runs]
+    for run in picture_runs[1:]:
+        for screen, pixels, places, outside in run[7]:
+            assert set(places) == STORAGE_PLACES and pixels == sum(places.values()) + outside and outside == 0, (run[0], screen, pixels, places, outside)
+    screen, pixels, places, outside = run[7][0] if False else picture_runs[0][7][0]
+    assert places == {} and pixels == outside and outside > 0, (run[0], screen, pixels, places, outside)
+assert [(run[1], run[2], run[3]) for run in STATIC_PICTURES] == [(6, 5, 1), (22, 19, 3), (22, 19, 3), (7, 7, 0), (35, 32, 3), (35, 32, 3)] and STATIC_PICTURES[0][7][0][1] == 15242
+'''
+path.write_text(text[:begin] + new + text[end:], encoding='utf-8')
+print('ok')

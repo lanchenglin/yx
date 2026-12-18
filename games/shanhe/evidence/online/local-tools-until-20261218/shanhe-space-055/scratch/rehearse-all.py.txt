@@ -1,0 +1,28 @@
+"""055 — the whole record script, as it is stitched, run against the stand-in of the evidence: it writes nothing in the tree, and keeps the texts it would write under
+records-standin-2/ (the real dry run keeps them under records-after/)."""
+import sys
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-055')
+stand = root / 'evidence-standin-2'
+text = (root / 'src/docs-055.py').read_text(encoding='utf-8')
+for old, new in (("EVdir = game / 'evidence/online/screens-055'", "EVdir = Path(" + repr(str(stand)) + ")"),
+                 ("AFTER = ROOT / 'records-after'", "AFTER = ROOT / 'records-standin-2'"), ("BEFORE_DIR = ROOT / 'records-before'", "BEFORE_DIR = ROOT / 'records-before-standin-2'")):
+    assert text.count(old) == 1, (text.count(old), old)
+    text = text.replace(old, new)
+# The links of the texts point into the tree's evidence, which is not written yet: on the stand-in they are read where the stand-in is.
+text = text.replace("target = (path.parent / link).resolve()", "target = (path.parent / link).resolve()\n        target = Path(str(target).replace('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-055', " + repr(str(stand)) + ")) if '/screens-055' in str(target) else target")
+assert 'evidence-standin-2' in text
+sys.argv = ['docs-055.py']
+try:
+    exec(compile(text, 'docs-055.py (on the stand-in)', 'exec'), {'__name__': '__main__', '__file__': str(root / 'src/docs-055.py')})
+except AssertionError as error:
+    import traceback
+    line = traceback.extract_tb(error.__traceback__)[-1]
+    print('stops (assertion) at line', line.lineno, '→', (line.line or '')[:300], '|', str(error)[:400])
+except Exception as error:
+    import traceback
+    line = traceback.extract_tb(error.__traceback__)[-1]
+    print('stops (', type(error).__name__, ') at line', line.lineno, '→', (line.line or '')[:300], '|', str(error)[:400])
+else:
+    print('the whole record script holds on the stand-in')

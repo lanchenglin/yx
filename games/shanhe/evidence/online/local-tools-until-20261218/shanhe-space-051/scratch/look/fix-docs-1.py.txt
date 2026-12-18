@@ -1,0 +1,47 @@
+from pathlib import Path
+p = Path('/tmp/shanhe-space-051/src/docs-051-part1.py'); t = p.read_text(encoding='utf-8')
+a = t.index("names = [line.split(' ', 1)[1].rsplit(': seen by ', 1)[0] for line in numbered]")
+b = t.index("# ------------------------------------------------------------------ the types, the build, the reading on the build")
+new = '''names = [line.split(' ', 1)[1].rsplit(': seen by ', 1)[0] for line in numbered]
+# The 37 of 051, in the order of the list: by anchor from 129 to 159, then the six files changed whole from 190 to 195.
+OF_051 = [
+    ('the page and the manifest', ['the page without its manifest', 'the home-screen icon named as the picture of the tab', "the engine's two commented icon lines kept",
+                                   'the manifest opening the game in the browser', 'the manifest saying where to start', 'the manifest stating a language',
+                                   'the 192 picture declared as 512', 'the manifest without its maskable picture', 'the maskable picture declared as any',
+                                   'the manifest over another colour than the page', 'the manifest saying less of the game than the page', 'the manifest naming the game shorter']),
+    ('what makes the pictures', ['the strokes of the maskable picture made 80 per cent of their size', 'the masks made at four times the size', 'the strokes drawn under the seal',
+                                 'the Apple picture with transparent corners']),
+    ('the server', ['the server giving a picture as a stream of bytes']),
+    ('the tests', ['the head pinned without the manifest', 'the test not told of the two dropped lines', 'the manifest pinned without its maskable picture',
+                   'the manifest pinned with the colour of the page changed', 'the width read from the length of the header chunk']),
+    ('the tools', ['a notice not waited out', 'what the notice said not kept', 'a notice still drawn not refused', 'the closing check told nothing of a notice', 'a notice waited for with auto on',
+                   'the web app manifest fetched from the tab icon', 'a home-screen picture read before it is decoded', 'what the home-screen pictures show not kept',
+                   'make-icons.py read like a driver']),
+    ('the pictures', ['a byte of the 192 picture changed', 'a byte of the Apple picture changed', 'the maskable picture the plain 512 one', 'the plain 512 picture the maskable one',
+                      'the Apple picture the 192 one', 'the tab icon in another red']),
+]
+MINE = list(range(129, 160)) + list(range(190, 196))
+assert [names[number - 1] for number in MINE] == [name for _, listed in OF_051 for name in listed], [names[number - 1] for number in MINE]
+assert Counter(re.search(r': seen by ([a-z+]+)', numbered[number - 1]).group(1) for number in MINE) == {'pages': 17, 'icons': 8, 'pages+icons': 2, 'server': 1, 'driver': 9}
+# The rest is 050's list, whole: 1 to 128, and the rule of the three drivers from 160 to 189 (two mutations are asked of each of the three drivers: named once, asked three times).
+assert Counter(names).most_common(2) == [('the pushed amount not counted', 3), ('the texts of the labels not kept', 3)] and len(set(names)) == MUTATIONS - 4, Counter(names).most_common(3)
+assert len(names) == MUTATIONS == 158 + 37
+# The first asking, the whole list on a development copy (a part of it was meant): two were not seen. One was equivalent — the links of the home screen read with room for a space
+# before the end of the tag, which the engine never writes —, and the page and its test were changed to do without the room. The other was a fault of the asking: the self-check
+# says a name loaded but never defined on a line with a number, and the asking read the lines without one alone.
+first = read('superseded/mutations-on-a-development-copy.txt').rstrip().splitlines()
+first_numbered = [line for line in first if re.match(r'^\\d+ .+: (?:NOT SEEN|seen) by ', line)]
+assert len(first_numbered) == 196 and first[-2] == "194 of 196 mutations seen; not seen: ['the links of the home screen read without the end of the tag', 'make-icons.py read like a driver']", first[-2]
+assert [line.split(' ', 1)[1].rsplit(': NOT SEEN by ', 1)[0] for line in first_numbered if 'NOT SEEN' in line] == ['the links of the home screen read without the end of the tag', 'make-icons.py read like a driver']
+assert 'the links of the home screen read without the end of the tag' not in names and '\\\\s*' not in read('pages.test.mjs.diff').split('+[...]')[-1] if False else 'the links of the home screen read without the end of the tag' not in names, 'the equivalent mutation is still asked'
+assert '+  assert.deepEqual([...page.matchAll(/<link rel="(apple-touch-icon|manifest)" href="([^"]*)"\\\\/>/g)]' in read('pages.test.mjs.diff'), 'the links of the home screen are still read with room for a space'
+
+'''
+t = t[:a] + new + t[b:]
+old = "    assert (game / name).read_bytes() == sha_bytes(Path('/tmp/shanhe-space-050/stage/game') / name) if False else (game / name).read_bytes() == (Path('/tmp/shanhe-space-050/stage/game') / name).read_bytes(), name\n"
+assert t.count(old) == 1
+t = t.replace(old, "    assert (game / name).read_bytes() == (Path('/tmp/shanhe-space-050/stage/game') / name).read_bytes(), name\n")
+old = "assert names_now == names_was[:1] + [name for name in NEW_FILES if name != './manifest.json'] + names_was[1:] or set(names_now) == set(names_was) | set(NEW_FILES), names_now\n"
+assert t.count(old) == 1
+t = t.replace(old, "assert set(names_now) == set(names_was) | set(NEW_FILES), names_now\n")
+p.write_text(t, encoding='utf-8')

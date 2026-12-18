@@ -1,0 +1,46 @@
+"""Ask the record script as far as the local evidence goes, on a draft of that evidence (what `archive.py local` copies on a dry run): the first
+part whole, the second part up to the online runs, the third whole with the two online runs given as placeholders of the right shape. What the
+text says of the local runs, the build, the readings and the mutations is asserted there as it is written; the texts are kept under the draft.
+
+    DRAFT=<the draft evidence directory> python3 -I docs-local-dry.py
+"""
+import os
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+SRC = Path('/tmp/shanhe-space-050/src')
+DRAFT = Path(os.environ['DRAFT'])
+assert not sys.argv[1:] and DRAFT.is_dir() and str(DRAFT).startswith('/tmp/shanhe-space-050/scratch/'), DRAFT
+parts = {name: (SRC / name).read_text(encoding='utf-8') for name in ('docs-050-part1.py', 'docs-050-part2.py', 'docs-050-part3.py')}
+part1 = parts['docs-050-part1.py']
+assert part1.count("WRITE = sys.argv[1:] == ['--write']") == 1 and part1.count("assert WRITE or not sys.argv[1:]") == 1 and part1.count("AFTER = ROOT / 'records-after'") == 1
+part1 = part1.replace("WRITE = sys.argv[1:] == ['--write']", 'WRITE = False').replace("assert WRITE or not sys.argv[1:]", 'assert not sys.argv[1:]')
+part1 = part1.replace("AFTER = ROOT / 'records-after'", f"AFTER = Path({str(DRAFT / 'records-after')!r})")
+space = {'__name__': 'record', '__file__': str(SRC / 'docs-050.py')}
+head = part1.index('# ------------------------------------------------------------------ the tests')
+exec(compile(part1[:head], 'docs-050-part1.py (its helpers)', 'exec'), space)
+space['EVdir'] = DRAFT  # the evidence is read from the draft
+exec(compile(part1[head:], 'docs-050-part1.py (the rest)', 'exec'), space)
+part2 = parts['docs-050-part2.py']
+cut = part2.index('# ------------------------------------------------------------------ the online runs')
+exec(compile(part2[:cut], 'docs-050-part2.py (the local runs)', 'exec'), space)
+# ...and what it says of the notice screens from 050's own pictures and 049's, which needs no online run.
+a = part2.index('# Where a campaign run read a notice')
+b = part2.index("# Where each picture that is not 049's bytes differs")
+exec(compile(part2[a:b], 'docs-050-part2.py (the notice screens)', 'exec'), space)
+# The two online runs, as what they are shaped like: [receipt, checks, screens, labels, the smallest size, pictures the same bytes, pictures, pictures not the same bytes].
+labels = lambda name: sum(entry['labels'] for entry in space['was'](name)['text'])
+space['TOUCH'] = ({'status': 'passed'}, 269, 65, labels('touch-receipt-324.json'), 19, 0, 65, [])
+space['DESKTOP'] = ({'status': 'passed'}, 269, 65, labels('desktop-receipt-325.json'), 19, 0, 65, [])
+space['ONLINE_PICTURES'] = {'touch': {}, 'desktop': {}}
+exec(compile(part2[part2.index('# ------------------------------------------------------------------ the switch, the landing'):], 'docs-050-part2.py (the switch, the landing)', 'exec'), space)
+print('the block of the switch and the landing holds')
+exec(compile(parts['docs-050-part3.py'], 'docs-050-part3.py', 'exec'), space)
+out = DRAFT / 'records-after'
+out.mkdir(exist_ok=True)
+(out / 'A-and-B.txt').write_text('\n'.join(space['A']) + '\n\n' + '\n'.join(space['B']) + '\n', encoding='utf-8')
+print('the first three parts hold as far as the local evidence goes; the texts are in', out / 'A-and-B.txt')
+print(space['READ_SCREEN_TEXT'])
+print(space['TIMING_SAID'])
+print(space['PROBE_SAY'])

@@ -1,0 +1,160 @@
+
+# The same among the fixes of "当前进展与下一步": the four that tell of the change, then what was run.
+E = 'evidence/online/text-at-marks-049/'
+P = [
+    f"- **已完成：049 战报与纪事在标点处折行、编队页说明行给两行。** 问题：引擎把一行填满后在任意两个字之间断开，断在哪里取决于数字几位。把战报句与纪事条目的数字位数放到按规则动作能建到的大小，在048构建上读回（[读数]({E}wrap-reading-on-the-048-build.json)）：770个该在标点处断开的句子里{len(old['unmarked'])}个的第一行不以标点收尾（{sum(x.get('met', False) for x in old['unmarked'])}个玩家遇得到）——战报弹窗{OLD_BY['report'][0]}条、纪事战报条目{OLD_BY['battle'][0]}条、政策条目{OLD_BY['policy'][0]}条、理由行{OLD_BY['reasons'][0]}条；编队页底部那行说明在第10份档案起、或4位日期配5位战力时被画成18号。",
+    f"  - 改动。页面加atMarks：放不下一行的文字在标点后断开（句末优先，否则分句末；同类里留白最多；两边各留2像素、各6个字；不让第二行以标点开头；没有这样的标点就原样交给引擎），量宽用页面自己的画布。用在战报弹窗的副标题、纪事条目、编队页理由行。编队页底部那行说明改成两行，文字框700×48，上面两个预算标签的框从44收到40。规则数值、对局协议、服务端与网页模板未改（[差异]({E}page.diff)）。",
+    f"  - 测试。页面测试加两项：atMarks的{RULE_CASES}条规则用例，144条战报句与288条纪事条目按数字位数，政策条目、理由行两条，说明行五种（[页面差异]({E}pages.test.mjs.diff)）。字体的宽度表搬进新模块[test/font-widths.mjs]({E}test/font-widths.mjs.txt)；测试夹具把atMarks按源码行带进来。落地前在开发副本上跑全套，查出档案测试自己切片的那份页面代码缺这个助手（6项报“this.atMarks is not a function”），补上（[差异]({E}archives.test.mjs.diff)）。",
+    f"  - 驱动。本地驱动每屏读战报、纪事里讲战事与政策的条目、编队页说明行实际画成的行，发现记在回执每屏的elsewhere，末尾加1项检查；本地与全程战役各从60项、151项到{COUNT['local360']}项、{CC}项。读回工具把带marks的文本先交给构建上页面自己的atMarks再读，清单从451个文本盒到1222个。全程战役在049导出上的第一次运行停驱动原有的一条检查（纪事里统一的指引现在断在逗号后、占两行，检查拿整句去找子串），检查改成去掉页面的换行再比较，失败的那次留档、重跑通过（[驱动差异]({E}browser-smoke.diff)、[读回工具差异]({E}wrap-readback.py.diff)、[清单差异]({E}wrap-readback.mjs.diff)）。",
+    B[2],
+    f"  - 引擎读回。049构建上（[读数]({E}wrap-reading-noto.json)）1222个文本盒、1994段、2171行，缩字0；770个里{len(broken)}个由页面断开——战报{AFTER_TELLING['report']}条都断在句号后，纪事战报{AFTER_TELLING['battle'] + AFTER_COMMA['battle']}条里{AFTER_TELLING['battle']}条断在句号后、{AFTER_COMMA['battle']}条断在战力后的逗号后；{len(left)}个交给引擎（军备政策遇到4位、5位日期），其中5位日期的6个是“…战力+4”换行“%，…”；页面量过的行被引擎再折的0个。说明行五种都是19号两行。",
+    B[0], B[1], B[3], B[4], B[5], B[6],
+]
+
+# ------------------------------------------------------------------ the acceptance record
+acc_path = game / 'ONLINE-ACCEPTANCE.md'
+acc = acc_path.read_text(encoding='utf-8')
+lines_, at = line_at(acc, '最新048存档出错时的提示读得出来', 'ONLINE-ACCEPTANCE.md')
+lines_[at] = '上一版048' + lines_[at][len('最新048'):]
+lines_[at:at] = A + [B[0], B[1], B[2], B[3], B[4], B[5], B[6]]
+acc = '\n'.join(lines_)
+lines_, at = line_at(acc, '- 另一个联机入口（048构建、', 'ONLINE-ACCEPTANCE.md')
+lines_[at] = once(lines_[at], '（048构建、', '（049构建、', 'the second entrance').replace('shanhe-online-fresh-048', 'shanhe-online-fresh-049')
+acc = '\n'.join(lines_)
+# What the runs read, in a line: every smallest size is 048's; a count of labels differs only where a notice was still showing in 048's picture.
+FEWER = [(group, run_number((STATIC_RUNS if group == 'static' else MAIN_RUNS)['campaign'][0]), '、'.join(screen for screen, _, _ in found))
+         for (group, kind), found in sorted(NOTICES.items(), key=lambda item: ('static', 'main').index(item[0][0]))]
+assert all(kind == 'campaign' for (_, kind), found in NOTICES.items()), NOTICES
+SHORT_READ = ('每屏最小字号都与048的对应运行逐屏相同；文字数只在一条入列提示还在不在的那几屏各差1个标签——'
+              + '；'.join(f"{WHERE_RUN[group]}全程战役{number}的{screens}" for group, number, screens in FEWER) + '（时机，见下面“回归测试”里的截图对照）' if FEWER
+              else '每屏文字数与最小字号都与048的对应运行逐屏相同')
+CURRENT = f"- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-049`；导出：`D:\\YXBuilds\\shanhe-online-web-049\\build\\web-mobile`。{FULL}项测试、变异检查{MUTATIONS}条全部被发现、strict（同一命令对故意写错的类型会报错）、Creator退出36/passed；导出与048相比只有 `assets/main/index.js` 不同（[对照]({E}build-against-048.txt)）。切换前在临时静态服务通过{link('网页驱动7项', 'shell-receipt-312.json')}、本地{link('360×640', 'local-360-receipt-313.json')}与{link('默认尺寸', 'local-receipt-314.json')}各{COUNT['local360']}项、{link(f'窗口驱动{CW}项', 'window-receipt-315.json')}、{link(f'全程战役{CC}项', 'campaign-receipt-317.json')}，主预览上的{link('网页驱动7项', 'shell-receipt-319.json')}、本地{link('360×640', 'main-local-360-receipt-320.json')}与{link('默认尺寸', 'main-local-receipt-321.json')}各{COUNT['local360']}项、{link(f'窗口驱动{CW}项', 'window-receipt-322.json')}、{link(f'全程战役{CC}项', 'main-campaign-receipt-323.json')}，{link('324小屏269项', 'touch-receipt-324.json')}与{link('325桌面269项', 'desktop-receipt-325.json')}通过；本地三项的检查清单是048的加上1项新检查，网页与窗口不变；{SHORT_READ}。"
+lines_, at = line_at(acc, '- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-048`；导出：`D:\\YXBuilds\\shanhe-online-web-048\\build\\web-mobile`。', 'ONLINE-ACCEPTANCE.md')
+lines_[at] = '- 上一已完成双尺寸验收的Windows副本' + lines_[at][len('- 当前运行、已完成双尺寸验收的Windows副本'):]
+lines_[at:at] = [CURRENT]
+acc = '\n'.join(lines_)
+lines_, at = line_at(acc, '- 独立服务容器：`shanhe-online-dev-048`；', 'ONLINE-ACCEPTANCE.md')
+lines_[at] = once(lines_[at], '`shanhe-online-dev-048`', '`shanhe-online-dev-049`', 'the container')
+acc = '\n'.join(lines_)
+lines_, at = line_at(acc, '- **已完成：048 存档出错时的提示读得出来。**', 'ONLINE-ACCEPTANCE.md')
+lines_[at:at] = P
+acc = '\n'.join(lines_)
+assert acc.count('- **已完成：049 ') == 1 and '最新049' in acc and acc.count('上一版048存档出错时的提示读得出来') == 1 and '当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-049`' in acc
+
+# ------------------------------------------------------------------ PROGRESS.md
+progress_path = game / 'PROGRESS.md'
+progress = progress_path.read_text(encoding='utf-8')
+lines_ = progress.split('\n')
+assert sum(line.startswith(prefix) for line in lines_ for prefix in ('更新：2026-12-05，Online-048 ', '## 当前运行 Online-048（已验收）', '## 下一轮（049，未动手）')) == 3
+lines_ = [once(line, '更新：2026-12-05，Online-048 已完成双尺寸验收并写入记录', '更新：2026-12-05，Online-049 已完成双尺寸验收并写入记录', 'PROGRESS.md 更新') if line.startswith('更新：2026-12-05，Online-048 ') else line for line in lines_]
+lines_ = [once(line, '当前运行版本048已通过双尺寸实测', '当前运行版本049已通过双尺寸实测', 'PROGRESS.md 一句话') if line.startswith('单机42点成长') else line for line in lines_]
+lines_ = [once(line, '存档出错时的提示也读得出来了（048）；', '存档出错时的提示也读得出来了（048），战报与纪事现在在标点处折行、不再把词拆在两行（049）；', 'PROGRESS.md 一句话 049') if line.startswith('单机42点成长') else line for line in lines_]
+lines_ = [once(line, '真实对局的折行问题与驱动读回断行、存档出错时的提示读得出来 | 进行中 |', '真实对局的折行问题与驱动读回断行、存档出错时的提示读得出来、战报与纪事在标点处折行 | 进行中 |', 'PROGRESS.md M5') if line.startswith('| M5 |') else line for line in lines_]
+progress = '\n'.join(lines_)
+lines_, at = line_at(progress, '## 当前运行 Online-048（已验收）', 'PROGRESS.md')
+lines_[at] = '## 当前运行 Online-049（已验收）'
+# The four bullets of 048 under it give way to those of 049; those of the font and of what cannot be measured stay.
+assert lines_[at + 1] == '' and [line.startswith('- ') for line in lines_[at + 2:at + 9]], lines_[at + 1:at + 9]
+assert ([line[:5] for line in lines_[at + 2:at + 6]] == ['- 改动：', '- 已通过', '- 修复前', '- 没解决'] and lines_[at + 6].startswith('- 字体这一条')
+        and lines_[at + 7].startswith('- 量不到的部分') and lines_[at + 8].startswith('- 上一版047：')), lines_[at + 2:at + 9]
+CURRENT_BULLETS = [
+    f"- 改动：引擎把一行填满后在任意两个字之间断开，断在哪里取决于数字几位；在048构建上读回，770个该在标点处断开的句子里{len(old['unmarked'])}个的第一行不以标点收尾（{sum(x.get('met', False) for x in old['unmarked'])}个玩家遇得到）。现在页面把战报弹窗的副标题、纪事条目、编队页理由行在标点后断开（句末优先，否则分句末；两边各留2像素）；编队页底部那行说明改成两行（原先第10份档案起会被画成18号）。规则数值、对局协议、服务端与网页模板未改。",
+    f"- 已通过：工作区[全套{FULL}项]({E}rule-tests.tap)（比048多2项页面节点测试——[页面{PAGES}项]({E}pages-tests.tap)、[档案{ARCHIVES}项]({E}archives-tests.tap)、[存档{STORAGE}项]({E}archive-storage-tests.tap)）、[修复前对照]({E}before-fix.tap)（新测试放到048的页面上，正好2项失败）、[变异检查]({E}mutations.txt)（{MUTATIONS}种缺陷全部被发现）、新工程[strict]({E}strict-check.json)、[Creator构建]({E}creator-build.json)（退出36/passed；导出与048相比只有游戏脚本包不同）；真实构建上的[网页驱动7项]({E}shell-receipt-312.json)、本地[360×640]({E}local-360-receipt-313.json)与[默认尺寸]({E}local-receipt-314.json)各{COUNT['local360']}项、[窗口21项]({E}window-receipt-315.json)、[全程战役{CC}项]({E}campaign-receipt-317.json)，主预览上的[网页驱动7项]({E}shell-receipt-319.json)、本地[360×640]({E}main-local-360-receipt-320.json)与[默认尺寸]({E}main-local-receipt-321.json)各{COUNT['local360']}项、[窗口21项]({E}window-receipt-322.json)、[全程战役{CC}项]({E}main-campaign-receipt-323.json)，[小屏324]({E}touch-receipt-324.json)与[桌面325]({E}desktop-receipt-325.json)各{TOUCH[1]}项；[在049导出上读回]({E}wrap-reading-noto.json)1222个文本盒，没有一处被缩小。",
+    f"- 修复前的对照（[310]({E}probe-360-receipt-310.json)、[311]({E}probe-campaign-receipt-311.json)，049的本地驱动在048构建上，主试玩切换之前）：两次运行都按设计停在新检查——{p360[1]}屏里{p360[2]}屏有发现、共{p360[3]}处（{findings_of(p360)}），全程战役{pcampaign[1]}屏里{pcampaign[2]}屏有发现、共{pcampaign[3]}处。联机驱动没改，这一版没有联机的修复前对照。这是对照，不是验收失败。",
+    "- 没解决的：军备政策条目在5位日期下“…战力+4”换行“%，…”（第一分句比一行还长，玩家遇不到）；存档代码拼不出来的拼接里有8处孤字、26处行首标点（玩家遇不到）；四条“来源不足”加提示仍是一段四行；估算器在“一行恰好与框同宽”时会与引擎差一个字；联机驱动其余“按位置找文字”的容差没有收紧，规则也不判“资源名与金额被拆到两行”。",
+]
+lines_[at + 2:at + 6] = CURRENT_BULLETS
+at_was = at + 8  # the bullets of the font and of what cannot be measured stay between those of 048 and the one of the version before
+assert lines_[at_was].startswith('- 上一版047：'), lines_[at_was]
+lines_[at_was] = once(lines_[at_was], '- 上一版047：', f"- 上一版048：存档出错时的提示读得出来，[storage-warning-048](evidence/online/storage-warning-048/)；047：", 'PROGRESS.md 上一版')
+progress = '\n'.join(lines_)
+lines_, at = line_at(progress, '## 下一轮（049，未动手）', 'PROGRESS.md 下一轮')
+lines_[at] = '## 下一轮（050，未动手）'
+end = at + 2
+while end < len(lines_) and lines_[end].startswith('- '):
+    end += 1
+assert lines_[at + 1] == '' and end - (at + 2) == 9 and lines_[end - 1].startswith('- 需要你定的'), (end - (at + 2), lines_[end - 1][:20])
+lines_[at + 2:end - 1] = [
+    "- 候选一，军备政策条目在5位日期下的折行（“…全军基础战力+4”换行“%，六州…”）：第一分句比一行长，页面找不到有余量的标点。玩家遇不到；要管只能改措辞或版面，先量再定。",
+    "- 候选二，存档代码拼不出来的拼接里的孤字与行首标点要不要管：全集里8处孤字、26处行首标点，玩家遇不到。读回工具已经把“玩家遇得到的”计数写进末行，还可以把两类分开列。",
+    "- 候选三，估算器在“一行恰好与框同宽”时会与引擎差一个字（047、048各遇到同一处；这一版没有遇到）。可以把估算的容差收到与引擎一致，或在文字报告里把离框宽不到0.03像素的行列出来。",
+    "- 候选四，联机驱动里其余“按位置找文字”的读法要不要也收到1像素（046只收紧了兵力标注这一处）。",
+    "- 候选五，驱动的规则不判“资源名与金额被拆到两行”：可以把资源名的表交给驱动——行尾是某个资源名的前半、下一行以其余部分起头时记一条。",
+    "- 候选六，四条“来源不足”加检查点提示仍是一段四行（卡片只有四行）：按现在的措辞没有任何标点切法能把三到四条放进四行，给卡片加一行或把提示挪走——要动版面，先量再定。",
+    "- 候选七，测试工具不在整套检查的覆盖里：读回工具（这一版它的一处错是在真实构建上读回时才看出来的）与驱动里按子串找整句的检查（全程战役在049导出上的第一次运行停在“纪事显示统一的指引”上）。可以照驱动自检的做法给读回工具一个自检；驱动里比较句子时先去掉页面的换行。",
+    "- 候选八（小），网页驱动的图标截图改成等图片解码完成再截；其余带数字的单行框按真实对局的大小再放一遍，全程战役中途的画面留档。",
+    "- 候选九（小），本地驱动截一屏之前等底部的提示消失再截，或者把每屏的文字记进回执：这一版全程战役切换前与主预览上各有2屏读到的标签数比048少1个、切换前另有3屏截图不同，都是一条入列提示在不在的时机；回执里没有文字，只能翻截图对照。",
+]
+progress = '\n'.join(lines_)
+lines_ = progress.split('\n')
+for begins, old_, now_ in (('| `http://127.0.0.1:43146/?mode=online` |', '当前试玩（048构建；', '当前试玩（049构建；'),
+                           ('| `http://127.0.0.1:43146/?mode=online` |', '`shanhe-online-dev-048`', '`shanhe-online-dev-049`'),
+                           ('| `http://127.0.0.1:43152/?mode=online` |', '同一048构建的第二个联机入口', '同一049构建的第二个联机入口'),
+                           ('| `http://127.0.0.1:43152/?mode=online` |', '`shanhe-online-fresh-048`', '`shanhe-online-fresh-049`')):
+    found = [at for at, line in enumerate(lines_) if line.startswith(begins)]
+    assert len(found) == 1, (begins, len(found))
+    lines_[found[0]] = once(lines_[found[0]], old_, now_, 'PROGRESS.md ' + begins)
+found = [at for at, line in enumerate(lines_) if line.startswith('- 临时服务已全部停止')]
+assert len(found) == 1
+assert lines_[found[0]].count('`-307`、`-308` 保留在磁盘') == 1
+lines_[found[0]] = once(lines_[found[0]], '`-307`、`-308` 保留在磁盘', '`-307`、`-308`、`-324`、`-325` 保留在磁盘', 'PROGRESS.md 临时服务')
+found = [at for at, line in enumerate(lines_) if line.startswith('- Windows工程 `D:\\YXGames\\Shanhe-Online-048`')]
+assert len(found) == 1 and lines_[found[0]].count('047及更早的工程与导出均保留') == 1
+lines_[found[0]] = once(once(lines_[found[0]], '`D:\\YXGames\\Shanhe-Online-048`', '`D:\\YXGames\\Shanhe-Online-049`', 'PROGRESS.md 工程'), '`D:\\YXBuilds\\shanhe-online-web-048\\build\\web-mobile`', '`D:\\YXBuilds\\shanhe-online-web-049\\build\\web-mobile`', 'PROGRESS.md 导出')
+lines_[found[0]] = once(lines_[found[0]], '047及更早的工程与导出均保留', '048及更早的工程与导出均保留', 'PROGRESS.md 保留')
+found = [at for at, line in enumerate(lines_) if line.startswith('3. 待决定：小屏正文整体字号')]
+assert len(found) == 1 and lines_[found[0]].count('文字上现在只剩档案页“第 1 / 1 份…”说明行是19号，页面没有多余高度。') == 1
+lines_[found[0]] = once(lines_[found[0]], '文字上现在只剩档案页“第 1 / 1 份…”说明行是19号，页面没有多余高度。', '文字上现在只有档案页“第 1 / 1 份…”说明行是19号（049起两行），页面没有多余高度。', 'PROGRESS.md 待决定3')
+progress = '\n'.join(lines_)
+assert 'Online-048（已验收）' not in progress and '版本048已通过' not in progress and '下一轮（049' not in progress, 'PROGRESS.md still names 048 as current'
+
+# ------------------------------------------------------------------ README
+readme_path = game / 'README.md'
+readme = readme_path.read_text(encoding='utf-8')
+README_NOW = (f"当前运行049战报与纪事在标点处折行、编队页说明行给两行。引擎把一行填满后在任意两个字之间断开，断在哪里取决于数字几位；在048构建上读回，770个该在标点处断开的句子里{len(old['unmarked'])}个的第一行不以标点收尾（{sum(x.get('met', False) for x in old['unmarked'])}个玩家遇得到）——战报弹窗里“…战利品已入库，溢出”换行“不保留…”，纪事里的战报与政策条目、编队页理由行也都把词拆在两行；编队页底部那行说明在第10份档案起被画成18号。现在页面把这三处在标点后断开（句末优先，否则分句末；两边各留2像素、各6个字；没有这样的标点就原样交给引擎），说明行改成两行。字体的宽度表搬进新模块[test/font-widths.mjs]({E}test/font-widths.mjs.txt)；页面测试按数字位数读这些句子，本地驱动每屏读它们实际画成的行。逐版证据见 [text-at-marks-049](evidence/online/text-at-marks-049/)；在049导出上读回[1222个文本盒]({E}wrap-reading-noto.json)，没有一处被缩小。")
+readme = once(readme, '## 公共战场操作（Online-048）', '## 公共战场操作（Online-049）', 'README 标题')
+readme = once(readme, '\n当前运行048存档出错时的提示读得出来。', '\n' + README_NOW + '\n\n上一版048存档出错时的提示读得出来。', 'README 当前')
+readme = once(readme, '此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-048`。导出：`D:\\YXBuilds\\shanhe-online-web-048\\build\\web-mobile`。036与034（作废的草稿）、047、046',
+              '此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-049`。导出：`D:\\YXBuilds\\shanhe-online-web-049\\build\\web-mobile`。036与034（作废的草稿）、048、047、046', 'README 副本')
+readme = once(readme, '--project "D:\\YXGames\\Shanhe-Online-048"', '--project "D:\\YXGames\\Shanhe-Online-049"', 'README 构建命令')
+readme = once(readme, '、胜利战报的两种新样子，共33项；配套 `test/screen-harness.mjs`、`screen-scenarios.mjs`、`text-fit.mjs`、',
+              '、胜利战报的两种新样子，049加入规则写的战报句与政策句不论数字几位都在标点处断开、编队页说明行两行，共35项；配套 `test/screen-harness.mjs`、`screen-scenarios.mjs`、`text-fit.mjs`、`font-widths.mjs`、', 'README 页面测试')
+readme = once(readme, '（基本链路60项，全程战役151项）。字体配置', f"（基本链路{COUNT['local360']}项，全程战役{CC}项；049起每屏还读战报、纪事条目与编队页说明行实际画成的行）。字体配置", 'README 驱动')
+assert 'Online-048）' not in readme and '当前运行048' not in readme, 'README still names 048 as current'
+
+# ------------------------------------------------------------------ the workflow document
+workflow_path = game.parents[1] / 'docs/yx/new-game-workflow.zh-CN.md'
+workflow = workflow_path.read_text(encoding='utf-8')
+lines_, at = line_at(workflow, '断行要以引擎实际保留的行为准', 'workflow 断行')
+assert lines_[at].endswith('落地前先在真实构建上把断行读回一遍。')
+lines_[at + 1:at + 1] = ['', '中文长句在哪里断开，由页面自己定，不留给引擎（049 起）：引擎填满一行后在任意两个字之间断开，断在哪里随数字的位数变——战报“…战利品已入”换行“库…”。页面在把一句话交给引擎之前，在有留白的标点后断开（句末优先，否则分句末；两边各留几像素、各几个字；没有这样的标点才交给引擎），量宽用页面自己的画布、按引擎量标签的方式。读回工具把这类句子先交给构建上页面自己的断行助手再读；测试夹具与驱动各自带一份这个助手，改它的时候三处都要跟上。']
+workflow = '\n'.join(lines_)
+lines_, at = line_at(workflow, '整套检查脚本的退出码要由', 'workflow 退出码')
+lines_[at + 1:at + 1] = ['', '在真实构建上读回的工具，修好之后的第一次读数如果与修复前一模一样，先直接问构建上的页面，再怀疑修复（049）：读回工具把清单里每一项的字号当成了断行规则，等于没把规则交给页面，数字自然与上一版相同；页面其实已经把战报断在句号后。读回工具不在节点测试、变异与strict的覆盖里，它的错只有真实构建上的读数能暴露——所以这一步不能省，读数不对就追到底，并把整套检查用修好的工具从干净副本再跑一遍。']
+workflow = '\n'.join(lines_)
+
+# ------------------------------------------------------------------ every link resolves, then the writing
+ORIGINALS = {path: path.read_bytes() for path in (acc_path, readme_path, progress_path, workflow_path)}
+NEW = ((acc_path, acc), (readme_path, readme), (progress_path, progress), (workflow_path, workflow))
+links = 0
+for path, text in NEW:
+    assert not SECRET.search(text), path
+    for target in re.findall(r'\]\(([^)]+)\)', text):
+        if re.match(r'^(https?:|mailto:|#)', target):
+            continue
+        links += 1
+        # A link into the evidence of this version resolves where the evidence is: in the tree, or the draft of it on a dry run.
+        where = EVdir / target[len(EV):].split('#')[0] if target.startswith(EV) else path.parent / target.split('#')[0]
+        assert where.exists(), (path.name, target)
+print(f'{links} local links resolve')
+if WRITE:
+    for path, text in NEW:
+        assert path.read_bytes() == ORIGINALS[path], f'{path.name} changed while this ran'
+        path.write_text(text, encoding='utf-8')
+    shutil.copyfile(Path(__file__).resolve(), EVdir / 'docs-049.py.txt')
+    print('049 written into ONLINE-ACCEPTANCE.md, README.md, PROGRESS.md and the workflow document;', links, 'links')
+else:
+    AFTER.mkdir(exist_ok=True)
+    for path, text in NEW:
+        (AFTER / path.name).write_text(text, encoding='utf-8')
+    print('nothing written in the tree; the four texts are under', AFTER, '— to be read before the writing')

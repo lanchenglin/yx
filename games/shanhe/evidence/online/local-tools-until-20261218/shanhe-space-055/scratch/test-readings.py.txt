@@ -1,0 +1,25 @@
+import json
+from pathlib import Path
+read = lambda name: Path('/tmp/shanhe-space-055/' + name).read_text(encoding='utf-8')
+WAS = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-054')
+OLD = json.loads((WAS / 'wrap-reading-noto.json').read_text(encoding='utf-8'))
+NEW = json.loads(read('readback/wrap-reading-noto.json'))
+def sizes(reading):
+    return (reading['texts'], len(reading['drawnDiffer']), len(reading['linesDiffer']), len(reading['orphans']), len(reading['marks']), len(reading['shrunk']), len(reading['unmarked']), len(reading['recut']), len(reading['amounts']))
+assert OLD['font'] == NEW['font'] == 'Noto Sans SC'
+assert sizes(OLD) == (1341, 0, 0, 8, 26, 0, 18, 0, 1), sizes(OLD)
+assert sizes(NEW) == (1344, 0, 0, 0, 0, 2, 9, 0, 0), sizes(NEW)
+CAPACITY_LINES = ['本机联机身份容量已满，暂不能创建新身份。', '已有身份请保留原浏览器数据后连接。', '也可返回家园进行本地练习。']
+assert len(NEW['shrunk']) == 2 and sorted(len(entry['where']) for entry in NEW['shrunk']) == [1, 1]
+assert {entry['where'][0] for entry in NEW['shrunk']} == {'network reminder in the orders panel 16', 'network reminder as the page breaks it in the orders panel'}
+assert all(entry['drawn'] == 23 and entry['box'] == '470x112, 25 written, line height 35' and entry['real'] == CAPACITY_LINES for entry in NEW['shrunk']), [sorted(e) for e in NEW['shrunk']]
+listed, drawn = sorted(NEW['shrunk'], key=lambda entry: len(entry['text']))
+assert listed['text'] == '\n'.join(CAPACITY_LINES) and drawn['text'] == ''.join(CAPACITY_LINES) and drawn['met'] is True and drawn['brokenBy'] == 'reminder', sorted(drawn)
+print('listed keys', sorted(listed), '| drawn keys', sorted(drawn))
+CHRONICLE = [entry for entry in NEW['unmarked'] if entry['where'][0].startswith('an entry of the chronicle')]
+IDENTITY = [entry for entry in NEW['unmarked'] if not entry['where'][0].startswith('an entry of the chronicle')]
+REASON = '本地档案或编队无效：战役标识须为1至64位ASCII字母、数字、下划线或连字符，且以字母或数字开头'
+assert len(CHRONICLE) == 6 and not any(entry['met'] for entry in CHRONICLE)
+assert len(IDENTITY) == 3 and sorted(len(entry['where']) for entry in IDENTITY) == [1, 2, 2] and all(entry['text'].endswith(REASON) and entry['met'] is False for entry in IDENTITY)
+assert sorted(entry['where'][0] for entry in IDENTITY) == ['a notice of the storage', 'the warning of a failed save', 'the warning of a failed save']
+assert all(entry['real'][-2] == '…须为1至64位' for entry in IDENTITY) is False  # a placeholder, replaced below

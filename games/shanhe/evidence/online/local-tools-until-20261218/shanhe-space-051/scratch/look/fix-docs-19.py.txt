@@ -1,0 +1,39 @@
+from pathlib import Path
+p = Path('/tmp/shanhe-space-051/src/docs-051-part3.py')
+lines = p.read_text(encoding='utf-8').split('\n')
+
+
+def block(begins_first, begins_last, new):
+    # The lines from the one that begins so to the next that begins so, put out and others put in their place.
+    first = [n for n, line in enumerate(lines) if line.startswith(begins_first)]
+    assert len(first) == 1, (begins_first, len(first))
+    last = [n for n in range(first[0], len(lines)) if lines[n].startswith(begins_last)]
+    assert len(last) == 1 and last[0] - first[0] < 6, (begins_last, last)
+    lines[first[0]:last[0] + 1] = new
+
+
+# Read from the drafts made of the real evidence (364 against 050's 340): three sentences.
+# 1. "跟着对局走的4处读数" did not say of which run each reading was.
+block('APART = [leaf for kind', 'APART_SAID = ', [
+    "APART = [(kind, leaf) for kind in ('touch', 'desktop') for leaf in sorted(ONLINE_APART[kind], key=lambda leaf: list(SAID_OF).index(leaf[0]))]  # as a reader meets them in a battle",
+    "APART_SAID = ('跟着对局走的' + str(len(APART)) + '处读数（' + '；'.join(f\"{KIND_ONLINE[kind]}的{SAID_OF[path]}，051是{mine}、050是{theirs}\" for kind, (path, mine, theirs) in APART) + '）') if APART else ''",
+])
+# 2. Nothing between "2张那一次相同" and "不同的是时机" (the full stop went with the sentence taken out before it).
+assert sum(line.startswith('TIMING_ONLINE = ((f"不同的是时机（实时对局、倒计时') for line in lines) == 1
+lines[:] = [line.replace('TIMING_ONLINE = ((f"不同的是时机（实时对局、倒计时', 'TIMING_ONLINE = ((f"。不同的是时机（实时对局、倒计时') for line in lines]
+# 3. The notice read on the locked-cavalry panel was 050's, not this version's: the sentence said "this version read one label more".
+block('READY_KINDS = [', "              if READY_KINDS else '；这一版两次联机运行", [
+    "READY_KINDS = [KIND_ONLINE[kind] for kind, entry in (('touch', TOUCH), ('desktop', DESKTOP)) if entry[8]]",
+    "# Which run read the notice on that screen: this version's (one label more than 050's run) or 050's (this version's read one fewer).",
+    "READY_MORE = {KIND_ONLINE[kind]: t - o for kind, entry in (('touch', TOUCH), ('desktop', DESKTOP)) for _screen, o, t in entry[8]}",
+    "READY_WHO = {kind: ('051的运行读到了它、050的没有' if more > 0 else '050的运行读到了它、051的没有') for kind, more in READY_MORE.items()}",
+    "READY_WHERE = '、'.join(READY_KINDS) + '的locked-cavalry-panel' + ('，' if len(READY_KINDS) == 1 else '：')",
+    "READY_WHO_SAID = READY_WHO[READY_KINDS[0]] if len(READY_KINDS) == 1 else '、'.join(f'{kind}上{READY_WHO[kind]}' for kind in READY_KINDS)",
+    "READY_SAID = (f\"——差的是点“准备”后页面显示3.5秒的提示“{READY}”在不在（{READY_WHERE}{READY_WHO_SAID}；联机驱动截图前仍不等提示，047与050的记录里记过同一屏的这种时机差别）\"",
+    "              if READY_KINDS else '')",
+    "READY_LEFT = (('；这一版' + '、'.join(f\"{kind}的locked-cavalry-panel比050的对应运行{'多' if READY_MORE[kind] > 0 else '少'}读1个标签\" for kind in READY_KINDS) + '，就是这一种时机差别')",
+    "              if READY_KINDS else '；这一版两次联机运行每屏的标签数都与050的对应运行相同，没有遇到')",
+])
+assert "比050的对应运行{'各' if len(READY_KINDS) > 1 else ''}多读1个标签" not in '\n'.join(lines)
+p.write_text('\n'.join(lines), encoding='utf-8')
+print('the three sentences of the online readings put right')

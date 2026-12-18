@@ -1,0 +1,59 @@
+// 055 — what the page makes of the reminder's sentences and of the storage's messages with the wrap by clauses, read with the estimator
+// of the tests (the drawn size and the lines as the engine would draw them, in the font the game is played in). Run in the node image with
+// the copy at /game:   docker run … --mount type=bind,src=<copy>,dst=/game,readonly --mount type=bind,src=<this file>,dst=/look.mjs,readonly … node /look.mjs
+import { snapshots, screen } from '/game/test/screen-harness.mjs';
+import { textScreens } from '/game/test/screen-scenarios.mjs';
+import { storageMessages } from '/game/test/storage-messages.mjs';
+import { drawnSize, wrappedLines, lineWidth, FONTS } from '/game/test/text-fit.mjs';
+
+const font = FONTS[0][1];
+const show = (value, box) => {
+  const size = drawnSize(value, box.w, box.h, box.size, box.lineHeight, font), lines = wrappedLines(value, size, box.w, font);
+  return { size, lines, widest: Math.max(0, ...lines.map(line => lineWidth(line, size, font))) };
+};
+const MARKS = '。，；：、！？';
+const faults = lines => {
+  const found = [];
+  lines.forEach((line, at) => {
+    if (at > 0 && MARKS.includes(line[0]) && !'“‘（【《'.includes(line[0])) found.push(`a line begins with “${line.slice(0, 8)}”`);
+    if (at < lines.length - 1 && !MARKS.includes(line[line.length - 1])) found.push(`a line does not end at a mark: “${line.slice(-8)}”`);
+    if (at === lines.length - 1 && Array.from(line).length <= 2) found.push(`an orphan: “${line}”`);
+    if (/[0-9]$/.test(line)) found.push(`an amount at the end of a line: “${line.slice(-8)}”`);
+  });
+  return found;
+};
+const whole = value => String(value).replaceAll('\n', '');
+
+if (process.argv[2] === 'reminders' || !process.argv[2]) {
+  const screens = [...textScreens()].filter(([name]) => /^network reminder(?: in the orders panel)? \d+$/.test(name));
+  const tally = {};
+  for (const [name, view] of screens) {
+    const box = view.texts.find(box => box.layer === 'NetworkError'), read = show(box.value, box);
+    const kind = name.includes('orders') ? 'orders' : 'band';
+    const pageLines = String(box.value).split('\n'), drawn = pageLines.length > 1 ? 'page' : read.lines.length > 1 ? 'engine' : 'one';
+    tally[kind] ??= { page: 0, engine: 0, one: 0, sizes: {} };
+    tally[kind][drawn]++;
+    if (drawn === 'page') tally[kind].sizes[read.size] = (tally[kind].sizes[read.size] ?? 0) + 1;
+    const intact = read.lines.join('\n') === String(box.value).replaceAll('\n', '\n') && read.lines.length === pageLines.length;
+    console.log(`${kind}  ${drawn} ${read.size}×${read.lines.length} ${intact ? '' : 'BROKEN'}  ${whole(box.value).slice(0, 14)}…  ${read.lines.map(line => `${line}(${lineWidth(line, read.size, font).toFixed(0)})`).join(' ⏎ ')}  ${faults(read.lines).join('; ')}`);
+  }
+  console.log(JSON.stringify(tally));
+}
+if (process.argv[2] === 'storage' || !process.argv[2]) {
+  const { atOpening, ofASave, notice } = storageMessages();
+  const count = { Notice: {}, SaveWarning: {} }, left = [];
+  for (const [layer, messages, setup] of [['Notice', notice, { tab: 'home' }], ['SaveWarning', atOpening, { tab: 'home' }], ['SaveWarning', ofASave, { tab: 'home' }]]) {
+    for (const message of messages) {
+      const box = screen(snapshots.firstRegion, { ...setup, ...(layer === 'Notice' ? { toast: message } : { saveError: message }) }).texts.find(box => box.layer === layer);
+      const read = show(box.value, box), pageLines = String(box.value).split('\n'), bad = faults(read.lines);
+      const drawn = pageLines.length > 1 ? 'page' : read.lines.length > 1 ? 'engine' : 'one';
+      count[layer][drawn] = (count[layer][drawn] ?? 0) + 1;
+      const intact = read.lines.length === pageLines.length && read.lines.every((line, at) => line === pageLines[at]);
+      if (bad.length || !intact || read.size < box.size) left.push(`${layer} ${drawn} ${read.size}×${read.lines.length}${intact ? '' : ' BROKEN'} “${message}” → ${read.lines.join(' ⏎ ')} ${bad.join('; ')}`);
+      if (process.argv[3] === 'all' && (drawn !== 'one' || bad.length)) console.log(`${layer} ${drawn} ${read.size}×${read.lines.length}  ${read.lines.join(' ⏎ ')}`);
+    }
+  }
+  console.log(JSON.stringify(count));
+  console.log(`left with a fault or not intact: ${left.length}`);
+  for (const line of left) console.log('  ' + line);
+}

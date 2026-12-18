@@ -1,0 +1,39 @@
+"""2026-12-18 — ask of what is staged that its bytes in the index are the bytes on disk (no line-ending conversion, no filter),
+and count what a commit will hold. Read only.
+
+    python3 -I verify-staged.py            the files of the coming commit (what differs between the index and HEAD)
+"""
+import hashlib
+import os
+import subprocess
+import sys
+
+R = '/home/lan/projects/yx-shanhe-pvp'
+index = {}
+for entry in subprocess.run(['git', '-C', R, 'ls-files', '-s', '-z'], capture_output=True).stdout.split(b'\0'):
+    if entry:
+        meta, name = entry.split(b'\t', 1)
+        mode, sha, stage = meta.split()
+        assert stage == b'0', entry
+        index[name.decode()] = (mode.decode(), sha.decode())
+coming = [n for n in subprocess.run(['git', '-C', R, 'diff', '--cached', '--name-only', '-z', '--diff-filter=ACMR'], capture_output=True).stdout.split(b'\0') if n]
+sizes = {'100644': 0, '100755': 0, '120000': 0}
+differs, missing = [], []
+for raw in coming:
+    name = raw.decode()
+    path = os.path.join(R, name)
+    mode, sha = index[name]
+    if os.path.islink(path):
+        data = os.readlink(path).encode()
+    else:
+        data = open(path, 'rb').read()
+        sizes[mode] = sizes.get(mode, 0) + len(data)
+    made = hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest()
+    if made != sha: differs.append(name)
+    if mode == '100644' and not os.path.isfile(path): missing.append(name)
+count = {m: sum(1 for n in coming if index[n.decode()][0] == m) for m in ('100644', '100755', '120000')}
+print(f'the coming commit holds {len(coming)} files: {count.get("100644")} as 644 ({sizes["100644"]/1048576:.2f} MiB), {count.get("100755")} as 755 ({sizes["100755"]/1048576:.2f} MiB), {count.get("120000")} links')
+print(f'asked of each: the bytes in the index are the bytes on disk — differ: {len(differs)}; missing on disk: {len(missing)}')
+for name in differs[:12]: print('   differs:', name)
+for name in missing[:12]: print('   missing:', name)
+sys.exit(1 if differs or missing else 0)

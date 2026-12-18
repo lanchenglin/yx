@@ -1,0 +1,18 @@
+"""zoom.py <picture> <x> <y> <w> <h> <out picture> [times] — one region of a picture, enlarged (4 times unless told). Read only: writes the one picture named.
+    /home/lan/projects/bhsp/.venv/bin/python -I zoom.py ...
+"""
+import sys
+from PIL import Image
+
+picture, out = sys.argv[1], sys.argv[6]
+x, y, w, h = (int(side) for side in sys.argv[2:6])
+times = int(sys.argv[7]) if len(sys.argv) > 7 else 4
+assert out.startswith('/tmp/shanhe-space-058/review/'), 'write the enlarged picture under /tmp/shanhe-space-058/review/ only'
+image = Image.open(picture)
+image.load()
+x, y = max(0, x), max(0, y)
+w, h = min(w, image.width - x), min(h, image.height - y)
+assert w > 0 and h > 0, (image.size, x, y, w, h)
+box = image.crop((x, y, x + w, y + h))
+box.resize((box.width * times, box.height * times), Image.LANCZOS).save(out)
+print(f'{out}: x {x}..{x + w}, y {y}..{y + h} of {image.width}x{image.height}, enlarged {times} times')

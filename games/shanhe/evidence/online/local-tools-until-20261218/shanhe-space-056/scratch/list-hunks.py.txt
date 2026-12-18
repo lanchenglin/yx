@@ -1,0 +1,24 @@
+"""The hunks between the staged copy of 055 and the development copy of 056, with their first lines (to name them for make-patch.py)."""
+import difflib
+import sys
+from pathlib import Path
+
+STAGE, DEV = Path('/tmp/shanhe-space-055/stage/game'), Path('/tmp/shanhe-space-056/dev/game')
+FILES = ['assets/ShanheGame.ts', 'assets/NetworkClient.ts', 'test/screen-harness.mjs', 'test/screen-scenarios.mjs', 'test/pages.test.mjs', 'test/network-client.test.mjs',
+         'test/battle.test.mjs', 'test/wrap-readback.mjs', 'test/wrap-readback.py', 'test/driver-check.py', 'test/browser-smoke.py', 'test/window-smoke.py',
+         'test/online-smoke.py']
+only = sys.argv[1:]
+for name in FILES:
+    if only and not any(name.endswith(o) for o in only):
+        continue
+    was, now = (STAGE / name).read_bytes().decode('utf-8'), (DEV / name).read_bytes().decode('utf-8')
+    a, b = was.splitlines(keepends=True), now.splitlines(keepends=True)
+    blocks = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+    print(f'== {name}')
+    for at, (tag, i1, i2, j1, j2) in enumerate(blocks):
+        if tag == 'equal':
+            continue
+        above = blocks[at - 1] if at > 0 else ('equal', i1, i1, j1, j1)
+        below = blocks[at + 1] if at + 1 < len(blocks) else ('equal', i2, i2, j2, j2)
+        head = a[i1] if i1 < i2 else a[i1 - 1]
+        print(f'   {i1 + 1}-{i2} (+{j2 - j1}, room {i1 - above[1]}/{below[1] - i2}): {head.strip()[:120]!r}')

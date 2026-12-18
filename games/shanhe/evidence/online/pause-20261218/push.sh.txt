@@ -1,0 +1,35 @@
+#!/bin/bash
+# 2026-12-18 — feat/shanhe-pvp pushed to origin (the repository of the user) one commit at a time, so that no push carries more than
+# about 190 MiB. The local proxy stumbles: each step is tried again after 30 seconds, up to twelve times. After each step the
+# reference is read back on the remote and must be the commit that was pushed. Nothing but this branch is pushed.
+R=/home/lan/projects/yx-shanhe-pvp
+W=/tmp/shanhe-wrap-20261218
+log=$W/push.log
+out=$W/push-outputs.log
+: > "$log"
+: > "$out"
+say() { echo "$(date '+%F %T') $*" >> "$log"; }
+export GIT_TERMINAL_PROMPT=0
+for sha in e9186895 17c97058 304e9a98 74aa6d13 f3e437a2 1dce497a 6499bc90 765a69e8; do
+  full=$(git -C "$R" rev-parse "$sha") || exit 1
+  ok=0
+  for try in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    say "push $sha, try $try"
+    git -C "$R" -c http.postBuffer=524288000 push origin "$full:refs/heads/feat/shanhe-pvp" >> "$out" 2>&1
+    rc=$?
+    if [ "$rc" = 0 ]; then
+      remote=$(timeout 180 git -C "$R" ls-remote origin refs/heads/feat/shanhe-pvp 2>>"$out" | cut -f1)
+      if [ "$remote" = "$full" ]; then
+        say "pushed $sha; read back on the remote: the same commit"
+        ok=1
+        break
+      fi
+      say "pushed with exit 0 but the remote shows '${remote:0:12}', not $sha; reading again after 30 seconds"
+    else
+      say "exit $rc: $(tail -n 4 "$out" | tr '\n' ' ' | cut -c1-400)"
+    fi
+    sleep 30
+  done
+  if [ "$ok" != 1 ]; then say "STOPPED: $sha could not be pushed"; exit 1; fi
+done
+say "the eight commits are on origin/feat/shanhe-pvp"

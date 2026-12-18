@@ -1,0 +1,55 @@
+
+
+# ------------------------------------------------------------------ the readings of the input: on the 053 export (before the build) and on the 054 export
+# Each window — 360x640 (touch), 1280x900 (mouse), 360x800 (touch, a device pixel ratio of 3, which the engine takes as 2) — read twice: on the 053 export, before
+# the build and the landing, with the probe of 054 (of the staged copy); and on the 054 export. From 054 the code is typed in small letters, and is to be seen
+# in capitals while it is typed, as the label shows it after: the reading of the ink gives its width and height too (span), and the probe keeps what it read
+# under `capitals` with the text-transform of the input the engine shows meanwhile.
+WINDOWS = ('touch', 'desktop', 'phone')
+WINDOW_SAID = {'touch': '360×640触控', 'desktop': '1280×900鼠标', 'phone': '360×800（像素比3，引擎取2）触控'}
+READ = {(build, window): receipt(f'{build}-{window}-receipt.json') for build in ('before-054', '054') for window in WINDOWS}
+SPAN = {(build, window): (READ[build, window]['capitals']['typing'], READ[build, window]['capitals']['typed']) for build in ('before-054', '054') for window in WINDOWS}
+CENTRE = {(build, window, stage): entry['centre'] for (build, window), r in READ.items() for entry in r['ink'] for stage in [entry['stage']]}
+for (build, window), r in READ.items():
+    after = build == '054'
+    ink = {entry['stage']: entry for entry in r['ink']}
+    assert r['status'] == 'read' and r['centred'] is True and r['errors'] == [] and r['offOrigin'] == [] and r['htmlInputRighted'] is True and r['physicalDevice'] is False, (build, window)
+    assert r['typed'] == {'letters': 6, 'aRoomHasIt': False} and [entry['faults'] for entry in r['readings']] == [[], []] and list(ink) == ['empty', 'focused', 'typing', 'typed'], (build, window)
+    assert all(entry['faults'] == [] for entry in ink.values()) and ink['focused']['centre'] is None and ink['focused']['span'] is None, (build, window)
+    # The ink of the placeholder, of the code being typed and of the code typed stands in the middle of the input, across: within one CSS pixel; down: within
+    # one of the middle for the placeholder and the code in capitals, and under two for small letters (their ink has neither the height of a capital nor a descender's depth).
+    assert all(abs(CENTRE[build, window, stage][0]) <= 1 for stage in ('empty', 'typing', 'typed')) and abs(CENTRE[build, window, 'empty'][1]) <= 1 and abs(CENTRE[build, window, 'typed'][1]) <= 1, (build, window, CENTRE)
+    html = {entry['stage']: entry for entry in r['htmlInput']}
+    assert sorted(html) == ['focused', 'typing'] and html['focused']['letters'] == 0 and html['typing']['letters'] == 6, (build, window)
+    assert all(entry['faults'] == [] and entry['scroll'] == [0, 0] and 0 < entry['rect'][0] - entry['box'][0] <= 0.6 and abs(entry['rect'][1] - entry['box'][1]) <= 0.6 for entry in html.values()), (build, window, html)
+    capitals = r['capitals']
+    assert capitals['typing'] == ink['typing']['span'] and capitals['typed'] == ink['typed']['span'] and capitals['textTransform'] == html['typing']['textTransform'] == ('uppercase' if after else 'none'), (build, window, capitals)
+    apart = [round(capitals['typing'][side] - capitals['typed'][side], 2) for side in (0, 1)]
+    if after:
+        assert capitals['faults'] == [] and all(abs(value) <= 2 for value in apart), (build, window, capitals)
+    else:
+        assert capitals['faults'] == ["the engine's input draws what is typed"] and apart[0] < -5, (build, window, capitals)
+# The 053 export's three readings are those the notes of the version kept the morning they were taken; the 054 export's three: what is drawn while the code is typed stands
+# a CSS pixel from what is drawn after, at most.
+SMALL = {'touch': [38.05, 7.01], 'desktop': [52.14, 10.03], 'phone': [45.39, 8.68]}
+CAPITAL = {'touch': [47.07, 10.01], 'desktop': [65.17, 13.03], 'phone': [56.73, 11.68]}
+for window in WINDOWS:
+    assert SPAN['before-054', window] == (SMALL[window], CAPITAL[window]) and SPAN['054', window][1] == CAPITAL[window], window
+APART = {build: [round(SPAN[build, window][0][side] - SPAN[build, window][1][side], 2) for window in WINDOWS for side in (0, 1)] for build in ('before-054', '054')}
+
+
+def spans_said(build):
+    # What is drawn in the input while the code is typed and after, in each window: the width and the height of the ink, and how far the first stands from the second.
+    return '；'.join(f"{WINDOW_SAID[window]}：输入中宽{num(SPAN[build, window][0][0])}、高{num(SPAN[build, window][0][1])}，输完宽{num(SPAN[build, window][1][0])}、高{num(SPAN[build, window][1][1])}"
+                    f"（差{num(SPAN[build, window][0][0] - SPAN[build, window][1][0])}、{num(SPAN[build, window][0][1] - SPAN[build, window][1][1])}）" for window in WINDOWS)
+
+
+E = EV
+
+READINGS = (f"真实构建上的读数（探针在053导出与054导出上各读三种窗口——{WINDOW_SAID['touch']}、{WINDOW_SAID['desktop']}、{WINDOW_SAID['phone']}，每种一个浏览器对一个只服务导出的临时容器（43154）；"
+            f"[对照图]({E}input-053-against-054.png)；053导出上的三次在落地之前，用的是054的探针、输的是小写）。053导出上：引擎的输入条 text-transform 是 none，输入中的字照原样画成小写——"
+            + spans_said('before-054')
+            + f"；三次的 `capitals.faults` 都是“the engine's input draws what is typed”（[读数]({E}before-054-touch-receipt.json)、[读数]({E}before-054-desktop-receipt.json)、[读数]({E}before-054-phone-receipt.json)）。"
+            f"054导出上：text-transform 是 uppercase，输入中的字画成大写——" + spans_said('054')
+            + f"；输入中的墨迹与输完的相差都在2个CSS像素以内，`faults` 是空的（[读数]({E}054-touch-receipt.json)、[读数]({E}054-desktop-receipt.json)、[读数]({E}054-phone-receipt.json)）。"
+            f"其余读数两版相同：墨迹的中心离输入框中心横不超过1个CSS像素，输完的纵不超过1；引擎的输入条落在输入框上、右移不到一个设计单位，页面不滚动；聚焦的那一刻框里没有字。")

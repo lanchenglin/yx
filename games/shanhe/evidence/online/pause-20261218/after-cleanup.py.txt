@@ -1,0 +1,199 @@
+"""2026-12-18 — after the cleanup: the short report in the housekeeping folder, and the memory brought up to date (the development of
+《山河起业》 is paused by the user's word; everything is committed and pushed; what the cleanup deleted and what it kept).
+The numbers are read from the manifest of the cleanup, never typed from memory.
+
+    python3 -I after-cleanup.py report
+    python3 -I after-cleanup.py memory --dry
+    python3 -I after-cleanup.py memory
+"""
+import datetime
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+WRAP = Path('/tmp/shanhe-wrap-20261218')
+MEMORY = Path('/home/lan/.claude/projects/-home-lan-projects/memory')
+REPORTS = Path.home() / '.hermes/reports/filesystem-housekeeping'
+MODE = sys.argv[1]
+RUNS = sorted(REPORTS.glob('shanhe-cleanup-20261218-*'))
+assert [r.name for r in RUNS] in (['shanhe-cleanup-20261218-011104', 'shanhe-cleanup-20261218-011822'], ['shanhe-cleanup-20261218-011822']), [r.name for r in RUNS]
+RUN = RUNS[-1]                                    # the real run; the folder of the dry run is moved into it by the report
+if MODE == 'report':
+    assert len(RUNS) == 2
+    DRY_RUN = RUNS[0]
+    assert not (DRY_RUN / 'manifest.json').exists() and (RUN / 'manifest.json').is_file() and not (RUN / 'dry-run-plan').exists()
+else:
+    assert len(RUNS) == 1 and (RUN / 'dry-run-plan/plan.json').is_file() and (RUN / 'REPORT.md').is_file(), [str(r) for r in RUNS]
+M = json.loads((RUN / 'manifest.json').read_text(encoding='utf-8'))
+GIB = 1073741824
+n_files, gib = M['deleted']['files'], M['deleted']['logical_bytes'] / GIB
+d_before, d_after, d_freed = M['d_free_before_bytes'] / GIB, M['d_free_after_bytes'] / GIB, M['d_freed_bytes'] / GIB
+libraries = sum(1 for s in M['steps'] if s.get('kind') == 'deleted' and s['path'].endswith('/library'))
+temps = sum(1 for s in M['steps'] if s.get('kind') == 'deleted' and s['path'].endswith('/temp'))
+skipped = M['skipped']
+assert M['container_removed'] == 'quizzical_poitras'
+SEEN = M['explanation_of_the_containers']
+assert SEEN['other_containers_before_all_still_there_after'] is True, SEEN          # every other container there before was there after
+CAME = SEEN['containers_that_appeared_during_the_run']                                # another session's short-lived containers
+assert dict(zip(M['entrances_after'][0::2], M['entrances_after'][1::2])) == {'shanhe-online-dev-067': 'running', 'shanhe-online-fresh-067': 'running'}, M['entrances_after']
+assert all(s.get('verified_absent') for s in M['steps'] if s.get('kind') == 'deleted'), 'a folder is not gone'
+assert not any(s.get('kind') == 'stopped' for s in M['steps']), 'the run stopped on an error'
+GIB_TEXT = f'{gib:.2f} GiB'
+D_TEXT = f'{d_before:.1f} → {d_after:.1f} GiB'
+FOLDER = RUN.name
+
+mode = sys.argv[1]
+assert mode in ('report', 'memory') and (mode == 'report' or sys.argv[2:] in (['--dry'], [])), sys.argv
+
+if mode == 'report':
+    assert not (RUN / 'REPORT.md').exists()
+    plan = json.loads((DRY_RUN / 'plan.json').read_text(encoding='utf-8'))['summary']
+    text = f'''# 山河起业（yx 仓库的 `feat/shanhe-pvp`）清理 — 2026-12-18
+
+用户的要求：开发先停，文档写清楚、提交推送之后，清理这个仓库相关的缓存、镜像之类，腾磁盘空间。
+提交与推送已在清理之前做完（8 个提交，到 `765a69e8`，已推到 origin 的 `feat/shanhe-pvp`）。
+
+## 删了什么
+
+| 对象 | 数量 | 文件 | 逻辑大小 | 依据 |
+| --- | --- | --- | --- | --- |
+| `D:\\YXGames\\Shanhe-*` 里的 `library` | {libraries} 个文件夹 | | | Creator 导入工程时自己生成的缓存 |
+| `D:\\YXGames\\Shanhe-*` 里的 `temp` | {temps} 个文件夹 | | | Creator 构建时自己生成的缓存 |
+| 合计 | {M['deleted']['folders']} 个文件夹 | {n_files:,} | {GIB_TEXT} | 见下 |
+| docker 容器 `quizzical_poitras` | 1 个（Created 状态，从未启动，2026-12-11 一次测试留下的） | — | — | 挂的是 `/tmp/shanhe-space-057/mutations/511/game` |
+
+- 依据：这个游戏每一版的 `build.sh` 新建 Windows 工程时，只从上一版拷 `settings`、`profiles`、`package.json`、`tsconfig.json`，原文是 “Creator makes library and temp itself”；151 个文件夹里没有软链接，每一个自它那一版构建之后都没有再被写过（清理前又问了一遍）。
+- 删之前每个文件夹先改名（Windows 上里面只要有文件被别的程序打开，改名就失败）；当时 Cocos 编辑器开着（`CocosCreator.exe` 三个进程）。跳过的：{len(skipped)} 个{('；' + '；'.join(s['path'] + '：' + s['why'] for s in skipped)) if skipped else ''}。
+- D 盘可用空间：{D_TEXT}（逻辑大小 {GIB_TEXT}；`df` 看到的变化 {d_freed:.2f} GiB）。
+- git 对象库：17.28 MiB 的垃圾包（`tmp_pack_OjZTKP`）和 1170 个松散对象不是这次删的——提交时 git 的自动整理清掉的（整理后：松散对象 13 个、垃圾 0，新提交的内容压缩后约 180 MiB）。
+
+## 没动的，为什么
+
+- `D:\\YXGames\\Shanhe-Online-067` 整个工程：当前版的工程，原样保留。
+- `D:\\YXGames\\Shanhe-Online-039\\temp`：057 起每一版的 strict 类型检查都读它里面的引擎声明（`dev-tests.sh`）。
+- 77 份工程副本的源文件（`assets`、`settings`、`profiles`、`package.json`、`tsconfig.json`、`build-templates`）：每一版都能照原样重建，重建时 Creator 会重新生成 `library` 与 `temp`。
+- `D:\\YXBuilds` 下 78 份导出（{plan['export_bytes']/1048576:.0f} MiB）：每一版的预览。
+- `/tmp/shanhe-*`（471 项，3.96 GiB）：两个在用的身份数据目录（`shanhe-online-data-001`、`-002`，两个入口的容器挂着）、联机驱动用的恢复上下文、历次运行的完整输出与工作目录。WSL 里删东西不会让 D 盘变大（要先压缩虚拟盘），所以没动。
+- docker 镜像：这个游戏用 `node:22.19.0-bookworm-slim`（两个入口在跑，另有别的项目三个容器在用）和 `yx-daemon`（strict 用的工具链，别的项目一个容器在用），都被运行中的容器占用，删不了；别的项目没在用的镜像（约 27 GB）和构建缓存（约 29 GB）不属于这次的范围，没碰。
+- 别的项目的容器、工作树、端口：没碰。清理前后比对过容器清单：清理前在的每一个容器（除了上面那一个空壳）清理后都在；清单里多出来的 {'、'.join('`' + c['name'] + '`' for c in CAME)} 是清理期间别的会话自己起的临时容器（现在已不在），与这次清理无关。
+
+## 还能再腾的（要用户定）
+
+- **压缩 WSL 的虚拟盘**：`D:\\wsl2\\Ubuntu-22.04\\ext4.vhdx` 现在 143.7 GiB，WSL 里面实际用 111.5 GiB，约 32 GiB 可以还给 D 盘。要先 `wsl --shutdown`（会停掉所有会话的容器）再 `wsl --manage Ubuntu-22.04-D --compact`；停 WSL 会清空 `/tmp`（山河的身份数据与工作目录、gprd、xjxt 的东西都在里面），停之前要先挪走。
+- `/tmp/shanhe-space-046`–`067` 等历次运行目录共 3.96 GiB：确认不再需要完整运行、并且打算压缩虚拟盘时再清。
+- docker：别的项目没在用的镜像与构建缓存。
+
+## 文件
+
+- `manifest.json`：总表（删了什么、多少、核对结果、留下了什么）。
+- `deletions.jsonl`：每一个文件夹一行一行记（改名、删除、核对不在了、当时 D 盘可用空间）。
+- `containers-before.txt` / `containers-after.txt`：清理前后的容器。
+- `inventory-windows-sizes.txt`、`inventory-tmp-shanhe-sizes.txt`：动手前量的 Windows 侧与 `/tmp` 的占用。
+- `dry-run-plan/`：预演（只看不删）的那一份。
+'''
+    (RUN / 'REPORT.md').write_text(text, encoding='utf-8')
+    shutil.move(str(DRY_RUN), str(RUN / 'dry-run-plan'))
+    print(f'report written: {RUN / "REPORT.md"}')
+    shutil.copyfile(WRAP / 'shanhe-cleanup.py', RUN / 'shanhe-cleanup.py.txt')
+    shutil.copyfile(WRAP / 'after-cleanup.py', RUN / 'after-cleanup.py.txt')
+    sys.exit(0)
+
+# ------------------------------------------------------------------------------ the memory
+status, index, light, wsl = MEMORY / 'shanhe-pvp-status.md', MEMORY / 'MEMORY.md', MEMORY / 'shanhe-light-flow-for-small-changes.md', MEMORY / 'wsl-disk-space-reclaim.md'
+text, index_text, light_text, wsl_text = (p.read_text(encoding='utf-8') for p in (status, index, light, wsl))
+
+
+def once(source, old, new):
+    assert source.count(old) == 1, (source.count(old), old[:60])
+    return source.replace(old, new)
+
+
+import subprocess
+git_head = subprocess.run(['git', '-C', '/home/lan/projects/yx-shanhe-pvp', 'rev-parse', '--short=8', 'HEAD'], capture_output=True, text=True).stdout.strip()
+assert git_head == '2145dbd1', git_head
+
+description = re.search(r'^description: .*$', text, re.M).group(0)
+assert '全部未提交' in description and description.startswith('description: 《山河起业》pvp工作树的进度快照')
+text = once(text, description, 'description: 《山河起业》pvp工作树的进度快照、本机运行服务与数据目录、入库状态与待用户决定事项（2026-12-18：用户叫停开发，停在 067——出征配置页上的数带千分位，2026-12-15 验收完；从单机基线到 067 的源码、证据与记录已提交并推送到 origin 的 feat/shanhe-pvp（9 个提交，到 2145dbd1，origin 是公开仓库）；43146 与 43152 仍运行 067 构建，三个历史预览已停；D 盘旧工程副本的 Creator 缓存清了 '
+              f'{GIB_TEXT}；下一个运行号 550、下一个构建号 068；用户说继续之前不开 068）')
+text = once(text, '用户再说 `/loop` 时才重新武装。', '用户再说 `/loop` 时才重新武装。**2026-12-18 用户再次叫停**（原话：“当前开发先停止了，然后文档说明下开发到哪一步了，验证了哪些。然后提交推送下，然后清理下该git的相关缓存，镜像之类，释放下磁盘空间”）——停在 067：文档、提交推送、清理三件都做完了，见下面“2026-12-18”那一条；用户再说“继续/恢复”之前不开 068。')
+SKIPPED_TEXT = ('，被占着或没法改名的会跳过——实际跳过 ' + str(len(skipped)) + ' 个') if skipped else '，实际一个都没被占着'
+NEW_BULLET = (
+    f"- **2026-12-18：用户叫停开发，停在 067（文档、提交推送、清理三件都做完了）**：①**文档**——`PROGRESS.md` 顶部加了“暂停时的状态（2026-12-18）”（做到哪了、验证了哪些、什么在运行、入库、恢复开发时），README 与验收记录头部同步，清理的结果也补记在那一节里；当天的复核证据在 `games/shanhe/evidence/online/pause-20261218/`（工作区全套 264 项全过；两个入口各取十个文件与 067 导出逐字节相同；凭据扫描 0 命中——8,837 个长十六进制串逐类点清，都是文件哈希）。"
+    f"②**入库推送**——9 个提交、12,339 个文件、约 725 MiB，到 `2145dbd1`（最后一个 `2145dbd1` 是清理之后补记文档的那一个），已推到 origin（**公开仓库** `lanchenglin/yx`，不是私有的）；证据按运行号分六段提交、一次推一个（每个不超过 190 MiB），走代理一次没抖，约三分半。"
+    f"③**清理**——D 盘 77 份 Windows 工程副本（`D:\\YXGames\\Shanhe-*`）里，除 067 的工程外，`library`（{libraries} 个）和 `temp`（{temps} 个）都删了：{n_files:,} 个文件、{GIB_TEXT}，D 盘可用 {D_TEXT}。它们是 Creator 导入/构建时自己生成的缓存（`build.sh` 新建一版只从上一版拷 `settings/profiles/package.json/tsconfig.json`），各份自那次构建后没再写过；删之前先改名试探（编辑器当时开着，`CocosCreator.exe` 三个进程）{SKIPPED_TEXT}。"
+    "**留着没动的：`D:\\YXGames\\Shanhe-Online-067` 整个工程、`D:\\YXGames\\Shanhe-Online-039\\temp`（057 起每版 strict 读它的 `declarations`）、`D:\\YXBuilds` 下 78 份导出（274 MiB，各版预览）、`/tmp/shanhe-*` 全部（471 项 3.96 GiB：两个在用的身份数据目录、恢复上下文、历次运行的完整输出——WSL 里删了不还给 D 盘，要压缩 vhdx 才行）、别的项目的容器与镜像**；docker 里只删了一个 12-11 留下的从未启动的空容器（`quizzical_poitras`），本项目用的两个镜像都被运行中的容器占着、删不了。"
+    f"清单在 `~/.hermes/reports/filesystem-housekeeping/{FOLDER}/`（`REPORT.md`、`manifest.json`、`deletions.jsonl`）。"
+    "**还能腾 D 盘、要用户定的**：压缩 WSL 虚拟盘（143.7 GiB、里面只用 111.5 GiB，约 32 GiB；要先 `wsl --shutdown`，会停所有会话的容器并清空 `/tmp`）；docker 里别的项目没在用的镜像约 27 GB、构建缓存约 29 GB；`/tmp/shanhe-space-*` 3.36 GiB。"
+)
+WAS_067 = '- **当前版067（已验收完，2026-12-15 23:39 切换后跑完；小改动，从头到尾按轻流程；全部未提交未推送）**：'
+text = once(text, WAS_067, NEW_BULLET + '\n' + '- **最后一版067（已验收完，2026-12-15 23:39 切换后跑完；小改动，从头到尾按轻流程；2026-12-18 已提交推送）**：')
+text = once(text, '- **上一版056（已验收完；记录 2026-12-11 07:29 写完；全部未提交未推送）**：',
+            '- **上一版056（已验收完；记录 2026-12-11 07:29 写完；当时未提交未推送，2026-12-18 已随其余的一起入库并推送）**：')
+text = once(text, '**基线：`/tmp/shanhe-space-067/dev/game`（＝落地后的工作区），是 068 的基线，不要删**',
+            '**基线：提交 `2145dbd1` 的工作区 `games/shanhe`（＝`/tmp/shanhe-space-067/dev/game`，`/tmp` 还在时两份相同），是 068 的基线；`/tmp` 被清空过就只认工作区**')
+text = once(text, '**068 从 `/tmp/shanhe-space-067/dev/game` 拷**', '**068 从提交后的工作区 `games/shanhe` 拷（＝`/tmp/shanhe-space-067/dev/game`；`/tmp` 不在了就只认工作区）**')
+text = once(text, '声明文件用引擎 `bin/.declarations/cc.d.ts` 加上一工程 `temp/declarations` 里的三个',
+            '声明文件用引擎 `bin/.declarations/cc.d.ts` 加上一工程 `temp/declarations` 里的三个（`D:\\YXGames\\Shanhe-Online-039\\temp\\declarations`；2026-12-18 清理旧工程的缓存时特意留下，别删）')
+text = once(text, '历史预览 43143/43144/43145 不停（三个后台任务仍在运行：不要重复启动、不要停）',
+            '历史预览 43143/43144/43145 **2026-12-18 核实已经停了**（起它们的上一个会话结束了，不是谁去停的）。导出都在：`/mnt/d/YXBuilds/shanhe-web-005`、`shanhe-finite-web-001`、`shanhe-archive-web-001` 各自的 `build/web-mobile`；用户要看时用 `python3 -I -m http.server <端口>` 指到那三个目录重起，起之前先确认端口空着')
+text = once(text, '- 分支上只有 0b54ec02 已提交；其后 M1–M5 全部改动在工作区，未提交未推送。',
+            '- **2026-12-18 起分支上的状态**：`0b54ec02` 之后有 8 个提交（`e9186895` 源码/服务端/测试/模板；证据六段 `17c97058`（到 037）、`304e9a98`（038–044）、`74aa6d13`（045–050）、`f3e437a2`（051–053）、`1dce497a`（054–056）、`6499bc90`（057–067 与 pause-20261218）；记录 `765a69e8`；清理之后补记文档 `2145dbd1`），共 12,339 个文件、约 725 MiB，已推送到 origin（`lanchenglin/yx`，公开仓库）并逐个读回；分支跟踪 `origin/feat/shanhe-pvp`，工作区干净。开发暂停中，068 未动手。'
+            '提交时 git 自己整理了对象库（垃圾包与松散对象都没了，新内容压缩后约 180 MiB）。`.gitattributes` 给 `games/*/evidence/**`、`games/*/test/fixtures/engine-web-page-*.html`、`games/*/web-template/web-mobile/index.html` 加了 `-text`（仓库设着 `core.autocrlf=true`，不加会把 19 个 CRLF 文件改成 LF）；以后往这个分支提交证据照旧，入库前扫一遍凭据。')
+text = once(text, '**How to apply:** 067 已于 2026-12-15 按轻流程验收完（出征配置页上的数带千分位），两个入口是 067 构建，正式记录与记忆已写，全部未提交；下一版 068 未动手，',
+            '**How to apply:** **开发暂停中（用户 2026-12-18 叫停）——用户说“继续/恢复”之前不要开 068，也不要动两个入口上的东西。** 067 已于 2026-12-15 按轻流程验收完（出征配置页上的数带千分位），两个入口是 067 构建；从单机基线到 067 的源码、证据与记录已在 2026-12-18 提交并推送到 origin 的 `feat/shanhe-pvp`，现状写在 `PROGRESS.md` 顶部的“暂停时的状态（2026-12-18）”。用户要恢复时，下一版 068 未动手，')
+text = once(text, '脚本集在 `/tmp/shanhe-space-067/src/`；', '脚本集在 `/tmp/shanhe-space-067/src/`（`/tmp` 被清空过就用 `evidence/online/screens-067/` 里各脚本的 `.txt` 副本）；')
+for gone in ('全部未提交未推送', '三个后台任务仍在运行', '其后 M1–M5 全部改动在工作区，未提交未推送', '正式记录与记忆已写，全部未提交'):
+    assert gone not in text, gone
+
+first = index_text.split('\n')[0]
+assert first.startswith('- [山河起业进度快照](shanhe-pvp-status.md) — '), first[:80]
+NEW_INDEX = (f'- [山河起业进度快照](shanhe-pvp-status.md) — **2026-12-18：用户叫停开发，停在 067（2026-12-15 验收完，出征配置页上的数带千分位）；从单机基线到 067 的源码、证据与记录已提交并推送到 origin 的 `feat/shanhe-pvp`（9 个提交，到 2145dbd1；origin 是公开仓库）；43146 与 43152 仍运行 067 构建，三个历史预览已停；'
+             f'D 盘旧工程副本的 Creator 缓存清了 {GIB_TEXT}（067 的工程与 039 的 temp 留着）；下一个运行号 550、下一个构建号 068；用户说继续之前不开 068**；工作目录 /tmp/shanhe-space-067/（＝提交后的工作区）；清理清单在 `~/.hermes/reports/filesystem-housekeeping/{FOLDER}/`')
+index_lines = index_text.split('\n')
+index_lines[0] = NEW_INDEX
+wsl_line = [l for l in index_lines if l.startswith('- [WSL 空间回收与 /tmp 会被清空](wsl-disk-space-reclaim.md) — ')]
+assert len(wsl_line) == 1
+old_hook = '约 42 GiB 要 `wsl --shutdown` 后 `wsl --manage Ubuntu-22.04-D --compact` 才还给 D:（还没做）'
+assert wsl_line[0].count(old_hook) == 1, wsl_line[0][:300]
+index_lines = [l.replace(old_hook, f'约 32 GiB（12-18 量：vhdx 143.7 GiB、里面用 111.5）要 `wsl --shutdown` 后 `wsl --manage Ubuntu-22.04-D --compact` 才还给 D:（还没做）；**12-18 清了 D 盘上山河起业旧工程副本的 Creator 缓存 {GIB_TEXT}（直接还给 D 盘），`/tmp/shanhe-*` 3.96 GiB 没动**') for l in index_lines]
+new_index_text = '\n'.join(index_lines)
+assert len(new_index_text.split('\n')) == len(index_text.split('\n'))
+changed = [i for i, (a, b) in enumerate(zip(index_text.split('\n'), new_index_text.split('\n'))) if a != b]
+assert changed == [0] or sorted(changed) == sorted(set([0, index_lines.index([l for l in index_lines if l.startswith('- [WSL 空间回收')][0])])), changed     # only the two lines of this project
+
+light_anchor = '大改动（折行、协议、规则、多个页面）仍走重流程。'
+light_text = once(light_text, light_anchor, (
+    '**2026-12-18 收尾入库（用户叫停开发后要求提交推送）的做法**：文档先写“暂停时的状态”（做到哪了、验证了哪些、什么在运行、恢复时从哪接）；提交前扫凭据（十种模式，再把长十六进制串逐类点清——服务器的令牌也是 64 位十六进制，要证明看到的都是文件哈希）、查单文件大小、查忽略规则有没有漏掉证据（`.gitignore` 的 `*.log` 靠 047 那条例外放行）；'
+    '仓库设着 `core.autocrlf=true`，证据、引擎页面夹具、模板页在 `.gitattributes` 里标 `-text`，入库后逐个文件比对“索引里的字节＝磁盘上的字节”；证据按运行号分六个提交、一次推一个（每个不超过 190 MiB），推后 `ls-remote` 读回；提交一多 git 会自动整理对象库，垃圾包不用手删。'
+    '清理前先读脚本再定什么能动：strict 一直读 `D:\\YXGames\\Shanhe-Online-039\\temp\\declarations`，这份 `temp` 就不能当缓存删；编辑器开着时每个文件夹先改名试探。\n\n' + light_anchor))
+wsl_description = re.search(r'^description: .*$', wsl_text, re.M).group(0)
+assert '12-15 清过一次' in wsl_description
+assert wsl_description.endswith('12-15 清过一次"'), wsl_description[-30:]
+wsl_text = once(wsl_text, wsl_description, wsl_description[:-1] + '；12-18 山河起业暂停后清了 D 盘上旧工程副本的 Creator 缓存（直接还给 D 盘）"')      # inside the quoted value
+wsl_text = once(wsl_text, '**How to apply:**\n', (
+    f'**12-18 山河起业暂停后又清了一次**：D 盘上 77 份 Windows 工程副本（`D:\\YXGames\\Shanhe-*`）里 Creator 的 `library`/`temp` 缓存，删了 {GIB_TEXT}（{n_files:,} 个文件；留着 067 的工程和 `Shanhe-Online-039\\temp`——strict 读它）。这是直接删在 D 盘上的，D 盘可用 {D_TEXT}。WSL 里面没动：`/tmp/shanhe-*` 471 项 3.96 GiB 都在（含在用的身份数据），`df` 已用 111.5 GiB，vhdx 仍 143.7 GiB（约 32 GiB 等着压缩）。清单在 `~/.hermes/reports/filesystem-housekeeping/{FOLDER}/REPORT.md`。\n\n'
+    '**How to apply:**\n'))
+wsl_text = once(wsl_text, '当前版的工作目录 `/tmp/shanhe-space-<当前版>`（12-15 是 058，上一版的也要留）', '当前版的工作目录 `/tmp/shanhe-space-<当前版>`（12-18 是 067；067 起工作区已入库，基线不再只靠 `/tmp`，上一版的也要留）')
+wsl_text = once(wsl_text, '`/tmp/shanhe-space-046`–`057`', '`/tmp/shanhe-space-046`–`067`（共 3.36 GiB）')
+
+print(f'status {len(status.read_text(encoding="utf-8"))} → {len(text)}; index line {len(first)} → {len(NEW_INDEX)}; light {len(light.read_text(encoding="utf-8"))} → {len(light_text)}; wsl {len(wsl.read_text(encoding="utf-8"))} → {len(wsl_text)}')
+if sys.argv[2:] == ['--dry']:
+    out = WRAP / 'memory-preview-20261218'
+    assert not out.exists()
+    out.mkdir()
+    for name, content in (('shanhe-pvp-status.md', text), ('MEMORY.md', new_index_text), ('shanhe-light-flow-for-small-changes.md', light_text), ('wsl-disk-space-reclaim.md', wsl_text)):
+        (out / name).write_text(content, encoding='utf-8')
+    print('dry: nothing written; the four texts as they would be are in memory-preview-20261218/')
+    sys.exit(0)
+assert not (WRAP / 'memory-before-20261218').exists(), 'written already'
+(WRAP / 'memory-before-20261218').mkdir()
+for path in (status, index, light, wsl):
+    shutil.copyfile(path, WRAP / 'memory-before-20261218' / path.name)
+status.write_text(text, encoding='utf-8')
+index.write_text(new_index_text, encoding='utf-8')
+light.write_text(light_text, encoding='utf-8')
+wsl.write_text(wsl_text, encoding='utf-8')
+print('written')

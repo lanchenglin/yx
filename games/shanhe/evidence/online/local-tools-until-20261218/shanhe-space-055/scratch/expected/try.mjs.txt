@@ -1,0 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { lineWidth, FONTS } from '/game/test/text-fit.mjs';
+const page = readFileSync('/game/assets/ShanheGame.ts', 'utf8');
+const helpers = [...page.matchAll(/  private (?:atMarks|atClauses|byClauses|reminder)\([\s\S]*?\n  \}\n/g)].map(found => found[0]).join('\n');
+const wrap = new Function('measureText', `${stripTypeScriptTypes(helpers.replaceAll('private ', 'function '))}; return { atMarks, atClauses, byClauses, reminder };`)((text, size) => lineWidth(text, size, FONTS[0][1]));
+console.log(helpers.split('\n').length, 'lines of helpers;', [...helpers.matchAll(/^function (\w+)/gm)].map(m => m[1]).join(','));
+const text = '上一条指令结果未知，请重试原指令确认。';
+for (const width of [470, 508, 518]) console.log(width, 'atMarks:', JSON.stringify(wrap.atMarks(text, 26, width)), 'reminder:', JSON.stringify(wrap.reminder(text, width)), 'byClauses:', JSON.stringify(wrap.byClauses(text, 26, width, 3)));
+console.log('width', lineWidth(text, 26, FONTS[0][1]));

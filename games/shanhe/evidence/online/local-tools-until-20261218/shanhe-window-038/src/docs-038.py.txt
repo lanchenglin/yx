@@ -1,0 +1,125 @@
+"""Write the 038 acceptance into the records, once both of its online runs have passed.
+
+Exact, single-match replacements; any anchor that is missing or ambiguous stops here, and
+nothing is written unless the archived receipts say what the text will say.
+"""
+import json
+from pathlib import Path
+
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = 'evidence/online/window-038/'
+L = lambda name: EV + name  # noqa: E731
+S = 'evidence/online/shell-039/before/'
+
+
+def receipt(name):
+    return json.loads((game / EV / name).read_text(encoding='utf-8'))
+
+
+touch, desktop = receipt('touch-receipt-155.json'), receipt('desktop-receipt-159.json')
+old_touch = json.loads((game / 'evidence/online/legibility-037/touch-receipt-140.json').read_text(encoding='utf-8'))
+old_desktop = json.loads((game / 'evidence/online/legibility-037/desktop-receipt-142.json').read_text(encoding='utf-8'))
+for run, name, old in ((touch, 'touch run 155', old_touch), (desktop, 'desktop run 159', old_desktop)):
+    assert run['status'] == 'passed' and len(run['checks']) == 239, name
+    added = [c for c in run['checks'] if c not in old['checks']]
+    assert len(added) == 3 and [c for c in run['checks'] if c not in added] == old['checks'], name + ': the three new checks, the rest identical'
+    assert all('shrunk' in entry and not entry['shrunk'] for entry in run['text']), name + ': every screen read, nothing shrunk'
+    assert run['windowNotice']['tickAfter'] > run['windowNotice']['tickBefore'], name + ': the battle went on under the notice'
+assert touch['checks'] == desktop['checks'], 'both online runs have the same checks'
+for name, count in (('window-receipt-144.json', 20), ('window-receipt-152.json', 20), ('local-360-receipt-145.json', 53), ('local-receipt-146.json', 53),
+                    ('main-local-360-receipt-153.json', 53), ('main-local-receipt-154.json', 53)):
+    run = receipt(name)
+    assert run['status'] == 'passed' and len(run['checks']) == count, name
+    assert all(not entry.get('shrunk') for entry in run['text']), name
+assert receipt('window-receipt-143-failed.json')['status'] == 'failed'
+build = json.loads((game / EV / 'creator-build.json').read_text(encoding='utf-8'))
+assert build['status'] == 'passed' and build['creatorExit'] == 36
+lines = receipt('window-receipt-144.json')['noticeLines']['lines']
+smallest_line, largest_line = min(css for _, css in lines), max(css for _, css in lines)
+touch_screens, touch_labels = len(touch['text']), sum(entry['labels'] for entry in touch['text'])
+desktop_screens, desktop_labels = len(desktop['text']), sum(entry['labels'] for entry in desktop['text'])
+
+
+def edit(path, pairs):
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (path.name, text.count(old), old[:60])
+        text = text.replace(old, new)
+    path.write_text(text, encoding='utf-8')
+
+
+regression = (
+    "最新038窗口过小的提示：**205 tests passed，0 failed**（[完整TAP](" + L('rule-tests.tap') + ")）。在037的202项上增加3项页面节点测试："
+    "①窗口过小时的提示盖住每一个控件——它登记在所有控件之后并铺满整张画面，被盖控件的正中按游戏自己的命中规则点下去只会落到提示或它的按钮上；点提示本身不改变任何状态，也不发指令；"
+    "“仍然继续”之后页面的控件原样回来、游戏状态与之前相同，随后“推进一日”照常可用；提示的五行在横屏手机（844×390）的缩放下都不小于12 CSS像素、不被文字框缩小，按钮在最小的横屏窗口（568×320）的缩放下不小于44 CSS像素。"
+    "②画面缩放规则（新模块 `assets/SheetFit.ts`，不依赖引擎）：14种普通窗口（从浏览器工具栏之下的320×504、320×568的竖屏手机，到平板与桌面窗口）不拦，13种过小窗口（各档横屏手机、分屏、过矮或过窄的窗口）拦；"
+    "在窗口尺寸网格上它等于“画面高度不足460 CSS像素”，窗口变大不会让画面更小；规则里的画面尺寸与页面脚本实际设置的一致。"
+    "③提示跟随窗口：启动时量一次、监听窗口变化、销毁时解除监听（按源码核对）；两条规则原文取出来，用替身窗口和替身渲染器执行——横屏的3倍像素密度屏幕判为过小（按引擎自己封顶后的像素比换算，不是按设备像素）、竖屏不拦；"
+    "只在窗口变小或变大时重绘，变大时清掉“仍然继续”，再变小提示回来。新测试放到037源码上时页面测试整份无法加载（[修复前](" + L('before-fix.tap') + ")）。"
+    f"[变异检查]({L('mutations.txt')})33种故意植入的缺陷全部被发现（提示层七种、跟随窗口九种、缩放规则六种、提示的字号与文案十一种）。"
+    "038新Windows工程strict（文件清单加入新模块）与Creator构建退出36/passed通过；浏览器验收见下文，不以规则测试代替实测。\n"
+    "上一版037文字可读性第二轮：**202 tests passed"
+)
+window = (
+    "- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-038`；导出：`D:\\YXBuilds\\shanhe-online-web-038\\build\\web-mobile`。"
+    f"205项测试、变异检查33条全部被发现、新工程strict、Creator退出36/passed；切换前在临时静态服务通过[窗口驱动20项]({L('window-receipt-144.json')})与本地[360×640]({L('local-360-receipt-145.json')})、[默认尺寸]({L('local-receipt-146.json')})各53项；"
+    f"主预览上的[窗口驱动20项]({L('window-receipt-152.json')})、本地[360×640]({L('main-local-360-receipt-153.json')})与[默认尺寸]({L('main-local-receipt-154.json')})各53项、[155小屏239项]({L('touch-receipt-155.json')})与[159桌面239项]({L('desktop-receipt-159.json')})通过；"
+    "联机检查集合在140/142的236项上加3项“对局中把窗口变小再复原”，其余逐条相同。窗口驱动的第一次运行[143](" + L('window-receipt-143-failed.json') + ")有一条检查失败，是驱动自己的错误（见下文），游戏未改；没有失败的游戏运行。"
+    "036、034是作废的草稿，见下文。主服务复用原库，临时fault155已在验收结束后停止，数据保留。\n"
+    "- 上一已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-037`；导出：`D:\\YXBuilds\\shanhe-online-web-037\\build\\web-mobile`。"
+)
+entries = (
+    "- **已完成：038 窗口过小的提示，双尺寸各239项通过。** "
+    "问题：游戏画在一张780×1688的画面上，由引擎按窗口整体缩放（SHOW_ALL）；页面脚本此前只在启动时设置一次，之后窗口怎么变都不管。手机横屏、分屏或桌面窗口过矮时，画面被窗口的短边压成中间一条："
+    f"横屏手机（844×390）上只有约180×390 CSS像素，最小的字约4.6 CSS像素，屏幕上没有任何说明（在037构建上量了十种窗口：[读数]({L('before/viewport-150.json')}、[横屏截图]({L('before/136-landscape-844x390.png')})、[过矮的桌面窗口]({L('before/136-short-window-1280x600.png')})）。"
+    f"动手前先确认了引擎的行为：窗口变化时它会自动重新适配、触摸仍落在按钮上、并发出窗口变化事件（[探针]({L('before/resize-148.json')})、[3倍像素密度]({L('before/resize-149.json')})；引擎把自己的像素比封顶在2，画面的CSS尺寸只取决于窗口的CSS尺寸）。"
+    "改动（只动页面脚本、新模块与测试，规则、存档、协议、服务端逻辑未改）：启动时量一次窗口，之后每次窗口变化再量。画面高度不足460 CSS像素时——竖屏里最小的320×568手机在浏览器工具栏之下仍有约500 CSS像素，不拦；横屏手机、分屏、过矮的窗口都低于它——"
+    "用一层提示盖住整张画面和全部操作，大字写着“画面太小 / 字会小到看不清。/ 手机请转回竖屏，或退出分屏；电脑请把窗口拉大。/ 游戏不会因此暂停。”，只留一个“仍然继续”按钮；窗口变大后提示自动消失，“仍然继续”也只管到那时为止；底下的游戏不做任何改动，也不会因此暂停。只读快照多一项 `window`。"
+    f"测试与构建见上文回归一节；[补丁]({L('patch.py.txt')})、[变异脚本]({L('mutate.py.txt')})、[页面测试]({L('pages.test.mjs.txt')})、[夹具]({L('screen-harness.mjs.txt')})、[场景]({L('screen-scenarios.mjs.txt')})与[新模块]({L('SheetFit.ts.txt')})留档。"
+    f"新驱动 `test/window-smoke.py`（[留档]({L('window-driver.py.txt')})）在游戏打开后真实地改变窗口，[联机驱动]({L('online-driver.py.txt')})在对局进行中多走一步；两个驱动都先过了自检（`driver-check.py` 现在默认也检查新驱动）。"
+    "实测，都在真实构建上：切换前在临时静态服务（038构建）用新驱动走了一遍——竖屏打开没有提示，转到横屏提示出现，提示盖住“推进一日”和页签的位置点了没有任何变化，“仍然继续”后提示消失、游戏可操作，转回竖屏提示自动消失，再次横屏提示回来（“仍然继续”已失效），"
+    f"320×568不拦且照常可玩，分屏390×422与过矮的桌面窗口1280×450会拦，1280×600不拦，3倍像素密度的屏幕横屏打开时一开始就有提示、竖屏没有（[20项]({L('window-receipt-144.json')})）；横屏下提示自己的五行是{smallest_line}–{largest_line} CSS像素，"
+    f"已查看[横屏]({L('144-sideways-notice.png')})、[仍然继续之后]({L('144-sideways-after-going-on.png')})、[分屏]({L('144-split-screen-notice.png')})、[过矮的桌面窗口]({L('144-short-window-notice.png')})、[3倍像素密度横屏]({L('144-dense-sideways-opened.png')})与[320×568]({L('144-small-phone.png')})。"
+    f"这个驱动的第一次运行[143]({L('window-receipt-143-failed.json')})在第4项失败：检查把被盖在提示底下的页面小字也算了进去（“屏幕上每一行都不小于12 CSS像素”）；改为只量提示自己的五行后通过，游戏未改。"
+    f"本地回归[360×640]({L('local-360-receipt-145.json')})与[默认尺寸]({L('local-receipt-146.json')})各53项通过，每屏文字数与037逐屏相同。"
+    "43146切换到038构建（容器shanhe-online-dev-038，沿用原私有数据目录；037、036、035、034、033工程与导出保留），切换后一次公开会话探测仍为503、未创建身份，43143/43144/43145历史预览仍为HTTP200；编译产物里新代码按原样编译（监听、缩放规则与提示调用都在，没有展开或拼接的改写）。"
+    f"主试玩上的[窗口驱动20项]({L('window-receipt-152.json')})与本地[360×640]({L('main-local-360-receipt-153.json')})、[默认尺寸]({L('main-local-receipt-154.json')})各53项通过。"
+    f"联机实测：[155小屏239项]({L('touch-receipt-155.json')})与[159桌面239项]({L('desktop-receipt-159.json')})通过，检查集合在140/142的236项上加3项：对局进行中把一方的窗口变小（小屏转到640×360，桌面缩到1280×450），提示盖住战场；"
+    "权威的tick照常前进（战斗没有被提示暂停）；窗口复原后战场回来、与权威同步、没有网络错误（已查看[小屏对战中的提示](" + L('touch-window-notice-during-match.png') + ")、[桌面对战中的提示](" + L('desktop-window-notice-during-match.png') + ")）。"
+    f"两次运行各{touch_screens}屏全部读到字号（小屏{touch_labels}个文字、桌面{desktop_labels}个文字），引擎实测0处被缩小、最小20。"
+    "自然攻营、断供与替代粮道、1兵重建、容量拒绝、身份/journal写入故障、档案反馈与待确认补兵照常通过。"
+    "一次性新身份场景使用同038构建的临时shanhe-fault-dev-155（仅127.0.0.1:43147、全新私有/tmp/shanhe-fault-authority-155，不携带主库凭据，容量检查仍只访问主43146）；"
+    "该临时服务在验收结束后停止，数据目录保留，主试玩（shanhe-online-dev-038）与三个历史预览保持HTTP200，原64身份库未删改。\n"
+    "- **观察，未改动：网页外壳与启动画面。** 在038构建上看了浏览器那一层（[读数](" + S + "shell-156.json)、[启动后约0.5秒](" + S + "156-3-after-500ms.png)、[约2秒](" + S + "156-5-after-2000ms.png)）："
+    "标签标题是引擎默认的“Cocos Creator | shanhe”，没有图标，页面没有声明语言；进入游戏前先显示约4秒引擎自带的Cocos启动画面（headless Chrome，软件渲染下的时间）。"
+    "其中启动画面没有动：工程设置里“自定义/移除启动画面”是指向Cocos官网申请表的条目，属于账号与授权范围。页面语言也先不加：实测给页面加 `lang` 会改变浏览器给中文选的字体——同一句话，不加、加 `zh-CN`、加 `ja` 三种渲染的墨迹各不相同，本环境里加了 `zh-CN` 后笔画更细（"
+    f"[对比图]({S}158-compare-none-zh-ja.png)、[读数]({S}lang-158.json)），对以中文玩家为主的游戏收益很小，却可能让小字变细；没有在更多设备上量过，不据此下结论。标签标题与图标可以用自定义网页模板改，留作下一步候选。\n"
+    "- **继续保留：网络与数据边界。**"
+)
+limits = (
+    "- 引擎的脚本编译会把Set/Map的展开与遍历当成数组：节点测试直接跑未编译的TypeScript，发现不了这类错误（034）；客户端模块由静态测试把关，但其他“编译后才不同”的写法仍只能靠真实构建上的截图发现。\n"
+    "- 窗口过小的提示只在浏览器的窗口缩放里验证，不是物理手机转屏；“不足460 CSS像素”按常见机型推算（横屏手机都低于它，竖屏里最小的320×568在浏览器工具栏之下仍有约500），没有在真机上量过。"
+    "进入游戏前约4秒的Cocos默认启动画面没有改动：自定义或移除要在Cocos的开发者后台申请，属于账号与授权范围。\n"
+)
+
+edit(game / 'ONLINE-ACCEPTANCE.md', [
+    ("最新037文字可读性第二轮：**202 tests passed", regression),
+    ("- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-037`；导出：`D:\\YXBuilds\\shanhe-online-web-037\\build\\web-mobile`。", window),
+    ("- 独立服务容器：`shanhe-online-dev-037`；", "- 独立服务容器：`shanhe-online-dev-038`；"),
+    ("- **继续保留：网络与数据边界。**", entries),
+    ("其他“编译后才不同”的写法仍只能靠真实构建上的截图发现。\n", limits),
+])
+
+edit(game / 'README.md', [
+    ("## 公共战场操作（Online-037）", "## 公共战场操作（Online-038）"),
+    ("当前运行037接着改了三处小地方：",
+     "当前运行038处理窗口太小的情况：手机横屏、分屏或桌面窗口过矮时，画面会被压成中间一条窄条、字小到看不清。现在画面高度不足460 CSS像素时会用一层大字提示盖住全部操作（“画面太小……手机请转回竖屏，或退出分屏；电脑请把窗口拉大。”），只留“仍然继续”；窗口变大后提示自动消失，底下的游戏不做任何改动。"
+     f"竖屏的小屏手机（到320×568为止）、平板和普通桌面窗口不拦。205项测试（新增3项页面节点测试和新模块 `assets/SheetFit.ts`）、新工程strict、构建通过；主试玩切换前在临时静态服务通过"
+     f"[窗口驱动20项]({L('window-receipt-144.json')})与本地两个尺寸各53项，切换后窗口驱动20项、本地两个尺寸各53项、[小屏155]({L('touch-receipt-155.json')})与[桌面159]({L('desktop-receipt-159.json')})各239项通过（联机驱动多了“对局中把窗口变小再复原”三项）。"
+     f"逐版证据见 [window-038](evidence/online/window-038/)。\n\n上一版037接着改了三处小地方："),
+    ("此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-037`。导出：`D:\\YXBuilds\\shanhe-online-web-037\\build\\web-mobile`。036与034（作废的草稿）、035、033、",
+     "此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-038`。导出：`D:\\YXBuilds\\shanhe-online-web-038\\build\\web-mobile`。036与034（作废的草稿）、037、035、033、"),
+    ('--project "D:\\YXGames\\Shanhe-Online-037" --creator', '--project "D:\\YXGames\\Shanhe-Online-038" --creator'),
+    ("`test/pages.test.mjs`（032新增、033扩展、035加入文字与编译安全检查、037加入费用两行与战力判断着色，共13项；", "`test/pages.test.mjs`（032新增、033扩展、035加入文字与编译安全检查、037加入费用两行与战力判断着色、038加入窗口过小的提示，共16项；"),
+])
+print('038 written into ONLINE-ACCEPTANCE.md and README.md')

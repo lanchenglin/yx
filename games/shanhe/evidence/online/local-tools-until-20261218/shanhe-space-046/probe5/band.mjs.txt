@@ -1,0 +1,24 @@
+// What the two fonts and a band around each make of every wrapped text of the tested screens.
+import { FONTS, drawnSize, wrappedLines, lineWidth } from './game/test/text-fit.mjs';
+import { textScreens } from './game/test/screen-scenarios.mjs';
+const CLOSING = /[!,.:;'}\]%\?>、‘“》？。，！]+$/;
+const scaled = (font, by) => new Map([...font].map(([char, width]) => [char, width < 1 ? width * by : width]));
+const NEW = { '999秒 · A1补给中断，战力下降；30秒起损耗。': '999秒 · A1补给中断，战力降；30秒起损耗。', '玄京重防：银税征收更快，城防提高10%；须占全部42点。': '玄京重防：银税征收更快，城防增10%；须占全部42点。' };
+const stranded = [];
+let boxes = 0;
+for (const [name, view] of textScreens()) for (const box of view.texts) {
+  const value = String(NEW[box.value] ?? box.value ?? '');
+  if (!value.trim()) continue;
+  for (const [font, widths] of FONTS) for (const by of [1, 0.95, 1.05, 0.9, 1.1]) {
+    const w = by === 1 ? widths : scaled(widths, by);
+    const size = drawnSize(value, box.w, box.h, box.size, box.lineHeight, w);
+    for (const paragraph of value.split('\n')) {
+      const lines = wrappedLines(paragraph, size, box.w, w), last = lines.at(-1).replace(CLOSING, '');
+      if (lines.length > 1 && lineWidth(last, size, w) < size * 2 - 0.01) stranded.push(`${name} [${font} x${by}]: “${paragraph}” at ${box.size}→${size} in ${box.w}x${box.h} ends with “${lines.at(-1)}”`);
+    }
+    if (size < box.size) stranded.push(`${name} [${font} x${by}]: “${value.slice(0, 30)}” shrunk ${box.size}→${size} in ${box.w}x${box.h}`);
+  }
+  boxes++;
+}
+console.log(boxes, 'boxes;', stranded.length, 'stranded or shrunk');
+for (const line of stranded) console.log(' ', line);

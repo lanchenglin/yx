@@ -1,0 +1,123 @@
+"""057 — writes the tools that read the pictures of the runs from those of 056: picture-differences.py, outside-where.py, pair.py and crop.py. The versions are
+shifted by one — what the tools of 056 call 055 (the pictures set against) is 056, what they call 056 (the runs) is 057 — save the notes that say what
+happened in an earlier version; the runs and their numbers are 057's, and the pictures they are set against are 056's runs of the same kind. From 057 the
+online driver takes one picture more, of the room left before a match (waiting-room-ended): picture-differences.py says it and sets it against nothing.
+The place the page of 057 draws otherwise than 056's is one: the sentence of a room that ended before a match, in the box the page draws it in. Its note
+carries a sentence MARKED TO BE READ FROM THE SWEEP (scratch/places-057.mjs, scratch/places-057.py): it is to be written before the records are.
+Every replacement must find its anchor as many times as said; nothing is written if one does not.
+The prefixes of 056's pictures are whole, as its archive named its files (464-360-army.png).
+
+    python3 -I make-review-tools.py
+"""
+from pathlib import Path
+
+WAS, NOW = Path('/tmp/shanhe-space-056/src'), Path('/tmp/shanhe-space-057/scratch/port/regen')
+
+
+def carry(name, swaps):
+    text = shifted((WAS / name).read_text(encoding='utf-8'))
+    for old, new, count in swaps:
+        if count is None:
+            count = text.count(old)
+        assert text.count(old) == count, (name, text.count(old), count, old[:70])
+        text = text.replace(old, new)
+    (NOW / name).write_text(text, encoding='utf-8')
+    print('written', name, len(swaps), 'replacements')
+
+
+def shifted(text):
+    """The versions as 057 reads them: what the file of 056 calls 055 (the pictures set against) is 056, and what it calls 056 (the runs) is 057."""
+    assert 'WASHERE' not in text and 'NOWHERE' not in text
+    return text.replace('055', 'WASHERE').replace('056', 'NOWHERE').replace('WASHERE', '056').replace('NOWHERE', '057')
+
+
+def between(text, start, end):
+    """What stands from the line that starts with `start` up to (not including) the line that starts with `end`."""
+    assert text.count(start) == 1 and text.count(end) == 1, (text.count(start), text.count(end), start[:60])
+    a, b = text.index(start), text.index(end)
+    assert a < b, (start, end)
+    return text[a:b]
+
+
+# The place the page of 057 draws otherwise than 056's, in design units of the page (x, y, w, h from the top-left): the sentence the page gives of a room that
+# ended before a match began — “房间已结束：双方都断开了连接” / “没有开过对局，不判胜负。” where the page of 056 said “对局已中断：…” / “没有可恢复的终局记录，…” —,
+# in the box the page draws it in (this.text(…, 48, 470, 29, C.ink, 684, 'left', 200): 684 wide, 200 high). The patch of 057 touches the page there alone.
+# TO BE READ FROM THE SWEEP (scratch/places-057.mjs and scratch/places-057.py, on a copy of the development copy and on the same with the page of 056): the
+# sentence that says how many screens the two pages differ on, how many text boxes, and whether any rectangle differs, is not written yet.
+PLACES_NOTE = """# The place the page of 057 draws otherwise than 056's, in design units of the page (x, y, w, h from the top-left): the sentence the page gives of a room that
+# ended before a match began — “房间已结束：双方都断开了连接” / “没有开过对局，不判胜负。” where the page of 056 said “对局已中断：…” / “没有可恢复的终局记录，…” —,
+# in the box the page draws it in (this.text(…, 48, 470, 29, C.ink, 684, 'left', 200): 684 wide, 200 high). The patch of 057 touches the page there alone.
+# TO BE READ FROM THE SWEEP — NOT YET READ: how many screens of the sweep the two pages differ on, how many text boxes, and whether any rectangle differs is
+# to be read of scratch/places-057.mjs and scratch/places-057.py and written here (make-review-tools.py says it).
+"""
+PLACES = """PLACES = (('the sentence of a room that ended before a match', (48, 470, 684, 200)),)
+"""
+STATIC = """STATIC = (('shell-504', 'the 057 export on the temporary static service', '463-', 6), ('local360-505', 'the 057 export on the temporary static service', '464-360-', 22),
+          ('local390-506', 'the 057 export on the temporary static service', '465-390-', 22), ('window-507', 'the 057 export on the temporary static service', '466-', 7),
+          ('campaign-508', 'the 057 export on the temporary static service', '467-campaign-', 35), ('campaign-509', 'the 057 export on the temporary static service, once more', '468-campaign-again-', 35))
+"""
+MAIN = """MAIN = (('shell-511', 'the main preview after the switch', '470-main-', 6), ('local360-512', 'the main preview after the switch', '471-360-main-', 22),
+        ('local390-513', 'the main preview after the switch', '472-390-main-', 22), ('window-514', 'the main preview after the switch', '473-main-', 7),
+        ('campaign-515', 'the main preview after the switch', '474-campaign-main-', 35), ('campaign-516', 'the main preview after the switch, once more', '475-campaign-again-main-', 35))
+"""
+ONLINE = ("ONLINE = (('touch', 'online-touch-517', 'touch-', 66), ('desktop', 'online-desktop-518', 'desktop-', 66))\n"
+          "# The pictures 057's runs have and 056's had not, by the kind of run: said in the line of the run, set against nothing.\n"
+          "NEW_PICTURES = {'touch': ('waiting-room-ended',), 'desktop': ('waiting-room-ended',)}\n")
+
+text = shifted((WAS / 'picture-differences.py').read_text(encoding='utf-8'))
+for old, new in [(between(text, 'STATIC = (', "# [kind, run, prefix of 056's pictures, how many pictures]"), STATIC + MAIN),
+                 (between(text, "# The places the page of 057 draws otherwise than 056's", 'HEADER = ['), PLACES_NOTE + PLACES),
+                 ('''# [kind, run, prefix of 056's pictures, how many pictures]
+ONLINE = (('touch', 'online-touch-476', 'touch-', 65), ('desktop', 'online-desktop-478', 'desktop-', 65))
+''', "# [kind, run, prefix of 056's pictures, how many pictures] 057's runs have one picture more than 056's (65): waiting-room-ended, of the room left before a match (--waiting-room-ended).\n" + ONLINE),
+                 ('''    """The line of a run, and a line for each of its pictures that is not the same bytes as 056's of the same name."""
+    assert sorted(now) == sorted(before), (run, len(now), len(before), sorted(set(now) ^ set(before)))
+    folder = root / 'runs' / run
+    changed = [screen for screen in sorted(now) if (folder / now[screen]).read_bytes() != (was_056 / before[screen]).read_bytes()]
+    lines.append(headline(f"{len(now)} pictures ({said_sizes({Image.open(folder / name).size for name in now.values()})}), {len(now) - len(changed)} the same bytes, {len(changed)} not"))
+''', '''    """The line of a run, and a line for each of its pictures that is not the same bytes as 056's of the same name; the pictures of `new` are 057's alone."""
+    # `now` and `before` are named by their files; `new` by its screens.
+    more = [screen for screen in sorted(now) if screen[:-4] in new]
+    assert sorted(screen[:-4] for screen in more) == list(new) and sorted(screen for screen in now if screen[:-4] not in new) == sorted(before), (run, len(now), len(before), sorted(set(now) ^ set(before)), sorted(screen[:-4] for screen in more))
+    folder = root / 'runs' / run
+    changed = [screen for screen in sorted(now) if screen[:-4] not in new and (folder / now[screen]).read_bytes() != (was_056 / before[screen]).read_bytes()]
+    lines.append(headline(f"{len(now)} pictures ({said_sizes({Image.open(folder / name).size for name in now.values()})}), {len(now) - len(changed) - len(more)} the same bytes, {len(changed)} not")
+                 + (f"; {len(more)} more than 056's run took ({', '.join(screen[:-4] for screen in more)}): new in 057, set against nothing" if more else ''))
+'''),
+                 ("def read_run(run, now, before, headline):\n", "def read_run(run, now, before, headline, new=()):\n"),
+                 ('''        read_run(run, now, before, lambda said: f"{kind} (057's run {run} against 056's pictures of the same names, its runs 453 and 454): {said}")\n''',
+                  '''        read_run(run, now, before, lambda said: f"{kind} (057's run {run} against 056's pictures of the same names, its runs 476 and 478): {said}", new=NEW_PICTURES[kind])\n'''),
+                 ('''The drivers take the same pictures as before; from 057 the three that read labels read them before the picture and again after it, and take the
+picture again where the two readings differ (a screen taken again says so in the receipt of it).
+''', '''The drivers take the same pictures as before; from 056 the three that read labels read them before the picture and again after it, and take the
+picture again where the two readings differ (a screen taken again says so in the receipt of it). The online driver of 057 takes one picture more, of the
+room left before a match (waiting-room-ended): it is said in the line of the run and set against nothing.
+'''),
+                 ('''          "# differs. The drivers take the same pictures as in 056; what each screen was read as is in the receipts."]
+''', '''          "# differs. The drivers take the same pictures as in 056; what each screen was read as is in the receipts. The online driver of 057 takes one picture",
+          "# more, of the room left before a match (waiting-room-ended): new in 057, set against nothing."]
+''')]:
+    assert text.count(old) == 1, (text.count(old), old[:80])
+    text = text.replace(old, new)
+MADE = {'picture-differences.py': text}
+
+text = shifted((WAS / 'outside-where.py').read_text(encoding='utf-8'))
+for old, new in [(between(text, "PLACES = (", "RUNS = (('touch'"), PLACES),
+                 (between(text, "RUNS = (('touch'", "if mode == 'main':"), "RUNS = (('touch', 'online-touch-517', 'touch-'), ('desktop', 'online-desktop-518', 'desktop-')) if mode == 'online' else ()\n"),
+                 (between(text, "if mode == 'main':", "\n\n\ndef geometry"), """if mode == 'main':
+    RUNS = (('shell-511', 'shell-511', '470-main-'), ('local360-512', 'local360-512', '471-360-main-'), ('local390-513', 'local390-513', '472-390-main-'), ('window-514', 'window-514', '473-main-'),
+            ('campaign-515', 'campaign-515', '474-campaign-main-'), ('campaign-516', 'campaign-516', '475-campaign-again-main-'))
+"""),
+                 ("# From 057: the difference is taken as picture-differences.py takes it — the most of the three channels, a bit a pixel where any differs (until 056 it was\n",
+                  "# From 056: the difference is taken as picture-differences.py takes it — the most of the three channels, a bit a pixel where any differs (until 055 it was\n")]:
+    assert text.count(old) == 1, (text.count(old), old[:80])
+    text = text.replace(old, new)
+MADE['outside-where.py'] = text
+
+MADE['pair.py'], MADE['crop.py'] = shifted((WAS / 'pair.py').read_text(encoding='utf-8')), shifted((WAS / 'crop.py').read_text(encoding='utf-8'))
+# Everything is made and compiled first; nothing is written if one does not.
+for name, text in MADE.items():
+    compile(text, name, 'exec')
+for name, text in MADE.items():
+    (NOW / name).write_text(text, encoding='utf-8')
+    print('written', name, f'{len(text.splitlines())} lines;', 'lines that say 055:', [line[:150] for line in text.splitlines() if '055' in line])

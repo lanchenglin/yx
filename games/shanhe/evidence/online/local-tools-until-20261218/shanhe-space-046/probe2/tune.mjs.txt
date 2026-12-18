@@ -1,0 +1,33 @@
+// Tune wordings at the size the engine draws them (one above the declared size when the lines fit the box).
+import { wrappedLines, lineWidth, advance } from '/game/test/text-fit.mjs';
+import { lineHeightOf } from '/game/test/screen-harness.mjs';
+const CLOSING = /[!,.:;'}\]%\?>、‘“》？。，！]+$/;
+const drawnSize = (text, w, h, size, lineHeight) => { for (let c = Math.floor(size) + 1; c >= 1; c--) if (wrappedLines(text, c, w).length * lineHeight * c / size <= h + 0.01) return c; return 1; };
+function show(label, size, w, h, texts) {
+  const lineHeight = lineHeightOf(size, h);
+  console.log(`== ${label}: declared ${size}, box ${w}x${h}, line height ${lineHeight}`);
+  for (const text of texts) {
+    const drawn = drawnSize(text, w, h, size, lineHeight), lines = wrappedLines(text, drawn, w), last = lines.at(-1).replace(CLOSING, '');
+    const why = drawn < size ? ' SHRUNK' : lines.length > 1 && lineWidth(last, drawn) < drawn * 2 - 0.01 ? ' ORPHAN' : '';
+    console.log(`  ${drawn} ${lines.length}行${why} | ${lines.map(l => Math.round(lineWidth(l, drawn))).join(' / ')} | ${JSON.stringify(lines.at(-1))} | ${text}`);
+  }
+}
+show('home card note', 22, 684, 114, ['四十二地已统一，经济状态已冻结；请到档案页查看成果与出征配置。', '四十二地已统一，经济已冻结；请到档案页查看成果与出征配置。']);
+show('rules page four', 38, 620, 280, [
+  '保持据点连到本营，并留有粮食。断供降低战力，持续30秒开始损耗；粮铁储量有限。灰色地点未侦察。',
+  '保持据点连到本营，并留有粮食。断供降低战力，持续30秒开始损耗；粮铁储量有限。灰色地点尚未侦察。',
+  '保持据点连到本营，并留有粮食。断供降低战力，持续30秒开始损耗；粮铁储量有限。灰色的地点未侦察。',
+  '保持据点连到本营，并留有粮食。断供降低战力，持续30秒开始损耗；粮铁储量有限。灰色即未侦察。',
+  '据点连到本营，并留有粮食。断供降低战力，持续30秒开始损耗；粮铁储量有限。灰色地点未侦察。',
+]);
+show('network reminder, 508 wide', 25, 508, 112, [
+  '上一条指令结果未知，请重试原指令确认。', '连接中断，正在重连；共享战场继续。', '已恢复待确认指令，请重试原指令确认；不会自动执行。', '连接失败。', '网络错误。', '重试失败。',
+  '待确认指令记录过大，原记录已保留。', '待确认指令格式或所属身份不一致，原记录已保留。', '无法安全恢复待确认指令；原记录未覆盖，请保留本标签并检查浏览器存储。', '待确认指令记录无法安全保存；未发送新指令。已有结果请保留页面重试。',
+  '服务器状态格式不兼容，请勿继续发出指令。', '服务器状态格式不兼容，请勿继续发指令。', '服务器身份不一致，请重新连接。',
+  '连接中断或服务器不可用；不确定的指令已保留，请重试，勿重复开新局。', '浏览器无法安全创建联机身份，请使用支持 Web Locks 的现代浏览器；本地练习不受影响。', '无法安全创建联机身份：请使用支持 Web Locks 的现代浏览器；本地练习不受影响。',
+  '本机联机身份容量已满，暂不能创建新身份。已有身份请保留原浏览器数据后连接；也可返回家园进行本地练习。', '创建身份请求过于频繁，请稍后重试；本地练习不受影响。',
+  '服务器暂时无法创建联机身份，请稍后重连；不要清除原浏览器数据，本地练习不受影响。', '服务器暂时无法创建联机身份，请稍后重连；不要清除原浏览器数据，本地练习不会受影响。',
+  '此地址没有可用的联机服务器，请使用联机预览地址。', '联机身份无法确认保存；未进入服务器战役。请检查浏览器存储后重新连接。', '服务器身份已失效；原凭据未删除，请检查服务器数据是否恢复。', '无法取得服务器战役，请稍后重连。',
+  '同步失败，请检查连接；共享战场不会暂停。', '同步失败，请检查连接；共享战场不暂停。', '上一条指令结果未知，请先重试同一指令。', '尚未连接。', '尚未连接或正在提交。', '没有待重试指令，或正在提交。',
+  '待确认指令记录已变化或不可读，请重新连接；未发送指令。', '服务器暂不可用，指令结果未知；已保留原指令，请稍后重试。', '服务器拒绝指令，请重新同步身份。', '指令回执不完整，结果未知，请保留页面并重试。',
+]);

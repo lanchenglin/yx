@@ -1,0 +1,18 @@
+"""Which of the browser's fonts draws the page's font: the same pixels for the Han string and for the Latin
+one. Usage: identify3.py <out-probe3.txt>"""
+import json
+import re
+import sys
+from pathlib import Path
+
+reading = json.loads(re.search(r'<pre id="out">(.*?)</pre>', Path(sys.argv[1]).read_text(encoding='utf-8'), re.S).group(1))
+page, fonts = reading['page'], reading['fonts']
+print('browser language', reading['language'], '; names read:', len(fonts))
+for part in ('han', 'latin'):
+    same = [name for name, f in fonts.items() if f[part] == page[part]]
+    near = sorted(((abs(f[part][1] - page[part][1]), name) for name, f in fonts.items()))[:5]
+    print(f'{part} (hash {page[part][0]}, ink {page[part][1]}): identical pixels in {same}; nearest by ink {near}')
+sample = ' 0159 /%+A1WmIa·，。中—“'
+print('page font       :', ' '.join(f'{page["widths"][ch]:>5}' for ch in sample))
+for name in sorted(fonts, key=lambda name: sum(abs(fonts[name]['widths'][ch] - page['widths'][ch]) for ch in sample))[:6]:
+    print(f'{name[:22]:22}:', ' '.join(f'{fonts[name]["widths"][ch]:>5}' for ch in sample))

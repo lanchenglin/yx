@@ -1,0 +1,150 @@
+"""Write the 040 acceptance into the records, once its runs on the main preview have passed.
+
+Exact, single-match replacements; any anchor that is missing or ambiguous stops here, and
+nothing is written unless the archived receipts say what the text will say. Every link is
+built as its own short f-string first, so no placeholder can reach a record unrendered.
+"""
+import json
+from pathlib import Path
+
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EV = 'evidence/online/strength-040/'
+L = lambda name: EV + name  # noqa: E731
+PREV = 'evidence/online/shell-039/'
+link = lambda text, name: f'[{text}]({L(name)})'  # noqa: E731
+
+
+def receipt(name):
+    return json.loads((game / EV / name).read_text(encoding='utf-8'))
+
+
+def load(path):
+    return json.loads((game / path).read_text(encoding='utf-8'))
+
+
+def same_as(run, old):
+    return run['status'] == 'passed' and run['checks'] == old['checks'] and [t.get('labels') for t in run.get('text', [])] == [t.get('labels') for t in old.get('text', [])]
+
+
+for name, other in (('shell-receipt-176.json', 'shell-receipt-166.json'), ('local-360-receipt-177.json', 'local-360-receipt-163.json'),
+                    ('local-receipt-178.json', 'local-receipt-164.json'), ('window-receipt-179.json', 'window-receipt-165.json'),
+                    ('shell-receipt-180.json', 'shell-receipt-168.json'), ('main-local-360-receipt-181.json', 'main-local-360-receipt-169.json'),
+                    ('main-local-receipt-182.json', 'main-local-receipt-170.json'), ('window-receipt-183.json', 'window-receipt-171.json')):
+    run = receipt(name)
+    assert same_as(run, load(PREV + other)), name
+    assert all(not entry.get('shrunk') for entry in run.get('text', [])), name
+for name in ('shell-receipt-176.json', 'shell-receipt-180.json'):
+    run = receipt(name)
+    assert len(run['checks']) == 7 and not run['runtimeErrors'] and not run['offOrigin'] and run['shell']['title'] == '山河起业', name
+NEW = ['a third squad can stand in the same place', 'squads stacked in one place are one figure a side at full size',
+       'the stacked squads merge back into the first squad',
+       'after the stacked squads merge selected squad composition matches authoritative own view',
+       'after the stacked squads merge squad position and supply are displayed']
+stacked = {}
+for name, other in (('touch-receipt-187.json', 'touch-receipt-172.json'), ('desktop-receipt-188.json', 'desktop-receipt-173.json')):
+    run, old = receipt(name), load(PREV + other)
+    assert run['status'] == 'passed' and not run['errors'] and not run['offOrigin'], name
+    at = run['checks'].index(NEW[0])
+    assert run['checks'][at:at + 5] == NEW and run['checks'][:at] + run['checks'][at + 5:] == old['checks'], name
+    counted = [entry for entry in run['text'] if entry['screen'] != 'three-squads-one-place']
+    different = [(n['screen'], n.get('labels'), o.get('labels')) for n, o in zip(counted, old['text']) if n.get('labels') != o.get('labels')]
+    # The re-run first met the stored result of the match its failed predecessor left behind. In 039's
+    # desktop run the three-second "ready" notice was still up on the orders panel; here it had gone.
+    assert different == ([('player-0-connected', 76, 61), ('player-1-connected', 76, 61)] if name.startswith('touch') else [('locked-cavalry-panel', 90, 91)]), (name, different)
+    screens = [entry['screen'] for entry in run['text'] if entry['screen'] != 'three-squads-one-place']
+    assert screens == [entry['screen'] for entry in old['text']], name
+    assert all(not entry.get('shrunk') and 'shrunk' in entry for entry in run['text']), name
+    step = run['stackedSquads']
+    assert step['squads'] == {'a1': 35, 'a2': 5, 'a3': 5} and step['line'] == {'text': '我45', 'fontSize': 22, 'actualFontSize': 22, 'x': 105, 'y': 894}, (name, step)
+    assert run['windowNotice']['tickAfter'] > run['windowNotice']['tickBefore'], name
+    stacked[name] = step
+# The first attempt stopped on a driver mistake, with the game already showing the new line.
+failed = receipt('touch-receipt-184-failed.json')
+assert failed['status'] == 'failed' and failed['failure'] == 'main.<locals>.check() takes 2 positional arguments but 3 were given'
+assert failed['checks'][-1] == NEW[0] and len(failed['checks']) == 136
+assert [(q['id'], sum(q['units'].values()), q['nodeId']) for q in failed['snapshot0']['server']['room']['battle']['squads']] == [('a1', 35, 'home-a'), ('a2', 5, 'home-a'), ('a3', 5, 'home-a')]
+build = json.loads((game / EV / 'creator-build.json').read_text(encoding='utf-8'))
+assert build['status'] == 'passed' and build['creatorExit'] == 36
+compare = (game / EV / 'build-against-039.txt').read_text(encoding='utf-8')
+assert compare.count('< ') == 1 and './assets/main/index.js' in compare and compare.count('---') == 1
+probe = receipt('before/lines-174-360.json')
+rows = {row['text'] + '@' + str(row['width']): row for row in probe['rows']}
+assert rows['我115/我115/敌200/敌50@120']['actualFontSize'] == 11 and rows['我35/我5/我5@120']['actualFontSize'] == 20
+assert rows['我400/敌400@132']['actualFontSize'] == 22 and rows['我400/敌400@120']['actualFontSize'] == 21
+assert rows['我230/敌38@120']['actualFontSize'] == 22 and rows['我230/敌38@120']['naturalWidth'] == 111.3
+
+
+def edit(path, pairs):
+    text = path.read_text(encoding='utf-8')
+    for old, new in pairs:
+        assert text.count(old) == 1, (path.name, text.count(old), old[:60])
+        text = text.replace(old, new)
+    assert '{L(' not in text, (path.name, 'unrendered link')
+    path.write_text(text, encoding='utf-8')
+
+
+reading = json.dumps(stacked['touch-receipt-187.json']['line'], ensure_ascii=False)
+
+regression = (
+    "最新040据点的兵力标注：**207 tests passed，0 failed**（" + link('完整TAP', 'rule-tests.tap') + "）。在039的206项上增加1项节点测试，并给页面检查加入两个新画面"
+    "（三支部队与敌方全部兵力同处一城、己方三队在一地而敌方在视野内的另一地）：据点下方的标注每方只有一个数字——站在那里的部队全部加总，己方在前；"
+    "“我400/敌400”是规则允许的最宽一行（每方最多三支部队、400兵），在132宽的盒子里保持22号；只有一方时只写一方；敌方在视野里而我方不在时照常标出；平常的一队一处仍写作“我45”。"
+    + link('变异检查', 'mutations.txt') + "9种故意植入的缺陷全部被发现（每一处都标出全军、只算第一支部队、敌方写在我方前面、退回120的盒子、两个数字连在一起、只有一方时多一个斜杠、只有敌方时不显示、敌方数字写成本方数字、按部队数而不是兵数）。"
+    + link('修复前', 'before-fix.tap') + "：新测试放回039源码时失败，而且原有的“没有文字被文字框缩小”检查在双方全部兵力堆在中央城的画面上也不再成立——这是节点层面对问题的复现。"
+    "改动只在共享战场的绘制（`assets/ShanheGame.ts` 一个方法里的几行）与测试、驱动；规则、存档、协议、服务端逻辑与网页模板未改。"
+    "新工程" + link('strict', 'strict-check.json') + "通过，同一条命令对一处故意写错的类型会报TS2322（说明这项检查有效）；" + link('Creator构建', 'creator-build.json') + "退出36/passed；"
+    "导出与039相比只有 `assets/main/index.js` 不同（" + link('对照', 'build-against-039.txt') + "），编译后的代码与源码逐句对应，没有出现034那样的改写。浏览器验收见下文，不以规则测试代替实测。\n"
+    "上一版039网页外壳：**206 tests passed"
+)
+window = (
+    "- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-040`；导出：`D:\\YXBuilds\\shanhe-online-web-040\\build\\web-mobile`。"
+    "207项测试、变异检查9条全部被发现、strict（同一命令对故意写错的类型会报错）、Creator退出36/passed；导出与039相比只有 `assets/main/index.js` 不同（" + link('对照', 'build-against-039.txt') + "）。"
+    "切换前在临时静态服务通过" + link('网页驱动7项', 'shell-receipt-176.json') + "、本地" + link('360×640', 'local-360-receipt-177.json') + "与" + link('默认尺寸', 'local-receipt-178.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-179.json') + "；"
+    "主预览上的" + link('网页驱动7项', 'shell-receipt-180.json') + "、本地" + link('360×640', 'main-local-360-receipt-181.json') + "与" + link('默认尺寸', 'main-local-receipt-182.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-183.json') + "、"
+    + link('187小屏244项', 'touch-receipt-187.json') + "与" + link('188桌面244项', 'desktop-receipt-188.json') + "通过；"
+    "本地与窗口各项的检查清单、每屏文字数与039的对应运行逐条相同；联机两次比039各多5项新检查，其余逐条相同。有一次失败运行（184，驱动自身的调用错误，见下文），失败记录保留。036、034是作废的草稿，见下文。主服务复用原库，临时fault184、fault187与fault188已在验收结束后停止，数据保留。\n"
+    "- 上一已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-039`；导出：`D:\\YXBuilds\\shanhe-online-web-039\\build\\web-mobile`。"
+)
+entry = (
+    "- **已完成：040 共享战场据点的兵力标注——每方一个数字，不再被缩小。** "
+    "问题（在039构建上量的）：据点下方的标注是每支部队各拼一段（“我230/敌38”），盒子只有120宽。用游戏自己的文字设置和真实字体实测（探针" + link('留档', 'before/label-probe.py.txt') + "，"
+    + link('小屏读数', 'before/lines-174-360.json') + "、" + link('桌面读数', 'before/lines-175-desktop.json') + "，两种窗口读数相同）："
+    "普通的“我230/敌38”需要111.3像素，22号照常；双方各两队同地“我115/我115/敌200/敌50”需要238.5像素，被缩到11号并折成两行——360×640上约4.2 CSS像素；己方三队同地“我35/我5/我5”缩到20号（" + link('画面', 'before/175-lines-desktop.png') + "）。"
+    "离线估算先找到了这些候选（" + link('估算', 'before/estimate.txt') + "）。"
+    "改动（只动共享战场的绘制）：标注改成每方一个数字——站在该据点的该方全部部队加总，己方在前，写作“我230/敌38”；只有一方时只写一方。"
+    "“我400/敌400”是规则允许的最宽一行（每方最多三支部队、400兵，需要123.5像素），盒子从120加宽到132（相邻两列相距142，放得下），保持22号。"
+    "地图上不再逐队列出兵力：各队数字仍在下方的部队按钮里，编队面板里有选中部队的编成。"
+    "留档：" + link('补丁', 'patch.py.txt') + "、" + link('页面测试', 'pages.test.mjs.txt') + "、" + link('夹具', 'screen-harness.mjs.txt') + "、" + link('画面清单', 'screen-scenarios.mjs.txt') + "、" + link('文字报告', 'text-fit-report.txt') + "、" + link('联机驱动', 'online-smoke.py.txt') + "、" + link('驱动自检', 'driver-check.py.txt') + "。测试、变异与构建对照见上文回归一节。"
+    "浏览器驱动新增一步真实对局检查：在真实分兵、合兵之后，用真实输入再分兵两次，让己方三支部队同在本营（35、5、5），关闭编队面板读回地图上这一行——"
+    "两次运行读到的都是“我45”、22号、没有被缩小（小屏读数 `" + reading + "`），截图" + link('小屏', 'touch-three-squads-one-place.png') + "、" + link('桌面', 'desktop-three-squads-one-place.png') + "；随后两次合兵回到一支45人的部队，之后的流程与039相同。"
+    "第一次联机小屏运行" + link('184', 'touch-receipt-184-failed.json') + "在第137项停下：游戏没有问题——那一刻的" + link("画面", 'touch-184-failed-failure-0.png') + "里本营下方已是“我45”一行，三个部队按钮是35、5、5兵；"
+    "出错的是驱动，新增的检查给 `check()` 传了三个参数，而它只接受两个。只改了驱动（读数先写进报告再检查），并给驱动自检加了一条规则：调用本文件内的函数时，位置参数不能多于它的定义——拿" + link('出错的那版驱动', 'online-driver-of-184.py.txt') + "试过，这条规则" + link('会报出来', 'driver-check-catches-184.txt') + "（" + link('当前四个驱动的自检结果', 'driver-check.txt') + "）；重跑187通过。"
+    "实测，都在真实040构建上：切换前在临时静态服务" + link('网页驱动7项', 'shell-receipt-176.json') + "、本地" + link('360×640', 'local-360-receipt-177.json') + "与" + link('默认尺寸', 'local-receipt-178.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-179.json') + "通过，本地与窗口的47张截图与039逐字节相同。"
+    "43146切换到040构建（容器shanhe-online-dev-040，沿用原私有数据目录；039及更早的工程与导出保留），切换后读回：页面、图标、引擎包与游戏脚本包都与导出逐字节相同，三个历史预览仍为HTTP200，一次公开会话探测（运行号186）仍为503、未创建身份；"
+    "主预览上的" + link('网页驱动7项', 'shell-receipt-180.json') + "、本地" + link('360×640', 'main-local-360-receipt-181.json') + "与" + link('默认尺寸', 'main-local-receipt-182.json') + "各53项、" + link('窗口驱动20项', 'window-receipt-183.json') + "通过，本地与窗口的47张截图与039逐字节相同。"
+    "联机实测：" + link('187小屏244项', 'touch-receipt-187.json') + "与" + link('188桌面244项', 'desktop-receipt-188.json') + "通过——比039各多5项（三支部队同地、这一行是每方一个数字且未被缩小、合兵回到原部队，以及合兵后对选中部队编成、驻地与补给的两项读数），其余检查与039的172/173逐条相同；59屏全部读到、0处文字被引擎缩小，运行错误与外部请求均为0。"
+    "187重连时先看到184被中断那一局的终局记录（“此战平局 · 双方断线，对局中止”，" + link('画面', 'touch-player-0-connected.png') + "）：服务器按既有规则把双方都断线的一局记为平局并保存，不授予任何一方胜利；驱动离开房间后流程照常，所以这两屏（player-0/1-connected）的文字数比039多15——多出的是这块结算面板；188从上一轮结束后的干净状态开始，没有这个差异。每屏文字数还有一处与039的173不同、方向相反：编队面板那一屏188读到90行，173是91行——039那一轮里“已准备，等待对手。”的常规提示恰好还在显示，188里已经消失（与038的155/159相同），截图" + link('188', 'desktop-locked-cavalry-panel.png') + "、" + "[173](evidence/online/shell-039/desktop-locked-cavalry-panel.png)" + "。"
+    "一次性新身份场景使用同040构建的临时shanhe-fault-dev-184（第一次运行）、shanhe-fault-dev-187（重跑）与shanhe-fault-dev-188（桌面；都仅127.0.0.1:43147、各自的全新私有/tmp/shanhe-fault-authority-184、-187与-188，不携带主库凭据，容量检查仍只访问主43146）；"
+    "三个临时服务在验收结束后停止，数据目录保留，主试玩（shanhe-online-dev-040）与三个历史预览保持HTTP200，原64身份库未删改。\n"
+)
+edit(game / 'ONLINE-ACCEPTANCE.md', [
+    ("最新039网页外壳：**206 tests passed", regression),
+    ("- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-039`；导出：`D:\\YXBuilds\\shanhe-online-web-039\\build\\web-mobile`。", window),
+    ("- 独立服务容器：`shanhe-online-dev-039`；", "- 独立服务容器：`shanhe-online-dev-040`；"),
+    ("- **继续保留：网络与数据边界。**", entry + "- **继续保留：网络与数据边界。**"),
+])
+
+edit(game / 'README.md', [
+    ("## 公共战场操作（Online-039）", "## 公共战场操作（Online-040）"),
+    ("当前运行039把浏览器那一层改成游戏自己的：",
+     "当前运行040把共享战场据点下方的兵力标注改成每方一个数字：站在同一据点的部队加总，写作“我230/敌38”，己方在前；盒子加宽到放得下规则允许的最宽一行“我400/敌400”。"
+     "以前按每支部队各拼一段，两队以上同地就会被引擎缩到一半大小（360×640上约4 CSS像素）。只动了共享战场的绘制（`assets/ShanheGame.ts`），规则、协议、服务端与网页模板未改；"
+     + link('小屏187', 'touch-receipt-187.json') + "与" + link('桌面188', 'desktop-receipt-188.json') + "各244项通过（比039多5项：同一据点三支部队的三步检查与合兵后的两项读数；第一次运行184因驱动自身的调用错误停下，只改驱动后重跑通过）。逐版证据见 [strength-040](evidence/online/strength-040/)。\n\n上一版039把浏览器那一层改成游戏自己的："),
+    ("此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-039`。导出：`D:\\YXBuilds\\shanhe-online-web-039\\build\\web-mobile`。036与034（作废的草稿）、038、037、035、033、",
+     "此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-040`。导出：`D:\\YXBuilds\\shanhe-online-web-040\\build\\web-mobile`。036与034（作废的草稿）、039、038、037、035、033、"),
+    ('--project "D:\\YXGames\\Shanhe-Online-039" --creator', '--project "D:\\YXGames\\Shanhe-Online-040" --creator'),
+    ("039加入网页模板，共17项；", "039加入网页模板、040加入据点兵力标注，共18项；"),
+    ("两个都只发真实触摸、只读快照。",
+     "两个都只发真实触摸、只读快照。改驱动后先跑 `python3 -I games/shanhe/test/driver-check.py`：它检查驱动里用到的名字都有定义，调用本文件内的函数时位置参数不多于定义（040加入）。"),
+])
+print('040 written into ONLINE-ACCEPTANCE.md and README.md')

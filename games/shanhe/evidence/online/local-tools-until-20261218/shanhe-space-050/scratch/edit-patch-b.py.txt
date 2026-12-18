@@ -1,0 +1,32 @@
+from pathlib import Path
+p = Path('/tmp/shanhe-space-050/src/patch.py').read_text(encoding='utf-8')
+
+
+def once(was, now):
+    global p
+    assert p.count(was) == 1, (p.count(was), was[:70])
+    p = p.replace(was, now)
+
+
+once(r"""  assert.ok([...shapes].some(shape => /^需要议事厅#级。\\n来源不足：/.test(shape) && shape.split('\\n').length === 4 && (shape.match(/来源不足/g) ?? []).length === 1
+    && /铁锭缺#；\\n/.test(shape)), 'a reason, three resources short and the hint: four lines, the third resource alone on the third');""",
+     r"""  const withReason = [...shapes].filter(shape => /^需要议事厅#级。\\n来源不足：/.test(shape) && shape.split('\\n').length === 4 && (shape.match(/来源不足/g) ?? []).length === 1);
+  assert.ok(withReason.some(shape => /^来源不足：木材缺#、石料缺#；\\n(铁锭|银两)缺#；\\n/.test(shape)), 'a reason, three resources short and the hint: four lines, the third resource alone on the third');""")
+once(r"""  // From 050 two to a line behind one heading, the hint last: three lines, which leave the fourth unused, so the
+  // engine draws them one size larger; each is whole at that size.
+  assert.match(text.value, /^来源不足：木材缺\d+、石料缺\d+；\n铁锭缺\d+、银两缺\d+；\n库存加可采仍不够；未占领储备不计入，可回退检查点。$/, 'four resources short: two to a line behind one heading, the hint last');
+  for (const [font, widths] of FONTS) {
+    const size = drawnSize(text.value, text.w, text.h, text.size, text.lineHeight, widths);
+    assert.deepEqual([size, ...text.value.split('\n').map(line => wrappedLines(line, size, text.w, widths).length)], [23, 1, 1, 1], `three whole lines, drawn one size larger (in ${font})`);
+  }
+""", r"""  // From 050 two to a line behind one heading, the hint last, behind the reason of the hall: four whole lines at the
+  // written size. (Three lines, without a reason before them, leave the fourth unused and are drawn one size larger:
+  // the test of every shape reads that.)
+  assert.match(text.value, /^需要议事厅4级。\n来源不足：木材缺\d+、石料缺\d+；\n铁锭缺\d+、银两缺\d+；\n库存加可采仍不够；未占领储备不计入，可回退检查点。$/, 'four resources short: two to a line behind one heading, the hint last');
+  for (const [font, widths] of FONTS) {
+    const size = drawnSize(text.value, text.w, text.h, text.size, text.lineHeight, widths);
+    assert.deepEqual([size, ...text.value.split('\n').map(line => wrappedLines(line, size, text.w, widths).length)], [22, 1, 1, 1, 1], `four whole lines at the written size (in ${font})`);
+  }
+""")
+Path('/tmp/shanhe-space-050/src/patch.py').write_text(p, encoding='utf-8')
+print('ok')

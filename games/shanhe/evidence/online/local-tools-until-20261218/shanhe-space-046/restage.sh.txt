@@ -1,0 +1,12 @@
+#!/bin/bash
+# The staged copy of 046 anew: 045's copy, the patch, the two tools. Then the page tests alone.
+set -eu
+root=/tmp/shanhe-space-046
+rm -rf "$root/stage/game"
+cp -r /tmp/shanhe-heartbeat-045/stage/game "$root/stage/game"
+python3 -I "$root/src/patch.py" "$root/stage/game"
+cp "$root/src/wrap-readback.mjs" "$root/src/wrap-readback.py" "$root/stage/game/test/"
+docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,src=$root/stage/game,dst=/game,readonly" -w /game node:22.19.0-bookworm-slim node --test --test-reporter=tap test/pages.test.mjs > "$root/stage-pages.tap" 2>&1 || true
+echo "pages $(grep -E '^# (tests|pass|fail)' "$root/stage-pages.tap" | tr '\n' ' ')"
+grep -n "^not ok\|^    not ok\|^  not ok" "$root/stage-pages.tap" | head -5 || true
+awk '/not ok/{f=1} f&&/error:/{c=8} c&&c--' "$root/stage-pages.tap" | cut -c1-600 | head -16 || true

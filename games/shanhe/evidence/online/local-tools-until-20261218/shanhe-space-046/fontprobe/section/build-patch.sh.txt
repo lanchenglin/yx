@@ -1,0 +1,21 @@
+#!/bin/bash
+# patch.py of 046 from its parts: the copy before the fonts were measured, the text-fitting part with the two
+# tables, the four tests, and the rest of the edits. Usage: build-patch.sh
+set -eu
+here=/tmp/shanhe-space-046/fontprobe/section
+src=/tmp/shanhe-space-046/src
+python3 -I "$here/make-section.py" /tmp/shanhe-space-046/fontprobe/noto.rows /tmp/shanhe-space-046/fontprobe/arial.rows "$here/section.py"
+cp "$src/patch.py.before-fonts" "$src/patch.py"
+python3 -I "$here/splice.py" "$src/patch.py" "$here/section.py"
+python3 -I - "$src/patch.py" "$src/tail-046.py" <<'PY'
+import sys
+from pathlib import Path
+patch = Path(sys.argv[1]); text = patch.read_text(encoding='utf-8')
+at = text.index('CLOSING = "')
+assert text.count('CLOSING = "') == 1
+patch.write_text(text[:at] + Path(sys.argv[2]).read_text(encoding='utf-8'), encoding='utf-8')
+print('the four tests in place')
+PY
+python3 -I "$here/edit-patch-2.py"
+python3 -I -c "import ast,sys; ast.parse(open(sys.argv[1], encoding='utf-8').read()); print('patch.py parses')" "$src/patch.py"
+wc -l "$src/patch.py"

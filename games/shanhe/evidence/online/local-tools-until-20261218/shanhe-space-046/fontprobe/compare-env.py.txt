@@ -1,0 +1,15 @@
+"""The widths of the test environment's browser under a font configuration against the widths the Windows
+browser measured for its page font. Usage: compare-env.py <env-*.json> <windows-sans.json>"""
+import json
+import sys
+from pathlib import Path
+
+env = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))['sans']
+win = json.loads(Path(sys.argv[2]).read_text(encoding='utf-8'))
+differ = {ch: (win[ch], env[ch]) for ch in win if ch in env and abs(win[ch] - env[ch]) >= 0.0015}
+print(f'{len(win)} characters on Windows, {len(env)} in the environment; the same width (within 0.0015 em) in {len(win) - len(differ)}, different in {len(differ)}')
+groups = {}
+for ch, (a, b) in differ.items():
+    groups.setdefault((a, b), []).append(ch)
+for (a, b), chars in sorted(groups.items(), key=lambda item: -len(item[1]))[:30]:
+    print(f'  Windows {a:.3f}  environment {b:.3f}  {len(chars):3}  {"".join(chars)[:40]!r}')

@@ -1,0 +1,15 @@
+"""Which anchors of 056's mutation list are not found once in the patched copy of 057 (scratch/patch-try/game). Read only."""
+import sys
+from pathlib import Path
+text = Path('/tmp/shanhe-space-056/src/mutate.py').read_text(encoding='utf-8')
+cut = text.index('def changed(game, path, how):')
+space = {'__name__': 'mutate-of-056'}
+sys.argv = ['mutate.py']
+exec(compile(text[:cut], 'mutate-of-056', 'exec'), space)
+MUTATIONS = space['MUTATIONS']
+game = Path('/tmp/shanhe-space-057/scratch/patch-try/game')
+print('entries:', len(MUTATIONS), 'kinds:', sorted({m[4] if len(m) > 4 else '(driver)' for m in MUTATIONS}))
+bad = [(m[0], m[1], (game / m[1]).read_text(encoding='utf-8').count(m[2]) if (game / m[1]).is_file() else 'NO FILE') for m in MUTATIONS]
+for name, file, count in bad:
+    if count != 1:
+        print(f'  {count}: {file}: {name[:110]}')

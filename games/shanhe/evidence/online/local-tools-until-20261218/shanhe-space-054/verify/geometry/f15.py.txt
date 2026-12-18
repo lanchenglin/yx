@@ -1,0 +1,26 @@
+import sys, os, glob; sys.path.insert(0, '/tmp/shanhe-space-054/verify/geometry')
+from map import *
+# F15/F3 over all battle pictures: first inked row below the panel top at the tower columns, last inked row above the panel bottom, pill bottoms, side gaps
+names = sorted(os.path.basename(p)[:-4] for p in glob.glob(EVP + 'desktop-*.png'))
+rows_out = []
+for n in names:
+    im = load(n)
+    if im.size[1] != 900: continue
+    # is this a battle screen? banner deep rows 220..282 at x=40
+    if not (diff(im.getpixel((int(round(X(n, 40))), 240)), HEX['deep']) < 8 and diff(im.getpixel((int(round(X(n, 40))), 400)), HEX['panel']) < 8): continue
+    s, ox, oy = geo(n)
+    res = []
+    for node, (x, y) in [('tower-a', NODES['tower-a']), ('tower-b', NODES['tower-b'])]:
+        col = int(round(X(n, x)))
+        ys = [yy for yy in range(int(round(Y(n, 534))), int(round(Y(n, 600)))) if diff(im.getpixel((col, yy)), HEX['panel']) > 20]
+        res.append('%s top row %d = %.1f units below the panel edge' % (node, ys[0], (ys[0] / s) - 532))
+    # the column of the circle centre may hit the glyph; use the circle's colour instead: first row differing from panel across x±10
+    for node, (x, y) in [('tower-a', NODES['tower-a']), ('tower-b', NODES['tower-b'])]:
+        x0, x1 = int(round(X(n, x - 6))), int(round(X(n, x + 6)))
+        ys = [yy for yy in range(int(round(Y(n, 534))), int(round(Y(n, 600)))) if any(diff(im.getpixel((xx, yy)), HEX['panel']) > 20 for xx in range(x0, x1))]
+        res.append('%s first ink row %d = %.1f units (px %.1f from the edge %.2f)' % (node, ys[0], (ys[0] / s) - 532, ys[0] - Y(n, 532), Y(n, 532)))
+    # last inked row above the panel bottom inside x 60..720
+    y1 = int(round(Y(n, 1034)))
+    ys = [yy for yy in range(int(round(Y(n, 996))), y1 + 1) if any(diff(im.getpixel((xx, yy)), HEX['panel']) > 24 for xx in range(int(round(X(n, 60))), int(round(X(n, 720))))) ]
+    res.append('last ink row %d = %.1f units above the panel edge (px gap %.1f)' % (ys[-1], 1034 - (ys[-1] + 1) / s, Y(n, 1034) - (ys[-1] + 1)))
+    print(n[8:], '|', ' | '.join(res))

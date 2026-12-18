@@ -1,0 +1,178 @@
+
+# ------------------------------------------------------------------ the online runs
+READY = '已准备，等待对手。'
+CLOCK = re.compile(r'^\d+:\d+ / \d+分$')  # the clock of the room, as the driver reads it on the panel
+KIND_ONLINE = {'touch': '小屏', 'desktop': '桌面'}
+
+
+def passed(run):
+    # An online run that passed: so it says, and nothing of a failure is kept.
+    return run['status'] == 'passed' and not run.get('failure') and not run.get('error')
+
+
+# [kind, receipt here, prefix here, receipt of 051]
+ONLINE = (('touch', 'touch-receipt-390.json', 'touch-', 'touch-receipt-363.json'), ('desktop', 'desktop-receipt-391.json', 'desktop-', 'desktop-receipt-364.json'))
+CENTRED_AT = (58, 69)  # where the two new checks stand in the list of a run's checks: after the placeholder of the empty input, after the code that survives a redraw
+
+
+def online(kind, name, prefix_now, before_name):
+    # The online driver changed: it reads where the two labels of the room-code input stand and asks that those shown are centred (two checks more); it takes no
+    # picture otherwise. A run of 052 reads as 051's did, but where a clock of the room or the notice the page shows once "准备" is pressed was showing in one of
+    # the two, and its pictures are 051's bytes but where the page draws otherwise.
+    run, before = receipt(name), was(before_name)
+    assert passed(run) and not run.get('errors') and texts_kept(run) and run['viewport'] == before['viewport'], name
+    assert not [entry for entry in run['text'] if entry.get('shrunk')] and not run.get('runtimeErrors') and not SECRET.search(json.dumps(run, ensure_ascii=False)), name
+    checks = list(run['checks'])
+    assert len(checks) == len(before['checks']) + 2 and checks[CENTRED_AT[0]] == CENTRED_EMPTY and checks[CENTRED_AT[1]] == CENTRED_TYPED, name
+    assert checks[:CENTRED_AT[0]] + checks[CENTRED_AT[0] + 1:CENTRED_AT[1]] + checks[CENTRED_AT[1] + 1:] == before['checks'], name
+    # What was read of the labels of the input, twice: those shown centred in its box (one design unit right of the centre), no fault found; the code is not written out.
+    read_ = run['roomInput']
+    assert [entry['stage'] for entry in read_] == ['empty', 'typed'] and [entry['faults'] for entry in read_] == [[], []], name
+    for entry in read_:
+        assert [(label['name'], label['active'], [round(side, 2) for side in label['off']]) for label in entry['labels']] == [('Value', entry['stage'] == 'typed', [1, 0]), ('Placeholder', entry['stage'] == 'empty', [1, 0])], (name, entry)
+        assert [label['text'] for label in entry['labels']] == ['6 letters' if entry['stage'] == 'typed' else '0 letters', '点击输入6位房间码'], name
+    assert [entry['screen'] for entry in run['text']] == [entry['screen'] for entry in before['text']] and len(run['text']) == 65, name
+    found = differences(run, before)
+    entries = {entry['screen']: entry for entry in run['text']}
+    was_entries = {entry['screen']: entry for entry in before['text']}
+    for screen, o, t in found:
+        mine, theirs = Counter(text for text, _ in entries[screen]['texts']), Counter(text for text, _ in was_entries[screen]['texts'])
+        apart_ = list((mine - theirs).elements()) + list((theirs - mine).elements())
+        clocks = sorted(text for text in apart_ if CLOCK.match(text))
+        # A screen reads another count of labels only where a clock of the room, or the notice the page shows once "准备" is pressed, was showing in one of the two runs.
+        assert abs(t - o) == 1 and all(CLOCK.match(text) or text == READY for text in apart_) and (len(clocks) % 2 == 0 or apart_ == [READY]), (name, screen, apart_)
+    assert not any(entry.get(kind_) for entry in run['text'] for kind_ in ('alone', 'split', 'marks', 'elsewhere')), name
+    mine, theirs = pictures(EVdir, prefix_now), pictures(PREVdir, prefix_now)
+    assert sorted(mine) == sorted(theirs), (name, sorted(set(mine) ^ set(theirs)))
+    changed = [screen for screen in sorted(mine) if (EVdir / mine[screen]).read_bytes() != (PREVdir / theirs[screen]).read_bytes()]
+    was_labels = sum(entry['labels'] for entry in before['text'])
+    assert sum(entry['labels'] for entry in run['text']) == was_labels + sum(t - o for _, o, t in found), name
+    return run, len(run['checks']), len(run['text']), sum(entry['labels'] for entry in run['text']), min(entry['smallest'] for entry in run['text']), len(mine) - len(changed), len(mine), changed, found, was_labels
+
+
+TOUCH = online('touch', *ONLINE[0][1:])
+DESKTOP = online('desktop', *ONLINE[1][1:])
+assert TOUCH[1] == DESKTOP[1] == 271 and TOUCH[2] == DESKTOP[2] == 65 and TOUCH[4] == DESKTOP[4] == 19, (TOUCH[1:5], DESKTOP[1:5])
+assert TOUCH[3] == TOUCH[9] + sum(t - o for _, o, t in TOUCH[8]) and DESKTOP[3] == DESKTOP[9] + sum(t - o for _, o, t in DESKTOP[8])
+assert len(TOUCH[8]) <= 1 and len(DESKTOP[8]) <= 1, (TOUCH[8], DESKTOP[8])
+# What the launcher wrote of each run: a container of its own with a new private data directory, the run, the container stopped.
+for kind, run, number in (('touch', TOUCH[0], 390), ('desktop', DESKTOP[0], 391)):
+    said = read(f'online-{kind}.log')
+    assert said.count(f'fault container shanhe-fault-dev-{number} up (HTTP 200), serving the 052 export, data /tmp/shanhe-fault-authority-{number}') == 1 and said.count(' stopped\n') == 1, kind
+    assert f'online-{kind}-{number} exit 0 passed {len(run["checks"])} checks' in said and not re.search(r'(?i)bearer\s+\S{16,}', said), kind
+# What picture-differences.py read straight from the pictures in the folders of the runs, after the runs: of each picture that is not 051's bytes, the box of the
+# differing pixels and the one place of the page that holds it (village, input, under the map), or that it goes beyond.
+DIFFERENCES = read('online-picture-differences.txt').splitlines()
+headed = [line for line in DIFFERENCES if line.startswith('# ')]
+assert DIFFERENCES[:len(headed)] == headed and len(headed) >= 7, 'online-picture-differences.txt'
+ONLINE_PICTURES, picture_kind = {}, None
+for line in DIFFERENCES[len(headed):]:
+    if line.startswith(('touch (', 'desktop (')):
+        picture_kind = line.split(' ')[0]
+        assert picture_kind not in ONLINE_PICTURES, line
+        ONLINE_PICTURES[picture_kind] = []
+    else:
+        found = re.match(r'^  (\S+)  052/051 \((\d+), (\d+), (\d+), (\d+)\)  (village|input|under the map|beyond)$', line)
+        assert found and picture_kind, line
+        ONLINE_PICTURES[picture_kind].append((found.group(1), tuple(int(found.group(at)) for at in range(2, 6)), found.group(6)))
+assert sorted(ONLINE_PICTURES) == ['desktop', 'touch'] and sorted(name + '.png' for name, _, _ in ONLINE_PICTURES['touch']) == TOUCH[7] and sorted(name + '.png' for name, _, _ in ONLINE_PICTURES['desktop']) == DESKTOP[7]  # the file names the screens, the receipts the files (battle-help-1.png before battle-help.png there)
+PLACES_OF = {kind: {place: [name for name, _, where in ONLINE_PICTURES[kind] if where == place] for place in ('village', 'input', 'under the map', 'beyond')} for kind in ONLINE_PICTURES}
+# The pictures that differ in the input alone are the two of the lobby. The home screens differ in the village alone: the box of their difference is the village
+# whole, the same for each. No picture differs under the map alone by what this version moved: the boxes there are small (numbers of the moment under the map),
+# and the notice of the finished match, moved in 052, is in battle-result-b, which goes beyond one place (the numbers of the match differ too). The pictures
+# classed with the village on a battle screen are small boxes that fall in that rectangle: numbers of the moment. The others go beyond one place: timing is
+# in them (the clock of the room, the code made anew, the numbers of the battle).
+HOME = ['given-back-second-tab', 'pending-cleanup-rejected', 'pending-cleanup-restored', 'player-0-connected', 'player-1-connected', 'shared-when-full-second-tab',
+        'uncertain-action-after-503', 'uncertain-action-recovered', 'uncertain-action-restored']
+VILLAGE_PX = {'touch': (108, 219, 309, 330), 'desktop': (539, 308, 821, 464)}  # the village of the page, (202, 578, 526, 292) in design units, in the two pictures
+OTHER_BOXES = {kind: [(name, box, where) for name, box, where in ONLINE_PICTURES[kind] if where in ('village', 'under the map') and box != VILLAGE_PX[kind]] for kind in ('touch', 'desktop')}
+SMALL = lambda box: box[2] - box[0] < 40 and box[3] - box[1] < 16
+for kind, entry in (('touch', TOUCH), ('desktop', DESKTOP)):
+    assert PLACES_OF[kind]['input'] == ['room-input-empty', 'room-input-filled'], (kind, PLACES_OF[kind]['input'])
+    assert sorted(name for name, box, where in ONLINE_PICTURES[kind] if box == VILLAGE_PX[kind] and where == 'village') == HOME, kind
+    # ...all small but one: on the desktop run the panel of the locked cavalry differs under the map by the notice of '准备' (read by 052's run, not by 051's).
+    assert all(SMALL(box) or (kind, name, box) == ('desktop', 'locked-cavalry-panel', (475, 583, 805, 646)) for name, box, where in OTHER_BOXES[kind]), (kind, OTHER_BOXES[kind])
+    assert ('battle-result-b', (44, 85, 316, 547), 'beyond') in ONLINE_PICTURES['touch'] and ('battle-result-b', (449, 120, 831, 769), 'beyond') in ONLINE_PICTURES['desktop']
+    for name in PLACES_OF[kind]['village'] + PLACES_OF[kind]['beyond']:
+        read_on = [text for entry_ in entry[0]['text'] if entry_['screen'] == name for text, _ in entry_['texts']]
+        assert read_on, (kind, name)  # a screen the driver read
+
+
+def read_on(run, screen):
+    return [text for entry in run['text'] if entry['screen'] == screen for text, _ in entry['texts']]
+
+
+# Of the pictures that go beyond one place: in which the two runs read other words (a clock, the code of the room, numbers of the battle as it went), and in
+# which they read the same words and the page draws otherwise in more than one place or by a notice that came or went between the picture and the reading.
+BEYOND_WORDS = {kind: [name for name, _, where in ONLINE_PICTURES[kind] if where == 'beyond' and read_on(entry[0], name) != read_on(was(name_), name)]
+                for (kind, entry), (_, _, _, name_) in zip((('touch', TOUCH), ('desktop', DESKTOP)), ONLINE)}
+
+
+def untimed(value):
+    if isinstance(value, dict):
+        return {key: untimed(item) for key, item in value.items() if not key.endswith('Tick')}
+    return [untimed(item) for item in value] if isinstance(value, list) else value
+
+
+def apart_leaves(now, before, path=''):
+    # Where two readings differ, once the keys that end in a tick of the clock are left out: the place of each, what each says.
+    now, before = untimed(now), untimed(before)
+    if isinstance(now, dict) and isinstance(before, dict):
+        assert set(now) == set(before), (path, sorted(set(now) ^ set(before)))
+        return [leaf for key in sorted(now) for leaf in apart_leaves(now[key], before[key], key if not path else path + '.' + key)]
+    if isinstance(now, list) and isinstance(before, list) and len(now) == len(before):
+        return [leaf for mine, theirs in zip(now, before) for leaf in apart_leaves(mine, theirs, path)]
+    return [] if now == before else [(path, now, before)]
+
+
+KEPT_OUT = ('text', 'checks', 'battleLog', 'inputTiming', 'roomInput')  # the texts of the screens; the list of checks; the log of the battle and the input timing, in milliseconds; the reading of the input, which no receipt of 051 has
+TIMED = {'retreatUpkeep.foodAfter', 'retreatUpkeep.foodBefore', 'supplyMatch.troopsAtRecovery', 'naturalMatch.tick'}  # read at another moment of the battle
+ONLINE_APART = {kind: apart_leaves({key: value for key, value in run.items() if key not in KEPT_OUT}, {key: value for key, value in was(name).items() if key not in KEPT_OUT})
+                for kind, run, name in (('touch', TOUCH[0], ONLINE[0][3]), ('desktop', DESKTOP[0], ONLINE[1][3]))}
+# The online driver reads the labels of the input as it never did: that reading (roomInput) is in the receipt of 052 and in none of 051's; every other leaf
+# that differs is a reading taken at another moment of the battle.
+assert all(path in TIMED for kind in ONLINE_APART for path, _, _ in ONLINE_APART[kind]), ONLINE_APART
+assert sorted(set(was(ONLINE[0][3])) ^ set(TOUCH[0])) == ['roomInput'] and sorted(set(was(ONLINE[1][3])) ^ set(DESKTOP[0])) == ['roomInput']
+
+
+def tick_apart(now, before, path=''):
+    # The keys that end in a tick of the clock and say another tick.
+    found = []
+    if isinstance(now, dict) and isinstance(before, dict):
+        for key, value in now.items():
+            if key.endswith('Tick'):
+                if value != before.get(key):
+                    found.append(key if not path else path + '.' + key)
+            elif key in before:
+                found += tick_apart(value, before.get(key), key if not path else path + '.' + key)
+    elif isinstance(now, list) and isinstance(before, list):
+        for mine, theirs in zip(now, before):
+            found += tick_apart(mine, theirs, path)
+    return found
+
+
+ONLINE_RUNS = (('touch', TOUCH[0], ONLINE[0][3]), ('desktop', DESKTOP[0], ONLINE[1][3]))
+TICKS_APART = {kind: tick_apart(run, was(name)) for kind, run, name in ONLINE_RUNS}
+LOG_APART = {kind: [run[key] != was(name)[key] for key in ('battleLog', 'inputTiming')] for kind, run, name in ONLINE_RUNS}
+
+# ------------------------------------------------------------------ the switch, the landing
+SERVED = ['index.html', 'favicon.svg', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'cocos-js/_virtual_cc-Bp5iGE8z.js', 'assets/main/index.js', 'application.js']
+switch = read('switch-readback.txt').splitlines()
+assert len(switch) == 32 and not SECRET.search(read('switch-readback.txt')), (len(switch),)
+assert switch[0] == '# Read back from the main preview (127.0.0.1:43146, container shanhe-online-dev-052) after the switch, compared with the 052 export on disk: sha256 of what is served and of the file.', switch[0]
+assert switch[18] == '# The second entrance (127.0.0.1:43152, container shanhe-online-fresh-052), the same 052 export; its identity library is not probed.', switch[18]
+# What each entrance serves is the export, file for file: the page, the tab icon, the manifest and the four pictures among them.
+assert [line.split('  ')[2] for line in switch[1:11]] == SERVED and [line.split('  ')[2] for line in switch[19:29]] == SERVED, switch[1:11] + switch[19:29]
+assert all(line.startswith('same  ') and line.split('  ')[1] == sha(EXPORT / line.split('  ')[2]) for line in switch[1:11] + switch[19:29]), 'what is served is not the export'
+assert switch[11:18] == ['historical preview 43143 → HTTP 200', 'historical preview 43144 → HTTP 200', 'historical preview 43145 → HTTP 200', 'GET /api/state without a bearer → HTTP 401',
+                         'DELETE /api/session without a bearer → HTTP 401', 'GET / without query (the same-version local practice) → HTTP 200',
+                         f"POST /api/session (the one public session probe of this switch, run number {PROBE_NUMBER}) → HTTP 503; no identity was created and the answer's body was not read"], switch[11:18]
+assert switch[29:31] == ['GET /api/state without a bearer → HTTP 401', 'GET / without query (the same-version local practice) → HTTP 200'], switch[29:31]
+assert switch[31].startswith('# What the game server says of the kinds of file 051 adds, as the 052 export serves them (the main preview): manifest.json → 200 application/json; ') \
+    and 'apple-touch-icon.png → 200 image/png ' in switch[31] and 'icon-maskable-512.png → 200 image/png ' in switch[31] and switch[31].endswith('the 192 picture comes with the nosniff header (1 is expected): 1'), switch[31]
+landed = read('land.log').rstrip().splitlines()
+assert landed[-2].startswith('landed ') and landed[-1] == 'land.sh exit 0' and "the workspace before the patch: 58 of 58 files of the pristine copy are 051's; others: []" in landed, landed[-2:]
+# The exit status of the suite on the workspace is printed by grep, after the name of its file.
+assert all(any(line.startswith(what) or line.endswith(':' + what) for line in landed) for what in ('driver-check exit 0', 'icons exit 0', 'workspace-full exit 0', 'pages exit 0', 'server exit 0', 'battle exit 0', 'rules exit 0', 'network-client exit 0')), landed[-16:]
+assert read('workspace-against-stage.txt').strip() == '' and read('restage-difference.txt').strip() == '' and read('workspace-before-the-patch.txt').strip() == ''
+assert read('workspace-driver-check.txt') == read('driver-check.txt') and read('workspace-icons-check.txt') == read('icons-check.txt')

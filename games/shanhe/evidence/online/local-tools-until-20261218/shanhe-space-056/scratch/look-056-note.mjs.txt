@@ -1,0 +1,32 @@
+// 056 — what the page makes of every sentence under the button of the server campaign, and what the engine would draw of it (the estimate of text-fit.mjs).
+import { textScreens } from '/game/test/screen-scenarios.mjs';
+import { screen, snapshots } from '/game/test/screen-harness.mjs';
+import { drawnSize, wrappedLines, lineWidth, FONTS } from '/game/test/text-fit.mjs';
+const unbroken = value => String(value).replaceAll('\n', '');
+const page = screen(snapshots.firstRegion);
+const screens = [...textScreens()].filter(([name]) => /^network (?:before connecting|connect reason \d+)$/.test(name));
+console.log('screens', screens.length, 'connectNote is', typeof page.ctx.connectNote);
+const tally = [0, 0, 0], sizes = {};
+for (const [name, view] of screens) {
+  const box = view.texts.find(box => box.layer === 'Page' && box.x === 48 && box.y === 1200);
+  const sentence = unbroken(box.value), made = String(page.ctx.connectNote(sentence)), own = made.split('\n');
+  const reads = FONTS.map(([font, widths]) => {
+    const size = drawnSize(made, box.w, box.h, box.size, box.lineHeight, widths), lines = wrappedLines(made, size, box.w, widths);
+    return `${size}${lines.join('\n') === made ? '' : ' BROKEN'}${size < 24 ? ' SMALL' : ''}`;
+  });
+  const cut = own.length > 1; tally[cut ? 0 : 1]++; if (cut) sizes[reads[0].slice(0, 2)] = (sizes[reads[0].slice(0, 2)] ?? 0) + 1;
+  console.log(`${name.padEnd(30)} ${sentence.length} ${own.length} ${reads.join('|')} ${made.replaceAll('\n', '⏎')}`);
+}
+console.log('tally [broken, whole, left]', tally, sizes);
+const ONE = '一';
+const ask = (text, label) => console.log(label, '→', String(page.ctx.connectNote(text)).replaceAll('\n', '⏎'), '| at 25 the engine:', wrappedLines(text, 25, 684).join(' ⏎ '), '| at 24:', wrappedLines(text, 24, 684).join(' ⏎ '));
+ask(ONE.repeat(27) + '，' + ONE.repeat(5) + '。' + ONE.repeat(5) + '。', 'A27,B5,C5');
+ask(ONE.repeat(14) + '，' + ONE.repeat(14) + '，' + ONE.repeat(5) + '。' + ONE.repeat(5) + '。', 'A14,A14,B5,C5');
+ask(ONE.repeat(28) + '，' + ONE.repeat(5) + '。' + ONE.repeat(5) + '。', 'A28,B5,C5');
+ask(ONE.repeat(28) + '。' + ONE.repeat(5) + '。', 'A28,B5 (two clauses)');
+ask(ONE.repeat(27) + '，' + ONE.repeat(6) + '。', 'A27,B6');
+ask(ONE.repeat(29) + '，' + ONE.repeat(6) + '。' + ONE.repeat(6) + '。', 'A29 (longer than a line at 24),B6,C6');
+const three = [ONE.repeat(28), ONE.repeat(5) + '。', ONE.repeat(5) + '。'].join('\n');
+console.log('three lines at 24 [28|5|5]: drawn', drawnSize(three, 684, 110, 24, 34), wrappedLines(three, 25, 684), '| lines at 25 of 28 em:', lineWidth(ONE.repeat(28), 25, FONTS[0][1]), 'at 24:', lineWidth(ONE.repeat(28), 24, FONTS[0][1]));
+const two = [ONE.repeat(28), ONE.repeat(5) + '。' + ONE.repeat(5) + '。'].join('\n');
+console.log('two lines at 24 [28|11]: drawn', drawnSize(two, 684, 110, 24, 34), wrappedLines(two, 25, 684));

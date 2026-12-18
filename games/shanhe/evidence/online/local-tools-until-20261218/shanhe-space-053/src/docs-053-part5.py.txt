@@ -1,0 +1,116 @@
+
+# ------------------------------------------------------------------ the regression paragraphs, as the texts say of them
+E = EV
+KIND_SAID = {'shell': '网页驱动', 'local360': '360×640本地', 'local390': '默认尺寸本地', 'window': '窗口驱动', 'campaign': '全程战役'}
+CW, CC, CL, CS = COUNT['window'], COUNT['campaign'], COUNT['local360'], COUNT['shell']
+KIND_ONLINE = {'touch': '小屏', 'desktop': '桌面'}
+WINDOW_SAID = {'touch': '360×640', 'desktop': '1280×900', 'phone': '360×800（像素比3，引擎取2）'}
+
+
+def run_number(name):
+    return re.search(r'-(\d+)\.json$', name).group(1)
+
+
+def local_notices_said(group, kind):
+    return '、'.join(f'{screen}（“{notice}”，等了{wait / 1000:.1f}秒）' for screen, notice, wait in NOTICES[group, kind])
+
+
+def left_said(waits):
+    # How long was left of a notice when the driver came: one figure when the least and the most are the same.
+    low, high = min(waits) / 1000, max(waits) / 1000
+    return f'{low:.2f}' if low == high else f'{low:.2f}到{high:.2f}'
+
+
+def campaign_notices_said(group, kind):
+    # The four screens a campaign always meets, with what each waited; then, notice by notice, the other screens where one was still showing when the driver came.
+    sure = [(screen, wait) for screen, _, wait in NOTICES[group, kind] if screen in dict(CAMPAIGN_SURE)]
+    said = '、'.join(f'{screen}等了{wait / 1000:.1f}秒' for screen, wait in sure)
+    late = [(screen, notice, wait) for screen, notice, wait in NOTICES[group, kind] if screen not in dict(CAMPAIGN_SURE)]
+    for notice in dict.fromkeys(one for _, one, _ in late):
+        waits = [(screen, wait) for screen, one, wait in late if one == notice]
+        said += f'，另在{len(waits)}屏（{"、".join(screen for screen, _ in waits)}）遇到“{notice}”（驱动到的时候它只剩{left_said([wait for _, wait in waits])}秒）'
+    return said
+
+
+def pictures_said(group):
+    # What the pictures of the runs of a group are against 052's runs of the same kind, counted from the files.
+    said = []
+    for kind in ('shell', 'local360', 'local390', 'window', 'campaign'):
+        run, name, total, changed = RUNS[group, kind][:4]
+        said.append(f'{KIND_SAID[kind]}{run_number(name)}的{total}张里{total - len(changed)}张与052的对应张逐字节相同' + (f'，不同的是{len(changed)}张（{"、".join(changed)}）' if changed else ''))
+    return '；'.join(said) + '。'
+
+
+PICTURES_TEXT = {group: pictures_said(group) for group in ('static', 'main')}
+CHANGED = {group: {kind: RUNS[group, kind][3] for kind in ('shell', 'local360', 'local390', 'window', 'campaign')} for group in ('static', 'main')}
+assert all(set(CHANGED['main'][kind]) <= {'load-2-after-500ms'} for kind in CHANGED['main']), CHANGED['main']  # on the main preview the splash alone may differ by its moment
+assert CHANGED['static']['campaign'] == CHANGED['static']['window'] == [] and CHANGED['main']['campaign'] == [], CHANGED
+LOCAL_LATE = [wait for kind in ('local360', 'local390') for group in ('static', 'main') for _s, _n, wait in NOTICES[group, kind]]
+assert LOCAL_LATE and all(2500 < wait < 3900 for wait in LOCAL_LATE), LOCAL_LATE
+REST = (f"静止下来的画面在每一次运行里都一样：全程战役397与398（切换前）、404与405（主预览）的{CAMPAIGN_PICTURES}张截图两两逐字节相同、{SCREENS['campaign']}屏的标签与字号逐屏相同"
+        f"（[读数]({E}campaign-repeat-static.txt)、[读数]({E}campaign-repeat-main.txt)）；主预览上的六次与切换前的对应运行标签逐屏相同"
+        + ('、截图逐字节相同' if not any(CHANGED['main'].values()) else '，截图除网页驱动的启动画面' + '、'.join(CHANGED['main']['shell']) + '外逐字节相同（它由截到的迟早决定）') + '。')
+
+A = (f"最新053房间码输入框的另一半：输入的房间码上下居中，输入时引擎自己的HTML输入条落在输入框上（052把占位文字修居中，房间码还在上沿），各带一条规则：**{FULL} tests passed，0 failed**"
+     f"（[完整TAP]({E}rule-tests.tap)）。在052的236项上增加1项页面节点测试（[页面测试]({E}stage/pages-tests.tap){PAGES}项；[服务端]({E}stage/server-tests.tap){SERVER}项未改），"
+     f"strict照每一版问了一遍（[读数]({E}strict-check.json)，它的对照仍是那两处故意写错的类型），Creator退出36/passed，导出与052相比只有游戏脚本包不同（[对照]({E}build-against-052.txt)），"
+     f"[读回]({E}wrap-reading-noto.json){NEW['texts']}个文本盒与052逐项相同。未提交、未推送。逐版证据见 [room-input-053]({E})。")
+CAUSE = (f"起因是052验收都通过之后按像素读它的构建上的截图（052记录里“没解决的”⓪）：房间码输入框只修了一半。占位文字居中了，输入的房间码上下还在框的上沿——三种窗口里墨迹都在框的上沿，"
+         f"而052的规则“标签的框居中”读的是通过；输入的时候，引擎自己画的那条HTML输入条根本不在输入框上——1280×900时落在右上角的资源栏里，360宽的窗口里落在屏幕上沿之外、页面被横滚过去，"
+         f"输入的字不在框里（从012起，此前没有驱动在聚焦时截过图）。读引擎的源码（Creator 3.8.8的 `cocos/ui/editbox/edit-box.ts` 与 `edit-box-impl.ts`）找到两处原因，都在引擎里；改法落在页面上"
+         f"（[差异]({E}ShanheGame.ts.diff)）。")
+CHANGE = (f"改动。①房间码在上沿：引擎的 `set textLabel` 一被赋值就调 `_updateTextLabel`，那时输入框的 `inputMode` 还是 ANY（默认），于是把新标签设成顶对齐并允许折行；之后 `set inputMode` 成 "
+          f"SINGLE_LINE 只把折行关掉，不动对齐。页面先赋 `textLabel`、后设 `inputMode`，所以输完的字留在上沿（占位文字的标签引擎从不碰，052把它设成居中之后就居中了）。改法一行：设完 `inputMode` 之后 "
+          f"`label.verticalAlign = Label.VerticalAlign.CENTER`。②输入条不在框上：聚焦时引擎在画布上盖一条自己的HTML输入条，位置由 `_updateMatrix` 算——世界坐标乘了缩放，视图中心（390, 844）却没乘就加进平移；"
+          f"页面按780×1688的设计缩小绘制时，输入条因此偏离输入框“中心×(1−缩放÷像素比)”：1280×900时偏右184、偏上394个CSS像素，360宽的窗口里落在屏幕上沿之外，浏览器一聚焦就把它滚进窗口（横滚192到195像素）。"
+          f"页面加载时（`onLoad`）把 `EditBox._EditBoxImpl.prototype._updateMatrix` 包一层（`rightHtmlInputsOfTheEngine`）：引擎算完之后，`rightHtmlInputMatrix` 给矩阵的平移补上“中心×(单位−1)”"
+          f"（单位=视图缩放÷引擎的像素比），并把输入条的 `left` 设成1个设计单位——引擎标签的文字就在那里（标签的框比输入框窄2、右移2），聚焦来去时字几乎不动：输入中的字与输完的字，中心相差{num(max(abs(side) for value in SHIFT.values() for side in value))}个CSS像素以内（按像素量到的墨迹差至多1个设备像素）；剩下的一点来自引擎——它把视口的原点取整到整数设备像素，自己的算式就与画布差了那么多；快照多一项 `htmlInputRighted`。"
+          f"包在原型上，页面每次渲染重建的输入框都用得上；找不到这个方法时（不是网页的实现）什么都不做，快照里是false。只动了页面；规则数值、对局协议、服务端代码未改。")
+TESTS = (f"测试。页面测试多1项（文件里第6项；[差异]({E}pages.test.mjs.diff)）：\`the engine’s HTML input lies on the input for the room code while it has the focus\`，先问自己一遍。"
+         f"夹具（[差异]({E}screen-harness.mjs.diff)）里是照引擎的写法做的两个模型：`RoomCodeBox` 的 `inputMode`、`textLabel` 两个setter与 `_updateTextLabel` 按引擎的语句写（ANY时给的标签设成顶对齐并折行，"
+         f"之后设SINGLE_LINE只关折行）；`HtmlInput` 是那条HTML输入条的模型（元素存在 `_edTxt.style` 里，`_updateMatrix` 照引擎的算式），三种窗口的项（缩放、像素比、视口）取自052的真实读数；"
+         f"页面的两个函数从页面脚本里按名字取出来装到模型上，每次问当前窗口的数。新规则的做法：①先让模型的算式“照引擎原样”跑一遍，结果必须与052导出上的读数对上（矩阵的六个数与元素的框，差不超过0.02个CSS像素）——"
+         f"算式可信了再去问页面；②修正后输入条落在输入框上、右移1个设计单位、上下不差，它的中心与标签文字的中心重合，矩阵与052里手动修正得到的相同；③自检：不是矩阵的字符串原样返回、单位为1时不动、"
+         f"`matrix(2, 0, 0, 3,-190,416)` 这样带空格的也认、没有HTML输入条的类返回false、同一个类问两次只包一次、`near` 的容差是一个百分之一像素（这一个自检起先写在规则定义之前，抛的是“名字还没定义”，"
+         f"被当成了按预期抛出——见下面“新检查会不会失败”）。第三条规则（居中）改成读标签的 verticalAlign，也先问模型自己（把标签留在顶对齐，它读出“偏离1、−35”）；引擎的模型另问一遍“ANY时给的标签设成顶对齐、"
+         f"之后设模式不改、模式之后设的保持”。")
+TOOLS = (f"测试工具（[补丁]({E}patch-tools.py.txt)）。联机驱动（[差异]({E}online-smoke.py.diff)）与探针[room-input-probe.py]({E}test/room-input-probe.py.txt)（[差异]({E}room-input-probe.py.diff)）从053起按像素读玩家看见的字："
+         f"把输入框单独截一张（每个设备像素；联机运行存在输出目录的 `room-input/`，探针与读数一起留档），取最深像素的包围盒，它的中心离输入框中心的偏移要在2个CSS像素以内——空输入（占位文字）、输入中、输完各读一次，"
+         f"该有字的时候没有字也算不对；聚焦时另读引擎自己的HTML输入条在窗口上的框，与输入框比（左、上差不超过1.5个CSS像素，尺寸差不超过1，页面不滚动）。联机驱动多5项检查（各{TOUCH[1]}项）："
+         f"“{'”“'.join(INK)}”；回执多 `roomInputInk` 与 `htmlInput`。探针多一个 `--dpr`（1、2、3），多读聚焦与输入中两个时刻，回执多 `ink` 与 `htmlInput`，标签多读它保持的对齐。"
+         f"驱动的自检（[差异]({E}driver-check.py.diff)）多三组已知答案：`ink_faults` 10行、`ink_of` 11张图（前七张的答案取自052证据照片上的真实读数：空输入居中、输完在上沿16到23个像素、输入中框里无字、"
+         f"手动修正后居中——[校准读数]({E}tools/calibration-readings.txt)；后四张是合成的图）、`html_input_faults` 11行；联机驱动必须留在源码里的话从3句增加到9句、探针从1句增加到7句（[读数]({E}driver-check.txt)）。")
+MUT = (f"[变异检查]({E}mutations.txt)：{MUTATIONS}种故意植入的缺陷全部被发现——052的259条原样保留，这一版77条：页面13条（标签留在顶对齐；输入条不修正；补反了上下、补反了左右、只补一半、留着引擎的2个CSS像素；"
+       "包在引擎算之前；从不安装；每问一次重装一次；不认矩阵；单位不除像素比；中心取整个可见尺寸；快照不说修正了没有），规则10条（只问左边、什么都不问、模型里标签留在顶对齐却不问；读元素的左沿当框的、"
+       "读框的角当中心、容差放到300、052的读数写错一个数、不问页面是否修正、拿修正后的当引擎原样、只问两种窗口），夹具13条（引擎的模型不设顶对齐、把每个标签都设顶对齐、把顶读成中间、设模式时改对齐；"
+       "算式当成引擎已经放对、忘了锚点、不除像素比、平移也乘缩放；页面的修正器从不跑、在问引擎原样的地方跑；修正器用第一种窗口的数；读框的下沿当上沿；读元素的 left 时不算页面设的；夹具不做页面的两个函数），"
+       "联机驱动与探针各14条（墨迹的规则：容差放到300、只问左边、没字不管、不该有字时也不管、读到框的边上、要深很多才算墨、最深的颜色当纸、从角读中心；输入条的规则：容差放到300、只问左边、只问上边、"
+       f"不问尺寸、不问滚动、没显示也不管），必须留在源码里的12句各被拿掉一次（清单里第211到247条与第291到330条）。清单先在一份开发副本上试跑过一遍：{len(numbered) - 1}条被发现，漏掉的是“HTML输入条的规则容差放到300”——"
+       f"它的自检写在规则定义之前，抛的是“名字还没定义”，被当成了按预期抛出。改到定义之后并核对它说的话，那一条再问就失败了（[试跑的原始输出]({E}superseded/trial-of-the-mutations/mutations.txt)）；"
+       f"正式的一遍全部被发现。正式检查本身跑了两遍：第一遍23步里22步如预期（336条变异也都被发现），strict的对照却报了4个类型错误而不是2个——抄052的检查脚本时，"
+       f"故意写错的那一行多打了一个属性；笔误改掉、对照单独在一份副本上试过之后整遍重跑，第二遍23步都如预期（[第一遍的判定]({E}superseded/formal-run-1/checks.log)）。")
+BUILD = (f"053导出（[对照]({E}build-against-052.txt)）：32个文件，名字与052相同，只有 `assets/main/index.js` 不同——这一版改了页面脚本；引擎包与其余文件是052的字节。"
+         f"strict照每一版问了一遍（[读数]({E}strict-check.json)，它的对照仍是那两处故意写错的类型）；Windows工程 `D:\\YXGames\\Shanhe-Online-053` 的assets与模板同工作区逐字节一致。"
+         f"读回[{NEW['texts']}个文本盒]({E}wrap-reading-noto.json)（Noto Sans SC，在真实053构建上）：与052的读回逐项相同——这一版没有改任何一段文字，折行由引擎保留的仍是{BROKEN}处。")
+STAGE_SAID = {'empty': '空', 'typing': '输入中', 'typed': '输完'}
+
+
+def ink_said(build, window):
+    # What is drawn in the input at the three readings of a window: where the middle of the ink stands from the middle of the input, across and down.
+    return '、'.join(f"{STAGE_SAID[stage]}（横{num(ink_centres[build, window][stage][0])}、纵{num(ink_centres[build, window][stage][1])}）" if ink_centres[build, window][stage] is not None
+                     else f'{STAGE_SAID[stage]}（框里没有字）' for stage in ('empty', 'typing', 'typed'))
+
+
+READINGS = (f"真实构建上的读数（探针在052导出与053导出上各读三种窗口——{WINDOW_SAID['touch']}触控、{WINDOW_SAID['desktop']}鼠标、{WINDOW_SAID['phone']}触控，每种一个浏览器对一个只服务导出的临时容器；"
+            f"[对照图]({E}input-052-against-053.png)；052导出上的三次在落地之前）。052导出上：输完的房间码在中线上方{num(ABOVE['touch'])}、{num(ABOVE['desktop'])}、{num(ABOVE['phone'])}个CSS像素"
+            f"（按上面三种窗口的次序），而052的规则“标签的框居中”三次都读成通过；聚焦时引擎的输入条对输入框偏右{num(engine_off['052', 'touch'][0])}、偏上{num(-engine_off['052', 'touch'][1])}，"
+            f"页面被横滚{scrolled['052', 'touch'][0]}像素（{WINDOW_SAID['touch']}）；偏右{num(engine_off['052', 'desktop'][0])}、偏上{num(-engine_off['052', 'desktop'][1])}，页面没有滚动（{WINDOW_SAID['desktop']}）；"
+            f"偏右{num(engine_off['052', 'phone'][0])}、偏上{num(-engine_off['052', 'phone'][1])}，页面被横滚{scrolled['052', 'phone'][0]}像素（{WINDOW_SAID['phone']}）；聚焦的那一刻输入框里没有字"
+            f"（[读数]({E}input-052-touch-receipt.json)、[读数]({E}input-052-desktop-receipt.json)、[读数]({E}input-052-phone-receipt.json)）。053导出上，墨迹的中心离输入框中心的偏移（横、纵，CSS像素）——"
+            + '；'.join(f"{WINDOW_SAID[w]}：{ink_said('053', w)}" for w in ('touch', 'desktop', 'phone'))
+            + f"；引擎的输入条落在输入框上，对输入框的框右移{num(engine_off['053', 'touch'][0])}、{num(engine_off['053', 'desktop'][0])}、{num(engine_off['053', 'phone'][0])}个CSS像素（页面设的是一个设计单位——{num(UNIT['touch'])}、{num(UNIT['desktop'])}、{num(UNIT['phone'])}；少的那一点是引擎把视口原点取整到整数设备像素带来的：{num(-VIEWPORT_ROUNDED['touch'])}、{num(-VIEWPORT_ROUNDED['desktop'])}、{num(-VIEWPORT_ROUNDED['phone'])}个CSS像素），上下不差，窗口不再滚动；"
+            f"输入中的字与输完的字，中心相差{num(abs(SHIFT['touch'][0]))}、{num(abs(SHIFT['desktop'][0]))}、{num(abs(SHIFT['phone'][0]))}个CSS像素，按像素量到的墨迹（横、纵）差{num(abs(INK_SHIFT['touch'][0]))}、{num(abs(INK_SHIFT['touch'][1]))}；{num(abs(INK_SHIFT['desktop'][0]))}、{num(abs(INK_SHIFT['desktop'][1]))}；{num(abs(INK_SHIFT['phone'][0]))}、{num(abs(INK_SHIFT['phone'][1]))}；"
+            f"标签的 verticalAlign 读到中间（052上是顶）；快照 `htmlInputRighted` 为true"
+            f"（[读数]({E}input-053-touch-receipt.json)、[读数]({E}input-053-desktop-receipt.json)、[读数]({E}input-053-phone-receipt.json)）。联机驱动带着053的检查在052构建上跑过一遍修复前对照"
+            f"（[对照]({E}control-receipt-408.json)，运行号408，主预览切换之前，只走常见流程、不带一次性新身份的场景）：空输入时“框里的字在中间”通过（占位文字在052上也居中），输完一个有效的房间码、输入框还有焦点时在“引擎的输入条在框上”这一条上停下——正是预期的那一条（第一次尝试392因启动脚本漏了 `--full` 没走到输入框，整份留档、号不再用）；"
+            f"这是对照，不是验收失败。")

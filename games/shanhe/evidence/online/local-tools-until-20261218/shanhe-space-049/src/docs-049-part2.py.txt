@@ -1,0 +1,215 @@
+
+# ------------------------------------------------------------------ the runs
+def apart(now, before):
+    # The screens on which `now` and the run it is set against read more apart than one label. A notice that is still showing
+    # in one of the two pictures and has gone in the other is one label more or fewer on a screen, its smallest size the same;
+    # nothing else may differ.
+    if len(now.get('text', [])) != len(before.get('text', [])):
+        return [('screens', len(before.get('text', [])), len(now.get('text', [])))]
+    return [(t['screen'], o['labels'], t['labels']) for t, o in zip(now.get('text', []), before.get('text', []))
+            if (t['screen'], t['smallest']) != (o['screen'], o['smallest']) or abs(t['labels'] - o['labels']) > 1]
+
+
+def local_run(name, before_name, new):
+    # A run of the browser driver or of another local driver that passed: its checks are those of the run it is set
+    # against with the check of the texts broken at a mark before the last two (the browser driver), and it reads every
+    # screen as that run did, but for a notice. Besides the run: the screens on which a notice makes one label of difference.
+    run, before = receipt(name), was(before_name)
+    assert passed(run) and passed(before), name
+    expected = before['checks'][:-2] + [AT_MARKS] + before['checks'][-2:] if new else before['checks']
+    assert run['checks'] == expected, (name, [check for check in run['checks'] if check not in expected], [check for check in expected if check not in run['checks']])
+    assert not apart(run, before), (name, differences(run, before))
+    # What is skipped is what 048's run acknowledged skipping (the lifecycle of a physical device or a headed browser, which a headless one cannot show).
+    assert run.get('skipped') == before.get('skipped') and run.get('viewport') == before.get('viewport'), name
+    return run, differences(run, before)
+
+
+def pictures_against(prefix_now, prefix_before, extra=()):
+    # The pictures of a run among those of the run it is set against: how many are the same bytes, and the names of the others.
+    # `extra`: pictures the run has besides 048's (a probe's picture of its failure).
+    now, before = pictures(EVdir, prefix_now), pictures(PREVdir, prefix_before)
+    assert set(now) == set(before) | set(extra), (sorted(set(now) ^ set(before)))
+    same = [name for name in sorted(now) if name in before and (EVdir / now[name]).read_bytes() == (PREVdir / before[name]).read_bytes()]
+    return len(same), len(now), [name for name in sorted(now) if name not in same]
+
+
+STATIC_RUNS = {'shell': ('shell-receipt-312.json', 'shell-receipt-297.json', False, '312-', '297-'),
+               'local360': ('local-360-receipt-313.json', 'local-360-receipt-298.json', True, '313-360-', '298-360-'),
+               'local390': ('local-receipt-314.json', 'local-receipt-299.json', True, '314-390-', '299-390-'),
+               'window': ('window-receipt-315.json', 'window-receipt-300.json', False, '315-', '300-'),
+               'campaign': ('campaign-receipt-317.json', 'campaign-receipt-301.json', True, '317-campaign-', '301-campaign-')}
+MAIN_RUNS = {'shell': ('shell-receipt-319.json', 'shell-receipt-302.json', False, '319-', '302-'),
+             'local360': ('main-local-360-receipt-320.json', 'main-local-360-receipt-303.json', True, '320-360-main-', '303-360-main-'),
+             'local390': ('main-local-receipt-321.json', 'main-local-receipt-304.json', True, '321-390-main-', '304-390-main-'),
+             'window': ('window-receipt-322.json', 'window-receipt-305.json', False, '322-', '305-'),
+             'campaign': ('main-campaign-receipt-323.json', 'main-campaign-receipt-306.json', True, '323-campaign-main-', '306-campaign-main-')}
+def runs_of(table):
+    made = {}
+    for kind, (name, before_name, new, now_prefix, before_prefix) in table.items():
+        run, notices = local_run(name, before_name, new)
+        made[kind] = (run, pictures_against(now_prefix, before_prefix), notices)
+    return made
+
+
+RUNS = {group: runs_of(table) for group, table in (('static', STATIC_RUNS), ('main', MAIN_RUNS))}
+COUNT = {kind: len(RUNS['main'][kind][0]['checks']) for kind in MAIN_RUNS}
+assert (COUNT['shell'], COUNT['local360'], COUNT['local390'], COUNT['window'], COUNT['campaign']) == (7, 61, 61, 21, 152), COUNT
+assert all(len(RUNS['static'][kind][0]['checks']) == COUNT[kind] for kind in COUNT)
+# The screens of a run are those of 048's, and between the static service and the main preview a run reads the same, but for a notice.
+for kind in MAIN_RUNS:
+    assert not apart(RUNS['static'][kind][0], RUNS['main'][kind][0]), (kind, differences(RUNS['static'][kind][0], RUNS['main'][kind][0]))
+assert all(d[0] != 'screens' for group in RUNS for kind in RUNS[group] for d in RUNS[group][kind][2]), NOTICES
+# The notices the runs show are only those named here, each one label fewer than in 048's picture; the record says which.
+NOTICES = {(group, kind): RUNS[group][kind][2] for group in RUNS for kind in RUNS[group] if RUNS[group][kind][2]}
+assert all(o - t == 1 for d in NOTICES.values() for _, o, t in d), NOTICES
+SCREENS = {kind: len(RUNS['main'][kind][0].get('text', [])) for kind in MAIN_RUNS}  # the shell driver captures no screen
+assert SCREENS == {'shell': 0, 'local360': 29, 'local390': 29, 'window': 7, 'campaign': 83}, SCREENS
+# The pictures of a run among those of 048's. Those the change made differ on every run; a run differs besides only in the pictures named
+# in TIMING: the notice of a screen of the campaign, which a picture draws or not by when it was taken, and the engine's own splash
+# half faded in 500 ms after the second load. Each was named after both pictures were looked at.
+BY_CHANGE = {'shell': [], 'window': [],
+             'local360': ['battle-loss.png', 'battle-win.png', 'first-battle.png'], 'local390': ['battle-loss.png', 'battle-win.png', 'first-battle.png'],
+             'campaign': ['battle-loss.png', 'battle-win.png', 'completion-guidance.png', 'first-battle.png', 'overbudget-expedition.png', 'saved-expedition.png']}
+TIMING = {('static', 'shell'): ['load-2-after-500ms.png'], ('static', 'campaign'): ['full-region-3.png', 'full-region-5.png', 'full-region-6.png'],
+          ('main', 'shell'): ['load-2-after-500ms.png']}  # on the main preview the notice was in both versions' pictures
+assert set(TIMING) <= {(group, kind) for group in RUNS for kind in RUNS[group]}
+for group in RUNS:
+    for kind in RUNS[group]:
+        assert RUNS[group][kind][1][2] == sorted(BY_CHANGE[kind] + TIMING.get((group, kind), [])), (group, kind, RUNS[group][kind][1][2])
+# A screen on which a notice makes one label of difference is one of the full regions (where the driver buys siege engines before each attack).
+assert all(screen.startswith('full-region-') for key, found in NOTICES.items() for screen, _, _ in found), NOTICES
+# The notice came and went in 048's own run against 047's, read the same way: one label more or fewer on a screen of the full regions.
+WAS_048 = was('campaign-receipt-301.json')
+WAS_BEFORE = differences({**WAS_048, 'text': [entry for entry in WAS_048['text'] if entry['screen'] not in ('save-refused', 'invalid-save', 'invalid-save-with-legacy')]},  # three screens 048 added
+                         json.loads((game / 'evidence/online/wrap-047/campaign-receipt-285.json').read_text(encoding='utf-8')))
+assert WAS_BEFORE == [('full-region-3', 66, 67), ('full-region-6', 67, 66)], WAS_BEFORE
+for kind in MAIN_RUNS:
+    assert RUNS['main'][kind][1][1] == RUNS['static'][kind][1][1]
+assert (RUNS['main']['campaign'][0]['completedCampaign'] == RUNS['static']['campaign'][0]['completedCampaign']
+        and RUNS['main']['campaign'][0]['completedCampaign']['battles'] == 42 and RUNS['main']['campaign'][0]['completedCampaign']['won'] is True)
+
+FAILED = receipt('campaign-receipt-316-failed.json')
+WAS_CAMPAIGN = was('campaign-receipt-301.json')
+# The first run of the campaign on the 049 export stopped on a check of the driver: the guidance after unification is two lines in the chronicle now,
+# and the check looked for the whole sentence in one label. Every screen before the stop was read as 048's run read it, with nothing shrunk.
+assert FAILED['status'] == 'failed' and FAILED['error'] == 'chronicle displays current completion guidance' and not FAILED.get('runtimeErrors') and not FAILED['offOrigin'], FAILED.get('error')
+assert len(FAILED['checks']) == 129 and len(FAILED['text']) == 78 and FAILED['text'][-1]['screen'] == 'failure', (len(FAILED['checks']), len(FAILED['text']))
+assert screens(FAILED)[:-1] == screens(WAS_CAMPAIGN)[:77] and all(not entry.get('shrunk') and not findings(entry) for entry in FAILED['text']), 'a fault read before the stop'
+FAILED_PICTURES = pictures(EVdir, '316-campaign-failed-')
+assert len(FAILED_PICTURES) == 30 and 'failure.png' in FAILED_PICTURES, len(FAILED_PICTURES)  # a screen named like an earlier one keeps one picture
+STOPPED = read('superseded/run-3-stopped/mutations.txt').rstrip().splitlines()
+assert len([line for line in STOPPED if re.match(r'^\d+ .+: (?:NOT SEEN|seen) by ', line)]) == 71 and not any('NOT SEEN' in line for line in STOPPED), STOPPED[-1][:80]
+
+# The probes before the fix: the driver of this version on the 048 export. Each runs to its last checks and stops on the
+# check of the texts broken at a mark; what it read until then is kept, with the finding on every screen that has one.
+def probe(name, before_name, prefix, before_prefix):
+    run, before = receipt(name), was(before_name)
+    assert run['status'] == 'failed' and run['error'] == AT_MARKS and not run.get('runtimeErrors') and not run['offOrigin'] and 'failure.png' in pictures(EVdir, prefix), (name, run.get('error'))
+    # Every check before it was asked and held, the three last checks of a text among them: every screen read, no text shrunk, nothing
+    # of the rule of wrapped text. The last screen is the picture of the failure.
+    assert run['checks'] == before['checks'][:-2] and run['checks'][-3:] == ['every captured screen had its label sizes read', 'no text is shrunk by its box on any captured screen', RULE], (name, run['checks'][-3:], before['checks'][-3:])
+    found = [(entry['screen'], entry['elsewhere']) for entry in run['text'] if entry.get('elsewhere')]
+    assert found and all(not entry.get('shrunk') and not entry.get('alone') and not entry.get('split') and not entry.get('marks') for entry in run['text']), name
+    # Every screen read as 048's run did, but for a notice; the last screen is the picture of the failure.
+    read = {**run, 'text': run['text'][:-1]}
+    assert [s[0] for s in screens(read)] == [s[0] for s in screens(before)] and not apart(read, before) and run['text'][-1]['screen'] == 'failure', (name, differences(read, before))
+    # The probe ran on the 048 export: its pictures differ from 048's only by the picture of the failure and by a notice that was showing
+    # or not when a picture of a full region was taken.
+    same, total, changed = pictures_against(prefix, before_prefix, extra=('failure.png',))
+    noticed = sorted({screen for screen, _, _ in differences(read, before)} | {name[:-4] for name in changed if name.startswith('full-region-')})
+    assert changed == sorted(['failure.png'] + [screen + '.png' for screen in noticed]), (name, changed)
+    return run, len(run['text']) - 1, len(found), sum(len(lines) for _, lines in found), found, differences(read, before), (same, total, changed)
+
+
+PROBE_360 = probe('probe-360-receipt-310.json', 'local-360-receipt-298.json', 'before-310-', '298-360-')
+PROBE_CAMPAIGN = probe('probe-campaign-receipt-311.json', 'campaign-receipt-301.json', 'before-311-campaign-', '301-campaign-')
+PROBE_NUMBERS = (PROBE_360[1:4], PROBE_CAMPAIGN[1:4])
+assert PROBE_360[6] == (22, 23, ['failure.png']) and PROBE_CAMPAIGN[6][2] == ['failure.png', 'full-region-3.png', 'full-region-5.png', 'full-region-6.png'], (PROBE_360[6], PROBE_CAMPAIGN[6])
+assert [screen for screen, _, _ in PROBE_CAMPAIGN[5]] == ['full-region-3', 'full-region-5'] and all(o - t == 1 for _, o, t in PROBE_CAMPAIGN[5]), PROBE_CAMPAIGN[5]
+
+# The online runs: the driver did not change; each is asked what 048's was asked, and reads every screen as 048's did. Of the pictures, eight in each
+# run differ where the archive editor's index line is (one line at 18 in 048, two at 19 now); the others that differ show a timer, a notice or the
+# live battle, as 048's own pictures differ from 047's where nothing of the online pages had changed.
+ONLINE_BY_CHANGE = ['archive-save-confirmed.png', 'archive-save-unknown.png', 'archive-supplies-large-targets.png', 'archive-troops-large-targets.png',
+                    'ended-loadout-editable.png', 'playing-loadout-locked.png', 'prepared-loadout-locked.png', 'unready-loadout-editable.png']
+WAS_047 = game / 'evidence/online/wrap-047'
+
+
+def changed_between(folder, prefix, other, other_prefix):
+    now, before = pictures(folder, prefix), pictures(other, other_prefix)
+    assert sorted(now) == sorted(before), prefix
+    return [name for name in sorted(now) if (folder / now[name]).read_bytes() != (other / before[name]).read_bytes()]
+
+
+WAS_ONLINE_CHANGED = {kind: changed_between(PREVdir, prefix, WAS_047, prefix) for kind, prefix in (('touch', 'touch-'), ('desktop', 'desktop-'))}
+assert {kind: len(names) for kind, names in WAS_ONLINE_CHANGED.items()} == {'touch': 28, 'desktop': 15}, {kind: len(names) for kind, names in WAS_ONLINE_CHANGED.items()}
+
+
+def online(name, before_name, prefix_now, prefix_before):
+    run, before = receipt(name), was(before_name)
+    assert passed(run) and run['checks'] == before['checks'] and not run.get('errors'), name
+    assert screens(run) == screens(before), (name, differences(run, before))
+    assert run['viewport'] == before['viewport'] and not [entry for entry in run['text'] if entry.get('shrunk')], name
+    assert not run.get('runtimeErrors') and not SECRET.search(json.dumps(run, ensure_ascii=False)), name
+    same, total, changed = pictures_against(prefix_now, prefix_before)
+    assert all(name in changed for name in ONLINE_BY_CHANGE), (name, [n for n in ONLINE_BY_CHANGE if n not in changed])
+    return run, len(run['checks']), len(run['text']), sum(entry['labels'] for entry in run['text']), min(entry['smallest'] for entry in run['text']), same, total, changed
+
+
+TOUCH = online('touch-receipt-324.json', 'touch-receipt-307.json', 'touch-', 'touch-')
+DESKTOP = online('desktop-receipt-325.json', 'desktop-receipt-308.json', 'desktop-', 'desktop-')
+assert TOUCH[1] == DESKTOP[1] == 269 and TOUCH[2] == DESKTOP[2] == 65, (TOUCH[1:3], DESKTOP[1:3])
+assert TOUCH[4] == DESKTOP[4] == 19 and TOUCH[3] == DESKTOP[3], (TOUCH[3:6], DESKTOP[3:6])
+assert TOUCH[3] == sum(entry['labels'] for entry in was('touch-receipt-307.json')['text']) and DESKTOP[3] == sum(entry['labels'] for entry in was('desktop-receipt-308.json')['text'])
+assert (TOUCH[5], TOUCH[6], len(TOUCH[7])) == (33, 65, 32) and (DESKTOP[5], DESKTOP[6], len(DESKTOP[7])) == (36, 65, 29), (TOUCH[5:8], DESKTOP[5:8])
+# Where each of those pictures differs (read after the runs from the pictures themselves): the eight of the editor in one box, that of the index line.
+where = read('online-picture-differences.txt').rstrip().splitlines()
+assert where[6] == "touch (049's run against 048's 307): 65 pictures of 360x640, 33 the same bytes, 32 not" and where[39] == "desktop (049's run against 048's 308): 65 pictures of 1280x900, 36 the same bytes, 29 not", (where[6], where[39])
+assert len(where) == 69 and [line.split()[0] for line in where[7:39]] == [name[:-4] for name in TOUCH[7]] and [line.split()[0] for line in where[40:]] == [name[:-4] for name in DESKTOP[7]]
+assert sum('  editor  ' in line for line in where) == 16 and {line.split()[0] for line in where if '  editor  ' in line} == {name[:-4] for name in ONLINE_BY_CHANGE}
+assert {line.split('049/048 ')[1].split('  048/047')[0] for line in where if '  editor  ' in line} == {'(48, 210, 314, 242)', '(454, 295, 828, 340)'}
+assert all(line.endswith('048/047 the same bytes') for line in where if '  editor  ' in line) and sum(line.endswith('048/047 the same bytes') for line in where) == 25
+# What the runs keep besides the screens is 048's but for the ticks at which things happened in the live battle (the seconds of its log, the ticks a
+# record names) and the timings of the input.
+def untimed(value):
+    if isinstance(value, dict):
+        return {key: untimed(item) for key, item in value.items() if not key.endswith('Tick')}
+    return [untimed(item) for item in value] if isinstance(value, list) else value
+
+
+def alike_but_time(run, before):
+    keys = sorted(set(run) | set(before))
+    assert all(key in run and key in before for key in keys), keys
+    return all(json.dumps(untimed(run[key]), sort_keys=True, ensure_ascii=False) == json.dumps(untimed(before[key]), sort_keys=True, ensure_ascii=False)
+               for key in keys if key not in ('text', 'checks', 'battleLog', 'inputTiming'))
+
+
+assert alike_but_time(TOUCH[0], was('touch-receipt-307.json')) and alike_but_time(DESKTOP[0], was('desktop-receipt-308.json'))
+assert all(len(json.dumps(run[key])) == len(json.dumps(before[key])) for run, before, key in ((TOUCH[0], was('touch-receipt-307.json'), 'battleLog'), (DESKTOP[0], was('desktop-receipt-308.json'), 'battleLog')))
+assert sorted(set(was('touch-receipt-307.json')) ^ set(TOUCH[0])) == [] and sorted(set(was('desktop-receipt-308.json')) ^ set(DESKTOP[0])) == []
+for launcher, number in (('online-touch.log', 324), ('online-desktop.log', 325)):
+    said = read(launcher)
+    assert said.count(f'serving the 049 export, data /tmp/shanhe-fault-authority-{number}') == 1 and f'exit 0 passed 269 checks' in said and said.count(' stopped\n') == 1, said
+# ------------------------------------------------------------------ the switch
+# What both entrances serve is the 049 export, the old previews are up, and the one public probe made no identity.
+switch = read('switch-readback.txt').splitlines()
+SERVED = ['index.html', 'favicon.svg', 'cocos-js/_virtual_cc-Bp5iGE8z.js', 'assets/main/index.js', 'application.js']
+assert len(switch) == 21 and switch[0] == '# Read back from the main preview (127.0.0.1:43146, container shanhe-online-dev-049) after the switch, compared with the 049 export on disk: sha256 of what is served and of the file.', switch[0]
+for at in (slice(1, 6), slice(14, 19)):
+    assert [line.split()[2] for line in switch[at]] == SERVED and all(line.startswith('same  ') for line in switch[at]), switch[at]
+    assert all(line.split()[1] == sha(EXPORT / name) for line, name in zip(switch[at], SERVED)), 'an entrance serves something else than the export on disk'
+assert switch[6:12] == ['historical preview 43143 → HTTP 200', 'historical preview 43144 → HTTP 200', 'historical preview 43145 → HTTP 200',
+                        'GET /api/state without a bearer → HTTP 401', 'DELETE /api/session without a bearer → HTTP 401', 'GET / without query (the same-version local practice) → HTTP 200'], switch[6:12]
+assert switch[12] == 'POST /api/session (the one public session probe of this switch, run number 318) → HTTP 503; no identity was created and the answer\'s body was not read', switch[12]
+assert switch[13] == '# The second entrance (127.0.0.1:43152, container shanhe-online-fresh-049), the same 049 export; its identity library is not probed.', switch[13]
+assert switch[19:] == ['GET /api/state without a bearer → HTTP 401', 'GET / without query (the same-version local practice) → HTTP 200'], switch[19:]
+landed = read('land.log').rstrip().splitlines()
+assert landed[-1] == 'land.sh exit 0' and landed[-2].startswith('landed ') and 'exit 0' in ' '.join(line for line in landed if 'exit' in line), landed[-3:]
+# The landing ran the self-check of the drivers on the staged copy again, and it said what the checks' run said.
+restaged_at = landed.index('files that differ between the checked and the restaged copy (none is expected):')
+assert landed[restaged_at + 1:restaged_at + 5] == driver[:4] and landed[restaged_at + 5:restaged_at + 8] == ['test/font-widths.mjs written', 'test/text-fit.mjs 2 replacements', 'test/screen-harness.mjs 4 replacements'], landed[restaged_at + 1:restaged_at + 8]
+# rule-tests.tap is the whole suite as the landing ran it on the workspace; full-stage.tap is the staged copy's.
+assert said_alike('rule-tests.tap', 'full-stage.tap', 'full-stage exit', 'workspace-full exit'), 'the whole suite on the workspace is not what it was on the staged copy'
+for name, count in (('pages', PAGES), ('battle', BATTLE), ('rules', RULES), ('network-client', CLIENT)):
+    tap(f'{name}-tests.tap', count)
+assert read('workspace-against-stage.txt').strip() == '' and read('restage-difference.txt').strip() == ''

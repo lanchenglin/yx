@@ -1,0 +1,74 @@
+
+# ------------------------------------------------------------------ the input as the 052 build draws it, read by ink (readings of a working folder, archived)
+# Twenty readings on the 052 export, each one browser against a container of its own: the input empty, with the focus, after Tab; six of them are cited
+# (read with the tool and the launcher as archived): without the correction and with it, for each of three windows. What is said here is computed from
+# ink/ink-readings.json, which ink-readings.py made from the receipts and the pictures; the numbers are asserted as they are used.
+INK = json.loads(read('ink/ink-readings.json'))
+assert len(INK) == 20 and sum(run['cited'] for run in INK) == 6 and all(run['engineDpr'] == min(run['windowDpr'], 2) for run in INK)
+CITED_INK = {run['tag']: run for run in INK if run['cited']}
+PLAIN = [CITED_INK[tag] for tag in ('052-f-1280x900-plain', '052-f-360x640-plain', '052-f-360x800-plain')]
+BY_HAND = [CITED_INK[tag] for tag in ('052-e-1280x900-patched', '052-e-360x640-patched', '052-e-360x800-hold')]
+WINDOW_SAID = ('1280×900', '360×640', '360×800（像素比3，引擎取2）')
+assert [run['windowDpr'] for run in PLAIN] == [1, 1, 3] and [run['windowDpr'] for run in BY_HAND] == [1, 1, 3] and all(run['corrected'] == 'none' for run in PLAIN) and all(run['corrected'] == 'by hand' for run in BY_HAND)
+
+
+def g(value):
+    return f'{value:g}'
+
+
+def said_box(box):
+    return f'x {g(box[0])}..{g(box[2])}、y {g(box[1])}..{g(box[3])}'
+
+
+def said_rows(found):
+    assert isinstance(found, list) and len(found) == 5, found
+    return f'y {g(found[2])}..{g(found[3])}'
+
+
+def middle_of(run, found):
+    assert isinstance(found, list) and abs((found[2] + found[3]) / 2 - (run['box'][1] + run['box'][3]) / 2) <= 1.5, (run['tag'], found)
+    return f'y {g(found[2])}..{g(found[3])}（框的中心{g((run["box"][1] + run["box"][3]) / 2)}）'
+
+
+def of(run, stage):
+    # ...a stage of a change tried is named with what was tried after a colon.
+    return next(picture['ink'] for picture in run['pictures'] if picture['stage'] == stage or picture['stage'].startswith(stage + ':'))
+
+
+# Without the correction: where the HTML input of the engine lies while the input has the focus — what its code comes to, the centre of the view added
+# unscaled —, whether the window was scrolled, and that no letter typed is inside the box.
+plain_said = []
+for window, run in zip(WINDOW_SAID, PLAIN):
+    at_once, later, right, up = run['element'][0], run['element'][1], run['withoutTheCorrection'][0], -run['withoutTheCorrection'][1]
+    assert abs(run['off'][0][1] + up) <= 0.6 and run['off'][0][0] - right <= 0.6 and of(run, 'typing') is None, run['tag']
+    scrolled = run['scrolled']
+    assert (scrolled == [0, 0]) == (run is PLAIN[0]) and abs((run['off'][1][1]) + up) <= 0.6, (run['tag'], scrolled)
+    # `moved`: where the canvas was when the picture of that reading was taken (0, 0 when nothing had scrolled): the browser brings a focused input into view at once.
+    moved = next(picture['moved'] for picture in run['pictures'] if picture['stage'] == 'focused at once')
+    assert moved is not None and moved == [-scrolled[0], -scrolled[1]] and (moved != [0, 0]) == (scrolled != [0, 0]), (run['tag'], moved, scrolled)
+    said = f'{window}：聚焦时引擎的输入条在{said_box([at_once[0], at_once[1], at_once[0] + at_once[2], at_once[1] + at_once[3]])}，对输入框（{said_box(run["box"])}）偏右{g(run["off"][0][0])}、偏上{g(up)}个CSS像素'
+    said += (f'——聚焦的一刻浏览器就把它滚进了窗口（窗口向右滚了{g(scrolled[0])}像素），它仍在屏幕上沿之外；0.9秒后还是在那里' if scrolled != [0, 0] else '；页面没有滚动')
+    plain_said.append(said)
+INK_PLAIN = '；'.join(plain_said) + '。这些都是引擎代码算出来的数（它把视图的中心(390, 844)没乘缩放就加了进去：偏移正是中心×(1−缩放)），把它自己的 `_updateMatrix` 手动再调一次得到的还是同一个矩阵；三次里输入的字都不在输入框里。'
+# With the correction by hand — after the engine has placed its element, the centre is added again scaled and taken away unscaled, on the prototype,
+# so that an input rebuilt by the page has it too —: the element lies over the box, the window is not scrolled, the letters typed are inside the box.
+hand_said = []
+for window, run in zip(WINDOW_SAID, BY_HAND):
+    element = run['element'][0]
+    assert run['off'][0][0] <= 2.01 and abs(run['off'][0][1]) <= 0.15 and run['scrolled'] == [0, 0], run['tag']
+    hand_said.append(f'{window}：{said_box([element[0], element[1], element[0] + element[2], element[1] + element[3]])}，右偏{g(run["off"][0][0])}（引擎给它的2个CSS像素左边距），页面不再滚动，输入的字在框里、上下居中（墨迹 {middle_of(run, of(run, "typing"))}）')
+INK_BY_HAND = '把引擎的方法包一层——它算完之后把视图中心乘(缩放−1)补进它的平移，改在原型上，页面每次重建的输入框也都用得上——再读：' + '；'.join(hand_said) + '。'
+# What the engine holds of the labels, and where the code typed stands: in the upper part of the box in every reading; with verticalAlign set to 1
+# on the label, in the middle (the last reading keeps it at 1 on every frame until the picture is taken: the page rebuilds the input at every render).
+assert all(run['valueAlign'] in (0, None) for run in INK) and all(run['labelsRead'] for run in PLAIN + BY_HAND)
+align_said = []
+for window, run in zip(WINDOW_SAID, BY_HAND):
+    typed, centre = of(run, 'typed'), of(run, 'experiment centre')
+    assert typed[2] < run['box'][1] + 0.25 * (run['box'][3] - run['box'][1]) and run['inTheMiddleAfterOne'], run['tag']
+    align_said.append(f'{window}：{said_rows(typed)}→{said_rows(centre)}')
+INK_HALF = ('(a) 输入的房间码上下还在框的上沿——占位文字已居中，房间码只有左右居中（三个窗口里墨迹都在框的上沿：'
+            + '、'.join(f'{window}：{said_rows(of(run, "typed"))}' for window, run in zip(WINDOW_SAID, PLAIN)) + '）。'
+            '原因在引擎：输入框的 `textLabel` 一被赋值它就调用 `_updateTextLabel`，那时 `inputMode` 还是 ANY（默认），标签被设成顶对齐；页面先赋 `textLabel`、后设 `inputMode`，'
+            '而 `inputMode` 的 setter 只把折行关回去。052的规则、探针与联机驱动读的都是两个标签的框，没有读框里的字。改法在真实构建上试过：在显示房间码的标签上把 `verticalAlign` 设成1，'
+            '墨迹就到了中间（' + '；'.join(align_said) + '）。页面每次渲染都重建这个输入框，改在标签上的东西只活到下一次渲染。')
+INK_HTML = ('(b) 输入的时候，引擎自己画的HTML输入条不在输入框上（从012起就这样；没有驱动在聚焦时截过图）：' + INK_PLAIN + '改法在真实构建上试过：' + INK_BY_HAND)

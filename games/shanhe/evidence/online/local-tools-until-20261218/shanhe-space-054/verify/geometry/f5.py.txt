@@ -1,0 +1,22 @@
+import sys; sys.path.insert(0, '/tmp/shanhe-space-054/verify/geometry')
+from m import *
+# F5 archive loadout banner rect(24,542,732,96): deep rows at a column free of text (x=750), ink rows inside x 30..750 vs deep
+for n in ['desktop-archive-save-confirmed', 'desktop-archive-save-unknown', 'desktop-ended-loadout-editable', 'desktop-playing-loadout-locked', 'desktop-archive-troops-large-targets',
+          'touch-archive-save-confirmed', 'touch-archive-save-unknown', 'touch-ended-loadout-editable', 'touch-playing-loadout-locked']:
+    im = load(n); s, ox, oy = geo(n)
+    col = int(round(X(n, 751)))
+    deep_rows = [y for y in range(int(Y(n, 530)), int(Y(n, 650))) if diff(im.getpixel((col, y)), HEX['deep']) < 8]
+    # partial rows at top and bottom: colours
+    r0, r1 = runs(deep_rows)[0][0], runs(deep_rows)[-1][1]
+    ink = rowruns(n, im, 30, 745, 542, 638, HEX['deep'], 40)
+    # split ink rows into bands by gaps
+    bands = runs(rows_with_ink(im, int(round(X(n, 30))), int(round(X(n, 745))), int(round(Y(n, 542))), int(round(Y(n, 638))), HEX['deep'], 40))
+    print('==', n)
+    print('  deep rows %d-%d (d%.1f-%.1f); expected 542..638 -> px %.2f..%.2f; row before %s row after %s' % (r0, r1 + 1, r0 / s, (r1 + 1) / s, Y(n, 542), Y(n, 638), im.getpixel((col, r0 - 1)), im.getpixel((col, r1 + 1))))
+    for a, b in bands:
+        print('   ink rows %d-%d d%.1f-%.1f (h %.1f)' % (a, b + 1, a / s, (b + 1) / s, (b + 1 - a) / s))
+    # left edge of the two-line text and the title: ink cols in their bands
+    if len(bands) >= 3:
+        print('   title ink cols', colruns(n, im, 24, 760, bands[0][0] * 1.0, (bands[0][1] + 1) / s, HEX['deep']))
+        print('   line1 ink cols', colruns(n, im, 24, 760, bands[1][0] / s, (bands[1][1] + 1) / s, HEX['deep']))
+        print('   line2 ink cols', colruns(n, im, 24, 760, bands[2][0] / s, (bands[2][1] + 1) / s, HEX['deep']))

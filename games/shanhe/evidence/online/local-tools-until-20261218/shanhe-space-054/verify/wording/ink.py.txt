@@ -1,0 +1,49 @@
+# Pixel reading helper of the verification agent (read-only on the evidence).
+# ink.py PICTURE x y w h [--bg r,g,b] [--tol N] [--bands] [--design S|X0] [--scale N]
+# Prints, inside the box (picture pixels), the pixels that differ from the background colour by more than tol
+# (max channel difference), grouped into bands of rows (text lines); each band's x/y extent, in px and in design units.
+import sys, argparse
+from PIL import Image
+def hexrgb(h): h=h.lstrip('#'); return tuple(int(h[i:i+2],16) for i in (0,2,4))
+def load(path): return Image.open(path).convert('RGB')
+def mask(im, box, bg, tol):
+    x0,y0,w,h = box; px = im.load()
+    rows=[]; 
+    for y in range(y0,y0+h):
+        xs=[x for x in range(x0,x0+w) if max(abs(px[x,y][i]-bg[i]) for i in range(3))>tol]
+        rows.append((y,xs))
+    return rows
+def bands(rows, gap=0):
+    out=[]; cur=None; last=None
+    for y,xs in rows:
+        if xs:
+            if cur is not None and y-last<=gap: cur['y1']=y; cur['x0']=min(cur['x0'],xs[0]); cur['x1']=max(cur['x1'],xs[-1]); cur['n']+=len(xs)
+            else:
+                if cur: out.append(cur)
+                cur={'y0':y,'y1':y,'x0':xs[0],'x1':xs[-1],'n':len(xs)}
+            last=y
+    if cur: out.append(cur)
+    return out
+if __name__=='__main__':
+    ap=argparse.ArgumentParser(); ap.add_argument('pic'); ap.add_argument('box',nargs=4,type=int)
+    ap.add_argument('--bg',default=None); ap.add_argument('--tol',type=int,default=40); ap.add_argument('--gap',type=int,default=4)
+    ap.add_argument('--design',default=None,help='"D" desktop 1280x900 (x0=432, scale 416/780) or "x0,scale"')
+    ap.add_argument('--columns',action='store_true'); ap.add_argument('--all',action='store_true'); ap.add_argument('--bands',action='store_true')
+    a=ap.parse_args()
+    im=load(a.pic); box=tuple(a.box)
+    bg = tuple(int(v) for v in a.bg.split(',')) if a.bg else None
+    if bg is None:
+        # background = the most common colour in the box
+        from collections import Counter
+        c=Counter(im.crop((box[0],box[1],box[0]+box[2],box[1]+box[3])).getdata()); bg=c.most_common(1)[0][0]  # noqa (deprecated getter, fine here)
+    rows=mask(im,box,bg,a.tol)
+    if a.design:
+        if a.design=='D': x0,s=432,416/780
+        else: x0,s=a.design.split(','); x0=float(x0); s=float(s)
+    else: x0,s=None,None
+    d=lambda v: (v-x0)/s if x0 is not None else '-'
+    print(f'picture {a.pic} size {im.size} box {box} bg {bg} tol {a.tol}')
+    for b in bands(rows,a.gap):
+        cx=(b['x0']+b['x1'])/2; cy=(b['y0']+b['y1'])/2
+        print(f"  rows {b['y0']}..{b['y1']} (h {b['y1']-b['y0']+1})  x {b['x0']}..{b['x1']} (w {b['x1']-b['x0']+1})  centre x {cx:.1f} y {cy:.1f}  px {b['n']}"
+              + (f"   | design x {d(b['x0'])}..{d(b['x1']+1)} (w {(b['x1']-b['x0']+1)/s:.1f}) y {(b['y0'])/s:.1f}..{(b['y1']+1)/s:.1f} (h {(b['y1']-b['y0']+1)/s:.1f}) centre x {d(cx):.1f} y {cy/s:.1f}" if x0 is not None else ''))

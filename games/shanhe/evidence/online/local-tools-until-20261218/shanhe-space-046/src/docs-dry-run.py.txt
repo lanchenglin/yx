@@ -1,0 +1,15 @@
+"""Run docs-046.py with every write caught in memory and saved apart (records-after/), to read what it would
+write before it writes: nothing in the tree is touched. Usage: docs-dry-run.py"""
+import pathlib, runpy, sys
+written = {}
+def caught(self, data, encoding=None, errors=None, newline=None):
+    written[self.name] = data
+    return len(data)
+pathlib.Path.write_text = caught
+runpy.run_path('/tmp/shanhe-space-046/src/docs-046.py', run_name='__main__')
+out = pathlib.Path('/tmp/shanhe-space-046/records-after')
+out.mkdir(exist_ok=True)
+for name, text in written.items():
+    (out / name).write_bytes(text.encode('utf-8'))
+    print('kept', name, len(text), 'characters')
+sys.exit(0 if len(written) == 4 else 1)

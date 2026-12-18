@@ -1,0 +1,18 @@
+"""The pictures of 049 runs against those of the runs they are set against, and what each screen read: by prefix.
+
+    python -I changed-pictures2.py <now dir> <before dir> <now receipt> <before receipt> <now prefix> <before prefix> ...
+"""
+import json, sys
+from pathlib import Path
+
+now_dir, before_dir = Path(sys.argv[1]), Path(sys.argv[2])
+rest = sys.argv[3:]
+for now_receipt, before_receipt, now_prefix, before_prefix in zip(rest[::4], rest[1::4], rest[2::4], rest[3::4]):
+    now = {name[len(now_prefix):]: name for name in sorted(p.name for p in now_dir.glob(now_prefix + '*.png'))}
+    before = {name[len(before_prefix):]: name for name in sorted(p.name for p in before_dir.glob(before_prefix + '*.png'))}
+    same = [name for name in sorted(now) if name in before and (now_dir / now[name]).read_bytes() == (before_dir / before[name]).read_bytes()]
+    print(f"{now_prefix}: {len(same)} of {len(now)} same; changed:", [name for name in sorted(now) if name not in same], '; only now:', sorted(set(now) - set(before)), '; only before:', sorted(set(before) - set(now)))
+    a, b = json.loads((now_dir / now_receipt).read_text(encoding='utf-8')), json.loads((before_dir / before_receipt).read_text(encoding='utf-8'))
+    read = [(t['screen'], o['labels'], t['labels'], o['smallest'], t['smallest']) for t, o in zip(a.get('text', []), b.get('text', [])) if (t['screen'], t['labels'], t['smallest']) != (o['screen'], o['labels'], o['smallest'])]
+    print('    status', a['status'], len(a['checks']), 'checks,', len(a.get('text', [])), 'screens (048:', len(b.get('text', [])), ') read differently (screen, 048 labels, 049 labels, 048 smallest, 049 smallest):', read,
+          '; shrunk:', sum(len(t.get('shrunk', [])) for t in a.get('text', [])), '; skipped equal:', a.get('skipped') == b.get('skipped'), '; viewport equal:', a.get('viewport') == b.get('viewport'))

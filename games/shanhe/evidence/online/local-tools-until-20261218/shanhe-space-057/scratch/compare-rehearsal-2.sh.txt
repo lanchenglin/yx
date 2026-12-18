@@ -1,0 +1,33 @@
+#!/bin/bash
+# 057 — the second rehearsal of the comparisons, the online three: on the two trial runs (484 touch, 485 desktop) put into the shape of the formal runs of 057
+# (look-alikes.py, in the same folder, says what it takes out and what it takes from 056's receipts).
+# The first rehearsal (scratch/compare-rehearsal.sh) stopped the two online tools at their first questions, and rightly: the trial runs were made with identities
+# made anew — 366 checks and 68 pictures where the formal runs will have 282 and 66, and no capacityRejection, for the trial did not ask the main authority, which is full.
+# The three tools are those of src/ unchanged (outside-where.py by a copy whose working folder is this one). Nothing here is a reading of a run: the outputs
+# only say whether the tools run from end to end on receipts of the shape the formal ones will have. The candidates are those of the first rehearsal
+# (what-the-page-makes.mjs, the development copy).
+# Usage: compare-rehearsal-2.sh <name of the try: a folder that is not there yet, under scratch/compare-rehearsal/> <a screen to take from 056's receipt>...
+# The tries so far, kept: as-formal-first-try (the picture taken from 056 named as in the tree; player-0-connected left the trial's, of a new village: 67 labels
+# against 61), as-formal-second-try (player-1-connected, the same; its script is second-try.sh, with the making of the stand-ins inside).
+set -uC
+root=/tmp/shanhe-space-057
+R=$root/scratch/compare-rehearsal
+A=$R/${1:?the name of the try}; shift
+PY=/home/lan/projects/bhsp/.venv/bin/python
+test ! -e "$A" || { echo "$A is there already"; exit 2; }
+date '+the second rehearsal of the comparisons started %H:%M:%S'
+python3 -I "$R/look-alikes.py" "$A" "$@" || exit 2          # it makes the folder (it refuses one that is there)
+mkdir "$A/logs" || exit 2
+sed "s#^root = Path('/tmp/shanhe-space-057')#root = Path('$A')#" "$root/src/outside-where.py" > "$A/outside-where.py"
+grep -q "^root = Path('$A')$" "$A/outside-where.py" || { echo "the copy of outside-where.py was not changed where it should be"; exit 2; }
+kept() { local code=$?; echo "$(basename "$1") exit $code" >> "$1"; }
+"$PY" -I "$root/src/online-against.py" "$R/what-the-page-makes-online.json" "$A/online-against-056.txt" "$A/runs" > "$A/logs/online-against.out" 2>&1; kept "$A/logs/online-against.out"
+"$PY" -I "$root/src/picture-differences.py" online "$A/online-picture-differences.txt" "$A" > "$A/logs/picture-differences-online.out" 2>&1; kept "$A/logs/picture-differences-online.out"
+"$PY" -I "$A/outside-where.py" online "$A/online-outside-where.txt" > "$A/logs/outside-where-online.out" 2>&1; kept "$A/logs/outside-where-online.out"
+status=0
+for file in "$A"/logs/*.out; do
+  echo "== $(basename "$file"): $(tail -n 1 "$file" | cut -c1-200)"
+  tail -n 1 "$file" | grep -q 'exit 0$' || status=1
+done
+date "+the second rehearsal of the comparisons ended %H:%M:%S (status $status)"
+exit $status

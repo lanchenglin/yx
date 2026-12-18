@@ -1,0 +1,41 @@
+// scan.mjs — over every text box of the harness's screens (and every reminder sentence in its three boxes): lines where a line ends with a digit
+// and the next line begins with something other than a digit, a closing mark or a space (an amount off what follows it); lines whose last line is
+// short (under 4 em or under 4 words) although it passes the page rule; and lines that end with a digit at all.
+import { textScreens } from '/tmp/shanhe-space-054/verify/wording/scratch/ALL/test/screen-scenarios.mjs';
+import { drawnSize, wrappedLines, lineWidth, FONTS } from '/tmp/shanhe-space-054/verify/wording/scratch/ALL/test/text-fit.mjs';
+const NOTO = FONTS[0][1];
+const seen = new Map();
+for (const [name, view] of textScreens()) for (const box of view.texts) {
+  if (!String(box.value).trim()) continue;
+  const key = JSON.stringify([box.value, box.w, box.h, box.size]);
+  const e = seen.get(key) ?? { ...box, where: [] };
+  if (e.where.length < 3 && !e.where.includes(name)) e.where.push(name);
+  seen.set(key, e);
+}
+const withoutClosing = line => line.replace(/[!,.:;'}\]%\?>、‘“》？。，！]+$/, '');
+const wordCount = line => (line.match(/[\dA-Za-z,.]+|\S/g) ?? []).length;
+let amountOff = 0, shortLast = 0, digitEnd = 0;
+for (const e of seen.values()) {
+  const d = drawnSize(e.value, e.w, e.h, e.size, e.lineHeight, NOTO);
+  const lines = wrappedLines(e.value, d, e.w, NOTO);
+  // paragraphs
+  const paras = []; let cur = [];
+  const flat = e.value.split('\n'); let at = 0;
+  for (const line of lines) { cur.push(line); at += line.length; if (flat.join('').length >= at && e.value[at] === '\n') { paras.push(cur); cur = []; at++; } }
+  if (cur.length) paras.push(cur);
+  for (const p of paras) {
+    for (let i = 0; i < p.length - 1; i++) {
+      const a = p[i], b = p[i + 1];
+      if (/\d$/.test(a)) {
+        digitEnd++;
+        if (!/^[\d\s,.;:，。；：、%）]/.test(b)) { amountOff++; console.log(`AMOUNT OFF WHAT FOLLOWS  [${e.w}x${e.h} @${e.size} drawn ${d}] "${a.slice(-14)}" / "${b.slice(0, 10)}"  <- ${e.value.slice(0, 40)}  @ ${e.where.join(', ')}`); }
+        else console.log(`digit-ended line (ok)      [${e.w}x${e.h} @${e.size}] "${a.slice(-14)}" / "${b.slice(0, 10)}"  <- ${e.value.slice(0, 40)}`);
+      }
+    }
+    if (p.length > 1) {
+      const last = withoutClosing(p.at(-1)).trim(); const w = lineWidth(last, d, NOTO), n = wordCount(last);
+      if (w < 4 * d || n < 4) { shortLast++; console.log(`SHORT LAST LINE (${n} words, ${(w / d).toFixed(1)} em of ${e.w})  [${e.w}x${e.h} @${e.size} drawn ${d}] "${p.at(-1)}"  after "${p.at(-2).slice(-12)}"  <- ${e.value.slice(0, 36)}  @ ${e.where.join(', ')}`); }
+    }
+  }
+}
+console.log(`\n${seen.size} distinct boxes; lines ending with a digit inside a paragraph: ${digitEnd}; of which an amount off what follows: ${amountOff}; paragraphs whose last line is under 4 em or under 4 words: ${shortLast}`);

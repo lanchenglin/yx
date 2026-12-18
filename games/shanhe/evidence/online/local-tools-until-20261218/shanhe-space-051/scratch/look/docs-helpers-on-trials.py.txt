@@ -1,0 +1,33 @@
+"""The helper functions of docs-051.py, taken from its source by ast, asked of the trial receipts (the local driver of 051 on the mock export) and of 050's receipts."""
+import ast, hashlib, json, re, sys
+from collections import Counter
+from pathlib import Path
+
+source = Path('/tmp/shanhe-space-051/src/docs-051.py').read_text(encoding='utf-8')
+tree = ast.parse(source)
+wanted = {'link', 'receipt', 'was', 'read', 'sha', 'tap', 'failures', 'said_alike', 'findings', 'screens', 'texts_kept', 'notices', 'at_rest', 'local', 'shell', 'differences', 'apart', 'once', 'line_at', 'pictures', 'same_pictures', 'run_number', 'bytes_apart', 'texts_apart', 'window'}
+constants = {'RULE', 'AT_REST', 'MARKS', 'TAIL', 'SECRET', 'SIEGE', 'MANIFEST_CHECK', 'FETCHED_CHECK', 'APPLE_CHECK', 'PICTURES_CHECK', 'LOCAL_NOTICES', 'LINGERING', 'CAMPAIGN_SURE', 'CAMPAIGN_MAY', 'KNOWN_NOTICES', 'FARM', 'MILITIA', 'ORDER', 'SAVED', 'COUNT', 'SCREENS'}
+parts = []
+for node in tree.body:
+    if isinstance(node, ast.FunctionDef) and node.name in wanted:
+        parts.append(ast.get_source_segment(source, node))
+    elif isinstance(node, ast.Assign) and node.lineno < 110 and any(isinstance(n, ast.Name) and n.id in constants for t in node.targets for n in (t.elts if isinstance(t, ast.Tuple) else [t])):
+        parts.append(ast.get_source_segment(source, node))
+print('functions found:', len([p for p in parts if p.startswith('def ')]), 'of', len(wanted), '; constants:', len(parts) - len([p for p in parts if p.startswith('def ')]), 'of', len(constants))
+EVdir = Path('/tmp/shanhe-space-051/runs')
+PREV = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/shortage-list-050')
+ns = {'ast': ast, 'hashlib': hashlib, 'json': json, 're': re, 'sys': sys, 'Counter': Counter, 'Path': Path, 'EVdir': EVdir, 'PREVdir': PREV}
+exec('\n\n'.join(parts), ns)
+for run, checks in (('local360-902', 62), ('local390-903', 62), ('campaign-905', 153), ('campaign-906', 153)):
+    r = json.loads((EVdir / run / 'receipt.json').read_text(encoding='utf-8'))
+    print(run, 'local():', ns['local'](r, checks), '| checks', len(r['checks']), '| screens', len(r['text']), '| at_rest', ns['at_rest'](r), '| notices', [(s, w) for s, _, w in ns['notices'](r)])
+    print('   last six checks as expected:', r['checks'][-6:-5] == [ns['AT_REST']] and r['checks'][-5:] == ns['TAIL'])
+a, b = (json.loads((EVdir / run / 'receipt.json').read_text(encoding='utf-8')) for run in ('campaign-905', 'campaign-906'))
+print('905 against 906: screens alike', ns['screens'](a) == ns['screens'](b), '| texts apart', ns['texts_apart'](a, b), '| notices alike', ns['notices'](a) == ns['notices'](b))
+for run, name in (('local360-902', 'local-360-receipt-327.json'), ('local390-903', 'local-receipt-328.json'), ('campaign-905', 'campaign-receipt-330.json')):
+    now = json.loads((EVdir / run / 'receipt.json').read_text(encoding='utf-8')); before = json.loads((PREV / name).read_text(encoding='utf-8'))
+    print(run, 'against 050:', 'screens alike', ns['screens'](now) == ns['screens'](before), '| differences', ns['differences'](now, before))
+    print('   apart:', [(s, m, t) for s, m, t in ns['apart'](now, before) if m or t])
+for name in ('window-receipt-329.json', 'window-receipt-337.json'):
+    w = json.loads((PREV / name).read_text(encoding='utf-8'))
+    print(name, 'window():', ns['window'](w))

@@ -1,0 +1,24 @@
+import sys; sys.path.insert(0, '/tmp/shanhe-space-054/verify/geometry')
+from map import *
+def prow(name, im, dx, dy0, dy1):
+    s, ox, oy = geo(name)
+    col = int(round(X(name, dx)))
+    out = []
+    for yy in range(int(round(Y(name, dy0))), int(round(Y(name, dy1)))):
+        c = im.getpixel((col, yy)); out.append('%d(d%.1f):%s' % (yy, yy / s, nearest(c) or '#%02x%02x%02x' % c))
+    return ' '.join(out)
+for n in ['desktop-battle-a-start', 'desktop-home-threat-map', 'desktop-battle-result-b', 'touch-battle-a-start', 'touch-battle-result-b']:
+    im = load(n); s, ox, oy = geo(n)
+    print('==', n)
+    print('  junction x=390 rows 276..292:', prow(n, im, 390, 515, 550)[:900])
+    print('  junction side x=26 (corner zone) rows:', prow(n, im, 26, 518, 546)[:600])
+    print('  junction side x=30:', prow(n, im, 30, 518, 546)[:600])
+    print('  junction side x=40:', prow(n, im, 40, 518, 546)[:600])
+    # below the panel: x=100 (first squad button 24..258) and x=390 (between squad buttons? 258..270 gap) rows
+    print('  below panel x=100 rows 1026..1048:', prow(n, im, 100, 1026, 1048)[:700])
+    print('  below panel x=264 (gap between squad buttons) rows 1026..1048:', prow(n, im, 264, 1026, 1048)[:700])
+    # bg columns at the junction row (the notch)
+    row = int(round(Y(n, 532)))
+    bgcols = [x for x in range(int(round(X(n, 20))), int(round(X(n, 60)))) if diff(im.getpixel((x, row)), HEX['bg']) < 10]
+    bgcols2 = [x for x in range(int(round(X(n, 720))), int(round(X(n, 760)))) if diff(im.getpixel((x, row)), HEX['bg']) < 10]
+    print('  bg cols at the junction row %d: left %s right %s' % (row, ' '.join('%d(d%.1f)' % (x, (x - ox) / s) for x in bgcols), ' '.join('%d(d%.1f)' % (x, (x - ox) / s) for x in bgcols2)))

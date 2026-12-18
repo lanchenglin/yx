@@ -1,0 +1,76 @@
+
+# ------------------------------------------------------------------ the rest of the entry of 055: the mutations, the three runs of the checks, the build, the reading, the first six local runs, the trials, the landing, the switch, the runs, what is left
+FIRST = read('superseded/formal-run-1/checks.out').rstrip().splitlines()
+assert FIRST[-3] == '25 of 28 steps as expected — NOT AS EXPECTED: [18, 19, 20]' and FIRST[-2:] == ['verify exit 1', 'checks.sh exit 1'] and FIRST[15] == 'checks done 22:33:41', FIRST[15:16] + FIRST[-3:]
+first = read('superseded/formal-run-1/mutations.txt').rstrip().splitlines()
+assert first[-2] == "529 of 530 mutations seen (530 in the list); not seen: ['a text broken already broken again by its clauses']" and first[461] == '459 a text broken already broken again by its clauses: NOT SEEN by pages'
+TRIALS_MUTATIONS = [read(name).rstrip().splitlines()[-2] for name in ('trials/mutations-trial-1.out', 'trials/mutations-trial-2.out', 'trials/mutations-trial-3.out')]
+assert TRIALS_MUTATIONS[0].startswith('525 of 537 mutations seen') and TRIALS_MUTATIONS[1].startswith('67 of 68 mutations seen') and TRIALS_MUTATIONS[2] == '530 of 530 mutations seen (530 in the list); not seen: []', TRIALS_MUTATIONS
+assert 'seen by pages' in read('trials/mutation-459-alone.out') and '1 of 1 mutations seen' in read('trials/mutation-459-alone.out')
+assert read('trials/openers-looked-for.out').rstrip().splitlines()[-1] == "texts 270 kinds [ 'notice', 'opening', 'save', 'reminder' ]" and 'mark then opener:' not in read('trials/openers-looked-for.out')
+SECOND_RUN = '23:08到23:40'                                                  # said by hand, of the launch of the run and of its checks.out
+assert SECOND[15] == f'checks done {SECOND_RUN.split("到")[1]}:35'
+THIRD_RUN = '00:18到' + THIRD_DONE[:5]                                      # the launch said by hand; the end read of checks.out
+assert re.fullmatch(r'\d\d:\d\d到\d\d:\d\d', THIRD_RUN) and '__' not in THIRD_RUN, THIRD_RUN
+LANDED_ON = '2026-12-11'                                        # the day, said by hand; the times are read of land.log and of the switch's output (part A: LANDED_AT, SWITCHED_AT, SECONDS)
+assert re.fullmatch(r'\d{4}-\d\d-\d\d', LANDED_ON)
+# Nine files differ from 054's checked copy, none was added or taken away: read of the two finger-prints (before the patch, and of the workspace as it was landed).
+CHANGED = ('assets/ShanheGame.ts', 'test/screen-harness.mjs', 'test/archives.test.mjs', 'test/pages.test.mjs', 'test/wrap-readback.mjs', 'test/wrap-readback.py', 'test/driver-check.py',
+           'test/browser-smoke.py', 'test/online-smoke.py')
+assert [name.split('/')[-1] for name in CHANGED] == PATCHED
+before_the_patch = dict(line.split('  ', 1)[::-1] for line in read('stage-before-the-patch.sha256').splitlines())
+changed = sorted(path.lstrip('./') for digest, path in stage if before_the_patch[path] != digest)          # stage: [the sum, the path]; both finger-prints keep their './'
+assert sorted(before_the_patch) == sorted(path for _, path in stage) and changed == sorted(CHANGED), (len(before_the_patch), len(stage), changed)
+assert all((EVdir / (name.split('/')[-1] + '.diff')).is_file() for name in CHANGED)
+ENTRY += '\n' + '\n'.join([
+    f"  - {L('变异检查', 'mutations.txt')}：{MUTATIONS}种故意植入的缺陷全部被发现——054的463条原样保留（锚点跟着页面挪了的改了位置），这一版{OF_054}条（{OF_SAID}）。"
+    f"这一版的两条新规则（提示句在三个框里的断法、存档消息的断法）看见了这67条中的{BY_A_NEW_RULE['of 055']}条，其余由原来就有的规则（缩字、末行孤字、行首标点、存档出错的警告按书写字号画、每条存档消息放得进它的提示条、统一后战报下面那一句）和各条钉子看见。清单里没有两个驱动的变异：它变异的是页面、页面测试、夹具和读回的工具与清单。",
+    f"  - 检查，在仓库外的暂存副本上，跑了三遍，如实写。第一遍（22:05到22:33）28步里25步如预期，不符合的3步是同一条变异——第459条“页面断过的文本又被按子句重断”没有被发现（上面“补规则与钉子的经过”里说的就是它），"
+    f"整份留在仓库外的 `superseded/formal-run-1/`（{L('输出', 'superseded/formal-run-1/checks.out')}；补丁、各套测试、对照、变异、strict、文字报告、清单与打过补丁的暂存副本都在那里，证据里是它写出的文本）。"
+    f"钉子补上、整份清单在开发副本上又跑了一遍（{TRIALS_MUTATIONS[2]}）之后跑第二遍（{SECOND_RUN}）：28步都如预期（{L('输出', 'superseded/formal-run-2/checks.out')}），补丁是七个文件、57处。"
+    f"第二遍之后构建、读回，在055导出上跑六次本地运行，有四次停在当地驱动的第14项检查上（下面“头六次本地运行与试跑”里说的就是它）：两个驱动要改，而驱动在暂存副本里，于是暂存副本重做、补丁多了两个驱动（九个文件、63处），跑第三遍（{THIRD_RUN}）：28步都如预期（{L('输出', 'checks.out')}；{L('补丁', 'patch.txt')}）——"
+    f"全套{L(f'{FULL}项', 'full-stage.tap')}通过（页面{PAGES}、存档页{ARCHIVES}、档案存储{STORAGE}、服务端{SERVER}）；修复前对照（054的页面、055的测试）正好4项失败（{L('页面', 'before/pages-tests.tap')}；{L('存档页', 'before/archives-tests.tap')}与{L('服务端', 'before/server-tests.tap')}通过）；"
+    f"变异{MUTATIONS}条全部被发现（清单没有变，与第二遍是同一个文件）；strict通过、它的对照照旧报两处（页面第664与671行）；文字报告{TEXT_BOXES}个文本盒，被引擎缩字的只有订单面板里那一句（25→23，两种字体都是）；"
+    f"驱动的自检（两个驱动改过之后在开发副本上也过了，{L('输出', 'trials/driver-check-with-the-two-drivers.out')}）、补丁的两个金丝雀（打过再打要拒绝；锚点被改过一个字就一个字都不写）与054留下的两个、图标检查都如预期。落地的就是第三遍的暂存副本。"
+    f"判定脚本在第一遍跑完之前，用一个“替身根目录”演练过——到那时已经有的真实输出，加上其余几步用开发副本按检查脚本自己的命令补做的——改正了它自己的三处读法：strict对照第二处错误的行号写成670（报在671）、文字报告里那一句被当成两行来读、清单对照里“原样记下”的条数写成20（是15，现在按名目逐类清点）。"
+    f"第一遍、第二遍的检查脚本注释里那个行号也还是670，第三遍改成了671。",
+    f"  - 构建与读回，都在真实055构建上。构建：Creator 3.8.8，退出36/passed（{L('构建', 'creator-build.json')}）；导出32个文件，只有游戏脚本包与054不同（{L('对照', 'build-against-054.txt')}）。"
+    f"构建是在第二遍的暂存副本上做的，没有重做：第三遍的暂存副本与它只差两个驱动，构建用到的资源与网页模板是同一批文件（逐个按哈希相同），磁盘上的导出也是读过回、拍过照的那一份（{L('对照', 'stage-against-built.txt')}、{L('输出', 'tail-b.log')}）。"
+    f"055的读回工具带着055的清单在054导出上停在自己的金丝雀上——页面上没有按子句折的方法——没有写出读数（{L('输出', 'wrap-reading-054-export.log')}）。"
+    f"读回（Noto Sans SC，{L('读数', 'wrap-reading-noto.json')}）：{NEW['texts']}个文本盒；对054的读数，行末孤字8处→0、行首标点26处→0、金额与量词拆开1处→0、整句交给引擎的提示句12处→0；字号与估算不同0、页面断过又被引擎重排0；"
+    f"被引擎缩字的2处是同一句：订单面板里的容量句（有意）——清单里记一次，受检的画面上记一次。仍交给引擎的{len(NEW['unmarked'])}处：纪事里五位日期的{len(CHRONICLE)}处（与054相同，玩家遇不到），以及“战役标识须为1至64位ASCII…”那一句的{len(IDENTITY)}条、五个地方（中间“数字、”只有三个字，拼不成整行；只在存档被手改过时才遇得到）。",
+    f"  - 头六次本地运行与试跑，如实写。第二遍之后，在055导出上（临时静态服务43150）用当时的驱动跑了六次（425到430，{L('日志', 'superseded/static-runs-first/logs/static-runs-launcher.out')}）：网页驱动{L('11项', 'first-shell-receipt-425.json')}与窗口驱动{L('21项', 'first-window-receipt-428.json')}通过；"
+    f"360×640（{L('426', 'first-local-360-receipt-426.json')}）、默认尺寸（{L('427', 'first-local-receipt-427.json')}）、全程战役（{L('429', 'first-campaign-receipt-429.json')}、{L('430', 'first-campaign-again-receipt-430.json')}）都停在第14项——13项通过、12屏之后。"
+    f"页面是对的：提示带里是页面按子句断的两行。是当地驱动那一项检查把标签里的文字与页面的存档消息逐字相比，而标签里现在带着页面断的行。我在流程脚本里写过“驱动是054的，055不碰”，没有逐处问过驱动的检查项读不读这一版改掉的文字。"
+    f"接着把两个驱动里这样的检查都找了一遍（每个读标签文字的地方）：本地驱动一处，联机驱动一处。两个驱动改成按句子读（上面“改动”的⑥），在开发副本上过了自检，补丁重做（九个文件、63处，{L('试打', 'trials/patch-try-5.txt')}），再在055导出上用开发副本的驱动试跑（{L('日志', 'trials/local-trials.log')}、{L('日志', 'trials/campaign-trial.log')}）："
+    f"网页驱动{L('11项', 'trial-shell-receipt-431.json')}、360×640{L('62项', 'trial-local-360-receipt-432.json')}、默认尺寸{L('62项', 'trial-local-receipt-433.json')}、窗口{L('21项', 'trial-window-receipt-434.json')}、全程战役一遍{L('153项', 'trial-campaign-receipt-435.json')}，全部通过，检查项与屏数和054的对应运行相同。"
+    f"联机驱动改的那一项只在主库满的场景里走到，而两个入口还没有切换：另起一个一次性的权威服务（43149，树上的服务端、055导出、全新的私有数据目录），只用公开的建会话请求把它的身份库填到上限（64个，服务器每分钟只收20次，填了三分钟；应答的正文不读；填满后等一个速率窗口过去，这样被拒是因为容量、不是因为速率），让联机驱动只带`--capacity-rejection`去跑"
+    f"（{L('日志', 'trials/online-capacity-trial.log')}、{L('回执', 'trial-online-capacity-receipt-438.json')}）：这个场景的4项都通过，运行随后停住——库是满的，两个玩家的页面连不上，这是这一次运行该有的结局，它的回执写的也是失败。"
+    f"主试玩、第二入口和它们的身份库都没有碰。联机驱动的其余检查项我逐处读过：读标签文字的地方查的是短句、图层和位置，没有别处拿页面断过的句子逐字相比；联机画面上这一版不改任何一句（下面“与054的对应运行”里说的）。"
+    f"联机的两次正式运行在切换之后才跑，是这一版里唯一没有在正式检查之前试过的部分。"
+    f"这一次试跑的截图里还看到一处这一版没有管到的：联机页没连上服务器时页面自己画的那句提示（页面第1054行，24号、宽684）不在055处理的三个框里，仍是整句交给引擎（主库满的那句断成“…已有身份请保留／原浏览器数据后连接。”；{L('截图', 'trial-438-session-capacity-rejected.png')}）——读得通，但没有按子句断，记进下一版的候选。",
+    f"  - 落地、切换、运行。落地（{LANDED_ON} {LANDED_AT}，{L('输出', 'land.log')}）：补丁打到工作区之前，工作区里暂存副本有的59个代码文件与054检查过的那份逐文件相同；打上之后与检查过的暂存副本逐文件相同（另打的第二份暂存副本也是），相对054改了9个文件，没有增删；"
+    f"工作区上的全套{L(f'{FULL}项', 'rule-tests.tap')}通过（八个测试文件一起跑），页面、服务端、战斗、规则、联机客户端五个文件又各跑一遍（{L('47', 'pages-tests.tap')}、{L('20', 'server-tests.tap')}、{L('48', 'battle-tests.tap')}、{L('35', 'rules-tests.tap')}、{L('27', 'network-client-tests.tap')}项，全过），"
+    f"驱动的{L('自检', 'workspace-driver-check.txt')}与{L('图标检查', 'workspace-icons-check.txt')}也过。打补丁之前的工作区（四个文件夹）另有一份在仓库外的 `workspace-before/`。"
+    f"切换（{LANDED_ON} {STOPPED_AT}，{L('输出', 'switch-055.log')}）：两个入口的容器换成`shanhe-online-dev-055`、`shanhe-online-fresh-055`，数据目录与端口不变。切换脚本把该读的都读完、比对完——导出的指纹与落地的输出都在、两条启动命令与它们必须是的那两条逐字相同、两个旧容器的设置、挂载、命令与端口、没有055的容器——才停旧容器，停了就立刻起新的：{STOPPED_AT}停、{ANSWERED_AT}两个入口应答，中间{SECONDS}秒；新容器的设置、挂载、命令与端口是从容器自己读回来的；"
+    f"这一步之前在不动任何容器的时候演练过一遍（{L('演练', 'switch-055-read-only-rehearsal.log')}）。读回32行（{L('读数', 'switch-readback.txt')}）：两个入口服务的十个文件都与055导出逐字节相同，三个历史预览是200，不带凭据读战况与还回身份都是401，那一次公开会话探测（运行号446，只探43146）是503、没有创建身份，43152的库没有探测。",
+    f"055导出上的六次本地运行（临时静态服务43150，跑完即停；{L('日志', 'static-runs.log')}）：网页驱动{L('11项', 'shell-receipt-440.json')}、360×640{L('62项', 'local-360-receipt-441.json')}、默认尺寸{L('62项', 'local-receipt-442.json')}、窗口{L('21项', 'window-receipt-443.json')}、"
+    f"全程战役{L('153项', 'campaign-receipt-444.json')}与{L('又一遍', 'campaign-again-receipt-445.json')}（各83屏），全部通过，用的是暂存副本的驱动；两遍全程战役的截图逐字节相同，每屏读到的标签也相同（{L('对照', 'campaign-repeat-static.txt')}）——回执里只差一处：第一遍到`full-region-3`那一屏时“5名攻城车入列…”的提示还没走，等了82毫秒；第二遍到时它已经没了，这一屏没有记提示。"
+    f"跑之前脚本先核了四件事才往下走（{L('输出', 'tail-b.log')}）：第三遍的暂存副本与做构建的那一份只差两个驱动，这两个驱动正是试跑时用的文件；构建用到的资源与网页模板逐个相同；磁盘上的导出没有动过；读回清单是同一个文件。头六次的日志另放在 `superseded/static-runs-first/logs/`。"
+    f"主预览上的六次（447到452，{L('日志', 'main-runs.log')}）：网页驱动{L('11项', 'main-shell-receipt-447.json')}、360×640{L('62项', 'main-local-360-receipt-448.json')}、默认尺寸{L('62项', 'main-local-receipt-449.json')}、窗口{L('21项', 'main-window-receipt-450.json')}、"
+    f"全程战役{L('153项', 'main-campaign-receipt-451.json')}与{L('又一遍', 'main-campaign-again-receipt-452.json')}，全部通过；两遍的截图逐字节相同，每屏读到的标签也相同（{L('对照', 'campaign-repeat-main.txt')}）。"
+    f"联机验收两次（{L('小屏453', 'touch-receipt-453.json')}、{L('桌面454', 'desktop-receipt-454.json')}，{L('日志', 'online-runs.log')}）：各277项、65屏，全部通过；各用自己的故障容器（43147）与全新的私有数据目录，跑完即停。",
+    f"与054的对应运行按回执逐项对照（{L('导出上', 'static-against-054.txt')}、{L('主预览', 'main-against-054.txt')}、{L('联机', 'online-against-054.txt')}）：检查项逐条相同（联机的没有多也没有少），屏数与次序相同，每屏的标签数、最小字号、缩字逐屏相同（联机小屏有一屏例外，下面说），没有文字缺陷。"
+    f"文字只在本地四个驱动（360×640、默认尺寸、全程战役两遍）的各3屏上不同：存档出错警告的三条消息（写入失败、档案读不出来、带旧版存档的那条），054整句交给引擎，现在由页面断成两行或三行，字没有增减；"
+    f"哪一处算“这一版的”不凭印象——先让页面自己的方法算出它对054每一次运行里的每条消息在每个框里会断成什么样（{L('导出上', 'what-the-page-makes-static.json')}、{L('主预览', 'what-the-page-makes-main.json')}、{L('联机', 'what-the-page-makes-online.json')}），回执里的文字必须与其中之一逐字相同才算。"
+    f"网页驱动、窗口驱动的文字里没有这一版的不同；联机两次的文字里也没有（属于这一版的不同是0处），联机文字的差别都是对局走到的时间、比分与房间码（小屏{ONLINE_TOTALS[0][2]}处、{ONLINE_TOTALS[0][3]}屏，桌面{ONLINE_TOTALS[1][2]}处、{ONLINE_TOTALS[1][3]}屏）。"
+    f"联机回执的对照工具第一次停在“每屏标签数相同”这一条上，回头读出来两处不是数字、也不是这一版的，照实记："
+    f"①小屏的`player-0-connected`那一屏是两页——055读这一屏时页面在家园页（{len(texts_of('touch', 'player-0-connected'))}个标签），054那一次在逐鹿页上、带着“对局已中断：双方断线，对局中止……”的提示和两个返回按钮（{len(texts_of('touch', 'player-0-connected', 1))}个标签）。"
+    f"小屏那一次接续的是上一版桌面那一次留下的浏览器状态，页面连上后停在哪一页，跟着那次运行给两个测试身份留下的对局走：054的小屏那一次（423）接续的是053的桌面运行，读到的是一场被中断的对局；055的这一次（453）接续的是054的桌面运行（424），没有这样的提示。"
+    f"两次桌面运行（424、454）读这一屏都在家园页，与这一次相同；这一版改的只是折行，页面差异里没有一行是跳转。这一屏的文字不相比，其余{64}屏照旧逐屏比。"
+    f"②小屏的`pending-cleanup-rejected`那一屏是同一条提示的两个句子：054那次读到“上一条指令结果未知，请先重试同一指令。”（网络客户端在还有指令没确认时抛出的那一句），055这次读到“上一条指令结果未知，请重试原指令确认。”（页面下一次轮询时自己设的那一句）。"
+    f"前一句只站到轮询来：四次运行里只有054的小屏那一次（423）读到它，其余三次（453、454、424）读这一屏读到的都是后一句。两句都在054和055的代码里——客户端那个文件与054的逐字相同，页面差异里没有它们。"
+    f"对照工具（`online-against.py`）头两次启动分别停在这两处上：它断言每屏标签数相同、每处不同的文字都要归得进类，这是对的；改的是让它把这两处按名记下、在输出里说明，其余64屏照旧。",
+    PICTURES_SAID['entry'],
+    EYE_SAID,
+])

@@ -1,0 +1,21 @@
+#!/bin/bash
+# 057 — the trial of the block --waiting-room-ended alone, with a copy of the driver in which it runs as soon as both players are connected.
+set -u
+root=/tmp/shanhe-space-057
+G=/home/lan/projects/yx-shanhe-pvp/games/shanhe
+X=/mnt/d/YXBuilds/shanhe-online-web-057-trial/build/web-mobile
+PY=/home/lan/projects/bhsp/.venv/bin/python
+DEVICE=/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf
+name=shanhe-trial-block; data=/tmp/shanhe-trial-block
+test ! -e "$data" && test ! -e "$root/runs/online-block-trial" && ! docker container inspect "$name" >/dev/null 2>&1 && ! ss -ltn | grep -q ":43165 "
+mkdir -m 700 "$data"
+docker run -d --rm --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+  --mount "type=bind,src=$G,dst=/game,readonly" --mount "type=bind,src=$X,dst=/web,readonly" \
+  --mount "type=bind,src=$data,dst=/data" -p 127.0.0.1:43165:43165 -w /game node:22.19.0-bookworm-slim node server/main.mjs --host 0.0.0.0 --port 43165 --data /data/state.json --web-root /web > /dev/null
+for _ in $(seq 40); do curl -s -o /dev/null --max-time 2 "http://127.0.0.1:43165/" && break; sleep 0.5; done
+date "+started %H:%M:%S"
+FONTCONFIG_FILE="$DEVICE" "$PY" -I "$root/scratch/block-trial/test/online-smoke.py" --port 43165 --waiting-room-ended --viewport "${1:-360x640}" --out "$root/runs/online-block-trial" > "$root/logs/online-block-trial.log" 2>&1
+status=$?
+docker stop "$name" > /dev/null 2>&1
+date "+done %H:%M:%S exit $status"
+tail -c 1500 "$root/logs/online-block-trial.log"

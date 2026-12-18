@@ -1,0 +1,86 @@
+"""A measurement on the real build, not a test: where the engine really breaks the lines of given sentences in
+given boxes. Opens the local practice of an origin (no identity, no server request), lays temporary labels out
+under the page's canvas for a moment and destroys them. A label of RESIZE_HEIGHT is wrapped at its width, and
+its node grows to as many lines as the engine made: the count is read from the height. Where a line breaks is
+found by laying every prefix of the remaining text: the first prefix that makes two lines breaks one character
+before its end.
+
+Usage: realwrap.py <port> <out.json> [<items.json>]
+  items.json: a list of [text, size, lineHeight, width, bold]; without it a few sentences are measured.
+"""
+import json
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+# Labels with the settings the page gives its texts; read two frames on: the node's height is then the lines
+# the engine made, each as tall as the line height.
+MAKE = """items => { const canvas = cc.director.getScene().getChildByName('Canvas'); canvas.getChildByName('Probe')?.destroy();
+  const root = new cc.Node('Probe'); canvas.addChild(root); root.addComponent('cc.UITransform').setContentSize(780, 1688);
+  for (const [index, item] of items.entries()) {
+    const n = new cc.Node('T' + index); root.addChild(n); n.layer = canvas.layer;
+    n.addComponent('cc.UITransform').setContentSize(item.width, item.line);
+    const l = n.addComponent(cc.Label); l.string = item.text; l.fontSize = item.size; l.lineHeight = item.line;
+    l.fontFamily = 'sans-serif'; l.useSystemFont = true; l.isBold = !!item.bold;
+    l.horizontalAlign = cc.Label.HorizontalAlign.LEFT; l.verticalAlign = cc.Label.VerticalAlign.TOP;
+    l.overflow = cc.Label.Overflow.RESIZE_HEIGHT; l.enableWrapText = true;
+  }
+  return items.length; }"""
+READ = """() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {
+  const root = cc.director.getScene().getChildByName('Canvas').getChildByName('Probe'); const out = [];
+  (function walk(n) { const l = n.getComponent(cc.Label); if (l) out.push([n._uiProps.uiTransformComp.contentSize.height, n._uiProps.uiTransformComp.contentSize.width, l.actualFontSize]); for (const c of n.children) walk(c); })(root);
+  done(out); })))"""
+DESTROY = "() => { cc.director.getScene().getChildByName('Canvas').getChildByName('Probe')?.destroy(); return true; }"
+BATCH = 80
+
+
+def main():
+    port, out = int(sys.argv[1]), Path(sys.argv[2])
+    items = json.loads(Path(sys.argv[3]).read_text(encoding='utf-8')) if len(sys.argv) > 3 else [
+        ['四十二地已统一，经济状态已冻结；请到档案页查看成果与出征配置。', 22, 28, 684, False],
+        ['四十二地已统一，经济状态已冻结；请到档案页查看成果与出征配置。', 22, 28, 684, True],
+        ['上一条指令结果未知，请重试原指令确认。', 25, 28, 452, False],
+        ['上一条指令结果未知，请重试原指令确认。', 25, 28, 492, False],
+        ['已连接本机权威服务器；这是独立成长战役，本地档案不上传兑换。', 23, 28, 684, False],
+        ['999秒 · A1补给中断，战力下降；30秒后开始损耗。', 28, 34, 620, False],
+    ]
+    result = {'port': port, 'wraps': []}
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+        context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+        page = context.new_page()
+        page.goto(f'http://127.0.0.1:{port}/')
+        page.wait_for_function(f'() => !!(({PROBE})())', timeout=60000)
+
+        def heights(batch):
+            # The heights the engine gave each [text, size, line, width, bold] of the batch.
+            readings = []
+            for start in range(0, len(batch), BATCH):
+                part = batch[start:start + BATCH]
+                page.evaluate(MAKE, [dict(text=t, size=s, line=l, width=w, bold=b) for t, s, l, w, b in part])
+                lines = page.evaluate(READ)
+                assert len(lines) == len(part), (len(lines), len(part))
+                readings.extend(lines)
+            page.evaluate(DESTROY)
+            return readings
+
+        for text, size, line, width, bold in items:
+            box = (size, line, width, bold)
+            # The count of lines the engine made of the whole text, and of every prefix: where a prefix first
+            # makes a line more is where a line breaks.
+            whole = heights([[text, *box]])[0]
+            count = round(whole[0] / line)
+            prefixes = [[text[:n], *box] for n in range(1, len(text) + 1)]
+            lines_of = [round(h[0] / line) for h in heights(prefixes)]
+            breaks = [n for n, lines in enumerate(lines_of, 1) if n < len(text) and lines < lines_of[n]]
+            result['wraps'].append({'text': text, 'size': size, 'lineHeight': line, 'width': width, 'bold': bold, 'lines': count, 'breaks': breaks,
+                                    'actual': whole[2], 'wrappedWidth': whole[1]})
+            print(f"{size} in {width}{' bold' if bold else ''}: {count} lines, breaks after {breaks} | {text[:30]}", flush=True)
+        browser.close()
+    out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding='utf-8')
+
+
+if __name__ == '__main__':
+    main()

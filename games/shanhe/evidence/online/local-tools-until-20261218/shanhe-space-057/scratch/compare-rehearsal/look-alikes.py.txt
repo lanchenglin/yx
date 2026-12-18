@@ -1,0 +1,62 @@
+"""057 — the receipts and pictures of the two trial runs (484 touch, 485 desktop: on the trial build, with identities made anew) put into the shape of the formal
+runs of 057 (they resume the test identities with their earned archives, as 056's runs did, and take --waiting-room-ended), so that the three online comparisons
+of src/compare-057.sh can be asked, before the formal part, whether they run from end to end. Nothing here is a reading of a run.
+
+Taken out of the trial's: every check that is not in the list of 056's run of the same kind (90: the campaigns of the two new players and their archives), and the
+three screens that come of new identities (room-gated, player-a-unified, player-b-unified).
+Taken from 056's receipt: the key capacityRejection, the checks that a run on the main authority has and the trial had not (the capacity of the authority, which is
+full, and the earned archive), at their places; and the screens named on the command line — those on which a new village and an earned one do not read alike —,
+entry and picture. The rest is the trial's own.
+The stand-ins are written under <folder>/runs/ by the names of the formal runs (online-touch-517, online-desktop-518).
+
+    python3 -I look-alikes.py <a folder that is not there yet> <a screen to take from 056's receipt>...
+"""
+import json
+import shutil
+import sys
+from pathlib import Path
+
+folder_out = Path(sys.argv[1])
+FROM_056 = tuple(sys.argv[2:])
+assert not folder_out.exists() and FROM_056 and 'waiting-room-ended' not in FROM_056, (folder_out, FROM_056)
+folder_out.mkdir(parents=True)
+(folder_out / 'runs').mkdir()
+root = Path('/tmp/shanhe-space-057')
+was = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-056')
+NEW = ('the player is in the lobby before the room is made', 'a room left before a match began has neither a battle nor a result', 'the page says of it that no match began',
+       'and not that a match was cut short', 'leaving it comes back to the lobby')
+for kind, trial, name, was_name, prefix in (('touch', 'online-trial-touch-484', 'online-touch-517', 'touch-receipt-476.json', 'touch-'),
+                                            ('desktop', 'online-trial-desktop-485', 'online-desktop-518', 'desktop-receipt-478.json', 'desktop-')):
+    now = json.loads((root / 'runs' / trial / 'receipt.json').read_text(encoding='utf-8'))
+    old = json.loads((was / was_name).read_text(encoding='utf-8'))
+    old_by_screen = {f['screen']: f for f in old['text']}
+    assert all(screen in old_by_screen for screen in FROM_056), (kind, FROM_056)
+    # The keys: 056's in their order, the trial's values; one more after naturalMatch.
+    at = list(old).index('naturalMatch')
+    receipt = {key: (now['waitingRoomEnded'] if key == 'waitingRoomEnded' else now.get(key, old.get(key))) for key in list(old)[:at + 1] + ['waitingRoomEnded'] + list(old)[at + 1:]}
+    # The checks: 056's in their order, and the five new where the trial has them.
+    where_in_trial = now['checks'].index(NEW[0])
+    before = [c for c in now['checks'][:where_in_trial] if c in old['checks']][-1]
+    where = old['checks'].index(before) + 1
+    assert old['checks'][where:where + 5] == now['checks'][where_in_trial + 5:], (kind, old['checks'][where:where + 5], now['checks'][where_in_trial + 5:])
+    receipt['checks'] = old['checks'][:where] + list(NEW) + old['checks'][where:]
+    # The screens: the trial's where it has the screen of 056, 056's for those named, and the new one where the trial has it (the last).
+    entries = [e for e in now['text'] if e['screen'] in old_by_screen]
+    taken_out = [e['screen'] for e in now['text'] if e not in entries and e['screen'] != 'waiting-room-ended']
+    text = [old_by_screen[e['screen']] if e['screen'] in FROM_056 else e for e in [dict(old['text'][0])] + entries]
+    new_entry = [e for e in now['text'] if e['screen'] == 'waiting-room-ended']
+    assert len(new_entry) == 1 and now['text'][-1]['screen'] == 'waiting-room-ended', kind
+    text.append(new_entry[0])
+    receipt['text'] = text
+    assert [e['screen'] for e in text][:-1] == [f['screen'] for f in old['text']] and len(text) == 66 and len(receipt['checks']) == 282, kind
+    folder = folder_out / 'runs' / name
+    folder.mkdir()
+    for e in text:
+        from_056 = e['screen'] in FROM_056
+        source = (was / f"{prefix}{e['screen']}.png") if from_056 else (root / 'runs' / trial / f"{e['screen']}.png")
+        assert source.is_file(), source
+        shutil.copyfile(source, folder / f"{e['screen']}.png")          # in the folder of a run a picture has the name of its screen alone
+    (folder / 'receipt.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+    print(f"{kind}: the stand-in of {trial} has {len(receipt['checks'])} checks (056's {len(old['checks'])} and the five new, after “{before}”); {len(text)} pictures; "
+          f"taken out of the trial's: {len(now['checks']) - len(old['checks']) - len(NEW) + len([c for c in old['checks'] if c not in now['checks']])} checks, the screens {taken_out}; "
+          f"taken from 056's receipt: the key capacityRejection, the checks {[c for c in old['checks'] if c not in now['checks']]}, the screens {', '.join(FROM_056)} with their pictures")

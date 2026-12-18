@@ -1,0 +1,19 @@
+"""055 — one number in the evidence's STATUS.md, corrected after the writing: the sentence that counts the folder's files said three more would be written
+(the record script's two copies and the archive script's); STATUS.md itself is written too — four. The folder is counted before the sentence is touched.
+The sentence says of its own correction. Nothing else in the file is changed; docs-055.py.txt in the folder is the script as it ran (it still has “three”)."""
+from pathlib import Path
+
+EV = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-055')
+files = sum(1 for path in EV.rglob('*') if path.is_file())
+pictures = sum(1 for path in EV.rglob('*.png'))
+assert (files, pictures) == (990, 602), (files, pictures)
+path = EV / 'STATUS.md'
+text = path.read_text(encoding='utf-8')
+old = '写完多三个——写记录的脚本自己（`docs-055.py.txt`、`docs-055-parts.txt`）与归档脚本（`archive-055.py.txt`），是写入的时候才拷进来的。'
+new = ('写完多四个——这一份、写记录的脚本自己（`docs-055.py.txt`、`docs-055-parts.txt`）与归档脚本（`archive-055.py.txt`），是写入的时候才写出来的。'
+       '这一句原先写成“多三个”，漏了这一份自己；写入之后只改了这一个数（仓库外的 `scratch/fix-status-count.py`，改之前先数过文件夹：990个文件、602张图）。')
+assert text.count(old) == 1 and text.count('写这份记录的时候，这一个文件夹里有 986 个文件，其中 602 张图；') == 1
+path.write_text(text.replace(old, new), encoding='utf-8')
+after = path.read_text(encoding='utf-8')
+assert after.count(new) == 1 and len(after.split('\n')) == len(text.split('\n')) and sum(1 for p in EV.rglob('*') if p.is_file()) == 990
+print('STATUS.md: one sentence corrected; the folder still has 990 files, 602 of them pictures')

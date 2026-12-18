@@ -1,0 +1,38 @@
+#!/bin/bash
+set -u
+root=/tmp/shanhe-space-056/scratch/kept-standin
+# From 056, five canaries of what the self-check keeps: of the three drivers that read labels and of the readback tool. On copies of them —
+# made here from the copy as the patch left it —, without the reading before the picture, without the picture taken again where the labels
+# changed, without the line that says of a screen taken again, and (the tool) without its canary of the reason under the button and without
+# the line that hands the text to connectNote, the self-check must refuse each copy by its line. (The copies keep the names of their files:
+# the self-check looks up what to keep by the name.)
+mkdir -p "$root/kept-canary"
+python3 -I - "$root/stage/game/test" "$root/kept-canary" <<'PY'
+import sys
+from pathlib import Path
+there, out = Path(sys.argv[1]), Path(sys.argv[2])
+BEFORE = {'browser-smoke.py': ('first, _ = read_label_sizes(on)', 'first, _ = []'), 'window-smoke.py': ('first, _ = read_label_sizes(page)', 'first, _ = []'),
+          'online-smoke.py': ('first,_=read_label_sizes(page)', 'first,_=[]')}
+AGAIN = {'browser-smoke.py': ('if sizes == first:', 'if True:'), 'window-smoke.py': ('if sizes == first:', 'if True:'), 'online-smoke.py': ('if sizes==first:break', 'pass')}
+TWO = "                if taken > 1:            # From 056: the labels changed across the picture, and it was taken again.\n                    entry['retaken'] = taken\n"
+SAID = {'browser-smoke.py': (TWO, '                pass\n'), 'window-smoke.py': (TWO, '                pass\n'), 'online-smoke.py': ("                if taken>1:entry['retaken']=taken", '                pass')}
+TOOL = [('4-tool-without-its-canary', ('        note_canary = whole(', '        note_canary = None; _ = whole(')),
+        ('5-tool-without-the-hand-over', (': note && page.connectNote ? page.connectNote(text) : text', ': text'))]
+for kind, table in (('1-no-reading-before', BEFORE), ('2-no-retake', AGAIN), ('3-not-said', SAID)):
+    for name, (old, new) in table.items():
+        source = (there / name).read_text(encoding='utf-8')
+        assert source.count(old) == 1, (name, old)
+        (out / kind).mkdir(exist_ok=True)
+        (out / kind / name).write_text(source.replace(old, new), encoding='utf-8')
+for kind, (old, new) in TOOL:
+    source = (there / 'wrap-readback.py').read_text(encoding='utf-8')
+    assert source.count(old) == 1, (old)
+    (out / kind).mkdir(exist_ok=True)
+    (out / kind / 'wrap-readback.py').write_text(source.replace(old, new), encoding='utf-8')
+PY
+for kind in 1-no-reading-before 2-no-retake 3-not-said 4-tool-without-its-canary 5-tool-without-the-hand-over; do
+  python3 -I "$root/stage/game/test/driver-check.py" "$root/kept-canary/$kind"/*.py > "$root/logs/kept-canary-$kind.txt" 2>&1
+  echo "driver-check exit $?" >> "$root/logs/kept-canary-$kind.txt"
+  cat "$root/logs/kept-canary-$kind.txt" >> "$root/logs/kept-canary.txt"
+done
+test "$(grep -c '^driver-check exit 1$' "$root/logs/kept-canary.txt")" = 5 || { echo "a canary of what the self-check keeps did not refuse:"; cut -c1-300 "$root/logs/kept-canary.txt"; exit 1; }

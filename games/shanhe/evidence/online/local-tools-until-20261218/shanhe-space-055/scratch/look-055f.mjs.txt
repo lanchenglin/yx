@@ -1,0 +1,17 @@
+// 055 — why the page breaks the message of an unreadable archive after its semicolon: what atMarks gives for it, character by character.
+import { snapshots, screen } from '/game/test/screen-harness.mjs';
+import { storageMessages } from '/game/test/storage-messages.mjs';
+import { lineWidth, FONTS } from '/game/test/text-fit.mjs';
+
+const { notice, atOpening, ofASave } = storageMessages();
+const page = screen(snapshots.firstRegion, { tab: 'home' });
+const message = [...notice, ...atOpening, ...ofASave].find(text => text.startsWith('档案无法读取或版本不受支持'));
+console.log(JSON.stringify(message), [...message].length);
+console.log('atMarks 22/712:', JSON.stringify(String(page.ctx.atMarks(message, 22, 712))));
+console.log('byClauses 22/712/2:', JSON.stringify(String(page.ctx.byClauses(message, 22, 712, 2))));
+for (let at = 0; at < message.length; at++) {
+  const mark = message[at];
+  if (!'。，；：、！？'.includes(mark)) continue;
+  console.log(at, mark, 'left', lineWidth(message.slice(0, at + 1), 22, FONTS[0][1]).toFixed(1), 'right', lineWidth(message.slice(at + 1), 22, FONTS[0][1]).toFixed(1));
+}
+console.log('source of atMarks in the harness:', String(page.ctx.atMarks).slice(0, 400));

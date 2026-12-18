@@ -1,0 +1,57 @@
+"""docs-054-accepted.py — the second patch, made after reading the first drafts and the six probe receipts: the centre of the ink is told by stage (the box empty, the
+code typed, while it is typed) and as the largest reading of both online runs; what the probes read on both exports is asserted and told as it is (the box empty and
+the code typed read the same on both; while it is typed the ink is low on the 053 export and in the middle on the 054 export — not "the same on both")."""
+from pathlib import Path
+
+path = Path('/tmp/shanhe-space-054/src/docs-054-accepted.py')
+text = path.read_text(encoding='utf-8')
+PAIRS = [
+    ('''    CAPITALS[kind] = (capitals['typing'], capitals['typed'], max(abs(ink[s]['centre'][0]) for s in ink), max(abs(ink[s]['centre'][1]) for s in ink))
+''', '''    CAPITALS[kind] = (capitals['typing'], capitals['typed'])
+    CENTRES[kind] = {s: ink[s]['centre'] for s in ink}
+'''),
+    ('''CAPITALS = {}
+''', '''CAPITALS, CENTRES = {}, {}
+'''),
+    ('''assert CAPITALS == {'touch': ([48.07, 9.01], [48.07, 10.01], 1.0, 0.78), 'desktop': ([57.15, 13.03], [56.15, 13.03], 1.5, 0.59)}, CAPITALS
+''', '''assert CAPITALS == {'touch': ([48.07, 9.01], [48.07, 10.01]), 'desktop': ([57.15, 13.03], [56.15, 13.03])}, CAPITALS
+assert CENTRES == {'touch': {'empty': [0.5, 0.28], 'typing': [0.0, 0.78], 'typed': [1.0, 0.28]}, 'desktop': {'empty': [0.5, 0.09], 'typing': [1.5, 0.59], 'typed': [1.0, 0.59]}}, CENTRES
+STILL = (max(abs(CENTRES[k][s][0]) for k in CENTRES for s in ('empty', 'typed')), max(abs(CENTRES[k][s][1]) for k in CENTRES for s in ('empty', 'typed')))  # the box empty and the code typed
+TYPING = (max(abs(CENTRES[k]['typing'][0]) for k in CENTRES), max(abs(CENTRES[k]['typing'][1]) for k in CENTRES))  # while it is typed
+assert STILL == (1.0, 0.59) and TYPING == (1.5, 0.78), (STILL, TYPING)
+'''),
+    ('''，墨迹的中心离输入框中心横不超过{CAPITALS['touch'][2]}、纵不超过{CAPITALS['touch'][3]}个CSS像素，引擎的输入条在框上、页面不滚动；单独截图在 `input-alone-*`。"''',
+     '''，墨迹的中心离输入框中心，空框与输完时横不超过{STILL[0]}、纵不超过{STILL[1]}，输入中横不超过{TYPING[0]}、纵不超过{TYPING[1]}个CSS像素，引擎的输入条在框上、页面不滚动；单独截图在 `input-alone-*`。"'''),
+    ('''for window in ('touch', 'desktop', 'phone'):
+    before, after = receipt(f'before-054-{window}-receipt.json')['capitals'], receipt(f'054-{window}-receipt.json')['capitals']
+''', '''PROBES, PROBE = {}, {}
+for window in ('touch', 'desktop', 'phone'):
+    before, after = receipt(f'before-054-{window}-receipt.json')['capitals'], receipt(f'054-{window}-receipt.json')['capitals']
+    PROBES[window] = {tag: receipt(name) for tag, name in (('before', f'before-054-{window}-receipt.json'), ('after', f'054-{window}-receipt.json'))}
+    ink = {tag: {e['stage']: e for e in probe['ink']} for tag, probe in PROBES[window].items()}
+    engine = {tag: {h['stage']: h for h in probe['htmlInput']} for tag, probe in PROBES[window].items()}
+    for tag, probe in PROBES[window].items():
+        assert probe['status'] == 'read' and not probe['errors'] and probe['centred'] and probe['htmlInputRighted'] and not probe['offOrigin'], (window, tag)
+        assert all(e['scroll'] == [0, 0] for e in probe['ink']) and all(h['scroll'] == [0, 0] and not h['faults'] and h['shown'] and h['focused'] and h['fontFamily'] == 'Arial' for h in probe['htmlInput']), (window, tag)  # the page does not scroll; the engine's input lies on the box, without a fault
+        assert all(abs(ink[tag][s]['centre'][0]) <= 1 and abs(ink[tag][s]['centre'][1]) <= 1 and not ink[tag][s]['faults'] for s in ('empty', 'typed')), (window, tag)  # the box empty and the code typed: within a CSS pixel of the middle
+        moved = engine[tag]['typing']['rect'][0] - ink[tag]['empty']['box'][0]
+        assert 0 < moved / probe['scale'] < 1 and abs(engine[tag]['typing']['rect'][1] - ink[tag]['empty']['box'][1]) < 0.05, (window, tag)  # the engine's input: to the right of the box by less than one design unit, at the same height
+    assert ink['before']['empty']['centre'] == ink['after']['empty']['centre'] and ink['before']['typed']['centre'] == ink['after']['typed']['centre'], window  # the same on both exports
+    assert ink['before']['typing']['centre'][1] > 1.5 and abs(ink['after']['typing']['centre'][0]) <= 1 and abs(ink['after']['typing']['centre'][1]) <= 1 and not ink['after']['typing']['faults'], window  # while it is typed: low on the 053 export, the middle on the 054 export
+    PROBE[window] = {'low': ink['before']['typing']['centre'][1], 'typing': ink['after']['typing']['centre'], 'shift': round(engine['after']['typing']['rect'][0] - ink['after']['empty']['box'][0], 2),
+                     'empty': ink['after']['empty']['centre'], 'typed': ink['after']['typed']['centre']}
+assert [PROBE[w]['low'] for w in PROBE] == [1.79, 2.1, 1.68] and [PROBE[w]['shift'] for w in PROBE] == [0.24, 0.47, 0.45], PROBE
+assert [PROBE[w]['typing'] for w in PROBE] == [[-0.5, 0.78], [1.0, 0.59], [0.17, 0.34]] and [PROBE[w]['typed'] for w in PROBE] == [[0.5, 0.28], [0.5, 0.59], [0.5, 0.17]] and [PROBE[w]['empty'] for w in PROBE] == [[0.5, 0.28], [0.5, 0.09], [0.5, 0.01]], PROBE
+LOW, SHIFT = '、'.join(str(PROBE[w]['low']) for w in PROBE), '、'.join(str(PROBE[w]['shift']) for w in PROBE)
+STILL_PROBE = (max(abs(PROBE[w][s][0]) for w in PROBE for s in ('empty', 'typed')), max(abs(PROBE[w][s][1]) for w in PROBE for s in ('empty', 'typed')))
+TYPING_PROBE = (max(abs(PROBE[w]['typing'][0]) for w in PROBE), max(abs(PROBE[w]['typing'][1]) for w in PROBE))
+assert STILL_PROBE == (0.5, 0.59) and TYPING_PROBE == (1.0, 0.78), (STILL_PROBE, TYPING_PROBE)
+'''),
+    ('''。其余读数两版相同：墨迹的中心离输入框中心横不超过1个CSS像素，输完的纵不超过1；引擎的输入条落在输入框上、右移不到一个设计单位，页面不滚动。真机上的样子这里量不了。"''',
+     '''。空框与输完的读数两版相同：墨迹的中心离输入框中心横不超过{STILL_PROBE[0]}、纵不超过{STILL_PROBE[1]}个CSS像素。输入中不同：053导出上墨迹偏低，中心在中线下方{LOW}个CSS像素（桌面那一次探针自己记了一条毛病），054导出上输入中的中心横不超过{TYPING_PROBE[0]}、纵不超过{TYPING_PROBE[1]}个CSS像素。两版上引擎的输入条都落在输入框上（右移{SHIFT}个CSS像素，不到一个设计单位），页面不滚动。真机上的样子这里量不了。"'''),
+]
+for was, now in PAIRS:
+    assert text.count(was) == 1, (text.count(was), was[:80])
+    text = text.replace(was, now)
+path.write_text(text, encoding='utf-8')
+print('patched:', len(PAIRS), 'places')

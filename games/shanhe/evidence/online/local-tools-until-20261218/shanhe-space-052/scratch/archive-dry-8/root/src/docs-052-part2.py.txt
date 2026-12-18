@@ -1,0 +1,201 @@
+
+# ------------------------------------------------------------------ the readings of the input, before the landing
+# Three readings, each before the landing: room-input-probe.py with one browser against a container of its own on 43154 — on the 051 export, and on the 052
+# export at 360x640 (touch) and at 1280x900 (mouse). The real page in a browser, nothing off its origin. What is read of a label: whether it is shown, its
+# size, and `off`, the centre of its box from the centre of the input in design units (x right, y up).
+INPUT = (('input-051-receipt.json', 'input-051-', 'input-probe-before-051-c.log', '051', 360, 640), ('input-052-touch-receipt.json', 'input-052-touch-', 'input-probe-after-052-a.log', '052', 360, 640),
+         ('input-052-desktop-receipt.json', 'input-052-desktop-', 'input-probe-after-052-b.log', '052', 1280, 900))
+READINGS = {}
+for name, prefix, log, build, width, height in INPUT:
+    reading = receipt(name)
+    after = build == '052'
+    assert reading['status'] == 'read' and reading['centred'] is after and reading['errors'] == [] and reading['offOrigin'] == [] and not SECRET.search(json.dumps(reading, ensure_ascii=False)), name
+    assert reading['viewport'] == {'width': width, 'height': height} and reading['typed'] == {'letters': 6, 'aRoomHasIt': False} and reading['scale'] == (0.5332 if width == 1280 else 0.3791), name
+    assert reading['input'] == ('real browser mouse/keyboard only' if width == 1280 else 'real browser touch/keyboard only') and reading['physicalDevice'] is False, name
+    assert [stage['stage'] for stage in reading['readings']] == ['empty', 'typed'] and reading['pictures'] == ['room-input-empty.png', 'room-input-filled.png'] and len(pictures(EVdir, prefix)) == 2, name
+    # What the launcher was told at the end of the reading: the status line of the probe, as its log ends.
+    # What the probe said at the end, as its log ends: the status, how many readings, whether centred, the faults of each reading.
+    said = {'status': 'read', 'centred': after, 'readings': len(reading['readings']), 'faults': [stage['faults'] for stage in reading['readings']], 'failure': ''}
+    assert read(log).rstrip().splitlines()[-1] == json.dumps(said, ensure_ascii=False), name
+    READINGS[build, width] = {}
+    for stage in reading['readings']:
+        empty = stage['stage'] == 'empty'
+        assert stage['box'] == [692, 120] and [label['name'] for label in stage['labels']] == ['Value', 'Placeholder'] and [label['overflow'] for label in stage['labels']] == [int(after), int(after)], name
+        # The empty input shows its placeholder (27), the typed one its code (32): one label shown, the other not.
+        shown = [label for label in stage['labels'] if label['active']]
+        hidden = [label for label in stage['labels'] if not label['active']]
+        assert len(shown) == 1 and len(hidden) == 1 and shown[0]['name'] == ('Placeholder' if empty else 'Value') and shown[0]['fontSize'] == (27 if empty else 32), name
+        assert [round(side, 2) for side in shown[0]['off']] == ([1, 0] if after else [-228.51, 34.8] if empty else [-279.94, 34.8]), name
+        size_drawn = [round(side, 2) for side in shown[0]['size']]
+        # From 052 the label shown keeps the box of the input; before, it took the size of its text (50.4 high: a line as the engine measures it).
+        assert size_drawn == [690, 120] if after else size_drawn[1] == 50.4 and size_drawn[0] < 300, (name, size_drawn)
+        assert [round(side, 2) for side in hidden[0]['size']] == [690, 120] and [round(side, 2) for side in hidden[0]['off']] == [1, 0], name  # a label not shown keeps the box it was given
+        css = [round(side * reading['scale'], 2) for side in shown[0]['off']]
+        assert stage['faults'] == ([] if after else [[shown[0]['name'], shown[0]['text'][:12], *css]]), name
+        READINGS[build, width][stage['stage']] = (shown[0], css)
+assert sorted(READINGS) == [('051', 360), ('052', 360), ('052', 1280)], sorted(READINGS)
+OLD_CODE, OLD_PLACE = READINGS['051', 360]['typed'][1], READINGS['051', 360]['empty'][1]
+assert OLD_CODE == [-106.14, 13.19] and OLD_PLACE == [-86.64, 13.19] and READINGS['052', 360]['typed'][1] == READINGS['052', 1280]['empty'][1] == [0.38, 0.0]
+said = read('input-probe.log').rstrip().splitlines()
+UP = 'probe container shanhe-probe-{tag} up (HTTP 200), serving the {build} export, data /tmp/shanhe-probe-data-{tag}'
+assert len(said) == 9 and [said[at] for at, tag, build in ((0, 'before-051-a', '051'), (1, 'before-051-b', '051'), (2, 'before-051-c', '051'), (3, 'after-052-a', '052'), (6, 'after-052-b', '052'))] == [UP.format(tag=tag, build=build) for at, tag, build in
+                                                                          ((0, 'before-051-a', '051'), (1, 'before-051-b', '051'), (2, 'before-051-c', '051'), (3, 'after-052-a', '052'), (6, 'after-052-b', '052'))], said
+assert said[4].startswith('after-052-a exit 0 {"status": "read", "centred": true, ') and said[7].startswith('after-052-b exit 0 {"status": "read", "centred": true, ') and said[5] == 'shanhe-probe-after-052-a stopped' and said[8] == 'shanhe-probe-after-052-b stopped', said[4:]
+# The two first readings on the 051 export never settled (the page was asked for a class the build does not have) and, stopped at 150 seconds, wrote no receipt:
+# the first said nothing, the second had got as far as the input; both logs are kept. (The launcher of those three first readings wrote its "up" line alone: it
+# was made to write the exit and the stop with the reading that came after.)
+HUNG = [read(f'superseded/input-probe-{tag}.log') for tag in ('before-051-a', 'before-051-b')]
+assert HUNG[0] == '' and HUNG[1].rstrip().splitlines()[-1].endswith(' the input is on the page'), [log[-300:] for log in HUNG]
+
+# ------------------------------------------------------------------ the local runs
+# Each run of 052 against the run of 051 it stands for: the same kind of driver at the same place — on the temporary static service of the export, and on the main
+# preview after the switch. The drivers of the shell, of the game and of the window are 051's, hash for hash: a run checks what 051's checked, reads the same
+# labels at the same sizes (but for the two rows of the record that are not drawn), and its pictures are 051's bytes but where the village is drawn and where
+# the record is drawn.
+# [run, receipt here, prefix here, receipt of 051, prefix of 051]
+STATIC = (('shell-377', 'shell-receipt-377.json', '377-', 'shell-receipt-341.json', '341-'), ('local360-378', 'local-360-receipt-378.json', '378-360-', 'local-360-receipt-342.json', '342-360-'),
+          ('local390-379', 'local-receipt-379.json', '379-390-', 'local-receipt-343.json', '343-390-'), ('window-380', 'window-receipt-380.json', '380-', 'window-receipt-344.json', '344-'),
+          ('campaign-381', 'campaign-receipt-381.json', '381-campaign-', 'campaign-receipt-345.json', '345-campaign-'),
+          ('campaign-382', 'campaign-again-receipt-382.json', '382-campaign-again-', 'campaign-again-receipt-346.json', '346-campaign-again-'))
+MAIN = (('shell-384', 'main-shell-receipt-384.json', '384-main-', 'main-shell-receipt-358.json', '358-main-'), ('local360-385', 'main-local-360-receipt-385.json', '385-360-main-', 'main-local-360-receipt-359.json', '359-360-main-'),
+        ('local390-386', 'main-local-receipt-386.json', '386-390-main-', 'main-local-receipt-360.json', '360-390-main-'), ('window-387', 'main-window-receipt-387.json', '387-main-', 'main-window-receipt-361.json', '361-main-'),
+        ('campaign-388', 'main-campaign-receipt-388.json', '388-campaign-main-', 'main-campaign-receipt-362.json', '362-campaign-main-'),
+        ('campaign-389', 'main-campaign-again-receipt-389.json', '389-campaign-again-main-', 'main-campaign-receipt-362.json', '362-campaign-main-'))
+COUNT = {'shell': 11, 'local360': 62, 'local390': 62, 'window': 21, 'campaign': 153}
+PROBE_NUMBER = 383  # the run number of the one public session probe of the switch
+PREFIX = {run: prefix for run, _, prefix, _, _ in STATIC + MAIN}  # the prefix of the pictures of a run of 052 in the evidence
+RECEIPT_OF = {run: name for run, name, *_ in STATIC + MAIN}
+SCREENS = {'local360': 29, 'local390': 29, 'window': 7, 'campaign': 83}
+# The screens of the local driver where the home is drawn with the names of its buildings (the village: the villagers and the flag moved).
+VILLAGE = ['home-initial', 'home-regional-power', 'home-upgraded', 'invalid-save-with-legacy', 'invalid-save']
+VILLAGE_SIZES = {390: '(101, 289, 364, 435)', 360: '(108, 219, 309, 330)', 1280: '(539, 308, 821, 464)'}  # the box of the differing pixels at the width of the picture
+RECORD = '(20, 570, 365, 645)'  # completion-guidance: the two rows that are not drawn and the bottom of the list
+RULES_PAGE = (game / 'assets/Rules.ts').read_text(encoding='utf-8')
+SIEGE = '5名攻城车入列；驻军无日耗，出征另需粮草。'
+FARM, MILITIA, ORDER, SAVED = '农田2级开工，需1日。', '5名乡勇入列；驻军无日耗，出征另需粮草。', '望溪堡治安升至70，属地收入增加。', '练习配置已保存，原档物资未扣除。联机需独立完成服务器成长。'
+LOCAL_NOTICES = [('home-upgraded', FARM), ('army', MILITIA), ('first-region-conquered', ORDER)]  # the three a run at 360x640 or at the default size always meets
+CAMPAIGN_SURE = LOCAL_NOTICES + [('saved-expedition', SAVED)]  # met in every campaign run of the driver since 051
+POLICY = '赤川州施行民生政策。民生：本州粮税+50%，其他采集也+25%；青岚政策亦影响家园。不增加储量或仓容。'
+KNOWN_NOTICES = {FARM, MILITIA, ORDER, SAVED, SIEGE, POLICY}
+assert '名${unit.name}入列；驻军无日耗，出征另需粮草。' in RULES_PAGE and '攻城车' in RULES_PAGE, 'the notice, as the rule writes it'
+
+
+def window(run):
+    # A run of the window driver: 21 checks, in the same order; seven screens; no fault of the rules.
+    return (run['status'] == 'passed' and len(run['checks']) == 21 and len(run.get('text', [])) == 7 and not run.get('errors') and not run.get('runtimeErrors') and not run['offOrigin']
+            and texts_kept(run) and all(not entry.get('shrunk') and 'reads' not in entry and not findings(entry) for entry in run['text']))
+
+
+def texts_apart(now, before):
+    # The screens on which two runs of one kind of driver do not read the same labels at the same sizes.
+    return [t['screen'] for t, o in zip(now.get('text', []), before.get('text', [])) if (t['screen'], t.get('texts'), t['smallest']) != (o['screen'], o.get('texts'), o['smallest'])]
+
+
+def where_read(name):
+    # What picture-differences.py read straight from the pictures in the folders of the runs, after the runs: of each run, the pictures that are not 051's
+    # bytes and the box of the differing pixels of each.
+    rows, head = {}, None
+    lines = read(name).splitlines()
+    headed = [line for line in lines if line.startswith('# ')]
+    assert lines[:len(headed)] == headed and len(headed) >= 5, name  # the heading lines come first, and only there
+    for line in lines[len(headed):]:
+        if line.startswith('  '):
+            screen, said = line[2:].split('  052/051 ')
+            assert head is not None and screen not in rows[head], line
+            rows[head][screen] = said
+        else:
+            head = line.split(' ')[0]
+            assert head not in rows, head
+            rows[head] = {}
+    return rows
+
+
+RUNS, NOTICES, PICTURES_APART = {}, {}, {}  # of each run: its pictures that are not 051's bytes, by screen, with the box of each
+for group, table, differences_file in (('static', STATIC, 'static-picture-differences.txt'), ('main', MAIN, 'main-picture-differences.txt')):
+    where = where_read(differences_file)
+    assert sorted(where) == sorted(run for run, *_ in table), (differences_file, sorted(where))
+    for run, name, prefix, before_name, before_prefix in table:
+        now, before = receipt(name), was(before_name)
+        kind = run.split('-')[0]
+        assert not SECRET.search(json.dumps(now, ensure_ascii=False)) and now.get('viewport') == before.get('viewport') and before['status'] == 'passed' and not now.get('errors'), name
+        assert now['checks'] == before['checks'], name
+        mine, theirs = pictures(EVdir, prefix), pictures(PREVdir, before_prefix)
+        assert sorted(mine) == sorted(theirs), (name, sorted(set(mine) ^ set(theirs)))
+        changed = [screen[:-4] for screen in sorted(mine) if (EVdir / mine[screen]).read_bytes() != (PREVdir / theirs[screen]).read_bytes()]
+        assert list(where[run]) == changed, (name, list(where[run]), changed)
+        boxes = where[run]
+        if kind == 'shell':
+            assert shell(now, 11) and now['shell'] == before['shell'] and now['iconDrawn'] == before['iconDrawn'] and now['homeScreenIconDrawn'] == before['homeScreenIconDrawn'], name
+            # The splash, by when it was taken; the loaded page is the home, with the village.
+            assert changed == ['load-2-after-500ms', 'load-3-after-2000ms', 'loaded'] or changed == ['load-3-after-2000ms', 'loaded'], (name, changed)
+            assert boxes['loaded'] == VILLAGE_SIZES[390] and boxes['load-3-after-2000ms'] == VILLAGE_SIZES[390], (name, boxes)
+            RUNS[group, kind] = (run, name, len(mine), changed)
+            PICTURES_APART[run] = (changed, boxes)
+            continue
+        if kind == 'window':
+            assert window(now) and window(before) and screens(now) == screens(before) and changed == ['portrait', 'sideways-after-going-on', 'small-phone'], (name, changed)
+            assert boxes['portrait'] == VILLAGE_SIZES[390] and boxes['sideways-after-going-on'] == '(378, 133, 500, 201)' and boxes['small-phone'] == '(96, 195, 274, 293)', (name, boxes)
+            RUNS[group, kind] = (run, name, len(mine), changed)
+            PICTURES_APART[run] = (changed, boxes)
+            continue
+        assert local(now, COUNT[kind]) and len(now.get('text', [])) == SCREENS[kind] == len(before.get('text', [])), name
+        assert [entry['screen'] for entry in now['text']] == [entry['screen'] for entry in before['text']] and [entry['smallest'] for entry in now['text']] == [entry['smallest'] for entry in before['text']], name
+        width = 360 if kind == 'local360' else 390
+        assert changed == (['completion-guidance'] if kind == 'campaign' else []) + ['desktop'] + VILLAGE + ['save-refused'], (name, changed)
+        # The desktop size draws the home too: the same box, set where the game stands in the window.
+        assert all(boxes[screen] == VILLAGE_SIZES[width] for screen in VILLAGE + ['save-refused']) and boxes['desktop'] == VILLAGE_SIZES[1280], (name, boxes)
+        found = differences(now, before)
+        if kind == 'campaign':
+            # The record draws six rows, not eight: the two oldest are not drawn (the last of them said what the sixth says).
+            assert found == [('completion-guidance', 54, 52)] and apart(now, before) == [('completion-guidance', [], ['第160日 · ' + SIEGE[2:], '第161日 · ' + SIEGE[2:]])], (name, found, apart(now, before))
+            assert boxes['completion-guidance'] == RECORD, (name, boxes)
+        else:
+            assert not found and not apart(now, before), (name, found)
+        met = notices(now)
+        # On which screens a notice is still showing when the driver comes is a matter of timing: every one waited for is a notice the game writes, and it is gone
+        # from the labels and from the picture of its screen. The screens a run always meets are read and waited for here.
+        assert all(notice == dict(LOCAL_NOTICES)[screen] for screen, notice, _ in met if screen in dict(LOCAL_NOTICES)) and all(notice in KNOWN_NOTICES for _, notice, _ in met), (name, met)
+        if kind == 'campaign':
+            assert [(screen, notice) for screen, notice, _ in met if screen in dict(CAMPAIGN_SURE)] == CAMPAIGN_SURE, (name, met)
+        else:
+            assert sorted(screen for screen, _, _ in met if screen in dict(LOCAL_NOTICES)) == sorted(screen for screen, _ in LOCAL_NOTICES), (name, met)
+        assert all(wait > 2500 for screen, _, wait in met if screen in dict(CAMPAIGN_SURE)) and all(wait < 3900 for _, _, wait in met), (name, met)
+        RUNS[group, kind] = (run, name, len(mine), changed, found, met)
+        NOTICES[group, kind] = met
+        PICTURES_APART[run] = (changed, boxes)
+# What the launchers wrote: a run's line (how many checks passed), then the hour they were done.
+for group, launcher, last in (('static', 'local-static.log', 'local static done'), ('main', 'local-main.log', 'local main done')):
+    said, logged = read(launcher).rstrip().splitlines(), [run for run, *_ in (STATIC if group == 'static' else MAIN) if not run.startswith('campaign')]
+    assert len(said) == len(logged) + 1 and said[-1].startswith(last + ' '), (launcher, said)
+    assert all(line == f"{run} exit 0 passed {COUNT[run.split('-')[0]]} checks" for line, run in zip(said, logged)), launcher
+for launcher, number, tag in (('campaign-static.log', 381, 'static'), ('campaign-static-again.log', 382, 'static-again'), ('campaign-main.log', 388, 'main'), ('campaign-main-again.log', 389, 'main-again')):
+    said = read(launcher).rstrip().splitlines()
+    assert said[0] == f"campaign-{number} exit 0 passed {COUNT['campaign']} checks {SCREENS['campaign']} screens" and len(said) == 2 and said[1].startswith(f'campaign {tag} done '), (launcher, said)
+for launcher, tag in (('static-runs.log', 'static runs done '), ('main-runs.log', 'main runs done ')):
+    said = read(launcher).rstrip().splitlines()
+    assert sum(line.startswith('local.sh exit 0') for line in said) == 1 and sum(line.startswith('campaign.sh exit 0') for line in said) == 2 and any(line.startswith(tag) for line in said), (launcher, said)
+# The two campaigns against each other, on the static service and on the main preview: a screen at rest is the same picture and reads the same (the tool's
+# reading of each pair is kept: campaign-repeat-static.txt, campaign-repeat-main.txt).
+CAMPAIGN_PICTURES = None
+for first, second, said_file in (('campaign-381', 'campaign-382', 'campaign-repeat-static.txt'), ('campaign-388', 'campaign-389', 'campaign-repeat-main.txt')):
+    a, b = receipt(RECEIPT_OF[first]), receipt(RECEIPT_OF[second])
+    assert local(b, COUNT['campaign']) and screens(a) == screens(b) and [(e['screen'], e.get('texts')) for e in a['text']] == [(e['screen'], e.get('texts')) for e in b['text']], second
+    mine, hers = pictures(EVdir, PREFIX[first]), pictures(EVdir, PREFIX[second])
+    assert sorted(mine) == sorted(hers) and not [screen for screen in mine if (EVdir / mine[screen]).read_bytes() != (EVdir / hers[screen]).read_bytes()], second
+    assert CAMPAIGN_PICTURES in (None, len(mine)), len(mine)
+    CAMPAIGN_PICTURES = len(mine)
+    met_a, met_b = notices(a), notices(b)
+    # The same screens with a notice, saying the same; every notice a notice the game writes.
+    assert [(s, n) for s, n, _ in met_a] == [(s, n) for s, n, _ in met_b] and all(notice in KNOWN_NOTICES for _, notice, _ in met_b), (second, met_a, met_b)
+    said = read(said_file).rstrip().splitlines()
+    assert said[1] == f'pictures: {len(mine)} of {len(mine)} byte for byte the same; different: []' and said[2] == f'entries whose labels and sizes read the same: {len(a["text"])} of {len(a["text"])}' and said[-2] == 'the same screens with a notice, saying the same: True', said[1:3]
+# ...and on the main preview after the switch: the same labels as on the static service, the same pictures (the splash of the shell driver excepted: by when it was taken).
+for kind in ('shell', 'local360', 'local390', 'window', 'campaign'):
+    main_run, static_run = RUNS['main', kind], RUNS['static', kind]
+    main_receipt, static_receipt = receipt(main_run[1]), receipt(static_run[1])
+    if kind != 'shell':
+        assert screens(main_receipt) == screens(static_receipt) and not texts_apart(main_receipt, static_receipt), kind
+    apart_pictures = [screen for screen in pictures(EVdir, PREFIX[main_run[0]]) if (EVdir / pictures(EVdir, PREFIX[main_run[0]])[screen]).read_bytes() != (EVdir / pictures(EVdir, PREFIX[static_run[0]])[screen]).read_bytes()]
+    assert not apart_pictures or (kind == 'shell' and set(apart_pictures) <= {'load-2-after-500ms.png'}), (kind, apart_pictures)
+SHELL_SPLASH = sorted({screen for group in ('static', 'main') for screen in RUNS[group, 'shell'][3] if screen == 'load-2-after-500ms'})
+assert all(set(RUNS[group, 'shell'][3]) <= {'load-2-after-500ms', 'load-3-after-2000ms', 'loaded'} for group in ('static', 'main'))

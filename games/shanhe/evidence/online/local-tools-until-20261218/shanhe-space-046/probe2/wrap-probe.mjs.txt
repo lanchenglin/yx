@@ -1,0 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { wrappedLines, lineWidth } from '/game/test/text-fit.mjs';
+const CLOSING = /[!,.:;'}\]%\?>、‘“》？。，！]+$/;
+// [name, size, width, most lines]
+const BOXES = [['toast', 23, 684, 2], ['band', 25, 492, 4]];
+const bad = (text, size, width, most) => { const lines = wrappedLines(text, size, width); const last = lines.at(-1).replace(CLOSING, ''); return lines.length > most ? 'too long' : lines.length > 1 && lineWidth(last, size) < size * 2 - 0.01 ? 'orphan' : ''; };
+for (const file of ['NetworkClient', 'CampaignStorage', 'ArchiveStorage', 'Archives', 'BattleStatus', 'Rules']) {
+  const source = readFileSync(`/game/assets/${file}.ts`, 'utf8');
+  const literals = [...new Set([...source.matchAll(/'([^'\n]*)'|`([^`\\]*)`/g)].map(m => m[1] ?? m[2]).filter(text => text && /[一-鿿]{2}/.test(text) && !text.includes('${')))];
+  const rows = [];
+  for (const text of literals) for (const [box, size, width, most] of BOXES) { const why = bad(text, size, width, most); if (why) rows.push(`${box}:${why} | ${text} | ${JSON.stringify(wrappedLines(text, size, width).at(-1))}`); }
+  console.log(`== ${file}: ${literals.length} literals, ${rows.length} findings`);
+  for (const row of rows) console.log('  ', row);
+}

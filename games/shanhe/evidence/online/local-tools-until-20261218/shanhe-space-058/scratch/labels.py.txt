@@ -1,0 +1,16 @@
+"""labels.py <receipt.json> <screen name> [part of a text] — the texts the driver read on one screen, with the size each was drawn at. Read only.
+    python3 -I labels.py /tmp/shanhe-space-058/runs/campaign-515/receipt.json saved-expedition
+"""
+import json
+import sys
+
+receipt = json.load(open(sys.argv[1], encoding='utf-8'))
+screen = sys.argv[2]
+part = sys.argv[3] if len(sys.argv) > 3 else ''
+found = [entry for entry in receipt['text'] if entry['screen'] == screen]
+assert found, f'no screen named {screen!r}; the first names are {[entry["screen"] for entry in receipt["text"]][:12]}'
+for entry in found:
+    print(f"{entry['screen']}: {entry['labels']} texts, smallest {entry['smallest']}, shrunk by the engine {entry.get('shrunk') or []}, a last line alone {entry.get('alone') or []}, an amount off its measure {entry.get('split') or []}")
+    for text, size in entry['texts']:
+        if part in str(text):
+            print(f'  {size}  {text!r}')

@@ -1,0 +1,41 @@
+"""Look at the new campaign pages in a throwaway local-mode browser (no server involved)."""
+import json, sys
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=False)
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')?.getSnapshot()"
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    ctx = browser.new_context(viewport={'width': 360, 'height': 640}, is_mobile=True, has_touch=True, locale='zh-CN')
+    page = ctx.new_page(); errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.goto('http://127.0.0.1:43150/')
+    page.wait_for_function("() => {const s=(" + PROBE + ")(); return s && s.tab==='home';}")
+    def snap(): return page.evaluate(PROBE)
+    def tap(id):
+        b = next(b for b in snap()['buttons'] if b['id'] == id and b['enabled'])
+        box = page.locator('#GameCanvas').bounding_box(); scale = min(box['width'] / 780, box['height'] / 1688)
+        page.touchscreen.tap(box['x'] + (box['width'] - 780 * scale) / 2 + b['x'] * scale, box['y'] + (box['height'] - 1688 * scale) / 2 + b['y'] * scale)
+        page.wait_for_timeout(350)
+    page.screenshot(path=str(out / 'home.png'))
+    tap('building:barracks'); page.screenshot(path=str(out / 'home-barracks.png'))
+    tap('building:hall'); page.screenshot(path=str(out / 'home-hall.png'))
+    tap('tab:world'); page.screenshot(path=str(out / 'world.png'))
+    for region in range(6): tap(f'region:{region}'); page.screenshot(path=str(out / f'world-region-{region}.png'))
+    tap('region:0'); tap('site:r1-bandit')
+    tap('site:r1-village'); tap('tactic:assault'); page.screenshot(path=str(out / 'world-village.png'))
+    tap('region:5'); page.screenshot(path=str(out / 'world-capital.png'))
+    tap('tab:army'); page.screenshot(path=str(out / 'army.png'))
+    tap('tab:chronicle'); page.screenshot(path=str(out / 'chronicle.png'))
+    tap('chronicle:logs'); page.screenshot(path=str(out / 'chronicle-logs.png'))
+    tap('building:hall'); page.screenshot(path=str(out / 'home-hall.png'))
+    tap('ledger'); page.screenshot(path=str(out / 'ledger.png')); tap('ledger:region:1'); page.screenshot(path=str(out / 'ledger-region.png')); tap('close-ledger')
+    tap('help') if any(b['id'] == 'help' for b in snap()['buttons']) else None
+    tap('tab:home'); tap('help'); page.screenshot(path=str(out / 'help.png')); tap('close')
+    tap('pause'); page.screenshot(path=str(out / 'pause.png')); tap('resume')
+    tap('tab:chronicle'); tap('rewind'); page.screenshot(path=str(out / 'rewind.png')); tap('cancel-rewind')
+    tap('reset'); page.screenshot(path=str(out / 'reset.png')); tap('cancel')
+    tap('tab:home'); tap('next-day'); page.wait_for_timeout(600); page.screenshot(path=str(out / 'home-next-day.png'))
+    (out / 'shots.json').write_text(json.dumps({'errors': errors, 'final': {k: snap()[k] for k in ('tab', 'day', 'modal', 'toast')}}, ensure_ascii=False))
+    print(json.dumps({'errors': errors, 'day': snap()['day']}))
+    browser.close()

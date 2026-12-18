@@ -1,0 +1,74 @@
+"""2026-12-18 — PROGRESS.md brought to say what the housekeeping after the commit deleted and what it kept (the section for the pause
+said the Windows project copies were kept as they were; the caches inside the old copies are gone now). The numbers are read from the
+manifest of the cleanup.
+
+    python3 -I records-after-cleanup.py --dry
+    python3 -I records-after-cleanup.py
+"""
+import json
+import shutil
+import sys
+from pathlib import Path
+
+WRAP = Path('/tmp/shanhe-wrap-20261218')
+REPO = Path('/home/lan/projects/yx-shanhe-pvp')
+PROGRESS = REPO / 'games/shanhe/PROGRESS.md'
+RUNS = sorted((Path.home() / '.hermes/reports/filesystem-housekeeping').glob('shanhe-cleanup-20261218-*'))
+assert len(RUNS) == 1, RUNS
+RUN = RUNS[0]
+M = json.loads((RUN / 'manifest.json').read_text(encoding='utf-8'))
+plan = json.loads((RUN / 'dry-run-plan/plan.json').read_text(encoding='utf-8'))['summary']
+DRY = sys.argv[1:] == ['--dry']
+assert DRY or not sys.argv[1:], sys.argv
+deleted = [s for s in M['steps'] if s.get('kind') == 'deleted']
+assert all(s['verified_absent'] for s in deleted) and not M['skipped']
+libraries = sum(1 for s in deleted if s['path'].endswith('/library'))
+temps = sum(1 for s in deleted if s['path'].endswith('/temp'))
+files, gib = M['deleted']['files'], M['deleted']['logical_bytes'] / 1073741824
+assert libraries == plan['projects'] - 1 and temps == plan['projects'] - 2 and libraries + temps == M['deleted']['folders'], (libraries, temps, plan['projects'])
+GIB = f'{gib:.2f} GiB'
+D_TEXT = f'{M["d_free_before_bytes"]/1073741824:.1f} → {M["d_free_after_bytes"]/1073741824:.1f} GiB'
+assert M['explanation_of_the_containers']['other_containers_before_all_still_there_after'] is True
+
+text = PROGRESS.read_text(encoding='utf-8')
+old = '- Windows侧的工程与导出（`D:\\YXGames\\Shanhe-Online-0NN`、`D:\\YXBuilds\\shanhe-online-web-0NN`）和 `/tmp` 里的身份数据都原样保留。'
+assert text.count(old) == 1, text.count(old)
+new = (f'- Windows侧每一版的工程副本（`D:\\YXGames\\Shanhe-…`，{plan["projects"]}份）与导出（`D:\\YXBuilds\\shanhe-…`，{plan["exports"]}份，各版的预览）都保留，`/tmp` 里的身份数据原样保留。入库之后清了一次缓存：除了067的工程，每份工程副本里的 `library` 与 `temp`（Creator 导入和构建时自己生成的，{libraries}＋{temps}个文件夹、{files:,}个文件、{GIB}）都删了；'
+       '`Shanhe-Online-039` 的 `temp` 也留着，057起每一版的 strict 类型检查读它里面的引擎声明。源文件都在，要重建旧版时 Creator 会重新生成这两个文件夹。D盘可用空间 {D_TEXT}。')
+text = text.replace(old, new)
+old2 = '- 下一个运行号550，下一个构建号068；候选见“下一轮（068，未动手）”。\n'
+assert text.count(old2) == 1, text.count(old2)
+text = text.replace(old2, old2 + '- 旧版工程副本里已经没有 `library`/`temp`（067的有）；新建一版只从上一版拷配置，不受影响。strict 用的声明在 `D:\\YXGames\\Shanhe-Online-039\\temp\\declarations`，别清。\n')
+old3 = '2026-12-18按用户的要求分几个提交入库并推送到origin（用户的fork `lanchenglin/yx`），细目见上面“暂停时的状态（2026-12-18）”的“入库”。'
+assert text.count(old3) == 1, text.count(old3)
+print(f'PROGRESS.md {len(PROGRESS.read_text(encoding="utf-8"))} → {len(text)} characters; {libraries}+{temps} folders, {files:,} files, {GIB}; D: {D_TEXT}')
+# The repository the branch was pushed to is the user's own public repository, not a fork GitHub knows (asked of the GitHub API
+# without logging in: fork false, visibility public). The records said "fork"; they say what it is.
+assert text.count('origin（用户的fork `lanchenglin/yx`）') == 2
+text = text.replace('origin（用户的fork `lanchenglin/yx`）', 'origin（用户自己的公开仓库 `lanchenglin/yx`）')
+assert 'fork' not in text
+others = {}
+for name, count in (('README.md', 1), ('ONLINE-ACCEPTANCE.md', 2)):
+    path = REPO / 'games/shanhe' / name
+    was = path.read_text(encoding='utf-8')
+    assert was.count('origin（用户的fork）') == count and was.count('fork') == count, (name, was.count('fork'))
+    others[path] = was.replace('origin（用户的fork）', 'origin（用户自己的公开仓库 `lanchenglin/yx`）')
+    print(f'{name}: {len(was)} → {len(others[path])} characters ({count} place{"s" if count > 1 else ""})')
+if DRY:
+    out = WRAP / 'records-after-cleanup-preview'
+    assert not out.exists()
+    out.mkdir()
+    for path, content in ((PROGRESS, text), *others.items()):
+        (out / path.name).write_text(content, encoding='utf-8')
+    print('dry: nothing written; the texts as they would be are in records-after-cleanup-preview/')
+    sys.exit(0)
+backup = WRAP / 'records-before-20261218-after-cleanup'
+assert not backup.exists()
+backup.mkdir()
+for path in (PROGRESS, *others):
+    shutil.copyfile(path, backup / path.name)
+    assert path.read_text(encoding='utf-8') == (backup / path.name).read_text(encoding='utf-8'), 'changed since it was read'
+PROGRESS.write_text(text, encoding='utf-8')
+for path, content in others.items():
+    path.write_text(content, encoding='utf-8')
+print('written')

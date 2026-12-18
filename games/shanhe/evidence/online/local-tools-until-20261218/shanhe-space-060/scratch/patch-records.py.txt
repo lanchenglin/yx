@@ -1,0 +1,57 @@
+from pathlib import Path
+p = Path('/tmp/shanhe-space-060/src/records-060.py')
+s = p.read_text(encoding='utf-8')
+
+
+def swap(old, new):
+    global s
+    assert s.count(old) == 1, (s.count(old), old[:80])
+    s = s.replace(old, new)
+
+
+# 1. readings asked of the files: the pennants, the comment that is wrong, the card of the capital as it still reads
+swap("eye = json.loads((ROOT / 'logs/eye-060.json').read_text(encoding='utf-8'))\n",
+     "eye = json.loads((ROOT / 'logs/eye-060.json').read_text(encoding='utf-8'))\n"
+     "assert said('pennants-before-after.txt', r'^before: .*the top of the pennant -15\\.0 .*overlaps: true$') and said('pennants-before-after.txt', r'^before: .*the top of the pennant -13\\.0 .*overlaps: true$')\n"
+     "assert said('pennants-before-after.txt', r'^after: .*the top of the pennant 6\\.0 .*overlaps: false$') and said('pennants-before-after.txt', r'^after: .*the top of the pennant 8\\.0 .*overlaps: false$')\n"
+     "pennants = (TREE / 'pennants-before-after.txt').read_text(encoding='utf-8')\n"
+     "assert pennants.count('overlaps: true') == 2 and pennants.count('overlaps: false') == 2 and pennants.count('the top row') == 4\n"
+     "assert 'They fly 34 now: the pennant begins 2 units' in (TREE / 'pages.test.mjs.txt').read_text(encoding='utf-8'), 'the comment of the test, as wrong as the record says it is'\n"
+     "assert ['山河帝都，最强城防；占领全部四十二处地点才能统一。', 23] in screens['full-unified-world']['texts'], 'the card of the capital still says what it said'\n")
+# 2. the pennants, as measured
+swap("f\"营帐篷子的旗子：改前旗面顶端在上一排名签下沿之上13个设计单位（{L('改之前的读数', 'look-before.txt')}），改后在下沿之下2个单位。\",",
+     "f\"营帐篷子的旗子（{L('读数', 'pennants-before-after.txt')}、{L('工具', 'look4.mjs.txt')}）：四面营帐篷子里有两面（各州同样的两面）的旗面顶端高出上一排名签的下沿15.0与13.0个设计单位，旗面23高，被名签压住一大半；改后两面都在那条下沿之下6.0与8.0个单位，地图上没有任何一面旗子与名签重叠（{L('改之前的另一份读数', 'look-before.txt')}：每一张地图上七处名签、四面营帐旗，两面在名签下面）。\",")
+# 3. what the test of the ledger reads
+swap("两种字体里都放得下，标题在四处未占领时带括号、全打下与统一后不带。", "两种字体、拉丁部分各±5%里都放得下并且右端与数字对齐，标题在家园页签与还有未占领地点的州上带括号、整州已打下与统一后的家园不带。")
+swap("两种故意写错的页面各自只在对应的那几项失败；", "两种字体、拉丁部分各±5%里都放得下，两种故意写错的页面各自只在对应的那几项失败；") if False else None
+# 4. the line of the previous versions
+swap("new_progress = once(new_progress, '- 上一版059：出征配置页“拥有”一行带千分位，[screens-058](evidence/online/screens-058/)；057：', '- 上一版059：窗口太小时的提示正文挪正，[screens-059](evidence/online/screens-059/)；058：出征配置页“拥有”一行带千分位，[screens-058](evidence/online/screens-058/)；057：')",
+     "new_progress = once(new_progress, '- 上一版058：出征配置页“拥有”一行带千分位，[screens-058](evidence/online/screens-058/)；057：', '- 上一版059：窗口太小时的提示正文挪正，[screens-059](evidence/online/screens-059/)；058：出征配置页“拥有”一行带千分位，[screens-058](evidence/online/screens-058/)；057：')")
+# 5. what is not solved: the card of the capital, and the comment that is wrong
+swap("而同一张卡上写“7,128 / 5,766”——规则模块里的一句模板，页面测试钉着那一行源码、又用自己的模板在几处拼这句话，读回清单与驱动自检里也各有一处，要连它们一起改；",
+     "而同一张卡上写“7,128 / 5,766”——规则模块里的一句模板，页面测试钉着那一行源码、又用自己的模板在几处拼这句话，读回清单与驱动自检里也各有一处，要连它们一起改；统一之后帝都的卡片仍写“占领全部四十二处地点才能统一。”（规则里帝都的说明；这一版只改了地图上那句）；")
+swap("③联机审读那条“很显眼”（重试按钮压住提示框）核过是误读：按钮本来就是提示带的右端，带子和按钮是一体画的。",
+     "③联机审读那条“很显眼”（重试按钮压住提示框）核过是误读：按钮本来就是提示带的右端，带子和按钮是一体画的。"
+     "④`test/pages.test.mjs`里“地图上没有一面旗子站在名签下面”那一项的注释把改后的距离写成“2个单位”，收尾时用夹具重量是6.0与8.0个——注释写错了，断言没有错（它读的是有没有重叠）；这一版落地之后没有再动工作区，下一版动这个文件时改掉。")
+swap("'别的提示与对话框里有没有看得出来的偏移没有量；060没改的——超限时横幅“载重 910 / 800”仍是白字（只有理由句是红的）；战报与纪事里“战力7128对5766”、家园页红字里的“可采17944”、地图名签上的守军数仍不带千分位；“兵种／补给”两个切换按钮在两列补给上方仍像两列的表头；回退确认里“撤回”仍被拆在两行；')",
+     "'别的提示与对话框里有没有看得出来的偏移没有量；060没改的——超限时横幅“载重 910 / 800”仍是白字（只有理由句是红的）；战报与纪事里“战力7128对5766”、家园页红字里的“可采17944”、地图名签上的守军数仍不带千分位；统一之后帝都的卡片仍写“占领全部四十二处地点才能统一。”；“兵种／补给”两个切换按钮在两列补给上方仍像两列的表头；回退确认里“撤回”仍被拆在两行；测试里一句注释把旗子改后的距离写错（见验收记录）；')")
+# 6. the candidates of the next round, as the two reports read them
+old_start = s.index("    '060记录的候选各自的去向（细节见 [验收记录](ONLINE-ACCEPTANCE.md) 里060的一条）：', '',")
+old_end = s.index("]) + new_progress[end:]\nnew_progress = once(new_progress, '053的候选里054到059都没有做的，原文照旧：'")
+new_block = """    '060记录的候选各自的去向（细节见 [验收记录](ONLINE-ACCEPTANCE.md) 里060的一条）：', '',
+    '- 两个只看图的审读通读当前构建的截图后交回85条（全程战役50条、联机35条）：做了六处，就是060，都在战役的页面里；联机那份唯一一条“很显眼”核过是误读；其余的在源码里核过之后归到下面的候选里。',
+    '- 059记下的候选一里的战场帮助其余拆行、候选二（同一页上别的数带千分位，量过放得下）、候选三（057留下的措辞与读法的界限）：没有做，还在下面。',
+    '- 先做的一件小事：`test/pages.test.mjs`里“地图上没有一面旗子站在名签下面”那一项的注释把改后的距离写错了（写成2个单位，量出来是6.0与8.0），下一版动这个文件时改掉。', '',
+    '下一版的候选（都没有动手，先量再定）：', '',
+    '- 候选一，数字的写法（审读在每一张战报、每一张地图上读到）：战报那一句与纪事里的“战力7128对5766”不带千分位，而同一张卡上写“7,128 / 5,766”；家园页红字里的“可采17944”。做法是改规则模块里的模板，但要连页面测试里钉着的源码行与它自己拼这句话的几处、读回清单、驱动自检一起改——比轻流程大一圈，单独做一版。地图名签上的守军数不改（名签144宽，带逗号放不下）。',
+    '- 候选二，折行里拆开的词（都是交给引擎折行的框）：回退确认里“…战报全部撤”换行“回。不能保留…”（390×844）；联机小屏360×640上，帝都卡片里“占领全部四”换行“十二处地点才能统一。”，身份卡里“…本机演示身”换行“份，…”，档案兵力页里“…决定载”换行“重与军力价值”，战场帮助第三页“…即获”换行“胜。”、末行只剩“平局。”；桌面1280×900上战场帮助第一页“…并行”换行“军。”。做法是让页面按标点或子句断行——055做过的那一类，一版里一起做，切换后要跑联机驱动。',
+    '- 候选三，版面上的，设计层面的取舍（先量再定，或留给你定）：出征配置页“兵种／补给”两个切换按钮正好在两列补给的上方、宽窄相同，看着像两列的表头（审读列为“很显眼”：两列下面装的都是补给，没有一个兵种；我倾向把它收窄居中、做成一整条切换）；统一之后帝都的卡片仍写“占领全部四十二处地点才能统一。”；已归附据点的卡片里说明与按钮之间空着一段（未打时这里是战法排；审读量约50像素）；空档案卡片里“本次进度 0/42”和下面两行同字号连成一坨；纪事页最下排“回退检查点”按钮两行小字；目标句直接压在山和树上、没有底色；地图卡片里“优势明显 · …”浅绿小字夹在两排之间（审读量上下各剩约6像素）。', '',
+    '- 仍然留着的：战场帮助其余的拆行（“…完成42”换行“点…”、“…加入6”换行“位码房间…”，折行，走重流程）；同一页上别的数带千分位（059量过放得下，但理由句、页面测试钉住的几句和三个驱动里的读法都要跟着改，比轻流程大一圈；可以和候选一并成一版）；057留下的措辞（留给你定）与读法的界限（只关系到测试工具）。', '',
+"""
+s = s[:old_start] + new_block + s[old_end:]
+# 7. the decisions that are the user's
+swap("new_progress = once(new_progress, '053的候选里054到059都没有做的，原文照旧：', '053的候选里054到060都没有做的，原文照旧：')",
+     "new_progress = once(new_progress, '053的候选里054到059都没有做的，原文照旧：', '053的候选里054到060都没有做的，原文照旧：')\n"
+     "new_progress = once(new_progress, '窗口为3时它取2（画面按2倍渲染），要不要跟着设备走。', '窗口为3时它取2（画面按2倍渲染），要不要跟着设备走；060的两处判断（都已做、可逆）——打输的战报插图改成敌方的红顶红旗城堡，一个州全部打下之后地图上那句目标话改说“青岚州已全境归附。”、统一后说“四十二城已归一统。”，措辞是我定的。')")
+p.write_text(s, encoding='utf-8')
+print('patched; records-060.py', len(s), 'characters')

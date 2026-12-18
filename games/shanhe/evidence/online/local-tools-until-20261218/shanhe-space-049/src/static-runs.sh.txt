@@ -1,0 +1,17 @@
+#!/bin/bash
+# 049 — on the two temporary static services, one after another: the five local runs on the 049 export (43151) with the
+# driver of the staged copy, then the two probes on the 048 export (43150) with the same driver, which fail the check of
+# the text by design (that is the reading before the fix). Local practice only: no identity, no server.
+# Usage: static-runs.sh
+set -u
+root=/tmp/shanhe-space-049
+G=$root/stage/game
+test -d "$G" && test ! -e "$root/runs/shell-312"
+"$root/src/local.sh" 43151 static 312 "$G" > "$root/logs/local-static.out" 2>&1
+echo "local.sh exit $?" >> "$root/logs/local-static.out"
+"$root/src/campaign.sh" 43151 static 316 "$G" > "$root/logs/campaign-static.out" 2>&1
+echo "campaign.sh exit $?" >> "$root/logs/campaign-static.out"
+"$root/src/probe-before.sh" 43150 310 311 > "$root/logs/probe-before.out" 2>&1
+echo "probe-before.sh exit $?" >> "$root/logs/probe-before.out"
+date '+static runs done %H:%M:%S'
+cut -c1-200 "$root/logs/local-static.txt" "$root/logs/campaign-static.txt" "$root/logs/probe-before.txt" 2>/dev/null

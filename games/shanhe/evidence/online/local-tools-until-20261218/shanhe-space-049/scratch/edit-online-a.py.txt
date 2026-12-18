@@ -1,0 +1,64 @@
+from pathlib import Path
+p = Path('/tmp/shanhe-space-049/src/docs-049-part2.py').read_text(encoding='utf-8')
+
+
+def once(was, now):
+    global p
+    assert p.count(was) == 1, (p.count(was), was[:70])
+    p = p.replace(was, now)
+
+
+once('''# The online runs: the driver did not change; each is asked what 048's was asked, and reads every screen as 048's did.
+def online(name, before_name, prefix_now, prefix_before):
+''', '''# The online runs: the driver did not change; each is asked what 048's was asked, and reads every screen as 048's did. Of the pictures, eight in each
+# run differ where the archive editor's index line is (one line at 18 in 048, two at 19 now); the others that differ show a timer, a notice or the
+# live battle, as 048's own pictures differ from 047's where nothing of the online pages had changed.
+ONLINE_BY_CHANGE = ['archive-save-confirmed.png', 'archive-save-unknown.png', 'archive-supplies-large-targets.png', 'archive-troops-large-targets.png',
+                    'ended-loadout-editable.png', 'playing-loadout-locked.png', 'prepared-loadout-locked.png', 'unready-loadout-editable.png']
+WAS_047 = game / 'evidence/online/wrap-047'
+
+
+def changed_between(folder, prefix, other, other_prefix):
+    now, before = pictures(folder, prefix), pictures(other, other_prefix)
+    assert sorted(now) == sorted(before), prefix
+    return [name for name in sorted(now) if (folder / now[name]).read_bytes() != (other / before[name]).read_bytes()]
+
+
+WAS_ONLINE_CHANGED = {kind: changed_between(PREVdir, prefix, WAS_047, prefix) for kind, prefix in (('touch', 'touch-'), ('desktop', 'desktop-'))}
+assert {kind: len(names) for kind, names in WAS_ONLINE_CHANGED.items()} == {'touch': 28, 'desktop': 15}, {kind: len(names) for kind, names in WAS_ONLINE_CHANGED.items()}
+
+
+def online(name, before_name, prefix_now, prefix_before):
+''')
+once('''    same, total, changed = pictures_against(prefix_now, prefix_before)
+    return run, len(run['checks']), len(run['text']), sum(entry['labels'] for entry in run['text']), min(entry['smallest'] for entry in run['text']), same, total, changed
+''', '''    same, total, changed = pictures_against(prefix_now, prefix_before)
+    assert all(name in changed for name in ONLINE_BY_CHANGE), (name, [n for n in ONLINE_BY_CHANGE if n not in changed])
+    return run, len(run['checks']), len(run['text']), sum(entry['labels'] for entry in run['text']), min(entry['smallest'] for entry in run['text']), same, total, changed
+''')
+once('''assert TOUCH[3] == sum(entry['labels'] for entry in was('touch-receipt-307.json')['text']) and DESKTOP[3] == sum(entry['labels'] for entry in was('desktop-receipt-308.json')['text'])
+''', '''assert TOUCH[3] == sum(entry['labels'] for entry in was('touch-receipt-307.json')['text']) and DESKTOP[3] == sum(entry['labels'] for entry in was('desktop-receipt-308.json')['text'])
+assert (TOUCH[5], TOUCH[6], len(TOUCH[7])) == (33, 65, 32) and (DESKTOP[5], DESKTOP[6], len(DESKTOP[7])) == (36, 65, 29), (TOUCH[5:8], DESKTOP[5:8])
+# What the runs keep besides the screens is 048's but for the ticks and the seconds of the live battle and the timings of the input.
+STABLE = [key for key in TOUCH[0] if key not in ('text', 'checks', 'battleLog', 'inputTiming', 'retreatUpkeep', 'supplyMatch')]
+assert all(json.dumps(TOUCH[0][key], sort_keys=True, ensure_ascii=False) == json.dumps(was('touch-receipt-307.json')[key], sort_keys=True, ensure_ascii=False) for key in STABLE)
+assert all(json.dumps(DESKTOP[0][key], sort_keys=True, ensure_ascii=False) == json.dumps(was('desktop-receipt-308.json')[key], sort_keys=True, ensure_ascii=False) for key in STABLE)
+assert sorted(set(was('touch-receipt-307.json')) ^ set(TOUCH[0])) == [] and sorted(set(was('desktop-receipt-308.json')) ^ set(DESKTOP[0])) == []
+''')
+Path('/tmp/shanhe-space-049/src/docs-049-part2.py').write_text(p, encoding='utf-8')
+
+p = Path('/tmp/shanhe-space-049/src/docs-049-part3.py').read_text(encoding='utf-8')
+once('''def online_pictures(said, run):
+    # "小屏65张里65张逐字节相同", and the pictures that are not when there are any.
+    same, total, changed = run[5], run[6], run[7]
+    return f"{said}{total}张里{same}张逐字节相同" + (f"，不同的是{'、'.join(name[:-4] for name in changed)}" if changed else '')
+''', '''def online_pictures(said, run, kind):
+    # "小屏65张里33张逐字节相同，不同的是编队页的8张（…）和…这24张": the pictures of the change, then those of a timer, a notice or the live battle.
+    same, total, changed = run[5], run[6], run[7]
+    timing = [name for name in changed if name not in ONLINE_BY_CHANGE]
+    return (f"{said}{total}张里{same}张逐字节相同，不同的是编队页的{len(ONLINE_BY_CHANGE)}张（{'、'.join(name[:-4] for name in ONLINE_BY_CHANGE)}；说明行从一行18号变成两行19号）"
+            f"和{'、'.join(name[:-4] for name in timing)}这{len(timing)}张（计时、提示与实时战局；048的两次运行对047的也各有{len(WAS_ONLINE_CHANGED[kind])}张这样不同）")
+''')
+once('''{online_pictures('小屏', TOUCH)}；{online_pictures('桌面', DESKTOP)}。''', '''{online_pictures('小屏', TOUCH, 'touch')}；{online_pictures('桌面', DESKTOP, 'desktop')}。''')
+Path('/tmp/shanhe-space-049/src/docs-049-part3.py').write_text(p, encoding='utf-8')
+print('ok')

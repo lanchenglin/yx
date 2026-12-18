@@ -1,0 +1,80 @@
+#!/bin/bash
+# 057 — the second rehearsal of the comparisons, the online three: on the two trial runs (484 touch, 485 desktop) put into the shape of the formal runs of 057.
+# The first rehearsal (scratch/compare-rehearsal.sh) stopped the two online tools at their first questions, and rightly: the trial runs were made with identities
+# made anew — 366 checks and 68 pictures where the formal runs will have 282 and 66, and no capacityRejection, for the trial did not ask the main authority, which is full.
+# The stand-ins are made by the Python below (what it takes out and what it takes from 056's receipts is said there and printed); the three tools are those of src/
+# unchanged (outside-where.py by a copy whose working folder is this one). Nothing here is a reading of a run: the outputs only say whether the tools run from end
+# to end on receipts of the shape the formal ones will have. The candidates are those of the first rehearsal (what-the-page-makes.mjs, the development copy).
+# The first try of this (as-formal-first-try/) named the picture taken from 056 as it is named in the tree, and left player-0-connected the trial's — of a new
+# village, 67 labels where a run that resumes the earned identities reads 61: picture-differences.py stopped on the first, online-against.py on the second.
+set -uC
+root=/tmp/shanhe-space-057
+R=$root/scratch/compare-rehearsal
+A=$R/as-formal
+PY=/home/lan/projects/bhsp/.venv/bin/python
+test ! -e "$A" || { echo "$A is there already"; exit 2; }
+mkdir "$A" "$A/runs" "$A/logs" || exit 2
+date '+the second rehearsal of the comparisons started %H:%M:%S'
+python3 -I - <<'PY' || exit 2
+import json, shutil
+from pathlib import Path
+root, A = Path('/tmp/shanhe-space-057'), Path('/tmp/shanhe-space-057/scratch/compare-rehearsal/as-formal')
+was = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-056')
+# What a run that resumes the test identities reads and one with identities made anew does not: taken from 056's receipt, entry and picture.
+FROM_056 = ('session-capacity-rejected', 'player-0-connected')
+old_by_screen = {}
+NEW = ('the player is in the lobby before the room is made', 'a room left before a match began has neither a battle nor a result', 'the page says of it that no match began',
+       'and not that a match was cut short', 'leaving it comes back to the lobby')
+for kind, trial, name, was_name, prefix in (('touch', 'online-trial-touch-484', 'online-touch-517', 'touch-receipt-476.json', 'touch-'), ('desktop', 'online-trial-desktop-485', 'online-desktop-518', 'desktop-receipt-478.json', 'desktop-')):
+    now = json.loads((root / 'runs' / trial / 'receipt.json').read_text(encoding='utf-8'))
+    old = json.loads((was / was_name).read_text(encoding='utf-8'))
+    old_by_screen = {f['screen']: f for f in old['text']}
+    out = {}
+    for key in old:
+        if key == 'waitingRoomEnded':
+            continue
+        out[key] = now[key] if key in now else old[key]
+    at = list(old).index('naturalMatch')
+    receipt = {}
+    for key in list(old)[:at + 1] + ['waitingRoomEnded'] + list(old)[at + 1:]:
+        receipt[key] = now['waitingRoomEnded'] if key == 'waitingRoomEnded' else out[key]
+    # The checks: 056's in their order, and the five new where the trial has them.
+    where_in_trial = now['checks'].index(NEW[0])
+    before = [c for c in now['checks'][:where_in_trial] if c in old['checks']][-1]
+    where = old['checks'].index(before) + 1
+    assert old['checks'][where:where + 5] == now['checks'][where_in_trial + 5:], (kind, old['checks'][where:where + 5], now['checks'][where_in_trial + 5:])
+    receipt['checks'] = old['checks'][:where] + list(NEW) + old['checks'][where:]
+    # The screens: the trial's where it has the screen of 056, 056's session-capacity-rejected, and the new one where the trial has it.
+    entries = [e for e in now['text'] if e['screen'] in {f['screen'] for f in old['text']}]
+    taken_out = [e['screen'] for e in now['text'] if e not in entries and e['screen'] != 'waiting-room-ended']
+    text = [old_by_screen[e['screen']] if e['screen'] in FROM_056 else e for e in [dict(f, screen=f['screen']) for f in old['text'][:1]] + entries]
+    new_entry = [e for e in now['text'] if e['screen'] == 'waiting-room-ended']
+    assert len(new_entry) == 1 and now['text'][-1]['screen'] == 'waiting-room-ended', kind
+    text.append(new_entry[0])
+    receipt['text'] = text
+    assert [e['screen'] for e in text][:-1] == [f['screen'] for f in old['text']] and len(text) == 66 and len(receipt['checks']) == 282, kind
+    folder = A / 'runs' / name
+    folder.mkdir()
+    for e in text:
+        from_056 = e['screen'] in FROM_056 and e is not new_entry[0]
+        source = (was / f"{prefix}{e['screen']}.png") if from_056 else (root / 'runs' / trial / f"{e['screen']}.png")
+        assert source.is_file(), source
+        shutil.copyfile(source, folder / f"{e['screen']}.png")          # in the folder of a run a picture has the name of its screen alone
+    (folder / 'receipt.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+    print(f"{kind}: the stand-in of {trial} has {len(receipt['checks'])} checks (056's {len(old['checks'])} and the five new, after “{before}”); {len(text)} pictures; "
+          f"taken out of the trial's: {len(now['checks']) - len(old['checks']) - len(NEW) + len([c for c in old['checks'] if c not in now['checks']])} checks, the screens {taken_out}; "
+          f"taken from 056's receipt: the key capacityRejection, the checks {[c for c in old['checks'] if c not in now['checks']]}, the screens {', '.join(FROM_056)} with their pictures")
+PY
+sed "s#^root = Path('/tmp/shanhe-space-057')#root = Path('$A')#" "$root/src/outside-where.py" > "$A/outside-where.py"
+grep -q "^root = Path('$A')$" "$A/outside-where.py" || { echo "the copy of outside-where.py was not changed where it should be"; exit 2; }
+kept() { local code=$?; echo "$(basename "$1") exit $code" >> "$1"; }
+"$PY" -I "$root/src/online-against.py" "$R/what-the-page-makes-online.json" "$A/online-against-056.txt" "$A/runs" > "$A/logs/online-against.out" 2>&1; kept "$A/logs/online-against.out"
+"$PY" -I "$root/src/picture-differences.py" online "$A/online-picture-differences.txt" "$A" > "$A/logs/picture-differences-online.out" 2>&1; kept "$A/logs/picture-differences-online.out"
+"$PY" -I "$A/outside-where.py" online "$A/online-outside-where.txt" > "$A/logs/outside-where-online.out" 2>&1; kept "$A/logs/outside-where-online.out"
+status=0
+for file in "$A"/logs/*.out; do
+  echo "== $(basename "$file"): $(tail -n 1 "$file" | cut -c1-200)"
+  tail -n 1 "$file" | grep -q 'exit 0$' || status=1
+done
+date "+the second rehearsal of the comparisons ended %H:%M:%S (status $status)"
+exit $status

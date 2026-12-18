@@ -1,0 +1,61 @@
+from pathlib import Path
+p = Path('/tmp/shanhe-space-051/src/docs-051-part3.py')
+lines = p.read_text(encoding='utf-8').split('\n')
+
+
+def block(begins_first, begins_last, new):
+    # The lines from the one that begins so to the next that begins so, put out and others put in their place.
+    first = [n for n, line in enumerate(lines) if line.startswith(begins_first)]
+    assert len(first) == 1, (begins_first, len(first))
+    last = [n for n in range(first[0], len(lines)) if lines[n].startswith(begins_last)]
+    assert len(last) == 1 and last[0] - first[0] < 6, (begins_last, last)
+    lines[first[0]:last[0] + 1] = new
+
+
+# What the pictures of the online runs say against 050's, read from the words the two runs read on each screen: "timing" is counted, not said.
+# On every picture that is not 050's bytes other words were read — the clocks only; the clocks and the code of the room (made anew for each
+# run); or numbers of the battle as it went besides. The other way round, some screens have 050's picture although other words were read.
+block('NOT_NOW = len(TOUCH[7]) + len(DESKTOP[7])', '                  else f"（[读数]({E}online-picture-differences.txt)）。")', [
+    "NOT_NOW = len(TOUCH[7]) + len(DESKTOP[7])",
+    "CODED = re.compile(r'^[A-Z]{6}$')  # the code of the room: made anew for every run",
+    "CLOCKED = re.compile(r'\\d+:\\d+|\\d+秒')  # the clock of the room; the seconds of the log and of a march",
+    "CLOCK_SAID = '房间倒计时与对局日志里的秒数'",
+    "",
+    "",
+    "def read_on(run, screen):",
+    "    return [text for entry in run['text'] if entry['screen'] == screen for text, _ in entry['texts']]",
+    "",
+    "",
+    "def words_apart(kind, run, before):",
+    "    # Of the pictures of a run that are not 050's bytes, what the two runs read apart on that screen: clocks only; clocks and the code of the",
+    "    # room; or numbers of the battle as it went besides (score, stock, troops). No picture differs where the same words were read. The other",
+    "    # way round: the screens whose picture is 050's bytes although other words were read there (words are read two frames after the picture).",
+    "    apart_picture, same_picture = {'clock': [], 'code': [], 'battle': []}, {'clock': [], 'code': [], 'battle': []}",
+    "    differing = [name[:-4] for name, *_ in ONLINE_PICTURES[kind]]",
+    "    for entry in run['text']:",
+    "        screen = entry['screen']",
+    "        mine, theirs = read_on(run, screen), read_on(before, screen)",
+    "        if mine == theirs:",
+    "            assert screen not in differing, (kind, screen)",
+    "            continue",
+    "        apart = [text for text in mine if text not in theirs] + [text for text in theirs if text not in mine]",
+    "        shapes = [text for text in apart if not CLOCKED.search(text) and text != READY]  # the ready notice is spoken of above",
+    "        where = apart_picture if screen in differing else same_picture",
+    "        where['battle' if [text for text in shapes if not CODED.match(text)] else 'code' if shapes else 'clock'].append(screen)",
+    "    assert sorted(sum(apart_picture.values(), [])) == sorted(differing) and not same_picture['code'] and not same_picture['battle'], (kind, apart_picture, same_picture)",
+    "    return apart_picture, same_picture",
+    "",
+    "",
+    "WORDS_APART = {kind: words_apart(kind, entry[0], was(name)) for kind, entry, name in (('touch', TOUCH, 'touch-receipt-339.json'), ('desktop', DESKTOP, 'desktop-receipt-340.json'))}",
+    "CAUSES_SAID = '；'.join(f\"{KIND_ONLINE[kind]}的{len(entry[7])}张里只差{CLOCK_SAID}的{len(apart['clock'])}张、只差这些与随机生成的房号的{len(apart['code'])}张、还差对局走到那一刻的数字（积分、战场库存、兵力）的{len(apart['battle'])}张\"",
+    "                       for kind, entry in (('touch', TOUCH), ('desktop', DESKTOP)) for apart, _ in [WORDS_APART[kind]])",
+    "SAME_SAID = '、'.join(f\"{KIND_ONLINE[kind]}{len(sum(same.values(), []))}屏\" for kind, (_apart, same) in WORDS_APART.items() if sum(same.values(), []))",
+    "READY_SAME = [kind for kind, (_apart, same) in WORDS_APART.items() if 'locked-cavalry-panel' in sum(same.values(), [])]",
+    "assert SAME_SAID, WORDS_APART  # the words are read two frames after the picture: a clock goes on in between",
+    "TIMING_ONLINE = ((f\"。不同的是时机与房号：没有一张不同的截图上两次运行读到的是同样的文字——{CAUSES_SAID}。反过来，截图相同而读到的文字不同的有{SAME_SAID}，差的都只是{CLOCK_SAID}\"",
+    "                  + (f\"（{'与'.join(KIND_ONLINE[kind] for kind in READY_SAME)}那一屏另差上面那条准备提示）\" if READY_SAME else '')",
+    "                  + f\"。050对049那一次、联机页面同样没有改，也各有{WAS_NOT['touch']}张与{WAS_NOT['desktop']}张不同；逐张的像素差范围在[读数]({E}online-picture-differences.txt）。\") if NOT_NOW",
+    "                  else f\"（[读数]({E}online-picture-differences.txt)）。\")",
+])
+p.write_text('\n'.join(lines), encoding='utf-8')
+print('what the online pictures differ by is counted from the words read on each screen')

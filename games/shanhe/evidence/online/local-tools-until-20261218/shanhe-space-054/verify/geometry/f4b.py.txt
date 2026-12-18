@@ -1,0 +1,17 @@
+import sys; sys.path.insert(0, '/tmp/shanhe-space-054/verify/geometry')
+from m import *
+# F4 detail: what is on the card's last rows and the row after; per card, the third line's ink columns and rows
+for n in ['desktop-identity-write-rejected', 'desktop-archive-save-confirmed', 'touch-identity-write-rejected', 'touch-archive-save-confirmed']:
+    im = load(n); s, ox, oy = geo(n)
+    print('==', n, 'card bottom edge px %.2f' % Y(n, 276))
+    for i in range(5):
+        x = 20 + i * 150
+        # columns of ink in the band 254..282 design (third line), rows of that ink
+        b = ink_box(im, int(round(X(n, x + 4))), int(round(Y(n, 254))), int(round(X(n, x + 137))), int(round(Y(n, 292))), HEX['paper'], 30)
+        # the third line seen against the card (paper) and against the page (bg): rows below the card edge
+        below = [y for y in range(int(Y(n, 276)), int(Y(n, 292))) if any(diff(im.getpixel((xx, y)), HEX['bg']) > 12 for xx in range(int(round(X(n, x + 4))), int(round(X(n, x + 137)))))]
+        # colours on the last inked rows in a column through the third line
+        cx = (b[0] + b[2]) // 2 if b else None
+        tail = [im.getpixel((cx, y)) for y in range(max(0, (b[3] if b else 0) - 2), (b[3] if b else 0) + 3)] if b else None
+        print('  card%d third line ink px(%d,%d)-(%d,%d) d(x%.1f-%.1f, y%.1f-%.1f) | rows differing from bg below the edge: %s | centre col %d tail colours %s' % (
+            i, b[0], b[1], b[2], b[3], (b[0] - ox) / s, (b[3] + 1 - ox) / s, b[1] / s, (b[3] + 1) / s, runs(below) or 'none', cx, tail))

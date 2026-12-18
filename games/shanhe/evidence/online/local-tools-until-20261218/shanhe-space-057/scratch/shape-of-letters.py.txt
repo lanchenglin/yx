@@ -1,0 +1,36 @@
+"""057 — the shape of the letters of one picture of the input: of each run of columns, its rows from the lowest up, and the columns
+that have ink on each (as a line of # and . over the run's columns). Read only.
+
+    /home/lan/projects/bhsp/.venv/bin/python -I -W ignore shape-of-letters.py <driver> <run folder of a probe> <stage>
+"""
+import ast
+import json
+import sys
+from pathlib import Path
+from PIL import Image
+
+space = {'Image': Image}
+tree = ast.parse(Path(sys.argv[1]).read_text(encoding='utf-8'))
+exec(compile(ast.Module(body=[node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'ink_pixels_of'], type_ignores=[]), '<ink>', 'exec'), space)
+folder, stage = Path(sys.argv[2]), sys.argv[3]
+entry = next(item for item in json.loads((folder / 'receipt.json').read_text(encoding='utf-8'))['ink'] if item['stage'] == stage)
+image = Image.open(folder / f'room-input-{stage}-box.png')
+image.load()
+w, h = entry['box'][2], entry['box'][3]
+ratio = image.width / w
+dark = set(space['ink_pixels_of'](list(image.convert('RGB').getdata()), image.width, [0, 0, w, h], ratio))
+top = {}
+for column, row in dark:
+    top[column] = min(top.get(column, row), row)
+letters, before = [], None
+for column in sorted(top):
+    if before is None or column != before + 1:
+        letters.append([])
+    letters[-1].append(column)
+    before = column
+print(f'{folder.name} {stage}: {entry.get("centre")} {entry.get("span")}')
+for letter in letters:
+    rows = sorted({row for column, row in dark if letter[0] <= column <= letter[-1]}, reverse=True)
+    print(f'  columns {letter[0]}..{letter[-1]} ({len(letter)} wide):')
+    for row in rows:
+        print(f'    {row:3d} ' + ''.join('#' if (column, row) in dark else '.' for column in range(letter[0], letter[-1] + 1)))

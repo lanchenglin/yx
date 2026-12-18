@@ -1,0 +1,21 @@
+from pathlib import Path
+base = Path('/tmp/shanhe-space-051/src')
+
+
+def swap(name, old, new):
+    p = base / name; t = p.read_text(encoding='utf-8')
+    assert t.count(old) == 1, (name, t.count(old), old[:90])
+    p.write_text(t.replace(old, new), encoding='utf-8')
+
+
+swap('docs-051-part2.py', """    assert run['status'] == 'failed' and run.get('error') == check and len(run['checks']) == before and run['checks'] == receipt('shell-receipt-341.json')['checks'][:before] and not run.get('runtimeErrors'), (copy, run.get('error'), len(run['checks']))
+    assert (ROOT / 'mutated-build' / copy / 'web').is_dir(), copy
+""", """    assert run['status'] == 'failed' and run.get('error') == check and len(run['checks']) == before and run['checks'] == receipt('shell-receipt-341.json')['checks'][:before], (copy, run.get('error'), len(run['checks']))
+    # The console of the page is quiet, but in the copy without one of its pictures: there it says four times that a resource was not found — the picture that is not there is asked for more than once.
+    not_found = len(run['runtimeErrors']) == 4 and all(said.startswith('Failed to load resource: the server responded with a status of 404') for said in run['runtimeErrors'])
+    assert not_found if copy == 'a-picture-of-the-manifest-missing' else not run.get('runtimeErrors'), (copy, run.get('runtimeErrors'))
+    assert (ROOT / 'mutated-build' / copy / 'web').is_dir(), copy
+""")
+swap('docs-051-part3.py', """清单里的一张图不在了，停在“取得到、解得开”那一项——每次都停在该停的那一项上，前面通过的项数与341相同。""",
+     """清单里的一张图不在了，停在“取得到、解得开”那一项（取它得到404、解不开，原因记在回执里；控制台同时记下四条“资源不存在”）——每次都停在该停的那一项上，前面通过的项数与341相同，其余几份的控制台是干净的。""")
+print('the changed builds: 2 edits made')

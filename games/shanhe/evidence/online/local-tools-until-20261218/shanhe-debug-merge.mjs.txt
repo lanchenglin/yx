@@ -1,0 +1,21 @@
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import * as battleStatus from '/game/assets/BattleStatus.ts';
+import { BATTLE_NODES, BATTLE_RULES, createBattle, getBattleView } from '/game/assets/Battle.ts';
+import { BUILDINGS, RESOURCE_KEYS, UNITS } from '/game/assets/Rules.ts';
+const army = values => Object.assign(Object.fromEntries(UNITS.map(u => [u.id, 0])), values);
+const input = (units = { militia: 60 }) => ({ army: army(units), resources: { food: 3000, wood: 3000, stone: 100, iron: 3000, gold: 3000 },
+  buildings: Object.fromEntries(BUILDINGS.map(b => [b.id, 4])), policies: {} });
+const state = createBattle(input({ archer: 20, militia: 10 }), input());
+const view = getBattleView(state, 'a');
+console.log('view side', view.side, 'squads', JSON.stringify(view.squads.map(s => ({ id: s.id, side: s.side, node: s.nodeId, moving: s.moving }))));
+const source = readFileSync('/game/assets/ShanheGame.ts', 'utf8');
+const section = source.slice(source.indexOf('  private battleOrders() {'), source.indexOf('  private codeInput(')).replace('private battleOrders()', 'function battleOrders()');
+const dependencies = { BATTLE_NODES, BATTLE_RULES, ...battleStatus, UNITS, RESOURCE_KEYS, RESOURCE_NAMES: { food: '粮食', wood: '木材', stone: '石料', iron: '铁锭', gold: '银两' },
+  C: { ink: '', muted: '' }, ORDER_PANEL_HEIGHT: 1400, ORDER_FEEDBACK_Y: 948 };
+const draw = new Function(...Object.keys(dependencies), `${stripTypeScriptTypes(section)}; return battleOrders;`)(...Object.values(dependencies));
+const buttons = new Map();
+const ctx = { serverView: { room: { side: 'a', battle: view } }, selectedSquad: 'a1', battleNode: 'home-a', battleUnit: 'militia', battleRecruitCount: 5, toast: '',
+  overlay: () => 0, text: () => {}, render: () => {}, button: (id, label, x, y, w, h, run, style, enabled = true) => buttons.set(id, { label, enabled }), battleOrder: () => {} };
+draw.call(ctx);
+console.log([...buttons].map(([id, b]) => `${id}:${b.label}:${b.enabled}`).join(' | '));

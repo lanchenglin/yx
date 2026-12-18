@@ -1,0 +1,21 @@
+"""Every plain string the record script looks for in the four records (the second argument of once() and line_at() in part 4), counted in each record as it is now."""
+import ast
+from pathlib import Path
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+files = {'acc': game / 'ONLINE-ACCEPTANCE.md', 'progress': game / 'PROGRESS.md', 'readme': game / 'README.md', 'workflow': Path("/home/lan/projects/yx-shanhe-pvp/docs/yx/new-game-workflow.zh-CN.md")}
+texts = {name: path.read_text(encoding='utf-8') for name, path in files.items()}
+source = Path('/tmp/shanhe-space-051/src/docs-051-part4.py').read_text(encoding='utf-8')
+tree = ast.parse(source)
+bad = 0
+for node in ast.walk(tree):
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ('once', 'line_at') and len(node.args) >= 2:
+        arg = node.args[1]
+        if not (isinstance(arg, ast.Constant) and isinstance(arg.value, str)):
+            print(f'{node.lineno:4d} {node.func.id:7s} (not a plain string) {ast.get_source_segment(source, arg)[:110]}')
+            continue
+        counts = {name: text.count(arg.value) for name, text in texts.items()}
+        lines_with = {name: sum(line.count(arg.value) for line in text.split('\n')) for name, text in texts.items()}
+        good = sorted(counts.values())[-2:] == [0, 1] if len(counts) > 1 else counts['acc'] == 1
+        bad += not good
+        print(f'{node.lineno:4d} {node.func.id:7s} {"ok " if good else "BAD"} {counts} | {arg.value[:90]}')
+print('not found exactly once in exactly one record:', bad)

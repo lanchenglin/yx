@@ -1,0 +1,68 @@
+"""057 — a second reading of the line the letters stand on, by the width of the rows, tried beside the reading by letters on every real
+picture at hand: the fourteen of 055 and 056 and the eighteen of the probes of the trial (492 to 497). Read only.
+
+A reading: [top, bottom] of the rows whose ink is at least a given part of the widest row's (a quarter, a third, a half), and for
+each its middle from the middle of the input, with what ink_faults would say (INK_OFF 2).
+
+    /home/lan/projects/bhsp/.venv/bin/python -I -W ignore compare-readings-2.py
+"""
+import ast
+import json
+import sys
+from pathlib import Path
+from PIL import Image
+
+space = {}
+tree = ast.parse(Path('/tmp/shanhe-space-057/dev/game/test/online-smoke.py').read_text(encoding='utf-8'))
+kept = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('ink_of', 'ink_pixels_of', 'ink_span_of', 'ink_rows_of', 'ink_faults')]
+exec(compile(ast.Module(body=kept, type_ignores=[]), '<ink>', 'exec'), space)
+INK_OFF = 2
+
+
+def by_rows(dark, part):
+    if not dark:
+        return None
+    width = {}
+    for column, row in dark:
+        width[row] = width.get(row, 0) + 1
+    widest = max(width.values())
+    rows = [row for row, many in width.items() if many * part >= widest]
+    return [min(rows), max(rows)]
+
+
+PICTURES = []
+folders = sorted(Path('/tmp/shanhe-space-055/runs').glob('online-*-45[34]')) + sorted(Path('/tmp/shanhe-space-056/runs').glob('online-*-47[678]')) + sorted(Path('/tmp/shanhe-space-057/runs').glob('probe-49[2-7]'))
+for folder in folders:
+    receipt = json.loads((folder / 'receipt.json').read_text(encoding='utf-8'))
+    for entry in receipt.get('ink', []):
+        picture = next((place for place in (folder / 'room-input' / f"{entry['stage']}.png", folder / f"room-input-{entry['stage']}-box.png") if place.is_file()), None)
+        if entry['stage'] in ('empty', 'typing', 'typed') and picture:
+            PICTURES.append((f'{folder.name} {entry["stage"]}', picture, entry))
+
+
+def middle(top, bottom, box, ratio):
+    return [round((top + bottom + 1) / 2 / ratio - box[1] - box[3] / 2, 2), round((bottom - top + 1) / ratio, 2)]
+
+
+print(f'{"picture":34s} {"056 (y, height)":>18s} {"by letters":>16s} {"rows 1/4":>16s} {"rows 1/3":>16s} {"rows 1/2":>16s}  faults of each')
+worst = {name: 0 for name in ('letters', '1/4', '1/3', '1/2')}
+for what, picture, entry in PICTURES:
+    image = Image.open(picture).convert('RGB')
+    w, h = entry['box'][2], entry['box'][3]          # the picture is of the input alone: its box begins at the corner
+    box = [0, 0, w, h]
+    ratio = image.width / w
+    dark = space['ink_pixels_of'](list(image.getdata()), image.width, box, ratio)
+    xs = [column for column, _ in dark]
+    across = [round((min(xs) + max(xs) + 1) / 2 / ratio - box[0] - box[2] / 2, 2), round((max(xs) - min(xs) + 1) / ratio, 2)]
+    letters = middle(*space['ink_rows_of'](dark), box, ratio)
+    said = {}
+    for name, part in (('1/4', 4), ('1/3', 3), ('1/2', 2)):
+        said[name] = middle(*by_rows(dark, part), box, ratio)
+    faults = {name: space['ink_faults']([across[0], reading[0]], True) for name, reading in (('letters', letters), *said.items())}
+    for name in worst:
+        reading = letters if name == 'letters' else said[name]
+        worst[name] = max(worst[name], abs(reading[0]))
+    print(f'{what:34s} {str([entry["centre"][1], entry["span"][1]]):>18s} {str([letters[0], letters[1]]):>16s} {str([said["1/4"][0], said["1/4"][1]]):>16s} {str([said["1/3"][0], said["1/3"][1]]):>16s} {str([said["1/2"][0], said["1/2"][1]]):>16s}  ' +
+          ' '.join(f'{name}:{len(faults[name])}' for name in ('letters', '1/4', '1/3', '1/2')))
+print('the farthest from the middle of the input among the pictures, by reading:', {name: value for name, value in worst.items()})
+sys.exit(0)

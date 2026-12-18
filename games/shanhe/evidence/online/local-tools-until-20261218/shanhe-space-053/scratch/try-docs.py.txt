@@ -1,0 +1,45 @@
+"""The records script from one part to another, tried alone on a draft evidence folder (the head is the script's own, the folder goes in
+where the script has the evidence of the tree; what the writing would keep goes to a folder of the draft, not to records-after/).
+Usage: try-docs.py <draft evidence folder> <first part> <last part>      (the parts: 1 the tests, the mutations, the types and the build;
+       2 the readings of the input and the control; 3 the local runs, the landing and the switch; 4 the main and the online runs; 5a the texts)
+       [<a folder standing in for the runs of the root>]"""
+import sys as the_sys
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-053')
+folder, first, last = Path(the_sys.argv[1]), int(the_sys.argv[2]), int(the_sys.argv[3])
+stand_in = Path(the_sys.argv[4]) if len(the_sys.argv) > 4 and the_sys.argv[4] else None  # a folder standing in for the runs of the root (a stand-in for runs not made yet)
+assert stand_in is None or stand_in.is_dir()
+cut = the_sys.argv[5] if len(the_sys.argv) > 5 else None  # the last part is read up to this marker (not included): what comes after needs what is not there yet
+assert cut is None or len(the_sys.argv) in (6, 7), 'the markers come after the stand-in folder (an empty word for none)'
+start = the_sys.argv[6] if len(the_sys.argv) > 6 else None  # the first part is read from this marker on (not included): what comes before needs what is not there yet
+assert start is None or (len(the_sys.argv) == 7 and cut is not None), 'a start marker only with a cut marker after it'
+if cut == 'END':  # the word END for no cut: the last part is read whole
+    cut = None
+assert (folder / 'checks.log').is_file(), 'the draft evidence folder'
+parts = {1: 'part1', 2: 'part2', 3: 'part3', 4: 'part4', 5: 'part5', 6: 'part5a', 7: 'part5b', 8: 'part5c', 9: 'part6'}
+one = (root / 'src/docs-053-part1.py').read_text(encoding='utf-8')
+head = one[:one.index('# ------------------------------------------------------------------ the tests')]
+assert head.count("EVdir = game / 'evidence/online/room-input-053'") == 1 and head.count("AFTER = ROOT / 'records-after'") == 1
+head = head.replace("EVdir = game / 'evidence/online/room-input-053'", f'EVdir = Path({str(folder)!r})').replace("AFTER = ROOT / 'records-after'", f"AFTER = Path({str(folder / 'records-after')!r})")
+texts = {n: (root / f'src/docs-053-{parts[n]}.py').read_text(encoding='utf-8') for n in range(first, last + 1)}
+if first == 1:  # the first part begins with the head of the script, which is the head here already (with the evidence folder of the draft)
+    texts[1] = texts[1][texts[1].index('# ------------------------------------------------------------------ the tests'):]
+body = ''.join(texts[n] for n in range(first, last + 1))
+if start is not None:
+    assert body.count(start) == 1, start
+    body = body[body.index(start):]
+code = head + body
+if cut is not None:
+    assert code.count(cut) == 1, cut
+    code = code[:code.index(cut)]
+if stand_in is not None:
+    assert code.count("root_runs = ROOT / 'runs'") == 1
+    code = code.replace("root_runs = ROOT / 'runs'", f'root_runs = Path({str(stand_in)!r})')
+kept = the_sys.argv
+the_sys.argv = []
+try:
+    exec(compile(code, 'docs-tried', 'exec'), {'__name__': 'x', '__file__': str(root / 'src/docs-053.py')})
+finally:
+    the_sys.argv = kept
+print(f'parts {first} to {last} read without a failed assertion')

@@ -1,0 +1,22 @@
+#!/bin/bash
+# 047 — the four local drivers, the campaign of the driver's own through all 42 sites, and the reading of the
+# engine's line breaking, one after another, against one origin, with the drivers of the directory given: the
+# staged copy before the landing, the tree after. Local practice only: no identity, no server.
+# Usage: after-local.sh <port> <tag> <first run number> <game directory> <boxes.json for the reading, or - >
+set -u
+port=$1; tag=$2; first=$3; G=$4; boxes=$5
+root=/tmp/shanhe-space-047
+PY=/home/lan/projects/bhsp/.venv/bin/python
+export FONTCONFIG_FILE="/home/lan/projects/yx-shanhe-pvp/tools/yx/playtest/wsl-device-fonts.conf"
+out="$root/logs/after-local-$tag.txt"
+test ! -e "$out"
+bash "$root/src/local.sh" "$port" "$tag" "$first" "$G" > "$out" 2>&1
+bash "$root/src/campaign.sh" "$port" "$tag" "$((first + 4))" "$G" >> "$out" 2>&1
+if [ "$boxes" != "-" ]; then
+  test ! -e "$root/readback/wrap-reading-noto-$tag.json"
+  $PY -I "$G/test/wrap-readback.py" --port "$port" "$boxes" "$root/readback/wrap-reading-noto-$tag.json" > "$root/logs/wrap-reading-noto-$tag.log" 2>&1
+  echo "readback exit $?" >> "$out"
+  tail -n 3 "$root/logs/wrap-reading-noto-$tag.log" | cut -c1-400 >> "$out"
+fi
+date "+after-local $tag done %H:%M:%S" >> "$out"
+cut -c1-300 "$out"

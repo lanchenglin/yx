@@ -1,0 +1,37 @@
+from pathlib import Path
+path = Path('/tmp/shanhe-space-055/scratch/edit-online.py')
+text = path.read_text(encoding='utf-8')
+
+
+def swap(old, new):
+    global text
+    assert text.count(old) == 1, (text.count(old), old[:80])
+    text = text.replace(old, new)
+
+
+swap("""    assert [e['screen'] for e in now['text']] == [e['screen'] for e in old['text']] and [e['labels'] for e in now['text'] if e['labels'] != f['labels'] for f in [old['text'][now['text'].index(e)]]] == \\\\
+        ([61] if kind == 'touch' else []), name
+""", """    assert [e['screen'] for e in now['text']] == [e['screen'] for e in old['text']], name
+    differing = [(e['screen'], e['labels'], f['labels']) for e, f in zip(now['text'], old['text']) if e['labels'] != f['labels']]
+    assert differing == ([('player-0-connected', 61, 41)] if kind == 'touch' else []), (name, differing)
+""")
+swap("""def texts_of(kind, screen, which=0):
+    return [tuple(t) for t in next(e for e in ONLINE_READ[kind][which]['text'] if e['screen'] == screen)['texts']]
+""", """def texts_of(kind, screen, which=0):
+    \"\"\"The texts of a screen as a run read them: [the text, the size]. which: 0 of this version's run, 1 of 054's.\"\"\"
+    return [tuple(t) for t in next(e for e in ONLINE_READ[kind][which]['text'] if e['screen'] == screen)['texts']]
+
+
+both_desktop = lambda screen: (texts_of('desktop', screen), texts_of('desktop', screen, 1))
+""")
+swap("""assert all((PAGE, 26) in texts_of(kind, 'pending-cleanup-rejected') and (CLIENT, 26) not in texts_of(kind, 'pending-cleanup-rejected') for kind, read_ in (('touch', 0), ('desktop', 0), ('desktop', 1)) for texts_of in [lambda kind, screen, which=read_: [tuple(t) for t in next(e for e in ONLINE_READ[kind][which]['text'] if e['screen'] == screen)['texts']]])
+""", """assert all((PAGE, 26) in texts and (CLIENT, 26) not in texts for texts in both_desktop('pending-cleanup-rejected'))       # the desktop runs read it after the poll, both
+""")
+swap("""assert sorted(screen for kind, screen, *_ in read_bands if kind == 'touch' and re.search(r'\\\\(17x94 px', ' '.join(s for *_, s in [read_bands[0]])) is None and False) == []   # no screen is left out: every band is read above
+""", """# The room code made anew, on three pictures of each run (the line of the code in the room), and what was typed in its input: the only bands of the size of a word.
+room_code = sorted((kind, screen) for kind, screen, width, height, outside, many_, said_ in read_bands if re.search(r'\\\\((?:17x94|24x119) px', said_))
+assert room_code == [(kind, screen) for kind in ('touch', 'desktop') for screen in ('frames-back-room', 'opponent-away-room', 'room-waiting')] and \\
+    sorted(screen for kind, screen, width, height, outside, many_, said_ in read_bands if screen == 'room-input-filled') == ['room-input-filled', 'room-input-filled'], room_code
+""")
+path.write_text(text, encoding='utf-8')
+print('fixed')

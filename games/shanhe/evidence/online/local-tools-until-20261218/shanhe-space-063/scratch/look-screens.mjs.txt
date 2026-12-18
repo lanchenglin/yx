@@ -1,0 +1,18 @@
+// 063 — read only. What the screens of the scenarios hold: the battle help (three pages), the identity card before connecting, the
+// archive editor with three kinds of troops, and every control that cannot be pressed, screen by screen.
+import { snapshots, screen, online } from '/game/test/screen-harness.mjs';
+import { campaignPages, campaignDialogViews, onlineScreens, textScreens, archived } from '/game/test/screen-scenarios.mjs';
+import { lineWidth, wrappedLines, drawnSize, FONTS } from '/game/test/text-fit.mjs';
+
+const show = (name, view) => {
+  for (const box of view.texts) if ((box.w === 620 && box.size === 38) || (box.w === 664 && box.size === 26) || (box.w === 704 && box.size === 22 && String(box.value).startsWith('每点一次')))
+    console.log(name, '|', JSON.stringify(box.value), '| drawn', drawnSize(String(box.value), box.w, box.h, box.size, box.lineHeight), '| engine lines', JSON.stringify(wrappedLines(String(box.value), 39, box.w)));
+};
+for (const page of [0, 1, 2]) show('help ' + (page + 1), screen(snapshots.won, { tab: 'network', modal: 'battle-help', battleHelpPage: page }));
+show('identity', screen(snapshots.won, { tab: 'network' }));
+console.log('campaignPages', campaignPages().length, 'dialogs', campaignDialogViews().length, 'online', onlineScreens().length);
+console.log('shape of campaignPages entry', JSON.stringify(campaignPages()[0].slice(0, 2).map(x => (typeof x === 'string' ? x : Object.keys(x).join(',')))));
+console.log('shape of onlineScreens entry', JSON.stringify(onlineScreens()[0].map(x => (typeof x === 'string' || typeof x === 'boolean' || Array.isArray(x) ? x : Object.keys(x).join(',')))).slice(0, 400));
+let n = 0;
+for (const entry of textScreens()) { if (n++ < 2) console.log('textScreens entry', JSON.stringify(entry.map(x => (typeof x === 'string' || typeof x === 'boolean' || Array.isArray(x) ? x : Object.keys(x).join(',')))).slice(0, 300)); }
+console.log('textScreens', n);

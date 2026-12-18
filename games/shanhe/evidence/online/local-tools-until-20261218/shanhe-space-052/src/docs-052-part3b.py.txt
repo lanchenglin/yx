@@ -1,0 +1,83 @@
+
+# ------------------------------------------------------------------ what the texts say, read from the runs
+E = EV
+KIND_SAID = {'shell': '网页驱动', 'local360': '360×640本地', 'local390': '默认尺寸本地', 'window': '窗口驱动', 'campaign': '全程战役'}
+BEFORE = {item[0]: item[3] for item in STATIC + MAIN}  # the receipt of 051 that each run of 052 stands for
+# The campaign's final state is 051's but for the ids a campaign is given when it is made.
+IDS = {'activeCampaignId', 'archives', 'savedLoadouts', 'selectedArchiveId'}
+for group in ('static', 'main'):
+    now, before = receipt(RUNS[group, 'campaign'][1]), was(BEFORE[RUNS[group, 'campaign'][0]])
+    assert {key for key in now['final'] if now['final'][key] != before['final'].get(key)} == IDS and set(now['final']) == set(before['final']), group
+
+
+def with_ids_of(run, other):
+    # The final state of a campaign, with the ids the campaign and its archive were given when it was made written as those of another run's.
+    text = json.dumps(run['final'], ensure_ascii=False, sort_keys=True)
+    theirs = [archive[key] for archive in other['final']['archives'] for key in ('id', 'campaignId')] + [other['final']['activeCampaignId']]
+    for mine, theirs_ in zip([archive[key] for archive in run['final']['archives'] for key in ('id', 'campaignId')] + [run['final']['activeCampaignId']], theirs):
+        text = text.replace(mine, theirs_)
+    return json.loads(text)
+
+
+WAS_FINAL = was(BEFORE[RUNS['static', 'campaign'][0]])['final']
+CAMPAIGN_FINAL = [receipt(name)['final'] for name in (RUNS['static', 'campaign'][1], RECEIPT_OF['campaign-382'], RUNS['main', 'campaign'][1], RECEIPT_OF['campaign-389'])]
+assert all(with_ids_of({'final': state}, {'final': CAMPAIGN_FINAL[0]}) == CAMPAIGN_FINAL[0] for state in CAMPAIGN_FINAL[1:]) \
+    and all(with_ids_of({'final': state}, {'final': WAS_FINAL}) == WAS_FINAL for state in CAMPAIGN_FINAL), 'the final state of the campaigns, apart from their ids'
+
+
+def local_notices_said(group, kind):
+    return '、'.join(f'{screen}（“{notice}”，等了{wait / 1000:.1f}秒）' for screen, notice, wait in NOTICES[group, kind])
+
+
+def left_said(waits):
+    # How long was left of a notice when the driver came: one figure when the least and the most are the same.
+    low, high = min(waits) / 1000, max(waits) / 1000
+    return f'{low:.2f}' if low == high else f'{low:.2f}到{high:.2f}'
+
+
+def campaign_notices_said(group, kind):
+    # The four screens a campaign always meets, with what each waited; then, notice by notice, the other screens where one was still showing when the driver came.
+    sure = [(screen, wait) for screen, _, wait in NOTICES[group, kind] if screen in dict(CAMPAIGN_SURE)]
+    said = '、'.join(f'{screen}等了{wait / 1000:.1f}秒' for screen, wait in sure)
+    late = [(screen, notice, wait) for screen, notice, wait in NOTICES[group, kind] if screen not in dict(CAMPAIGN_SURE)]
+    for notice in dict.fromkeys(one for _, one, _ in late):
+        waits = [(screen, wait) for screen, one, wait in late if one == notice]
+        said += f'，另在{len(waits)}屏（{"、".join(screen for screen, _ in waits)}）遇到“{notice}”（驱动到的时候它只剩{left_said([wait for _, wait in waits])}秒）'
+    return said
+
+
+def pictures_said(group):
+    # What the pictures of the runs of a group are against 051's runs of the same kind, counted from the files.
+    said = []
+    run, name, total, changed = RUNS[group, 'shell']
+    said.append(f'网页驱动{run_number(name)}的{total}张里{total - len(changed)}张与051的对应张逐字节相同，不同的是{len(changed)}张（{"、".join(changed)}）')
+    for kind in ('local360', 'local390', 'window', 'campaign'):
+        run, name, total, changed = RUNS[group, kind][:4]
+        said.append(f'{KIND_SAID[kind]}{run_number(name)}的{total}张里{total - len(changed)}张逐字节相同，不同的是{len(changed)}屏（{"、".join(changed)}）')
+    return '；'.join(said) + '。'
+
+
+PICTURES_TEXT = {group: pictures_said(group) for group in ('static', 'main')}
+REST = (f"静止下来的画面在每一次运行里都一样：全程战役381与382（切换前）、388与389（主预览）的{CAMPAIGN_PICTURES}张截图两两逐字节相同、{SCREENS['campaign']}屏的标签与字号逐屏相同"
+        f"（[读数]({E}campaign-repeat-static.txt)、[读数]({E}campaign-repeat-main.txt)）；主预览上的六次与切换前的对应运行标签逐屏相同、截图逐字节相同"
+        + (f"（网页驱动的启动画面{'、'.join(SHELL_SPLASH)}除外，它由截到的迟早决定）" if SHELL_SPLASH else '') + "。")
+LOCAL_LATE = [wait for kind in ('local360', 'local390') for group in ('static', 'main') for _s, _n, wait in NOTICES[group, kind]]
+assert LOCAL_LATE and all(2500 < wait < 3900 for wait in LOCAL_LATE), LOCAL_LATE
+# The four a campaign always meets were waited for in every campaign run; the two rows of the record that are not drawn are the only difference of labels.
+assert all([(screen, notice) for screen, notice, _ in NOTICES[group, 'campaign'] if screen in dict(CAMPAIGN_SURE)] == CAMPAIGN_SURE for group in ('static', 'main'))
+
+# ------------------------------------------------------------------ the reading on the build
+NEW = json.loads(read('wrap-reading-noto.json'))
+WAS_READING = json.loads((PREVdir / 'wrap-reading-noto.json').read_text(encoding='utf-8'))
+assert {key: value for key, value in NEW.items() if key not in ('origin', 'scriptSha256', 'texts', 'paragraphs', 'lines', 'detail')} == {key: value for key, value in WAS_READING.items() if key not in ('origin', 'scriptSha256', 'texts', 'paragraphs', 'lines', 'detail')}, 'the reading on the 052 build is not 051\'s but for the two texts more'
+assert NEW['texts'] == 1235 and NEW['paragraphs'] == 2038 and NEW['lines'] == 2211 and not NEW['shrunk'] and not NEW['drawnDiffer'] and not NEW['linesDiffer'] and not NEW['amounts'] and not NEW['recut'], 'shrunk, or another size, or broken elsewhere, or an amount off its measure, or cut again'
+assert len(NEW['orphans']) == 8 and len(NEW['marks']) == 26 and len(NEW['unmarked']) == 6 and not any(x.get('met') for x in NEW['orphans'] + NEW['marks'] + NEW['unmarked'])
+assert NEW['scriptSha256'] == sha(EXPORT / 'assets/main/index.js') and NEW['font'] == 'Noto Sans SC' and not NEW['fontMeasuredOnPage']['astray']
+assert NEW['canary'] == {'asked': '一二三四五六，一二三四五六七八九十。', 'marks': [10, 150], 'given': '一二三四五六，\n一二三四五六七八九十。', 'drawn': 10, 'lines': ['一二三四五六，', '一二三四五六七八九十。']}
+BROKEN = sum('given' in x and '\n' in x['given'] for x in NEW['detail'])
+MORE = [x for x in NEW['detail'] if x not in WAS_READING['detail']]
+assert BROKEN == 758 and len(MORE) == 2 and all(x['where'] == ['chronicle records late in the campaign'] and x['text'].startswith(day) for x, day in zip(MORE, ('第162日 · ', '第161日 · '))), (BROKEN, [x['text'][:12] for x in MORE])
+# The detail holds one entry for each text box (1233 on 051's build, 1235 on 052's); the texts the engine breaks are 758 on both.
+assert len(WAS_READING['detail']) == 1233 and len(NEW['detail']) == 1235 and sum('given' in x and '\n' in x['given'] for x in WAS_READING['detail']) == 758
+
+# ------------------------------------------------------------------ the regression paragraphs and the bullets

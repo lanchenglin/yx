@@ -1,0 +1,37 @@
+
+# ------------------------------------------------------------------ every link resolves, no credential in the texts, then the writing
+status_path = EVdir / 'STATUS.md'
+NEW_TEXTS = ((acc_path, acc), (progress_path, progress), (readme_path, readme), (workflow_path, workflow), (status_path, status))
+assert not [(path.name, left) for path, text in NEW_TEXTS for left in re.findall(r'__[A-Z_0-9]+__', text)], 'a placeholder is left in a text'      # a text said by hand is to be written before the reading
+links = 0
+for path, text in NEW_TEXTS:
+    assert '\r' not in text and text.endswith('\n') and not SECRET.search(text), path
+    for link in re.findall(r'\]\(([^)#]+?)(?:#[^)]*)?\)', text):
+        if re.match(r'^[a-z-]+:', link):
+            continue
+        target = (path.parent / link).resolve()
+        links += 1
+        assert target.exists() or target == status_path.resolve(), (path.name, link)
+assert (HERE / 'archive-055.py').is_file() and not (EVdir / 'archive-055.py.txt').exists() and not (EVdir / 'docs-055.py.txt').exists()
+if not WRITE:
+    AFTER.mkdir(parents=True, exist_ok=False)
+    for path, text in NEW_TEXTS:
+        (AFTER / path.name).write_text(text, encoding='utf-8')
+    print(f'{links} links resolve; the five texts as they would be are in {AFTER}; nothing written in the tree')
+    sys.exit(0)
+# --write: once. The records as they are are kept first; what is written must be what was read in the draft, byte for byte.
+assert not BEFORE_DIR.exists() and AFTER.is_dir(), (BEFORE_DIR, AFTER)
+assert all((AFTER / path.name).read_bytes() == text.encode('utf-8') for path, text in NEW_TEXTS), 'a text is not the draft that was read'
+for path in (acc_path, progress_path, readme_path, workflow_path):
+    assert path.read_bytes() == ORIGINALS[path], path
+BEFORE_DIR.mkdir()
+for path in (acc_path, progress_path, readme_path, workflow_path):
+    shutil.copyfile(path, BEFORE_DIR / path.name)
+for path, text in NEW_TEXTS:
+    path.write_text(text, encoding='utf-8')
+    assert path.read_bytes() == text.encode('utf-8'), path
+shutil.copyfile(HERE / 'docs-055.py', EVdir / 'docs-055.py.txt')
+shutil.copyfile(HERE / 'archive-055.py', EVdir / 'archive-055.py.txt')
+(EVdir / 'docs-055-parts.txt').write_text(''.join(f'# ---- docs-055-part-{part}.py\n' + (HERE / f'docs-055-part-{part}.py').read_text(encoding='utf-8') for part in ('a', 'b', 'b2', 'b3', 'b4', 'c')), encoding='utf-8')
+print(f'written: the five records; {links} links resolve; the records as they were are in {BEFORE_DIR}; docs-055.py.txt is in the evidence')
+print('sha256 of this script:', hashlib.sha256(Path(__file__).read_bytes()).hexdigest())

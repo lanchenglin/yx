@@ -1,0 +1,55 @@
+#!/bin/bash
+# 051 — a dry run of the archive and of the record script, on a copy of the working folder: the evidence goes to a draft directory under
+# scratch/, the four texts as they would be written go to <dry root>/records-after/. Nothing in the tree is touched.
+# Usage: docs-dry.sh <a number for the folders of this dry run> [touch|desktop ... : online runs of this version to stand in with 050's
+#        receipts of the same kind, under this version's run numbers (before the real online runs)]
+set -eu
+n=$1; shift
+root=/tmp/shanhe-space-051
+dry=$root/scratch/dry-$n
+test ! -e "$dry"
+mkdir -p "$dry/root/scratch" "$dry/root/superseded"
+cd "$root"
+for item in src logs runs build readback mutated-build control; do test -d "$item" && cp -rp "$item" "$dry/root/$item"; done
+find . -maxdepth 1 -type f -exec cp {} "$dry/root/" \;
+if test -d workspace-before; then mkdir -p "$dry/root/workspace-before"; cp workspace-before/all.sha256 workspace-before/not-050.txt "$dry/root/workspace-before/"; fi
+for item in mutations-on-a-development-copy.txt self-check-control.txt trial-vs-050.py campaign-repeat.py verdict-on-run-1-after-the-fix.txt replay-mutate-build.py replay-of-the-askings.txt; do cp "scratch/look/$item" "$dry/root/scratch/look/$item" 2>/dev/null || { mkdir -p "$dry/root/scratch/look"; cp "scratch/look/$item" "$dry/root/scratch/look/$item"; }; done
+if test -d superseded; then
+  mkdir -p "$dry/root/superseded"
+  for item in superseded/*; do
+    name=${item#superseded/}
+    case $name in
+      checks-run-1) ;;
+      mutate-build-*) mkdir -p "$dry/root/superseded/$name"; cp superseded/$name/mutate-build.txt superseded/$name/receipt-3*.json "$dry/root/superseded/$name/" ;;
+      *) cp -r "$item" "$dry/root/superseded/$name" ;;
+    esac
+  done
+  if test -d superseded/checks-run-1; then
+    mkdir -p "$dry/root/superseded/checks-run-1"
+    for part in logs mutations.txt full-stage.tap before-fix.tap strict.out strict-control.out text-fit-report.txt; do cp -r "superseded/checks-run-1/$part" "$dry/root/superseded/checks-run-1/$part"; done
+  fi
+fi
+prev=/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/shortage-list-050
+for kind in "$@"; do
+  case $kind in
+    touch) number=363; was=339; receipt=touch-receipt-339.json ;;
+    desktop) number=364; was=340; receipt=desktop-receipt-340.json ;;
+    *) echo "touch or desktop"; exit 1 ;;
+  esac
+  test ! -e "$dry/root/logs/online-$kind.txt" || mv "$dry/root/logs/online-$kind.txt" "$dry/root/logs/online-$kind.txt.as-it-was-when-copied"
+  test ! -e "$dry/root/runs/online-$kind-$number" || mv "$dry/root/runs/online-$kind-$number" "$dry/root/runs/online-$kind-$number.as-it-was-when-copied"
+  mkdir -p "$dry/root/runs/online-$kind-$number"
+  cp "$prev/$receipt" "$dry/root/runs/online-$kind-$number/receipt.json"
+  for picture in "$prev/$kind-"*.png; do name=${picture##*/}; name=${name#$kind-}; cp "$picture" "$dry/root/runs/online-$kind-$number/$name"; done
+  printf 'fault container shanhe-fault-dev-%s up (HTTP 200), serving the 051 export, data /tmp/shanhe-fault-authority-%s\nonline-%s-%s exit 0 passed 269 checks \nshanhe-fault-dev-%s stopped\n' \
+    "$number" "$number" "$kind" "$number" "$number" >> "$dry/root/logs/online-$kind.txt"
+  echo "050's $was stands in for $number (a stand-in: not the evidence of the version)"
+done
+if test "$#" -gt 0; then /home/lan/projects/bhsp/.venv/bin/python -I "$root/src/picture-differences.py" "$dry/root/online-picture-differences.txt" "$dry/root" > /dev/null; fi
+python3 -I "$root/src/archive.py" local "$dry/root" "$dry/ev"
+if test "$#" -gt 0; then python3 -I "$root/src/archive.py" online "$dry/root" "$dry/ev"; fi
+mkdir -p "$dry/root/src"
+sed "s#^EVdir = game / 'evidence/online/home-screen-051'\$#EVdir = Path('$dry/ev')#" "$root/src/docs-051.py" > "$dry/root/src/docs-051.py"
+test "$(grep -c "EVdir = Path('$dry/ev')" "$dry/root/src/docs-051.py")" = 1
+python3 -I "$dry/root/src/docs-051.py"
+echo "dry run $n is under $dry (ev: $(find "$dry/ev" -type f | wc -l) files)"

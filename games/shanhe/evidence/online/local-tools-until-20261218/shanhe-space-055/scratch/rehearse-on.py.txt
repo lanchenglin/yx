@@ -1,0 +1,31 @@
+"""055 — the whole record script, as it is stitched, run against a folder of the evidence that is not the tree's (a draft made by archive-055.py's three modes): it writes
+nothing in the tree, and keeps the texts it would write under a folder of their own under the working folder (the real dry run keeps them under records-after/).
+Usage: rehearse-on.py <folder of the evidence> <name of the folder for the texts, under the working folder; not there yet>
+"""
+import sys
+from pathlib import Path
+
+root = Path('/tmp/shanhe-space-055')
+stand, kept = Path(sys.argv[1]).resolve(), root / sys.argv[2]
+assert stand.is_dir() and str(stand).startswith(str(root) + '/') and not kept.exists(), (stand, kept)
+text = (root / 'src/docs-055.py').read_text(encoding='utf-8')
+for old, new in (("EVdir = game / 'evidence/online/screens-055'", "EVdir = Path(" + repr(str(stand)) + ")"),
+                 ("AFTER = ROOT / 'records-after'", "AFTER = ROOT / " + repr(sys.argv[2])), ("BEFORE_DIR = ROOT / 'records-before'", "BEFORE_DIR = ROOT / " + repr(sys.argv[2] + '-before'))):
+    assert text.count(old) == 1, (text.count(old), old)
+    text = text.replace(old, new)
+# The links of the texts point into the tree's evidence, which is not written yet: on the folder they are read where the folder is.
+text = text.replace("target = (path.parent / link).resolve()", "target = (path.parent / link).resolve()\n        target = Path(str(target).replace('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-055', " + repr(str(stand)) + ")) if '/screens-055' in str(target) else target")
+assert repr(str(stand)) in text
+sys.argv = ['docs-055.py']
+try:
+    exec(compile(text, 'docs-055.py (on ' + stand.name + ')', 'exec'), {'__name__': '__main__', '__file__': str(root / 'src/docs-055.py')})
+except AssertionError as error:
+    import traceback
+    line = traceback.extract_tb(error.__traceback__)[-1]
+    print('stops (assertion) at line', line.lineno, '→', (line.line or '')[:300], '|', str(error)[:400])
+except Exception as error:
+    import traceback
+    line = traceback.extract_tb(error.__traceback__)[-1]
+    print('stops (', type(error).__name__, ') at line', line.lineno, '→', (line.line or '')[:300], '|', str(error)[:400])
+else:
+    print('the whole record script holds on', stand.name)

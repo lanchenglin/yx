@@ -1,0 +1,45 @@
+from pathlib import Path
+base = Path('/tmp/shanhe-space-051/src')
+
+
+def swap(name, old, new):
+    p = base / name; t = p.read_text(encoding='utf-8')
+    assert t.count(old) == 1, (name, t.count(old), old[:90])
+    p.write_text(t.replace(old, new), encoding='utf-8')
+
+
+P3 = 'docs-051-part3.py'
+# Read from the drafts of dry run 7 (050's receipts standing in): five sentences were wrong or badly put together.
+# 1. "有5屏050的对应运行各多读1个标签" had no "比".
+swap(P3, '有{len(found)}屏050的对应运行各多读1个标签', '有{len(found)}屏各比050的对应运行多读1个标签')
+# 2. "只剩0.08到0.08秒" when the least and the most are the same.
+swap(P3, '它只剩{min(wait for _, wait in waits) / 1000:.2f}到{max(wait for _, wait in waits) / 1000:.2f}秒）',
+         '它只剩{left_said([wait for _, wait in waits])}秒）')
+swap(P3, 'def screens_said(names):\n',
+         "def left_said(waits):\n"
+         "    # How long was left of a notice when the driver came: one figure when the least and the most are the same.\n"
+         "    low, high = min(waits) / 1000, max(waits) / 1000\n"
+         "    return f'{low:.2f}' if low == high else f'{low:.2f}到{high:.2f}'\n"
+         "\n"
+         "\n"
+         "def screens_said(names):\n")
+# 3. The runs in the list of late screens were parted by ", " (an ASCII comma); a run that met none on other screens said "在" and nothing.
+swap(P3, """LATE_SCREENS = ', '.join(f'{run}在{"、".join(screen for screen, _, _ in notices(receipt(name)) if screen not in dict(CAMPAIGN_SURE))}' for run, name, _ in CAMPAIGN_PLACES)\n""",
+         """def late_said(run, name):
+    late = [screen for screen, _, _ in notices(receipt(name)) if screen not in dict(CAMPAIGN_SURE)]
+    return f'{run}在{screens_said(late)}' if late else f'{run}没有在别的屏遇到'
+
+
+LATE_SCREENS = '；'.join(late_said(run, name) for run, name, _ in CAMPAIGN_PLACES)
+""")
+# 4. "其余读数与050的相同，只差" stood before a clause that begins "只差" itself, or (when nothing is apart) "逐项相同。": "只差逐项相同。。".
+swap(P3, "TIMED_SAID = (('只差' + ", "RECEIPTS_SAID = (('两次回执里除了texts，其余读数与050的相同，只差' + ")
+swap(P3, "else '逐项相同。')  # a battle is run in real time: something of it is apart, as a rule",
+         "else '两次回执里除了texts，其余读数与050的逐项相同。')  # a battle is run in real time: something of it is apart, as a rule (the stand-in receipts of a dry run are 050's own: there nothing is)")
+swap(P3, '两次回执里除了texts，其余读数与050的相同，只差{TIMED_SAID}。联机页面的文字与版面', '{RECEIPTS_SAID}联机页面的文字与版面')
+# 5. When no picture differs, the sentence after the two kinds said again what the two had just said.
+swap(P3, 'else f"两次运行的截图都与050的对应运行逐字节相同（[读数]({E}online-picture-differences.txt)）。")',
+         'else f"（[读数]({E}online-picture-differences.txt)）。")')
+swap(P3, "{online_pictures_said('desktop', DESKTOP)}。{TIMING_ONLINE}", "{online_pictures_said('desktop', DESKTOP)}{TIMING_ONLINE}")
+assert 'TIMED_SAID' not in (base / P3).read_text(encoding='utf-8')
+print('five sentences of the online and campaign readings put right')

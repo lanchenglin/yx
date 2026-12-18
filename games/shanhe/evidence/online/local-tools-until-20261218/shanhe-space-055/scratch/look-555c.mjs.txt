@@ -1,0 +1,21 @@
+import { snapshots, screen } from '/game/test/screen-harness.mjs';
+import { lineWidth } from '/game/test/text-fit.mjs';
+const page = screen(snapshots.firstRegion, { online: true });
+const text = '服务器暂时无法创建联机身份，请稍后重连。不要清除原浏览器数据，本地练习不会受影响。';
+const size = 24, width = 508;
+const measureText = (t, s) => lineWidth(t, s, page.ctx.measureText ? undefined : undefined);
+const MARKS = '。，；：、！？', AFTER = MARKS + '”’）】》', OPEN = '“‘（【《';
+const clauses = []; let start = 0;
+for (let at = 0; at < text.length; at++) {
+  if (!MARKS.includes(text[at]) || OPEN.includes(text[at + 1] || '')) continue;
+  let end = at + 1;
+  while (AFTER.includes(text[end] || '')) end++;
+  clauses.push(text.slice(start, end)); start = end; at = end - 1;
+}
+if (start < text.length) clauses[clauses.length - 1] += text.slice(start);
+console.log(clauses);
+const m = page.ctx.measureText;
+console.log('ctx.measureText:', typeof m, m ? m('请稍后重连。不要清除原浏览器数据，', 24) : lineWidth('请稍后重连。不要清除原浏览器数据，', 24));
+console.log('atClauses at 24, lines 2:', JSON.stringify(page.ctx.atClauses(text, 24, width, 2, 2)));
+console.log('atClauses at 24, lines 3 least 3:', JSON.stringify(page.ctx.atClauses(text, 24, width, 3, 3)));
+console.log('atClauses of a b c d:', JSON.stringify(page.ctx.atClauses('一二三四五六七八九十，一二三四。一二三四五六七八九十，一二三四五六七八九十。', 24, 508, 3, 3)));

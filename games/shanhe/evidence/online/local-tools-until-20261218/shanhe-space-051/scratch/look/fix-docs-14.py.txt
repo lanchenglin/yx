@@ -1,0 +1,25 @@
+from pathlib import Path
+base = Path('/tmp/shanhe-space-051/src')
+
+
+def swap(name, old, new):
+    p = base / name; t = p.read_text(encoding='utf-8')
+    assert t.count(old) == 1, (name, t.count(old), old[:90])
+    p.write_text(t.replace(old, new), encoding='utf-8')
+
+
+P3, P4 = 'docs-051-part3.py', 'docs-051-part4.py'
+# fix-docs-13.py stopped on its third swap (the lines end with "',", not "'\n"): its first two swaps are in, the rest is done here.
+assert (base / P3).read_text(encoding='utf-8').count('读标签时提示还在，这一屏记为读不到并写明原因（“the notice is still drawn on …”），整次运行判为失败') == 1
+assert (base / P4).read_text(encoding='utf-8').count('读标签时提示还在，这一屏就记为读不到并写明原因，整次运行判为失败。') == 1
+swap(P4, "'（提示还在就停）——所以要拿改过的构建和改过的驱动去跑一遍，看新检查会不会在该停的地方停。变异没被发现时，先问它是不是等价的（引擎从不写的空格，容不容许都一样），',\n",
+         "'（提示还在就判失败）——所以要拿改过的构建和改过的驱动去跑一遍，看新检查会不会在该报的地方报。问新检查的脚本自己也会错（051的问法脚本连错两次：',\n"
+         "                         '以为驱动会在第一处就停下、以为失败时退出码是0，两遍都留了档）——判定写成函数，先在已有的回执上重放，对了再去跑。',\n"
+         "                         '变异没被发现时，先问它是不是等价的（引擎从不写的空格，容不容许都一样），',\n")
+# The temporary static service of the asking (43153) was also stopped.
+swap(P4, "assert len(found) == 1 and lines_[found[0]].count('`-339`、`-340` 保留在磁盘') == 1\n",
+         "assert len(found) == 1 and lines_[found[0]].count('`-339`、`-340` 保留在磁盘') == 1 and lines_[found[0]].count('（43147、43150、43151关闭）') == 1\n")
+swap(P4, "lines_[found[0]] = once(lines_[found[0]], '`-339`、`-340` 保留在磁盘', '`-339`、`-340`、`-363`、`-364` 保留在磁盘', 'PROGRESS.md 临时服务')\n",
+         "lines_[found[0]] = once(once(lines_[found[0]], '`-339`、`-340` 保留在磁盘', '`-339`、`-340`、`-363`、`-364` 保留在磁盘', 'PROGRESS.md 临时服务'),\n"
+         "                         '（43147、43150、43151关闭）', '（43147、43150、43151、43153关闭）', 'PROGRESS.md 临时端口')\n")
+print('the rest of the wording changed')

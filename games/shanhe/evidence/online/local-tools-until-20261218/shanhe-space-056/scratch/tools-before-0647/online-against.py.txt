@@ -1,0 +1,141 @@
+"""056 — the two online runs of 056 against 055's runs of the same kind (the touch run 453 and the desktop run 454), read of the receipts: the
+checks one by one (the driver's checks are named as 055's: no check more, none gone); the screens and their order; on every screen the
+number of labels, the smallest size, the shrunk texts and the faults of the text the driver's rules read; the readings of the input of the room
+code; and the texts that are not the same, each told for what it is — the room's clock, the seconds of the log, the score, the stocks and the
+strengths of the battle as it went, and the room code made anew (timing), or a sentence the page of 056 breaks where 055 left it whole or to
+the engine (the version's). The version's is not guessed: what-the-page-makes.mjs has asked the page's own functions what the page makes of
+each sentence of 055's runs in each box it has for it, and a text of 056 is the version's only if it is one of those, at that size, and has the
+characters of the text of 055.
+
+From 056 the drivers read the labels before the picture and after it, and take the picture again where the two readings differ: a screen
+whose picture was taken again says so in its entry (retaken). That is said here, not set against 055's runs, whose drivers took the picture first.
+
+    python3 -I online-against.py <what what-the-page-makes.mjs wrote> <output file> [<the folder of the runs: that of the working folder>]
+"""
+import json
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+made_file, out = Path(sys.argv[1]), Path(sys.argv[2])
+assert len(sys.argv) in (3, 4) and made_file.is_file() and not out.exists(), (made_file, out)
+here = Path(sys.argv[3]) if len(sys.argv) == 4 else Path('/tmp/shanhe-space-056/runs')      # another folder: a rehearsal on receipts made to look like 056's
+was = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe/evidence/online/screens-055')
+RUNS = (('touch', 'online-touch-476', 'touch-receipt-453.json'), ('desktop', 'online-desktop-477', 'desktop-receipt-454.json'))
+MADE = json.loads(made_file.read_text(encoding='utf-8'))
+assert sorted(MADE) == ['made', 'messages', 'readings', 'sentences'] and MADE['made'], sorted(MADE)
+READ_SAME = ('status', 'viewport', 'physicalDevice', 'capitals', 'roomInputInk', 'htmlInput', 'windowNotice', 'noFrames', 'mapTargets', 'roomTargets', 'archiveTargets', 'faultAuthority')
+named = lambda value: json.dumps(value, ensure_ascii=False, sort_keys=True)
+plain = lambda text: text.replace('\n', '')
+show = lambda text: text.replace('\n', ' ⏎ ')
+
+
+# The reminder of a command whose result is not known had two sentences in the code until 055 — the network client's, thrown while one was pending (“上一条指令结果未知，请先重试同一指令。”), and the
+# page's own, set at its poll (“上一条指令结果未知，请重试原指令确认。”) —: on a screen read before the poll, the first stood. 055's touch run (453) read the client's on
+# pending-quantity-blocked (seen on the trial of 462 set against it); its desktop run (454) read the page's there, and both runs read the page's on pending-cleanup-rejected.
+# From 056 there is one sentence: the client throws what the page shows (PENDING_REMINDER, exported by the client and imported by the page), and the page shows it from
+# its poll — before the poll and after it the screen reads the same. Where the run of 055 read the client's sentence and the run of 056 reads the page's, at one size,
+# it is the version's, and is said so. [the sentence of 056, the client's of 055]
+ONE = ('上一条指令结果未知，请重试原指令确认。', '上一条指令结果未知，请先重试同一指令。')
+
+
+def timing(one, other):
+    # Two readings of one text that differ by the numbers of the match as it went alone, or by the room code made anew. The lines are kept as they stand: a text the page
+    # breaks elsewhere than 055 is the version's, though its characters be the same.
+    if re.fullmatch(r'[A-Z]{6}', one) and re.fullmatch(r'[A-Z]{6}', other):
+        return True
+    if re.fullmatch(r'(我|敌)?\d+(/(我|敌)\d+)?', one) and re.fullmatch(r'(我|敌)?\d+(/(我|敌)\d+)?', other):  # a strength under a map place
+        return True
+    return re.sub(r'\d+', '#', one) == re.sub(r'\d+', '#', other)
+
+
+the_versions = lambda one, was_: list(one) in [pair for each in MADE['made'].get(plain(was_[0]), {}).values() for pair in each]
+
+# What the driver wrote of a screen, but what it says of its own reading (reads: how many readings the labels took; retaken: from 056, that the labels changed across the
+# picture and it was taken again): 055's runs, whose drivers took the picture first, have at most the first.
+OWN = ('reads', 'retaken')
+written = lambda entry: sorted(key for key in entry if key not in OWN)
+lines = ['# The two online runs of 056 (the driver of the tree, the 056 export on the main preview and on a container of its own) against the runs of 055 of the',
+         '# same kind (the receipts under evidence/online/screens-055/), read of the receipts by online-against.py: the checks one by one; the screens and their order;',
+         '# on every screen the number of labels, the smallest size, the shrunk texts and the faults of the text the driver\'s rules read (a word alone on the last line, a',
+         '# number broken, a line begun with a closing mark); the readings of the input of the room code; and the texts that are not the same, each told for what it is.',
+         '# Timing: the clock of the room, the seconds of the log, the score, the stocks and the strengths of the battle as it went, and the room code made anew (six capital',
+         '# letters). The version\'s: a sentence of the reminder, a message of the storage or the reason under the button of the server campaign, broken by the page',
+         '# where 055 left it whole or to the engine — what the page\'s own reminder(), byClauses() and connectNote() make of it (what-the-page-makes.mjs), at the size',
+         '# it is read at; ⏎ where the page breaks the line, the characters the same. From 056 the drivers read the labels before the picture and after it, and take',
+         '# the picture again where the two readings differ: a screen whose picture was taken again says so (retaken) — said here, not set against 055\'s runs,',
+         '# whose drivers took the picture first. The reminder of a command whose result is not known, whose two sentences are one from 056: said so where 055\'s run read',
+         '# the sentence the client threw.']
+TOTALS = {}
+for kind, run, was_name in RUNS:
+    now, old = json.loads((here / run / 'receipt.json').read_text(encoding='utf-8')), json.loads((was / was_name).read_text(encoding='utf-8'))
+    assert now['status'] == old['status'] == 'passed' and not now.get('failure') and not now.get('errors') and not old.get('failure'), run
+    assert sorted(now) == sorted(old), (run, sorted(set(now) ^ set(old)))
+    assert now['checks'] == old['checks'], (run, [check for check in now['checks'] if check not in old['checks']][:5], [check for check in old['checks'] if check not in now['checks']][:5])
+    a, b = now['text'], old['text']
+    assert [e['screen'] for e in a] == [e['screen'] for e in b] and len(a) == 65, run
+    for e, f in zip(a, b):
+        assert written(e) == written(f) and e['labels'] == f['labels'] and e['smallest'] == f['smallest'] and e.get('shrunk') == f.get('shrunk') == [], (run, e['screen'], e['labels'], f['labels'])
+    assert not any(e.get(kind_) for e in a for kind_ in ('alone', 'split', 'marks')), run
+    theirs, clocks = Counter(), Counter()
+    for e, f in zip(a, b):
+        for text in [t for t in e['texts'] if t not in f['texts']]:
+            theirs[(e['screen'], tuple(text))] += 1
+        for text in [t for t in f['texts'] if t not in e['texts']]:
+            clocks[(e['screen'], tuple(text))] += 1
+    of_timing = {key for key in theirs if any(key[0] == k[0] and timing(key[1][0], k[1][0]) for k in clocks)}
+    of_timing |= {key for key in clocks if any(key[0] == k[0] and timing(key[1][0], k[1][0]) for k in theirs)}
+    mine = sorted(key for key in theirs if key not in of_timing)
+    theirs_ = sorted(key for key in clocks if key not in of_timing)
+    version, other, one_sentence = [], [], []
+    left = Counter(mine)
+    for screen, one in mine:
+        match = [key for key in theirs_ if plain(key[1][0]) == plain(one[0]) and the_versions(one, key[1])]
+        if left[(screen, one)] and match:
+            left[(screen, one)] -= 1
+            theirs_.remove(match[0])
+            version.append((screen, list(one), list(match[0][1])))
+        elif left[(screen, one)] and [key for key in theirs_ if plain(one[0]) == ONE[0] and plain(key[1][0]) == ONE[1] and key[1][1] == one[1]]:
+            # The two sentences are one from 056: the run of 055 read the client's here, thrown while a command was pending; the run of 056 reads the page's.
+            key = [key for key in theirs_ if plain(one[0]) == ONE[0] and plain(key[1][0]) == ONE[1] and key[1][1] == one[1]][0]
+            left[(screen, one)] -= 1
+            theirs_.remove(key)
+            one_sentence.append((screen, list(one), list(key[1])))
+        else:
+            other.append((screen, list(one), None))
+    other += [(screen, None, list(one)) for screen, one in theirs_]
+    screens_mine, screens_timing = sorted({s for s, _, _ in version}), sorted({s for s, _ in of_timing})
+    screens_one = sorted({s for s, _, _ in one_sentence})
+    timing_many = len(of_timing)  # a pair counted once: by its reading of 055
+    labels, smallest = sum(e['labels'] for e in a), min(e['smallest'] for e in a)
+    assert labels == sum(f['labels'] for f in b) and smallest == min(f['smallest'] for f in b)
+    not_same = sorted(key for key in READ_SAME if named(now[key]) != named(old[key]))
+    capitals = now['capitals']
+    assert capitals['textTransform'] == 'uppercase' and capitals['faults'] == [] and now['htmlInput'][0]['textTransform'] == 'uppercase' and now['htmlInput'][0]['faults'] == [] and now['htmlInput'][0]['letters'] == 6
+    assert [(e['stage'], e['faults']) for e in now['roomInputInk']] == [('empty', []), ('typing', []), ('typed', [])] and all(abs(side) <= 2 for e in now['roomInputInk'] for side in e['centre'])
+    TOTALS[kind] = (len(now['checks']), len(a), labels, smallest, len(version), len(screens_mine), timing_many, len(screens_timing), len(other), not_same, len(one_sentence))
+    lines.append(f"{kind}: 056's run {run} against 055's {was_name[:-5]}: passed and passed; the {len(now['checks'])} checks the same one by one (none more, none gone); viewport {now['viewport']['width']}x{now['viewport']['height']}")
+    lines.append(f"  screens {len(a)} and {len(b)}, in the same order; on every screen the labels ({labels} in all), the smallest size ({smallest}) and the shrunk texts (none): the same; no fault of the text read on any screen")
+    again = [(e['screen'], e['retaken']) for e in a if 'retaken' in e]
+    if again:
+        lines.append(f"  the picture taken again on {len(again)} of {len(a)} screens, the labels having changed across it and the picture taken again until two readings agreed: "
+                     + ', '.join(f"{screen} ({taken})" for screen, taken in again) + ". 055's run: none (its driver took the picture first, and could not know)")
+    lines.append(f"  texts not the same: {len(version)} on {len(screens_mine)} screens are the version's (broken by the page where 055 left it); {timing_many} on {len(screens_timing)} screens are timing (the same shape, other numbers; or the room code made anew); {len(one_sentence)} on {len(screens_one)} screens are the reminder of a command whose result is not known — the sentence the client's in 055's run, the one sentence of 056 in this one —; {len(other)} otherwise")
+    for screen, one, theirs__ in version:
+        lines.append(f"    the version's  {screen}: 056 {show(one[0])} [{one[1]}]   055 {show(theirs__[0])} [{theirs__[1]}]")
+    for screen, one, theirs__ in one_sentence:
+        lines.append(f"    one sentence  {screen}: 056 {show(one[0])} [{one[1]}]   055 {show(theirs__[0])} [{theirs__[1]}]")
+    for screen, one, theirs__ in other:
+        lines.append(f"    otherwise     {screen}: 056 {str(one)[:140]!r}   055 {str(theirs__)[:140]!r}")
+    for screen in screens_timing:
+        mine_, theirs__ = sorted(t[0] for s, t in of_timing if s == screen), sorted(t[0] for s, t in of_timing if s == screen)
+        lines.append(f"    timing  {screen}: 056 {' | '.join(show(t) for t in mine_)}   055 {' | '.join(show(t) for t in theirs__)}")
+    lines.append(f"  the input of the room code: typed in small letters, drawn in capitals while it is typed (the input the engine shows is set to capitals): the ink {capitals['typing']} wide and high while typed, "
+                 f"{capitals['typed']} after; the middle of the ink from the middle of the input: " + ', '.join(f"{e['stage']} {[round(side, 2) for side in e['centre']]}" for e in now['roomInputInk']))
+    lines.append(f"  read again as in 055's run: {', '.join(READ_SAME)}" + (f"; not the same: {', '.join(not_same)}" if not_same else ''))
+assert all(TOTALS[kind][6] > 0 for kind in TOTALS), TOTALS
+out.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+print('\n'.join(line for line in lines if not line.startswith('    ')))
+print({kind: TOTALS[kind][4:] for kind in TOTALS})
+assert all(TOTALS[kind][8] == 0 for kind in TOTALS), {kind: TOTALS[kind][8] for kind in TOTALS}

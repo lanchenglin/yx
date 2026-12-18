@@ -1,0 +1,89 @@
+"""A draft of the evidence directory from what exists, to try docs-049.py before the archive: the files that exist under
+the names the archive gives them; for what is not there yet, the receipts of 048 under the names of 049 (the assertions
+that read them are expected to say so)."""
+import shutil, subprocess, sys
+from pathlib import Path
+root = Path('/tmp/shanhe-space-049'); game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+PREV = game / 'evidence/online/storage-warning-048'
+dry = root / 'scratch/ev-dry'
+shutil.rmtree(dry, ignore_errors=True); (dry / 'before').mkdir(parents=True); (dry / 'test').mkdir()
+def put(src, name):
+    src = Path(src); assert src.is_file(), src
+    (dry / name).parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(src, dry / name)
+R2 = root / 'superseded/run-2'
+for src, name in ((R2 / 'full-stage.tap', 'rule-tests.tap'), (R2 / 'stage-pages-tests.tap', 'stage-pages-tests.tap'), (R2 / 'stage-pages-tests.tap', 'pages-tests.tap'),
+                  (R2 / 'stage-archives-tests.tap', 'archives-tests.tap'), (R2 / 'stage-archive-storage-tests.tap', 'archive-storage-tests.tap'),
+                  (R2 / 'before-fix.tap', 'before-fix.tap'), (R2 / 'control/pages-tests.tap', 'before/pages-tests.tap'), (R2 / 'control/archives-tests.tap', 'before/archives-tests.tap'),
+                  (R2 / 'mutations.txt', 'mutations.txt'), (R2 / 'logs/checks-run-2.out', 'checks.log'), (R2 / 'logs/driver-check.txt', 'driver-check.txt'),
+                  (R2 / 'strict.out', 'strict.out'), (R2 / 'strict-control.out', 'strict-control.out'), (R2 / 'boxes-049.json', 'wrap-boxes.json'),
+                  (root / 'src/mutate.py', 'mutate.py.txt'), (Path('/mnt/d/YXBuilds/shanhe-online-web-049/result.json'), 'creator-build.json'),
+                  (root / 'readings/trial-on-the-048-build.json', 'wrap-reading-on-the-048-build.json'), (root / 'readback/wrap-reading-noto.json', 'wrap-reading-noto.json'),
+                  (root / 'superseded/run-1/mutations.txt', 'superseded/run-1/mutations.txt'),
+                  (root / 'superseded/readback-tool-fault/wrap-reading-noto.json', 'superseded/readback-tool-fault/wrap-reading-noto.json'),
+                  (root / 'superseded/readback-tool-fault/WHY.txt', 'superseded/readback-tool-fault/WHY.txt'),
+                  (root / 'readings/reading-on-the-048-build.json', 'measurements/reading-on-the-048-build.json'),
+                  (root / 'stage/game/test/font-widths.mjs', 'test/font-widths.mjs.txt'), (root / 'stage/game/test/wrap-readback.mjs', 'test/wrap-readback.mjs.txt'),
+                  (root / 'src/patch-tools.py', 'patch-tools.py.txt'), (PREV / 'battle-tests.tap', 'battle-tests.tap'), (PREV / 'rules-tests.tap', 'rules-tests.tap'),
+                  (PREV / 'network-client-tests.tap', 'network-client-tests.tap')):
+    put(src, name)
+# the fourth run of the checks (the kept one) and the suite on the workspace, as the archive names them
+for src, name in ((root / 'full-stage.tap', 'full-stage.tap'), (root / 'before-fix.tap', 'before-fix.tap'), (root / 'control/pages-tests.tap', 'before/pages-tests.tap'),
+                  (root / 'control/archives-tests.tap', 'before/archives-tests.tap'), (root / 'mutations.txt', 'mutations.txt'), (root / 'strict.out', 'strict.out'),
+                  (root / 'strict-control.out', 'strict-control.out'), (root / 'logs/checks-run-4.out', 'checks.log'), (root / 'logs/driver-check.txt', 'driver-check.txt'),
+                  (root / 'stage-pages-tests.tap', 'stage-pages-tests.tap'), (root / 'stage-archives-tests.tap', 'archives-tests.tap'), (root / 'stage-archive-storage-tests.tap', 'archive-storage-tests.tap'),
+                  (root / 'workspace-full.tap', 'rule-tests.tap'), (root / 'workspace-pages.tap', 'pages-tests.tap'), (root / 'workspace-battle.tap', 'battle-tests.tap'),
+                  (root / 'workspace-rules.tap', 'rules-tests.tap'), (root / 'workspace-network-client.tap', 'network-client-tests.tap'),
+                  (root / 'logs/land.txt', 'land.log'), (root / 'workspace-against-stage.txt', 'workspace-against-stage.txt'), (root / 'restage-difference.txt', 'restage-difference.txt')):
+    put(src, name)
+# the switch read-back (real, the switch is done) and what the archive writes itself, made here the same way
+put(root / 'switch-readback.txt', 'switch-readback.txt')
+for name, old, new in (('online-touch.log', '307', '324'), ('online-desktop.log', '308', '325')):
+    said = (PREV / name).read_text(encoding='utf-8')
+    for a, b in ((f'shanhe-fault-dev-{old}', f'shanhe-fault-dev-{new}'), (f'authority-{old}', f'authority-{new}'), ('serving the 048 export', 'serving the 049 export'),
+                 (f'online-touch-{old}', f'online-touch-{new}'), (f'online-desktop-{old}', f'online-desktop-{new}')):
+        said = said.replace(a, b)
+    (dry / name).write_text(said, encoding='utf-8')
+(dry / 'strict-check.json').write_text('{"exit": 0, "diagnostics": 0, "control": "the same command … exits 2 and reports TS2322 twice"}\n', encoding='utf-8')
+was, now = (root / 'build/export-048.sha256').read_text(encoding='utf-8').splitlines(), (root / 'build/export-049.sha256').read_text(encoding='utf-8').splitlines()
+(dry / 'build-against-048.txt').write_text('# The 049 export against the 048 export: 27 files each, the same names; the lines that differ.\n' + '\n'.join(f'- {a}\n+ {b}' for a, b in zip(was, now) if a != b) + '\n', encoding='utf-8')
+files = sorted(str(p.relative_to(Path('/tmp/shanhe-space-048/stage/game'))) for p in Path('/tmp/shanhe-space-048/stage/game').rglob('*') if p.is_file() and '__pycache__' not in p.parts)
+changed = ('assets/ShanheGame.ts', 'test/text-fit.mjs', 'test/screen-harness.mjs', 'test/pages.test.mjs', 'test/archives.test.mjs', 'test/wrap-readback.mjs', 'test/wrap-readback.py', 'test/browser-smoke.py', 'test/driver-check.py')
+same = [name for name in files if name not in changed]
+assert len(files) == 51 and len(same) == 42, (len(files), len(same))
+(dry / 'unchanged-since-048.txt').write_text('# a\n# b\n# c\n' + ''.join(f'{"0" * 64}  {name}\n' for name in same), encoding='utf-8')
+put(root / 'superseded/run-3-stopped/mutations.txt', 'superseded/run-3-stopped/mutations.txt')
+# the diffs of the change from 048's, made the way the archive makes them (they do not depend on the runs)
+OLD, game = Path('/tmp/shanhe-space-048/stage/game'), Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+DIFFS = (('assets/ShanheGame.ts', 'page.diff'), ('test/text-fit.mjs', 'text-fit.mjs.diff'), ('test/screen-harness.mjs', 'screen-harness.mjs.diff'),
+         ('test/pages.test.mjs', 'pages.test.mjs.diff'), ('test/archives.test.mjs', 'archives.test.mjs.diff'), ('test/wrap-readback.mjs', 'wrap-readback.mjs.diff'),
+         ('test/wrap-readback.py', 'wrap-readback.py.diff'), ('test/browser-smoke.py', 'browser-smoke.diff'), ('test/driver-check.py', 'driver-check.diff'))
+for name, diff in DIFFS:
+    out = subprocess.run(['diff', '-u', str(OLD / name), str(game / name)], capture_output=True, text=True)
+    assert out.returncode == 1, name
+    (dry / diff).write_text(out.stdout, encoding='utf-8')
+(dry / 'after-acceptance-driver-hashes.txt').write_text('draft\n', encoding='utf-8')
+# [the run as it is named in the draft, its receipt, the prefix of its pictures; where the draft takes them from]
+RUNS = [('shell-312', 'shell-receipt-312.json', '312-', 'PREV:shell-receipt-297.json', '297-'),
+        ('local360-313', 'local-360-receipt-313.json', '313-360-', 'PREV:local-360-receipt-298.json', '298-360-'),
+        ('local390-314', 'local-receipt-314.json', '314-390-', 'PREV:local-receipt-299.json', '299-390-'),
+        ('window-315', 'window-receipt-315.json', '315-', 'PREV:window-receipt-300.json', '300-'),
+        ('campaign-316', 'campaign-receipt-316-failed.json', '316-campaign-failed-', 'PREV:campaign-receipt-301.json', '301-campaign-'),
+        ('campaign-317', 'campaign-receipt-317.json', '317-campaign-', 'PREV:campaign-receipt-301.json', '301-campaign-'),
+        ('local360-310', 'probe-360-receipt-310.json', 'before-310-', 'PREV:local-360-receipt-298.json', '298-360-'),
+        ('campaign-311', 'probe-campaign-receipt-311.json', 'before-311-campaign-', 'PREV:campaign-receipt-301.json', '301-campaign-'),
+        # the main runs and the online runs are not there yet: the static runs and 048's online runs stand in for them
+        ('shell-319', 'shell-receipt-319.json', '319-', 'PREV:shell-receipt-302.json', '302-'),
+        ('local360-320', 'main-local-360-receipt-320.json', '320-360-main-', 'PREV:main-local-360-receipt-303.json', '303-360-main-'),
+        ('local390-321', 'main-local-receipt-321.json', '321-390-main-', 'PREV:main-local-receipt-304.json', '304-390-main-'),
+        ('window-322', 'window-receipt-322.json', '322-', 'PREV:window-receipt-305.json', '305-'),
+        ('campaign-323', 'main-campaign-receipt-323.json', '323-campaign-main-', 'PREV:main-campaign-receipt-306.json', '306-campaign-main-'),
+        ('online-touch-323', 'touch-receipt-324.json', 'touch-', 'PREV:touch-receipt-307.json', 'touch-'),
+        ('online-desktop-324', 'desktop-receipt-325.json', 'desktop-', 'PREV:desktop-receipt-308.json', 'desktop-')]
+for run, receipt, prefix, was_receipt, was_prefix in RUNS:
+    if (root / 'runs' / run / 'receipt.json').is_file():
+        put(root / 'runs' / run / 'receipt.json', receipt)
+        for picture in sorted((root / 'runs' / run).glob('*.png')): put(picture, prefix + picture.name)
+    else:
+        put(PREV / was_receipt.split(':', 1)[1], receipt)
+        for picture in sorted(PREV.glob(was_prefix + '*.png')): put(picture, prefix + picture.name[len(was_prefix):])
+print('draft evidence:', len([p for p in dry.rglob('*') if p.is_file()]), 'files')

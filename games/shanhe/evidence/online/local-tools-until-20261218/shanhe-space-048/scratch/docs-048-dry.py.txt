@@ -1,0 +1,708 @@
+# THE SCRATCH COPY of docs-048.py: the online runs of 047 stand in for 307 and 308; it writes under scratch alone.
+"""Write the 048 acceptance into the three records (and one passage into the workflow document), once its runs
+have been archived.
+
+Every number the text carries is read here from the archived receipts, and what the text says is asserted before a
+word is written. The replacements are exact and single-match: an anchor that is missing or ambiguous stops here, and
+the records are written only after all four texts are ready and every link in them resolves.
+
+    python -I docs-048.py           reads everything and writes nothing in the tree: what it would write is kept
+                                     under /tmp/shanhe-space-048/records-after/, to be read before the writing.
+    python -I docs-048.py --write   writes the records, then copies this file into the evidence as it ran.
+
+To be run with --write exactly once, after the local and the online evidence is archived.
+"""
+import ast
+import hashlib
+import json
+import re
+import shutil
+import socket
+import sys
+import urllib.request
+from collections import Counter
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+game = Path('/home/lan/projects/yx-shanhe-pvp/games/shanhe')
+EVdir = game / 'evidence/online/storage-warning-048'
+EV = 'evidence/online/storage-warning-048/'
+PREV = 'evidence/online/wrap-047/'
+PREVdir = game / PREV
+EXPORT = Path('/mnt/d/YXBuilds/shanhe-online-web-048/build/web-mobile')
+OLD = Path('/tmp/shanhe-space-047/stage/game')
+AFTER = ROOT / 'scratch/records-after-dry'  # the scratch copy writes here alone
+WRITE = sys.argv[1:] == ['--write']
+assert WRITE or not sys.argv[1:], 'no argument, or --write'
+RULE = 'no wrapped text leaves one word alone on its last line, breaks an amount or starts a line with a closing mark on any captured screen'
+LAST_THREE = [RULE, 'no runtime errors', 'no external requests']
+STOP = 'the warning of a refused save is two lines at its written size'  # where the reading before the fix, on the 047 build, stops
+NEW_CHECKS = ['a save the browser refuses is said in the band', STOP, 'the retry saves the day that was not saved', 'the retried save holds after a reload',
+              'an unreadable save is said in the band at its written size', 'the sentence of a legacy save follows the warning, three lines at the written size']
+NEW_SCREENS = ['save-refused', 'invalid-save', 'invalid-save-with-legacy']
+CHANGED = ['battle-loss.png', 'chronicle.png', 'invalid-save.png', 'rewind-confirmation.png']  # pictures that show the band as it is now
+ADDED = ['invalid-save-with-legacy.png', 'save-refused.png']  # pictures no run of 047 took
+SECRET = re.compile(r'(?i)bearer\s+[a-f0-9]{64}|eyJ[A-Za-z0-9_-]{10,}')  # a session of this server is 64 hex characters
+
+
+def link(text, name):
+    assert (EVdir / name).is_file() or name in ('touch-receipt-307.json', 'desktop-receipt-308.json', 'online-touch.log', 'online-desktop.log'), name  # the scratch copy
+    return f'[{text}]({EV}{name})'
+
+
+def receipt(name):
+    return json.loads((EVdir / name).read_text(encoding='utf-8'))
+
+
+def was(name):
+    return json.loads((PREVdir / name).read_text(encoding='utf-8'))
+
+
+def read(name):
+    return (EVdir / name).read_text(encoding='utf-8')
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def tap(name, tests, passing=None):
+    # The counts at the end of a TAP file: as many tests as `tests`, as many passing as `passing` (all by default).
+    lines = read(name).splitlines()
+    counts = {line.split()[1]: int(line.split()[2]) for line in lines if line.startswith(('# tests ', '# pass ', '# fail '))}
+    assert counts == {'tests': tests, 'pass': tests if passing is None else passing, 'fail': 0 if passing is None else tests - passing}, (name, counts)
+    return lines
+
+
+def failures(lines):
+    return {int(line.split()[2]): line.split(' - ', 1)[1] for line in lines if line.startswith('not ok ')}
+
+
+def findings(entry):
+    return [kind for kind in ('alone', 'split', 'marks') if entry.get(kind)]
+
+
+def screens(run):
+    # What is read of every screen, in order: its name, how many labels, the smallest size among them.
+    return [(entry['screen'], entry['labels'], entry['smallest']) for entry in run['text']]
+
+
+def passed(run):
+    # A run that passed, drew no text shrunk by its box, was read once, shows no fault of the rule, ran without an
+    # error and asked nothing outside its origin.
+    return (run['status'] == 'passed' and not run.get('errors') and not run.get('runtimeErrors') and not run['offOrigin']
+            and all(not entry.get('shrunk') and 'reads' not in entry and not findings(entry) for entry in run.get('text', [])))
+
+
+def without_new(checks):
+    return [check for check in checks if check not in NEW_CHECKS]
+
+
+def differences(now, before):
+    # The screens on which `now` and the run it is set against do not read the same: the screen, what that run read, what `now` read.
+    return [(t['screen'], o['labels'], t['labels']) for t, o in zip(now['text'], before['text'])
+            if (t['screen'], t['labels'], t['smallest']) != (o['screen'], o['labels'], o['smallest'])]
+
+
+def once(text, was_, now, where):
+    assert text.count(was_) == 1, (where, text.count(was_), was_[:70])
+    return text.replace(was_, now)
+
+
+# ------------------------------------------------------------------ the local runs
+# Before the switch, on a temporary static service (297-301), then on the main preview (302-306); each against the run
+# of 047 of its kind on the same kind of origin. The checks are 047's with the six new ones (the shell and the window
+# drivers read no band: their checks are 047's); the screens are 047's with three more; a screen both runs read has the
+# same number of labels and the same smallest size, but for a hint of the feedback band that comes and goes.
+# (the receipt of 048, the receipt of 047, the prefix of the pictures of 048, that of 047's, the checks of the run of 048)
+LOCAL = (('shell-receipt-297.json', 'shell-receipt-281.json', '297-', '281-', 7), ('local-360-receipt-298.json', 'local-360-receipt-282.json', '298-360-', '282-360-', 60),
+         ('local-receipt-299.json', 'local-receipt-283.json', '299-390-', '283-390-', 60), ('window-receipt-300.json', 'window-receipt-284.json', '300-', '284-', 21),
+         ('campaign-receipt-301.json', 'campaign-receipt-285.json', '301-campaign-', '285-campaign-', 151),
+         ('shell-receipt-302.json', 'shell-receipt-288.json', '302-', '288-', 7), ('main-local-360-receipt-303.json', 'main-local-360-receipt-289.json', '303-360-main-', '289-360-main-', 60),
+         ('main-local-receipt-304.json', 'main-local-receipt-290.json', '304-390-main-', '290-390-main-', 60), ('window-receipt-305.json', 'window-receipt-291.json', '305-', '291-', 21),
+         ('main-campaign-receipt-306.json', 'main-campaign-receipt-292.json', '306-campaign-main-', '292-campaign-main-', 151))
+COUNTS, DIFFERENT, PICTURES, READ_DIFFERENTLY, LABELS = {}, {}, {}, {}, {}
+for name, other, mine, theirs, checks in LOCAL:
+    now, before = receipt(name), was(other)
+    kind = 'window' if name.startswith('window') else 'shell' if name.startswith('shell') else 'campaign' if 'campaign' in name else 'local'
+    assert passed(now) and len(now['checks']) == checks and now.get('viewport') == before.get('viewport') and now.get('skipped') == before.get('skipped'), name
+    if kind == 'shell':
+        assert now['checks'] == before['checks'] and now['shell'] == before['shell'], name
+        expected, added = ['load-2-after-500ms.png'], []
+    else:
+        assert without_new(now['checks']) == before['checks'] and now['checks'][-3:] == LAST_THREE, name
+        assert len(now['checks']) == len(before['checks']) + (0 if kind == 'window' else 6), name
+        common = {**now, 'text': [entry for entry in now['text'] if entry['screen'] not in NEW_SCREENS]}
+        assert [s[0] for s in screens(common)] == [s[0] for s in screens(before)], name
+        READ_DIFFERENTLY[name] = differences(common, before)
+        COUNTS[name] = (len(now['checks']), len(now['text']), sum(entry['labels'] for entry in now['text']))
+        LABELS[name] = (sum(entry['labels'] for entry in now['text']), sum(entry['labels'] for entry in before['text']))
+        expected, added = ([] if kind == 'window' else list(CHANGED)), ([] if kind == 'window' else list(ADDED))
+    pictures = {p.name[len(mine):]: p.read_bytes() for p in EVdir.glob(mine + '*.png')}
+    old_pictures = {p.name[len(theirs):]: p.read_bytes() for p in PREVdir.glob(theirs + '*.png')}
+    assert set(pictures) - set(old_pictures) == set(added) and set(old_pictures) <= set(pictures) and pictures, name
+    DIFFERENT[name], PICTURES[name] = sorted(n for n in pictures if n in old_pictures and pictures[n] != old_pictures[n]), len(pictures)
+    assert DIFFERENT[name] == expected, (name, DIFFERENT[name])
+BEFORE, MAIN = LOCAL[:5], LOCAL[5:]
+# (the campaign reads 5871 labels before the switch and 5872 on the main preview: the one hint, on full-region-6)
+assert [COUNTS[name] for name, *_ in BEFORE if name in COUNTS] == [(60, 29, 2014), (60, 29, 2014), (21, 7, 482), (151, 83, 5871)], COUNTS  # the shell driver reads no text
+assert [COUNTS[name] for name, *_ in MAIN if name in COUNTS] == [(60, 29, 2014), (60, 29, 2014), (21, 7, 482), (151, 83, 5872)], COUNTS
+PICTURES_A_SET = sum(PICTURES[name] for name, *_ in BEFORE)
+SAME_A_SET = PICTURES_A_SET - sum(len(DIFFERENT[name]) + len([] if name.startswith(('window', 'shell')) else ADDED) for name, *_ in BEFORE)
+assert [PICTURES[name] for name, *_ in BEFORE] == [PICTURES[name] for name, *_ in MAIN] and (PICTURES_A_SET, SAME_A_SET) == (91, 72), (PICTURES_A_SET, SAME_A_SET)
+assert all(READ_DIFFERENTLY[name] == [] for name, *_ in LOCAL if name in READ_DIFFERENTLY and 'campaign' not in name), READ_DIFFERENTLY
+# On the campaign, the one label more or less is the notice of the feedback band, which a picture draws and the reading,
+# taken two frames after it, finds or does not (047's record: run 295).
+CAMPAIGN_READ = {name: READ_DIFFERENTLY[name] for name, *_ in LOCAL if 'campaign' in name}
+assert all(all(screen.startswith('full-region-') and abs(a - b) == 1 for screen, a, b in listed) for listed in CAMPAIGN_READ.values()), CAMPAIGN_READ
+assert CAMPAIGN_READ['campaign-receipt-301.json'] == [('full-region-3', 66, 67), ('full-region-6', 67, 66)], CAMPAIGN_READ
+LOCAL_PICTURES = (f'每次{PICTURES_A_SET}张截图里{SAME_A_SET}张与047逐字节相同（不同的是存档被弄坏之后的四张——战败、纪事、回退确认、读不出存档，画面底部那条提示从一行变成两行；'
+                  '另有写入被拒、带旧版存档两张新的），窗口7张全同，网页驱动5张里4张相同（500毫秒那一张是时机）')
+
+# The campaign of the driver's own through the 42 sites, before the switch and on the main preview: the same checks, the
+# same campaign, and the same pictures.
+before_switch, main = receipt('campaign-receipt-301.json'), receipt('main-campaign-receipt-306.json')
+for run in (before_switch, main):
+    assert sum(1 for entry in run['text'] if entry['screen'] == 'battle-win') == 50 and min(entry['smallest'] for entry in run['text']) == 19
+    done = run['completedCampaign']
+    assert done['won'] is True and done['battles'] == 42 and len(done['owned']) == 42 and done['day'] == 163
+    assert run['final']['day'] == 1 and run['final']['won'] is False and run['final']['archiveCount'] == 1  # a new campaign is opened at the end
+assert before_switch['checks'] == main['checks'] and before_switch['completedCampaign'] == main['completedCampaign'] and before_switch['viewport'] == main['viewport']
+CAMPAIGN_PICTURES = sorted(p.name[len('301-campaign-'):] for p in EVdir.glob('301-campaign-*.png'))
+assert len(CAMPAIGN_PICTURES) == 35 and CAMPAIGN_PICTURES == sorted(p.name[len('306-campaign-main-'):] for p in EVdir.glob('306-campaign-main-*.png'))
+assert all((EVdir / ('301-campaign-' + n)).read_bytes() == (EVdir / ('306-campaign-main-' + n)).read_bytes() for n in CAMPAIGN_PICTURES)
+# (against 047's run of its kind, the three screens that are new left out of this one)
+CAMPAIGN_AGAINST = {name: differences({**receipt(name), 'text': [entry for entry in receipt(name)['text'] if entry['screen'] not in NEW_SCREENS]}, was(other))
+                    for name, other, *_ in LOCAL if 'campaign' in name}
+assert all(all(screen.startswith('full-region-') and abs(a - b) == 1 for screen, a, b in listed) for listed in CAMPAIGN_AGAINST.values()), CAMPAIGN_AGAINST
+IDS = {'activeCampaignId', 'archives', 'savedLoadouts', 'selectedArchiveId'}  # ids made anew at every run
+for name, other, *_ in LOCAL:
+    now = receipt(name)
+    if 'final' not in now:
+        others = sorted(k for k in now if k not in ('checks', 'text') and now[k] != was(other).get(k))
+        assert set(others) <= ({'firstPlayingMs', 'moments'} if name.startswith('shell') else set()), (name, others)  # the shell's times of loading alone
+    else:
+        assert {k for k in now['final'] if now['final'][k] != was(other)['final'].get(k)} <= IDS, name  # the state at the end is 047's
+
+# Before the fix: the driver of the staged copy (the tree's is the same file) on the 047 build.
+probe = receipt('probe-360-receipt-296.json')
+local360 = receipt('local-360-receipt-298.json')
+assert probe['status'] == 'failed' and probe['error'] == STOP and probe['checks'] == local360['checks'][:14], '296'
+assert [entry['screen'] for entry in probe['text']] == [s[0] for s in screens(local360)][:11] + ['failure'], '296'
+assert [(entry['screen'], entry['labels'], entry['smallest']) for entry in probe['text'][:-1]] == screens(local360)[:11], '296'
+assert not probe.get('errors') and not probe.get('runtimeErrors') and not probe['offOrigin'], '296'
+assert not any(entry.get('shrunk') or findings(entry) for entry in probe['text'][:-1]), '296'
+# (the driver keeps the first forty characters of a text it found shrunk)
+REFUSED = '本机存储写入失败；战役、统一档案与草案均未提交。请勿关闭页面，可重试保存；旧存档未更改，已有备份会保留。'
+assert probe['text'][-1]['smallest'] == 15 and probe['text'][-1]['shrunk'] == [[REFUSED[:40], 22, 15]], probe['text'][-1]
+assert sorted(p.name[len('before-296-'):-4] for p in EVdir.glob('before-296-*.png')) == sorted(entry['screen'] for entry in probe['text'])
+
+# ------------------------------------------------------------------ the switch
+# What both entrances serve is the 048 export, the old previews are up, and the one public probe made no identity.
+switch = read('switch-readback.txt').splitlines()
+SERVED = ['index.html', 'favicon.svg', 'cocos-js/_virtual_cc-Bp5iGE8z.js', 'assets/main/index.js', 'application.js']
+assert len(switch) == 21 and switch[0] == '# Read back from the main preview (127.0.0.1:43146, container shanhe-online-dev-048) after the switch, compared with the 048 export on disk: sha256 of what is served and of the file.', switch[0]
+for at in (slice(1, 6), slice(14, 19)):
+    assert [line.split()[2] for line in switch[at]] == SERVED and all(line.startswith('same  ') for line in switch[at]), switch[at]
+    assert all(line.split()[1] == sha(EXPORT / name) for line, name in zip(switch[at], SERVED)), 'an entrance serves something else than the export on disk'
+assert switch[6:12] == ['historical preview 43143 → HTTP 200', 'historical preview 43144 → HTTP 200', 'historical preview 43145 → HTTP 200',
+                        'GET /api/state without a bearer → HTTP 401', 'DELETE /api/session without a bearer → HTTP 401', 'GET / without query (the same-version local practice) → HTTP 200'], switch[6:12]
+assert switch[12] == 'POST /api/session (the one public session probe of this switch, run number 309) → HTTP 503; no identity was created and the answer\'s body was not read', switch[12]
+assert switch[13] == '# The second entrance (127.0.0.1:43152, container shanhe-online-fresh-048), the same 048 export; its identity library is not probed.', switch[13]
+assert switch[19:] == ['GET /api/state without a bearer → HTTP 401', 'GET / without query (the same-version local practice) → HTTP 200'], switch[19:]
+SCRIPT = switch[4].split()[1]
+
+# ------------------------------------------------------------------ the online runs
+# The online driver did not change since 047, so there is no control of it before the fix: the change is in the page.
+# The checks are 047's, the screens are 047's, nothing found by the rule. What differs from 047's count of labels is
+# listed and named, not assumed: the two screens of the first connection and the panel of the locked cavalry.
+# Of what the runs keep besides the screens, what is not a matter of timing is 047's.
+STABLE = ('archiveFeedback', 'archiveTargets', 'capacityRejection', 'errors', 'faultAuthority', 'firstIdentityDiagnostic', 'givenBack', 'identity', 'identityStorageFault', 'mapTargets',
+          'naturalMatch', 'noFrames', 'offOrigin', 'pendingRecruitSelection', 'physicalDevice', 'players', 'roomInputRedraws', 'roomTargets', 'squadButtons', 'stackedSquads', 'status',
+          'viewport', 'windowNotice')
+TIMING = {'battleLog', 'input', 'inputTiming', 'recruitControls', 'retreatUpkeep', 'supplyMatch'}
+ONLINE, LINES, LISTED = {}, {}, {}
+for name, other, prefix in (('touch-receipt-307.json', 'touch-receipt-293.json', 'touch-'), ('desktop-receipt-308.json', 'desktop-receipt-294.json', 'desktop-')):
+    now, before = was(other.replace('-307', '-293').replace('-308', '-294')), was(other)  # the scratch copy: 047's runs stand in for 307 and 308
+    assert passed(now) and len(now['checks']) == 269 and now['checks'] == before['checks'], name
+    assert [entry['screen'] for entry in now['text']] == [entry['screen'] for entry in before['text']] and len(now['text']) == 65, name
+    assert min(entry['smallest'] for entry in now['text']) == 19 and now['viewport'] == before['viewport'] and now.get('skipped') == before.get('skipped'), name
+    LISTED[name] = differences(now, before)
+    assert all(screen in ('player-0-connected', 'player-1-connected') and {a, b} == {41, 61} or screen == 'locked-cavalry-panel' and {a, b} == {90, 91}
+               for screen, a, b in LISTED[name]), (name, LISTED[name])
+    assert all(now[key] == before[key] for key in STABLE), (name, [key for key in STABLE if now[key] != before[key]])
+    others = sorted(key for key in now if key not in ('checks', 'text') and now[key] != before.get(key))
+    assert set(others) <= TIMING, (name, others)
+    assert now['stackedSquads']['line'] == {'text': '我45', 'fontSize': 22, 'actualFontSize': 22, 'x': 105, 'y': 896}, name
+    assert sorted(p.name[len(prefix):-4] for p in PREVdir.glob(prefix + '*.png')) == sorted(entry['screen'] for entry in now['text']), name
+    ONLINE[name], LINES[name] = now, sum(entry['labels'] for entry in now['text'])
+TOUCH, DESKTOP = ONLINE['touch-receipt-307.json'], ONLINE['desktop-receipt-308.json']
+launcher = ''.join(f'fault container shanhe-fault-dev-{n} up (HTTP 200), serving the 048 export, data /tmp/shanhe-fault-authority-{n}\nshanhe-fault-dev-{n} stopped\n' for n in (307, 308))  # the scratch copy
+assert all(f'fault container shanhe-fault-dev-{n} up (HTTP 200), serving the 048 export, data /tmp/shanhe-fault-authority-{n}' in launcher and f'shanhe-fault-dev-{n} stopped' in launcher
+           for n in (307, 308)), launcher
+assert launcher.count('fault container shanhe-fault-dev-') == 2 and launcher.count(' stopped\n') == 2, launcher
+
+
+def against(run, before, number):
+    # The screens whose count of labels is not 047's, written out: none, or each with what 047 read and what this run read.
+    listed = differences(run, before)
+    if not listed:
+        return f'每屏文字数与最小字号都和047的{number}逐屏相同'
+    return f'只有{len(listed)}屏的文字数和047的{number}不同（' + '、'.join(f'{screen}：047读{a}行，这次读{b}行' for screen, a, b in listed) + '），其余逐屏相同'
+
+
+# ------------------------------------------------------------------ the tests, the mutations, the types, the build
+tap('rule-tests.tap', 230)
+pages = tap('pages-tests.tap', 33)
+tap('battle-tests.tap', 48)
+tap('rules-tests.tap', 35)
+tap('network-client-tests.tap', 27)
+tap('stage-pages-tests.tap', 33)  # the same file on the staged copy
+tap('archives-tests.tap', 21)
+tap('archive-storage-tests.tap', 29)
+# The control before the fix: 047's page and storage with 048's tests.
+FAILED = failures(tap('before-fix.tap', 230, 224))
+SIX = ['a library too full for a new campaign says so once, in words the notice breaks well',
+       'a storage that cannot be read is the trouble named, though no id could be made either',
+       'archive feedback also spares the summary view actions',
+       'no text is shrunk by its box, and no label is below 19 design pixels',
+       'the band of a failed save draws every message of the storage at its written size',
+       'every message of the storage fits the notice that shows it']
+assert sorted(FAILED.values()) == sorted(SIX) and sorted(FAILED) == [19, 20, 50, 134, 153, 154], FAILED
+APART = {}
+for file, tests, passing in (('pages', 33, 30), ('archives', 21, 20), ('archive-storage', 29, 27)):
+    APART[file] = sorted(failures(tap(f'before/{file}-tests.tap', tests, passing)).values())
+    assert len(APART[file]) == tests - passing and set(APART[file]) <= set(SIX), (file, APART[file])
+assert APART == {'pages': sorted([SIX[3], SIX[4], SIX[5]]), 'archives': [SIX[2]], 'archive-storage': sorted([SIX[0], SIX[1]])}, APART
+
+# The mutations: every one seen, by the check named with it; the list that ran is the one archived.
+lines = read('mutations.txt').splitlines()
+tree = ast.parse(read('mutate.py.txt'))
+lists = {node.targets[0].id: node.value.elts for node in tree.body if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and isinstance(node.value, ast.List)}
+kinds = Counter(ast.literal_eval(item.elts[4]) for item in lists['MUTATIONS'])
+kinds['driver'] = 3 * len(lists['RULE_MUTATIONS'])
+BY_FILE = Counter(item.elts[1].id for item in lists['MUTATIONS'])
+TOTAL = sum(kinds.values())
+entries = [line for line in lines if re.match(r'^\d+ .+: (?:NOT SEEN|seen) by ', line)]
+assert lines[0] == 'mutate.py ' + sha(EVdir / 'mutate.py.txt') and lines[1] == f'{TOTAL} mutations; every anchor found once', lines[:2]
+assert len(entries) == TOTAL and all(': seen by ' in entry for entry in entries) and [int(entry.split(' ', 1)[0]) for entry in entries] == list(range(1, TOTAL + 1))
+assert lines[-2:] == [f'{TOTAL} of {TOTAL} mutations seen; not seen: []', 'mutations exit 0'], lines[-2:]
+assert kinds == {'pages': 57, 'pages+storage': 2, 'storage': 1, 'driver': 30} and TOTAL == 90, kinds
+assert BY_FILE == {'GAME': 23, 'RULES': 6, 'CLIENT': 2, 'STORAGE': 3, 'SCENARIOS': 8, 'MODULE': 3, 'TESTS': 10, 'HARNESS': 2, 'HELPER': 3}, BY_FILE
+
+
+def entries_of(name):
+    text = read(name)
+    found = [line for line in text.splitlines() if re.match(r'^\d+ .+: (?:NOT SEEN|seen) by ', line)]
+    return found, text
+
+
+# The four runs of the checks that were set aside, their outputs as they were.
+first = read('superseded/checks.log').splitlines()
+assert first[-2:] == ['checks done 12:57:55', 'checks exit 0'] and any(line.startswith('AssertionError: this.text(this.saveError, 34, y + 6, 22, C.ink, 712') for line in first), first[-3:]
+assert any(line.endswith(':1394:# tests 230') for line in first) and any(line.endswith(':1396:# pass 230') for line in first), 'the first run had passed the whole suite before it stopped'
+second = read('superseded/checks-2.log').splitlines()
+assert not any(line.startswith('checks done') for line in second) and sum(1 for line in second if line.endswith('# pass 230')) == 1 and second[-1].endswith('# fail 0'), second[-2:]  # stopped by hand during the mutations
+found, _ = entries_of('superseded/mutations.txt')
+assert [int(entry[:2]) for entry in found] == list(range(1, 7)) and all(': seen by pages' in entry for entry in found) and len(found) == 6, found
+third = read('superseded/checks-3.log').splitlines()
+assert third[-2:] == ['checks done 13:16:16', 'checks exit 0'], third[-2:]
+found, text = entries_of('superseded/mutations-3.txt')
+assert len(found) == 40 and [int(entry[:2]) for entry in found] == list(range(1, 41)), len(found)
+assert [entry for entry in found if 'NOT SEEN' in entry] == [found[33]] and found[33].startswith('34 a storage that cannot be read reported as an id that could not be made: NOT SEEN by pages'), found[33]
+assert text.rstrip().splitlines()[-2:] == ["AssertionError: ('the full library left out of what a player can meet', 0)", 'mutations exit 1'], text[-300:]
+fourth = read('superseded/checks-4.log').splitlines()
+assert fourth[-2:] == ['20 of 21 steps as expected — NOT AS EXPECTED: [14]', 'verify exit 1'], fourth[-2:]  # what its verifier said of the mutations is in its own words below
+FOURTH = read('superseded/checks-4.log')
+assert f'mutations.txt: {TOTAL} of {TOTAL} mutations seen; not seen: []' in FOURTH and f'NOT AS   mutations.txt: asked one by one, 1 to {TOTAL}; 0 not seen' in FOURTH, 'the false alarm of the fourth run is not where it is said to be'
+final = read('checks.log').splitlines()
+FINAL = read('checks.log')
+assert final[-2:] == ['21 of 21 steps as expected', 'verify exit 0'] and f'mutations.txt: {TOTAL} of {TOTAL} mutations seen; not seen: []' in FINAL and f'ok       mutations.txt: asked one by one, 1 to {TOTAL}; 0 not seen' in FINAL, final[-2:]
+
+# Strict and its control; the build; the landing.
+strict = json.loads(read('strict-check.json'))
+assert strict['exit'] == 0 and strict['diagnostics'] == 0 and strict['typescript'] == '5.9.2' and strict['windowsAssetsIdentical'] is True
+assert read('strict.out') == 'tsc exit 0\n'
+control = read('strict-control.out')
+assert control.rstrip().splitlines()[-1] == 'tsc exit 2' and re.findall(r'error (TS\d+):', control) == ['TS2345', 'TS2345'], control
+assert re.findall(r'^(\S+?): error', control, re.M) == ['../../src/ShanheGame.ts(392,30)', '../../src/ShanheGame.ts(394,68)'], control
+build = json.loads(read('creator-build.json'))
+assert build['status'] == 'passed' and build['creatorExit'] == 36 and build['version'] == '3.8.8' and build['project'].endswith('Shanhe-Online-048') and build['root'].endswith('shanhe-online-web-048\\build\\web-mobile'), build
+against_047 = read('build-against-047.txt').splitlines()
+assert against_047[0] == '# The 048 export against the 047 export: 27 files each, the same names; the lines that differ.' and len(against_047) == 3, against_047
+WAS_SCRIPT, NOW_SCRIPT = against_047[1].split()[1], against_047[2].split()[1]
+assert [against_047[1].split()[0], against_047[2].split()[0], against_047[2].split()[2]] == ['-', '+', './assets/main/index.js'] and [against_047[1].split()[2]] == ['./assets/main/index.js']
+assert NOW_SCRIPT == sha(EXPORT / 'assets/main/index.js') == SCRIPT
+assert read('workspace-against-stage.txt').strip() == '' and read('restage-difference.txt').strip() == ''
+assert read('checked-stage.sha256') == read('restaged.sha256') and len(read('checked-stage.sha256').splitlines()) == 51
+land = read('land.log')
+land_lines = land.splitlines()
+assert any(line.endswith('workspace-full exit 0') for line in land_lines) and any(line.endswith(':1394:# tests 230') for line in land_lines), land[-600:]
+
+# ------------------------------------------------------------------ what the engine drew
+def drawing(name):
+    read_ = json.loads(read(name))
+    assert read_['font'] == 'Noto Sans SC' and read_['drawnDiffer'] == [] and read_['fontMeasuredOnPage'] == {'characters': 101, 'astray': {}}, name
+    return read_
+
+
+WAS, NOW = drawing('on-the-047-build/reading-of-storage-messages-on-the-047-build.json'), drawing('wrap-reading-noto.json')
+met = json.loads(read('met.json'))
+MET = {key: met['met'][key] for key in ('atOpening', 'ofASave', 'notice')}
+ALL_MET = set(sum(MET.values(), []))
+assert REFUSED in MET['ofASave']  # what a save the browser refused says, among the ones a player can meet
+assert [len(met[key]) for key in ('atOpening', 'ofASave', 'notice')] == [5, 119, 121] and [len(MET[key]) for key in ('atOpening', 'ofASave', 'notice')] == [5, 10, 12]
+assert len(ALL_MET) == 22 and [min(len(t) for t in met[key]) for key in met if key != 'met'] == [31, 18, 15] and max(len(t) for key in met if key != 'met' for t in met[key]) == 74
+# On the 047 build: 50 texts — the 22 a player can meet and 28 more of the storage's, among them what the full library said then.
+assert (WAS['texts'], WAS['paragraphs'], WAS['lines']) == (50, 50, 74) and len(WAS['shrunk']) == 24 and WAS['scriptSha256'] == WAS_SCRIPT
+assert Counter(e['where'][0] for e in WAS['shrunk']) == Counter({'the warning of a save': 12, 'the warning of a save, with the sentence of the legacy save': 9, 'the line under the loadout editor': 2, 'the notice': 1}), Counter(e['where'][0] for e in WAS['shrunk'])
+assert Counter((e['where'][0], e['drawn']) for e in WAS['shrunk']) == Counter({('the warning of a save, with the sentence of the legacy save', 15): 9, ('the warning of a save', 15): 7, ('the line under the loadout editor', 19): 2, ('the warning of a save', 17): 1, ('the warning of a save', 20): 1, ('the warning of a save', 19): 1, ('the warning of a save', 18): 1, ('the warning of a save', 21): 1, ('the notice', 18): 1})
+assert sum(e['text'] in ALL_MET for e in WAS['shrunk']) == 10 and len(WAS['orphans']) == 2 and len(WAS['marks']) == 1
+assert not any(e['text'] in ALL_MET for e in WAS['orphans'] + WAS['marks']) and WAS['marks'][0]['line'].startswith('），不能开始无法封存的新战役')
+# On the 048 build: every text of the staged scenarios and of the storage's messages; nothing shrunk; the 22 a player can
+# meet are all there, and no fault of the rule falls on them.
+assert (NOW['texts'], NOW['paragraphs'], NOW['lines']) == (451, 460, 628) and NOW['shrunk'] == [] and NOW['scriptSha256'] == NOW_SCRIPT
+assert (len(NOW['linesDiffer']), len(NOW['orphans']), len(NOW['marks'])) == (1, 8, 26) and NOW['linesDiffer'][0]['where'] == ['report of the fourth region']
+assert NOW['linesDiffer'][0]['box'].startswith('636x70, 25 written')
+assert not [e['text'] for e in NOW['orphans'] + NOW['marks'] if e['text'] in ALL_MET]  # no fault of the rule falls on what a player can meet
+assert ALL_MET <= {e['text'] for e in NOW['detail']}
+# Every text of the storage's three lists is in the reading of the 048 build (some read on two or three screens), none
+# drawn below the size it was written at; the 34 faults all fall on texts a player cannot meet.
+LISTS = set(met['atOpening'] + met['ofASave'] + met['notice'])
+STORAGE_TEXTS = [e for e in NOW['detail'] if e['text'] in LISTS]
+assert (len(STORAGE_TEXTS), len(LISTS), len({e['text'] for e in STORAGE_TEXTS})) == (245, 239, 239), (len(STORAGE_TEXTS), len(LISTS), len({e['text'] for e in STORAGE_TEXTS}))
+BELOW = [e['box'] for e in STORAGE_TEXTS if e['drawn'] < int(e['box'].split(',')[1].split()[0])]
+assert not BELOW, BELOW[:3]  # none drawn below the size it was written at (a short text in a box with lines to spare is drawn one above)
+ABOVE = Counter((int(e['box'].split(',')[1].split()[0]), e['drawn']) for e in STORAGE_TEXTS if e['drawn'] > int(e['box'].split(',')[1].split()[0]))
+assert Counter(e['where'][0] for e in STORAGE_TEXTS).most_common(2) == [('the warning of a failed save', 112), ('a notice of the storage', 112)]
+assert sum(1 for e in NOW['orphans'] + NOW['marks'] if e['text'] in LISTS) == 34 and not [e for e in NOW['orphans'] + NOW['marks'] if e['text'] in ALL_MET]
+
+
+# The band and the notice as the probe read them in a browser, on the 047 build and on the 048 build.
+def bands(build):
+    reading = json.loads(read(f'on-the-{build}-build/band-{build}-360/reading.json'))
+    out = {}
+    assert reading['viewport'] == '360x640' and list(reading['scenarios']) == ['unreadable', 'unreadable+legacy', 'legacy', 'write fails', 'changed elsewhere']
+    for name, scenario in reading['scenarios'].items():
+        assert scenario['errors'] == []
+        for moment, labels in scenario.items():
+            if not isinstance(labels, list):
+                continue  # errors, toast and saveError are kept beside the labels
+            for layer, line_height, text, size, drawn, lines_, x, y, w, h in labels:
+                if layer in ('SaveWarning', 'Notice'):
+                    out[(name, moment, layer)] = (size, drawn, len(lines_), f'{w}x{h}', line_height)
+    return out
+
+
+BAND_WAS, BAND_NOW = bands('047'), bands('048')
+assert len(BAND_WAS) == len(BAND_NOW) == 8 and BAND_WAS.keys() == BAND_NOW.keys()
+assert sorted(BAND_WAS.values()) == sorted([(22, 15, 1, '712x44', 31), (22, 15, 2, '712x44', 31), (23, 24, 1, '684x56', 28), (23, 24, 1, '684x56', 28),
+                                            (22, 15, 2, '712x44', 31), (22, 15, 2, '712x44', 31), (22, 19, 1, '712x44', 31), (22, 19, 1, '712x44', 31)])
+assert sorted(BAND_NOW.values()) == sorted([(22, 22, 2, '712x56', 28), (22, 22, 3, '712x84', 28), (23, 24, 1, '684x56', 28), (23, 24, 1, '684x56', 28),
+                                            (22, 22, 2, '712x56', 28), (22, 22, 2, '712x56', 28), (22, 22, 2, '712x56', 28), (22, 22, 2, '712x56', 28)])
+assert BAND_WAS[('unreadable', 'at the opening', 'SaveWarning')] == (22, 15, 1, '712x44', 31) and BAND_NOW[('unreadable', 'at the opening', 'SaveWarning')] == (22, 22, 2, '712x56', 28)
+assert BAND_WAS[('unreadable+legacy', 'at the opening', 'SaveWarning')] == (22, 15, 2, '712x44', 31) and BAND_NOW[('unreadable+legacy', 'at the opening', 'SaveWarning')] == (22, 22, 3, '712x84', 28)
+assert BAND_WAS[('write fails', 'after the first day', 'SaveWarning')] == (22, 15, 2, '712x44', 31) and BAND_NOW[('write fails', 'after the first day', 'SaveWarning')] == (22, 22, 2, '712x56', 28)
+assert BAND_WAS[('changed elsewhere', 'after the first day', 'SaveWarning')] == (22, 19, 1, '712x44', 31) and BAND_NOW[('changed elsewhere', 'after the first day', 'SaveWarning')] == (22, 22, 2, '712x56', 28)
+assert BAND_WAS[('legacy', 'at the opening', 'Notice')] == BAND_NOW[('legacy', 'at the opening', 'Notice')] == (23, 24, 1, '684x56', 28)
+fit = read('text-fit-report.txt')
+assert fit.startswith('distinct text boxes: 597\n') and fit.count('shrunk by the engine (0):') == 2 and fit.rstrip().splitlines()[-1] == 'text-fit exit 0'
+assert fit.count('drawn one above the written size, the box having lines to spare (299)') == 2
+
+# ------------------------------------------------------------------ the staged copy, the workspace, the drivers
+unchanged = [line.split('  ', 1)[1] for line in read('unchanged-since-047.txt').splitlines() if line and not line.startswith('#')]
+assert len(unchanged) == 42 and all(sha(game / name) == line.split('  ', 1)[0] for line in read('unchanged-since-047.txt').splitlines() if line and not line.startswith('#') for name in [line.split('  ', 1)[1]])
+CHANGED_SOURCES = ('assets/ShanheGame.ts', 'assets/ArchiveStorage.ts', 'test/pages.test.mjs', 'test/screen-scenarios.mjs', 'test/archives.test.mjs', 'test/archive-storage.test.mjs',
+                   'test/wrap-readback.mjs', 'test/browser-smoke.py')
+DIFFS = ('page.diff', 'storage.diff', 'pages.test.mjs.diff', 'screen-scenarios.mjs.diff', 'archives.test.mjs.diff', 'archive-storage.test.mjs.diff', 'wrap-readback.mjs.diff', 'browser-smoke.diff')
+for name in CHANGED_SOURCES + ('test/storage-messages.mjs',):
+    assert (EVdir / (name + '.txt')).read_bytes() == (game / name).read_bytes(), name
+    assert not SECRET.search((game / name).read_text(encoding='utf-8')), name
+for name, diff in zip(CHANGED_SOURCES, DIFFS):
+    text = read(diff)
+    assert text.startswith(f'--- {OLD / name}') and f'+++ {game / name}' in text and text.count('\n@@ ') >= 1, diff
+hashes = dict(reversed(line.split('  ', 1)) for line in read('after-acceptance-driver-hashes.txt').splitlines() if line and not line.startswith('#'))
+old_hashes = dict(reversed(line.split('  ', 1)) for line in (PREVdir / 'after-acceptance-driver-hashes.txt').read_text(encoding='utf-8').splitlines() if line and not line.startswith('#'))
+assert sorted(name for name in hashes if hashes[name] != old_hashes[name]) == ['test/browser-smoke.py'] and all(sha(game / name) == digest for name, digest in hashes.items())
+assert set(hashes) == {'test/shell-smoke.py', 'test/window-smoke.py', 'test/online-smoke.py', 'test/browser-smoke.py', 'test/driver-check.py'}
+SCRIPTS = ('patch.py.txt', 'pages-tests.append.mjs.txt', 'fix-module.py.txt', 'fix-1.py.txt', 'fix-2.py.txt', 'fix-3.py.txt', 'make-mutate.py.txt', 'mutate.py.txt', 'verify-checks.py.txt',
+           'checks.sh.txt', 'make-scripts.py.txt', 'land.sh.txt', 'local.sh.txt', 'campaign.sh.txt', 'probe-before.sh.txt', 'build.sh.txt', 'online.sh.txt', 'switch-readback.sh.txt', 'archive.py.txt')
+assert all((EVdir / name).is_file() for name in SCRIPTS) and (EVdir / 'verify-checks.py.txt').read_bytes() == (ROOT / 'src/verify-checks.py').read_bytes()
+assert (EVdir / 'mutate.py.txt').read_bytes() == (ROOT / 'src/mutate.py').read_bytes() and (EVdir / 'checks.sh.txt').read_bytes() == (ROOT / 'src/checks.sh').read_bytes()
+LOGS = sorted((game / 'evidence').rglob('*.log'))
+LOGS_EARLIER = sum(1 for p in LOGS if EVdir not in p.parents)
+LOGS_NOW = len(LOGS) - LOGS_EARLIER
+
+# ------------------------------------------------------------------ the text: the acceptance record
+L = link
+PROBE = L('296', 'probe-360-receipt-296.json')
+RUNS = (
+    '切换前在临时静态服务通过' + L('网页驱动7项', 'shell-receipt-297.json') + '、本地' + L('360×640', 'local-360-receipt-298.json') + '与' + L('默认尺寸', 'local-receipt-299.json') + '各60项、'
+    + L('窗口驱动21项', 'window-receipt-300.json') + '、' + L('全程战役151项', 'campaign-receipt-301.json') + '，主预览上的' + L('网页驱动7项', 'shell-receipt-302.json') + '、本地'
+    + L('360×640', 'main-local-360-receipt-303.json') + '与' + L('默认尺寸', 'main-local-receipt-304.json') + '各60项、' + L('窗口驱动21项', 'window-receipt-305.json') + '、'
+    + L('全程战役151项', 'main-campaign-receipt-306.json') + '，' + L('307小屏269项', 'touch-receipt-307.json') + '与' + L('308桌面269项', 'desktop-receipt-308.json') + '通过')
+def campaign_against():
+    # How the campaign runs of 048 read against those of 047: the screens whose count of labels differs by the one hint.
+    said = []
+    for name, other in (('campaign-receipt-301.json', 'campaign-receipt-285.json'), ('main-campaign-receipt-306.json', 'main-campaign-receipt-292.json')):
+        listed = CAMPAIGN_AGAINST[name]
+        if listed:
+            said.append(number_of(name) + '有' + str(len(listed)) + '屏的标签数和047的' + number_of(other) + '各差1（' + '、'.join(screen for screen, a, b in listed) + '）')
+        else:
+            said.append(number_of(name) + '与' + number_of(other) + '逐屏相同')
+    between = differences(before_switch, main)
+    said.append('两次之间' + ('逐屏相同' if not between else '有' + str(len(between)) + "屏的标签数各差1（" + '、'.join(screen for screen, a, b in between) + '）'))
+    return '；'.join(said)
+
+
+def number_of(name):
+    return re.search(r'receipt-(\d+)', name).group(1)
+
+
+DISTINCT = len(set(sum((met[key] for key in ('atOpening', 'ofASave', 'notice')), [])))
+LENGTHS = {key: (min(len(t) for t in met[key]), max(len(t) for t in met[key])) for key in ('atOpening', 'ofASave', 'notice')}
+MLENGTHS = {key: (min(len(t) for t in MET[key]), max(len(t) for t in MET[key])) for key in MET}
+SHRUNK_SIZES = sorted({e['drawn'] for e in WAS['shrunk']})
+regression = (
+    '最新048存档出错时的提示读得出来：**230 tests passed，0 failed**（' + L('完整TAP', 'rule-tests.tap') + '）。在047的225项上增加3项页面节点测试（' + L('页面测试', 'pages-tests.tap') + '共33项）与2项存档测试（'
+    + L('archive-storage测试', 'archive-storage-tests.tap') + '共29项）；' + L('对局测试48项', 'battle-tests.tap') + '、' + L('规则测试35项', 'rules-tests.tap') + '、' + L('网络客户端27项', 'network-client-tests.tap')
+    + '与' + L('档案测试21项', 'archives-tests.tap') + '的断言未改。规则数值、对局协议、服务端与网页模板未改；改的是页面底部提示存档出错的那一条和通知条的行数，与存档模块的两句话。\n'
+    f'起因：页面底部提示存档出错的那一条只有一行高（文字框712宽、22号、高44），而存档模块真正交给页面的信息有{min(n for n, _ in LENGTHS.values())}到{max(n for _, n in LENGTHS.values())}个字，玩家遇得到的提示在{min(n for n, _ in MLENGTHS.values())}到{max(n for _, n in MLENGTHS.values())}个字之间。'
+    '测试夹具里用的是测试自己编的一句15个字的话，受检画面从没画过真实的长句。在047构建上读回（' + L('读数', 'on-the-047-build/reading-of-storage-messages-on-the-047-build.json')
+    + f'，{WAS["texts"]}个文本、{WAS["lines"]}行）：{len(WAS["shrunk"])}个被引擎缩小，画出来只有{SHRUNK_SIZES[0]}到{SHRUNK_SIZES[-1]}号——档案读不出、写入失败、带旧版存档句子的那几条15号，'
+    '被别的会话更改的那条19号，读入v2副本又带旧版句子的通知18号；其中10条是玩家遇得到的。档案库已满那句（047的写法）的第二行以“）”起行。另在浏览器里按真实状态读了一次（'
+    + L('读数', 'on-the-047-build/band-047-360/reading.json') + '）：写不进存储15号两行、存档读不出15号一行、带旧版存档15号两行、被别的会话更改19号一行。\n'
+    '改动（' + L('页面差异', 'page.diff') + '、' + L('存档差异', 'storage.diff') + '）：提示条按字数定行数——32字以内一行，到60字两行，更长三行（文字框高44、56、84）；档案页上最多两行，按钮从1292起。'
+    '通知条在底部那个位置（纵坐标1320）遇到超过58字的信息时加第三行——玩家遇得到的只有开局读入v2副本又带旧版存档的那一句（74字）。另两个位置（1218、1374）空间只有两行，没有改：那里若出现超过58字的通知仍会被缩小，现在没有查到会在那里出现的信息。字数按每个字1em保守地算，信息比框短时引擎会画大一号。'
+    '存档模块改两句：浏览器拒绝读存储又取不到战役编号时仍说“无法访问本机存储…”（原先被覆盖成“无法取得不重复的战役标识…”；页面的编号有回退，实践中几乎走不到，仍改）；'
+    '“统一档案已满（24份），不能开始无法封存的新战役；原档案与战役未更改。”改成“统一档案已满，已有24份；不能开始无法封存的新战役。”——原先接在前半句后面第二行以括号起行，末句又重复了前半句的保证。\n'
+    '测试：新模块' + L('test/storage-messages.mjs', 'test/storage-messages.mjs.txt') + '把存档模块能给页面的信息按它的代码原样拼出来——读取的结果5种（直接调用真实的存储类）、存盘失败119种、通知121种——并按来历挑出玩家遇得到的22种（5、10、12）；'
+    f'其余是把某条理由接在它的代码到不了的后半句后面，只查字号。页面测试加三项：{DISTINCT}条不同的信息在提示条与通知条里六种读法都不被缩小，玩家遇得到的都画在受检画面里，32、33、60、61、74个字的行数与高度；'
+    '通知条放得下最长的一条（74字），档案库已满那句在两种字体里都没有行首标点；胜利战报的两种没有场景画过的样子（服务器模式下、最终状态没存上）。'
+    '存档测试加两项：档案库已满时只说一遍、措辞不再让通知的第二行以括号起行；存储读不了又取不到编号时说的是存储。场景夹具与档案测试里“存档写不进”的那一句换成存档模块真实给出的那句。\n'
+    '驱动：本地驱动（' + L('差异', 'browser-smoke.diff') + '）能让浏览器拒绝每一次写入，读提示条的文字、书写字号、实际字号与行数，加6项检查，新增三个画面：save-refused、invalid-save（原先截图但不读文字）、invalid-save-with-legacy；'
+    '本地与全程战役各从54项、145项到60项、151项。联机与窗口驱动没改（' + L('哈希对照', 'after-acceptance-driver-hashes.txt') + '）。\n'
+    + L('变异检查', 'mutations.txt') + f'：{TOTAL}种故意植入的缺陷全部被发现——游戏页面{BY_FILE["GAME"]}条（047的13条，提示条与通知条10条），规则{BY_FILE["RULES"]}条，联机提醒{BY_FILE["CLIENT"]}条，存档{BY_FILE["STORAGE"]}条，'
+    f'场景{BY_FILE["SCENARIOS"]}条（047的3条，这一版5条），消息模块{BY_FILE["MODULE"]}条，页面测试里的规则与记下的读数{BY_FILE["TESTS"]}条（047的7条，这一版3条），场景夹具与路线{BY_FILE["HARNESS"] + BY_FILE["HELPER"]}条，三个驱动各{len(lists["RULE_MUTATIONS"])}条。'
+    '两条一起问，整遍约八分钟；存档的两条措辞变异同时问页面测试与存档测试，“存储读不了却报成取不到编号”只问存档测试。变异一共跑了五遍，都留档：第一遍停在' + L('strict对照', 'strict-control.out') + '的一处锚点上（对照已改）；'
+    '第二遍问到第6条时因为要修订测试与工具而手动停掉；第三遍问到第40条时崩在第41条的锚点上——前40条里“存储读不了却报成取不到编号”没被发现（它当时只问了页面测试），后47条没有问，'
+    '而脚本的最后一条命令是date，整遍的退出码仍是0；第四遍每一步都符合，但核对脚本把变异脚本自己打出的那一行“90 mutations; every anchor found once”数成了一条变异，报了退出码1；'
+    '第五遍是留下的这份（' + L('checks.log', 'checks.log') + '：核对脚本读每一步的原始输出，21步都符合，退出码0；' + L('四遍的输出', 'superseded/checks-4.log') + '都在[superseded](' + EV + 'superseded/)里）。\n'
+    + L('修复前对照', 'before-fix.tap') + '：047的页面与存档模块配上048的测试，230项里正好6项失败——页面3项（两项新测试，和“没有文字被缩小”这一项通用检查；' + L('单跑', 'before/pages-tests.tap') + '）、档案1项（'
+    + L('单跑', 'before/archives-tests.tap') + '）、存档2项（' + L('单跑', 'before/archive-storage-tests.tap') + '），都是新测试或随改动改了断言的旧测试。\n'
+    '在048导出上读回（' + L('读数', 'wrap-reading-noto.json') + f'）：Noto Sans SC下{NOW["texts"]}个文本盒（在画面上是{NOW["paragraphs"]}处、{NOW["lines"]}行），缩字0、字号不同0；玩家遇得到的22条都在里面，一条不缩。'
+    f'末行独词{len(NOW["orphans"])}、行首标点{len(NOW["marks"])}，都在存档代码拼不出来的拼接里（把封存时的理由接到“新建战役已取消”后面之类），玩家遇不到；'
+    '估算与引擎只有一处断得不同（“攻克石鹰寨…”一行恰好与框同宽，047记过）。提示条与通知条另在浏览器的真实状态里读，047构建（' + L('读数', 'on-the-047-build/band-047-360/reading.json')
+    + '）对048构建（' + L('读数', 'on-the-048-build/band-048-360/reading.json') + '）：写不进存储15号两行→22号两行；存档读不出15号一行→22号两行；带旧版存档15号两行→22号三行；被别的会话更改19号一行→22号两行；旧版存档那句通知不变。'
+    '文字报告' + L('597个文本盒', 'text-fit-report.txt') + '（比047多28个），Noto Sans SC与Arial各0处缩小。新工程' + L('strict', 'strict-check.json')
+    + '通过，同一条命令对两处故意写错的类型报TS2345各一处；' + L('Creator构建', 'creator-build.json') + '退出36/passed；导出与047相比只有 `assets/main/index.js` 不同（' + L('对照', 'build-against-047.txt')
+    + '）。完整的检查在仓库外的暂存副本上跑了五遍（见上文的变异检查），留下的是退出码为0的第五遍；落地时工作区与暂存副本逐文件相同（' + L('对照', 'workspace-against-stage.txt') + '为空），所以第一个048构建就是这一版的构建。'
+    '浏览器验收见下文，不以节点测试代替实测。\n'
+    '  - 实测，都在真实048构建上。' + RUNS + '。本地两项的检查清单是047的加上新检查，每屏文字数与最小字号和047的对应运行逐屏相同，多出三个画面（存档被弄坏之后的：写入被拒、读不出存档、读不出存档又带旧版存档）；'
+    '0处孤字、0处断数字、0处行首标点，0处文字被引擎缩小，运行错误与外部请求均为0；本地最小字号20；' + LOCAL_PICTURES + '。全程战役两次各151项、83屏（其中50次是胜仗战报画面——同名的截图只留最后一张，共35张），'
+    '0处孤字、0处断数字、0处行首标点，最小字号19；两次的检查清单、打通后的战役（第163日、42战）与35张截图都相同。与047的对应运行相比，' + campaign_against() + '（都是反馈带里那条随时机来去的成长提示，047的记录里查清过），其余逐屏相同。\n'
+    '  - 联机。联机驱动没改，这一版没有联机的修复前对照。两次验收（' + L('小屏307', 'touch-receipt-307.json') + '、' + L('桌面308', 'desktop-receipt-308.json') + '）的检查清单与047的293、294相同（各269项），65屏，共'
+    + str(LINES['touch-receipt-307.json']) + '行文字（桌面' + str(LINES['desktop-receipt-308.json']) + '行），0处孤字、0处断数字、0处行首标点，0处文字被引擎缩小，运行错误与外部请求均为0；最小字号19。小屏307'
+    + against(TOUCH, was('touch-receipt-293.json'), 293) + '；桌面308' + against(DESKTOP, was('desktop-receipt-294.json'), 294) + '。\n'
+    '  - 没解决的，如实写：①存档代码拼不出来的拼接里有8处孤字、26处行首标点，没有管——按模块的真实来历拼不出的两半，玩家遇不到；②编队页理由行按“五条理由同时出现”读会缩到19号（047构建上的读数），'
+    '页面自己的判断拼不出这种组合（没选兵员时重量为0、不会超限），玩家走得到的三条理由（粮草不足、超重、超值）读的是23号；这一行048没有改，数字位数还没有按真实对局放过；③估算器在“一行恰好与框同宽”时会与引擎差一个字；'
+    '④四条“来源不足”加检查点提示仍是一段四行；⑤驱动的规则不判“资源名与金额被拆到两行”；⑥网页驱动的图标截图在游戏服务器这个入口上截得早——驱动固定等200毫秒，046、047切换后的同一张也是这样；图标文件、类型与页眉的印章在两个入口上相同。\n'
+    '  - 43146与43152都切换到048构建（容器shanhe-online-dev-048与shanhe-online-fresh-048，各自沿用原数据目录；047及更早的工程与导出保留），切换后读回（' + L('读数', 'switch-readback.txt')
+    + '）：两个入口的页面、图标、引擎包与游戏脚本包都与导出逐字节相同，三个历史预览仍为HTTP200，不带凭据读战况与不带凭据还回身份都是401，一次公开会话探测（运行号309，只探43146）仍为503、未创建身份，43152的库没有被探测。\n'
+    '  - 一次性新身份场景使用同048构建的临时shanhe-fault-dev-307与shanhe-fault-dev-308（都仅127.0.0.1:43147，各自的全新私有/tmp/shanhe-fault-authority-307与-308，不携带主库凭据，容量检查仍只访问主43146）；'
+    '切换前的本地驱动、探针与两种读回用两个只读的临时静态服务：43150（047导出）与43151（048导出）。这些临时服务在验收结束后停止，数据目录保留；主试玩（shanhe-online-dev-048）、第二个入口（shanhe-online-fresh-048）'
+    '与三个历史预览保持HTTP200，原64身份库未删改。\n'
+    '上一版047修掉真实对局里的折行缺陷、驱动读回引擎的断行：**225 tests passed')
+
+
+def rewrite(path, pairs):
+    # The new text of a record, in memory only; the records are written after all are ready.
+    text = path.read_text(encoding='utf-8')
+    for was_, now in pairs:
+        text = once(text, was_, now, path.name)
+    return text
+
+
+window_text = (
+    '- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-048`；导出：`D:\\YXBuilds\\shanhe-online-web-048\\build\\web-mobile`。'
+    '230项测试、变异检查90条全部被发现、strict（同一命令对故意写错的类型会报错）、Creator退出36/passed；导出与047相比只有 `assets/main/index.js` 不同（' + L('对照', 'build-against-047.txt') + '）。' + RUNS
+    + '；本地两项的检查清单是047的加上6项新检查，窗口不变；每屏文字数与最小字号和047的对应运行逐屏相同，多出三个画面，' + LOCAL_PICTURES
+    + '；全程战役两次的检查清单、打通后的战役与35张截图逐字节相同；联机两次的检查清单、65屏与047相同。有一次修复前的对照运行（296，048的本地驱动在047构建上，停在新检查，见下文），不是验收失败。'
+    '主服务与43152各自复用原库，临时fault307、fault308与静态服务43150、43151已在验收结束后停止，数据保留。\n'
+    '- 上一已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-047`；导出：`D:\\YXBuilds\\shanhe-online-web-047\\build\\web-mobile`。')
+entry = (
+    '- **已完成：048 存档出错时的提示读得出来。** '
+    '问题：页面底部提示存档出错的那一条只有一行高，存档模块真正交给页面的信息有15到74个字；夹具里用的是测试自己编的一句短话，受检画面从没画过真实的长句。'
+    '在047构建上读回，24个文本被引擎缩小，其中10条玩家遇得到。\n'
+    '  - 改动。提示条按字数定行数（32字以内一行，到60字两行，更长三行；档案页上最多两行）；通知条在底部位置遇到超过58字的信息时加第三行。存档模块改了两句话的措辞，意思没有变；'
+    '规则数值、对局协议、服务端与网页模板未改（' + L('页面差异', 'page.diff') + '、' + L('存档差异', 'storage.diff') + '）。\n'
+    '  - 测试。模块' + L('test/storage-messages.mjs', 'test/storage-messages.mjs.txt') + '按存档模块的代码原样拼出它能给页面的全部信息，并挑出玩家遇得到的22条；页面测试加三项、存档测试加两项（见上文回归一节）。留档：'
+    + L('补丁', 'patch.py.txt') + '、' + L('修订一', 'fix-1.py.txt') + '、' + L('修订二', 'fix-2.py.txt') + '、' + L('修订三', 'fix-3.py.txt') + '、' + L('变异脚本', 'mutate.py.txt') + '、' + L('检查脚本', 'checks.sh.txt')
+    + '、' + L('核对脚本', 'verify-checks.py.txt') + '、' + L('页面测试的差异', 'pages.test.mjs.diff') + '、' + L('场景的差异', 'screen-scenarios.mjs.diff') + '、' + L('存档测试的差异', 'archive-storage.test.mjs.diff')
+    + '、' + L('档案测试的差异', 'archives.test.mjs.diff') + '、' + L('读回工具的差异', 'wrap-readback.mjs.diff') + '。测试、变异与构建对照见上文回归一节。\n'
+    '  - 驱动。本地驱动能让浏览器拒绝每一次写入，读提示条的文字、书写字号、实际字号与行数；加6项检查、3个画面。留档：' + L('本地驱动', 'browser-smoke.diff') + '、'
+    + L('驱动哈希', 'after-acceptance-driver-hashes.txt') + '（联机与窗口驱动与047相同）。\n'
+    '  - 修复前，048的本地驱动在047构建上（' + PROBE + '，主试玩切换之前）。运行按设计停在新检查“' + STOP + '”：之前的14项与11屏同之后通过的运行逐条相同；'
+    '停下的那一屏最小字号15，“本机存储写入失败…”一条从22号缩到15号（' + L('截图', 'before-296-failure.png') + '）。这是一次对照，不是验收失败。\n'
+    '  - 引擎读回。047构建上（' + L('读数', 'on-the-047-build/reading-of-storage-messages-on-the-047-build.json') + '）50个文本、74行：缩小24，末行独词2，行首标点1。048导出上（'
+    + L('读数', 'wrap-reading-noto.json') + '）451个文本盒（460处、628行）：缩字0，末行独词8，行首标点26，都不在玩家遇得到的22条里。提示条在浏览器里的真实状态，047构建（'
+    + L('写不进存储', 'on-the-047-build/band-047-360/write-fails-first-day.png') + '、' + L('读不出存档', 'on-the-047-build/band-047-360/unreadable-opening.png') + '、' + L('放大', 'on-the-047-build/band-047-360/bands-enlarged.png')
+    + '）与048构建（' + L('写不进存储', 'on-the-048-build/band-048-360/write-fails-first-day.png') + '、' + L('带旧版存档', 'on-the-048-build/band-048-360/unreadable+legacy-opening.png')
+    + '）各读一遍；全程战役里新读的三屏放大在一起（' + L('截图', 'campaign-301-bands-enlarged.png') + '）。\n'
+    '  - 实测，都在真实048构建上。' + RUNS + '。本地两项的检查清单是047的加6项，窗口不变；每屏文字数与最小字号和047的对应运行逐屏相同，多出三个画面；' + LOCAL_PICTURES
+    + '。全程战役两次各151项、83屏，检查清单、打通后的战役与35张截图都相同。\n'
+    '  - 联机。联机驱动没改，这一版没有联机的修复前对照。两次验收（' + L('小屏307', 'touch-receipt-307.json') + '、' + L('桌面308', 'desktop-receipt-308.json')
+    + '）的检查清单与047的293、294相同，65屏全部一次读到，0处孤字、0处断数字、0处行首标点，0处文字被引擎缩小，运行错误与外部请求均为0；最小字号19。小屏307'
+    + against(TOUCH, was('touch-receipt-293.json'), 293) + '；桌面308' + against(DESKTOP, was('desktop-receipt-294.json'), 294) + '。\n'
+    '  - 没解决的，如实写：①存档代码拼不出来的拼接里的孤字与行首标点没有管（玩家遇不到）；②编队页理由行按“五条理由同时出现”读会缩到19号，页面自己的判断拼不出这种组合，这一行048没有改；'
+    '③估算器在“一行恰好与框同宽”时会与引擎差一个字；④四条“来源不足”加检查点提示仍是一段四行；⑤驱动的规则不判“资源名与金额被拆到两行”；⑥网页驱动的图标截图在游戏服务器这个入口上截得早（固定等200毫秒），不是页面的问题。\n'
+    '  - 43146与43152都切换到048构建（容器shanhe-online-dev-048与shanhe-online-fresh-048，各自沿用原数据目录；047及更早的工程与导出保留），切换后读回（' + L('读数', 'switch-readback.txt')
+    + '）：两个入口送出的五个文件都与导出逐字节相同，三个历史预览仍为HTTP200，不带凭据读战况与不带凭据还回身份都是401，一次公开会话探测（运行号309，只探43146）仍为503、未创建身份，43152的库没有被探测。\n'
+    '  - 一次性新身份场景使用同048构建的临时shanhe-fault-dev-307与shanhe-fault-dev-308（都仅127.0.0.1:43147，各自的全新私有/tmp/shanhe-fault-authority-307与-308，不携带主库凭据，容量检查仍只访问主43146）；'
+    '切换前的本地驱动、探针与两种读回用只读的临时静态服务43150（047导出）与43151（048导出）。这些临时服务在验收结束后停止，数据目录保留；主试玩（shanhe-online-dev-048）、第二个入口（shanhe-online-fresh-048）'
+    '与三个历史预览保持HTTP200，原64身份库未删改。\n')
+acceptance = rewrite(game / 'ONLINE-ACCEPTANCE.md', [
+    ('最新047修掉真实对局里的折行缺陷、驱动读回引擎的断行：**225 tests passed', regression),
+    ('- 当前运行、已完成双尺寸验收的Windows副本：`D:\\YXGames\\Shanhe-Online-047`；导出：`D:\\YXBuilds\\shanhe-online-web-047\\build\\web-mobile`。', window_text),
+    ('- 另一个联机入口（047构建、全新的空身份库', '- 另一个联机入口（048构建、全新的空身份库'),
+    ('容器 `shanhe-online-fresh-047`，数据 `/tmp/shanhe-online-data-002`。', '容器 `shanhe-online-fresh-048`，数据 `/tmp/shanhe-online-data-002`。'),
+    ('- 独立服务容器：`shanhe-online-dev-047`；', '- 独立服务容器：`shanhe-online-dev-048`；'),
+    ('- **已完成：047 修掉真实对局里的折行缺陷，驱动读回引擎的断行。**', entry + '- **已完成：047 修掉真实对局里的折行缺陷，驱动读回引擎的断行。**'),
+])
+
+# ------------------------------------------------------------------ the text: README
+README_WAS = '当前运行047修掉真实对局里才会出现的折行问题。'
+README_NOW = (
+    '当前运行048存档出错时的提示读得出来。页面底部提示存档出错的那一条只有一行高，而存档模块真正交给页面的信息有15到74个字；夹具里用的是测试自己编的一句短话，受检画面从没画过真实的长句。'
+    '在047构建上读回，24个文本被引擎缩到15到21号（档案读不出、写入失败、被别的会话更改、带旧版存档句子的那几条），其中10条玩家遇得到。现在提示条按字数定行数（一行、两行、三行），通知条在底部遇到长信息时加第三行；'
+    '存档模块改了两句话的措辞（意思没有变；规则数值、对局协议、服务端未改）。新模块' + L('test/storage-messages.mjs', 'test/storage-messages.mjs.txt')
+    + '按存档模块的代码原样拼出它能给页面的全部信息，页面测试读它们在提示条与通知条里的字号与折行；本地驱动能让浏览器拒绝每一次写入，读提示条的文字、字号与行数。'
+    '逐版证据见 [storage-warning-048](evidence/online/storage-warning-048/)；在048导出上读回' + L('451个文本盒', 'wrap-reading-noto.json') + '，没有一处被缩小。')
+readme = rewrite(game / 'README.md', [
+    ('## 公共战场操作（Online-047）', '## 公共战场操作（Online-048）'),
+    (README_WAS, README_NOW + '\n\n上一版047修掉真实对局里才会出现的折行问题。'),
+    ('此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-047`。导出：`D:\\YXBuilds\\shanhe-online-web-047\\build\\web-mobile`。036与034（作废的草稿）、046、045、044、',
+     '此轮 Windows 独立副本：`D:\\YXGames\\Shanhe-Online-048`。导出：`D:\\YXBuilds\\shanhe-online-web-048\\build\\web-mobile`。036与034（作废的草稿）、047、046、045、044、'),
+    ('--project "D:\\YXGames\\Shanhe-Online-047" --creator', '--project "D:\\YXGames\\Shanhe-Online-048" --creator'),
+    ('卡片说明每条理由完整、政策说明一句一行，共30项；',
+     '卡片说明每条理由完整、政策说明一句一行，048加入存档模块的全部信息在提示条与通知条里不被缩小、通知条放得下最长的一条、胜利战报的两种新样子，共33项；'),
+    ('异常存档夹具仅验证保护与恢复。',
+     '异常存档夹具仅验证保护与恢复；048起驱动还会让浏览器拒绝每一次写入，读存档异常提示条的文字、字号与行数（基本链路60项，全程战役151项）。'),
+])
+
+# ------------------------------------------------------------------ the text: PROGRESS
+progress = (game / 'PROGRESS.md').read_text(encoding='utf-8')
+assert progress.count('## 当前运行 Online-047（已验收）') == 1 and progress.count('## 本机正在运行') == 1
+head, rest = progress.split('## 当前运行 Online-047（已验收）')
+old_section, tail = rest.split('## 本机正在运行')
+assert '## 下一轮（048，未动手）' in old_section and old_section.count('\n## ') == 1
+kept = [line for line in old_section.splitlines() if line.startswith(('- 字体这一条：', '- 量不到的部分：', '- 仍未改：'))]
+assert len(kept) == 3
+FONT, UNMEASURED, UNTOUCHED = kept
+section = (
+    '## 当前运行 Online-048（已验收）\n\n'
+    '- 改动：页面底部提示存档出错的那一条只有一行高，存档模块真正交给页面的信息有15到74个字；夹具里用的是测试自己编的一句短话，受检画面从没画过真实的长句。在047构建上读回，24个文本被引擎缩小，其中10条玩家遇得到。'
+    '现在提示条按字数定行数（32字以内一行，到60字两行，更长三行），通知条在底部遇到超过58字的信息时加第三行；存档模块改了两句话的措辞。规则数值、对局协议、服务端与网页模板未改。\n'
+    '- 已通过：工作区' + L('全套230项', 'rule-tests.tap') + '（比047多3项页面节点测试与2项存档测试——' + L('页面33项', 'pages-tests.tap') + '、' + L('存档29项', 'archive-storage-tests.tap') + '、'
+    + L('档案21项', 'archives-tests.tap') + '）、' + L('修复前对照', 'before-fix.tap') + '（新测试放到047的源码上，正好6项失败）、' + L('变异检查', 'mutations.txt') + '（90种缺陷全部被发现）、新工程'
+    + L('strict', 'strict-check.json') + '、' + L('Creator构建', 'creator-build.json') + '（退出36/passed；导出与047相比只有游戏脚本包不同）；真实构建上的' + L('网页驱动7项', 'shell-receipt-297.json')
+    + '、本地' + L('360×640', 'local-360-receipt-298.json') + '与' + L('默认尺寸', 'local-receipt-299.json') + '各60项、' + L('窗口驱动21项', 'window-receipt-300.json') + '、'
+    + L('全程战役151项', 'campaign-receipt-301.json') + '；主试玩上的' + L('网页驱动7项', 'shell-receipt-302.json') + '、本地' + L('360×640', 'main-local-360-receipt-303.json') + '与'
+    + L('默认尺寸', 'main-local-receipt-304.json') + '各60项、' + L('窗口驱动21项', 'window-receipt-305.json') + '、' + L('全程战役151项', 'main-campaign-receipt-306.json') + '、'
+    + L('小屏307的269项', 'touch-receipt-307.json') + '、' + L('桌面308的269项', 'desktop-receipt-308.json') + '；在048导出上读回' + L('451个文本盒', 'wrap-reading-noto.json')
+    + '，没有一处被缩小，玩家遇得到的22条信息都没有孤字、断数字、行首标点。\n'
+    '- 修复前的对照（' + PROBE + '，048的本地驱动在047构建上，主试玩切换之前）：运行按设计停在新检查，“本机存储写入失败…”一条从22号被缩到15号。联机驱动没改，这一版没有联机的修复前对照。这是对照，不是验收失败。\n'
+    '- 没解决的：存档代码拼不出来的拼接里有8处孤字、26处行首标点（玩家遇不到）；编队页理由行按“五条理由同时出现”读会缩到19号（页面拼不出这种组合，048没有改这一行）；'
+    '估算器在“一行恰好与框同宽”时会与引擎差一个字；四条“来源不足”加提示仍是一段四行；驱动的规则不判“资源名与金额被拆到两行”。\n'
+    + FONT + '\n' + UNMEASURED + '\n'
+    '- 上一版047：修掉真实对局里的折行问题、驱动读回引擎的断行，[wrap-047](evidence/online/wrap-047/)；046：折行后不留孤字、兵力标注下移、测试环境改用真机字体，[orphan-046](evidence/online/orphan-046/)；'
+    '045：页面拿不到帧时仍向服务器报到，[heartbeat-045](evidence/online/heartbeat-045/)。\n'
+    + UNTOUCHED + '\n\n'
+    '## 下一轮（049，未动手）\n\n'
+    '- 候选一，存档代码拼不出来的拼接里的孤字与行首标点要不要管：全集里8处孤字、26处行首标点，玩家遇不到。可以照现在这样只把玩家遇得到的读回、全集只查字号，并在读回工具里把这两类分开列。\n'
+    '- 候选二，编队页理由行：按玩家走得到的三条理由、把数字位数放到真实对局的大小再读一次（五条同时出现是页面拼不出的组合）。\n'
+    '- 候选三，估算器在“一行恰好与框同宽”时会与引擎差一个字（047、048各遇到同一处：636.002对636）。可以把估算的容差收到与引擎一致，或在文字报告里把离框宽不到0.03像素的行列出来。\n'
+    '- 候选四，联机驱动里其余“按位置找文字”的读法要不要也收到1像素（046只收紧了兵力标注这一处）。\n'
+    '- 候选五，驱动的规则不判“资源名与金额被拆到两行”：中文在任意两个字之间都可以断，没有通用的判法；可以把资源名的表交给驱动——行尾是某个资源名的前半、下一行以其余部分起头时记一条。\n'
+    '- 候选六，四条“来源不足”加检查点提示仍是一段四行（卡片只有四行）：给卡片加一行，或把提示挪到别处——要动版面，先量再定。\n'
+    '- 候选七，夹具里的数字位数：其余带数字的单行框（如出征配置页那行说明）还没有按真实对局的大小放一遍；全程战役的截图同名只留最后一张，中途的画面没有留档。\n'
+    '- 候选八（小），网页驱动的图标截图改成等图片解码完成再截：现在固定等200毫秒，游戏服务器这个入口上截到的是还没画出来的样子（图标文件与类型都正确）。\n'
+    '- 需要你定的（定之前不动）：主试玩身份库已满的处理方式；小屏正文整体字号；页面是否声明 `lang`；启动画面；对手的宽限余额是否显示；045的后台报到是否合意。\n\n')
+progress = head + section + '## 本机正在运行' + tail
+for was_, now in (
+    ('更新：2026-12-05，Online-047 已完成双尺寸验收并写入记录。', '更新：2026-12-05，Online-048 已完成双尺寸验收并写入记录。'),
+    ('当前运行版本047已通过双尺寸实测。', '当前运行版本048已通过双尺寸实测。'),
+    ('（047起驱动每屏读引擎实际保留的断行）；窗口太小', '（047起驱动每屏读引擎实际保留的断行），存档出错时的提示也读得出来了（048）；窗口太小'),
+    ('、真实对局的折行问题与驱动读回断行 | 进行中 |', '、真实对局的折行问题与驱动读回断行、存档出错时的提示读得出来 | 进行中 |'),
+    ('| 当前试玩（047构建；联机与同版本地练习） | `shanhe-online-dev-047`，数据 `/tmp/shanhe-online-data-001` |', '| 当前试玩（048构建；联机与同版本地练习） | `shanhe-online-dev-048`，数据 `/tmp/shanhe-online-data-001` |'),
+    ('| 同一047构建的第二个联机入口：', '| 同一048构建的第二个联机入口：'),
+    ('| `shanhe-online-fresh-047`，数据 `/tmp/shanhe-online-data-002` |', '| `shanhe-online-fresh-048`，数据 `/tmp/shanhe-online-data-002` |'),
+    ('不想要了就停掉容器 `shanhe-online-fresh-047`，数据目录留在磁盘。', '不想要了就停掉容器 `shanhe-online-fresh-048`，数据目录留在磁盘。'),
+    ('- 临时服务已全部停止（43147、43150关闭）；', '- 临时服务已全部停止（43147、43150、43151关闭）；'),
+    ('`-266`、`-272`、`-273`、`-286`、`-293`、`-294` 保留在磁盘，没有服务在读。', '`-266`、`-272`、`-273`、`-286`、`-293`、`-294`、`-307`、`-308` 保留在磁盘，没有服务在读。'),
+    ('- Windows工程 `D:\\YXGames\\Shanhe-Online-047`，导出 `D:\\YXBuilds\\shanhe-online-web-047\\build\\web-mobile`；046及更早的工程与导出均保留。',
+     '- Windows工程 `D:\\YXGames\\Shanhe-Online-048`，导出 `D:\\YXBuilds\\shanhe-online-web-048\\build\\web-mobile`；047及更早的工程与导出均保留。'),
+    ('仓库外暂存副本的全套节点测试、修复前对照、变异检查、strict、文字报告、驱动自检 → 构建 → 在真实构建上把引擎实际保留的断行读回、驱动带着新检查在旧构建上做修复前对照 → 落地 → 再构建 → ',
+     '仓库外暂存副本的全套节点测试、修复前对照、变异检查、strict、文字报告、驱动自检（末尾由核对脚本读每一步的原始输出，定整遍的退出码）→ 构建 → 在真实构建上把引擎实际保留的断行与字号读回、'
+     '驱动带着新检查在旧构建上做修复前对照 → 落地 → 落地后工作区与暂存副本逐文件相同时不必再构建 → '),
+):
+    progress = once(progress, was_, now, 'PROGRESS.md')
+assert 'fresh-047' not in progress and 'dev-047' not in progress and 'Online-047（已验收）' not in progress and '下一轮（048' not in progress, 'PROGRESS.md still names 047 as current'
+
+# ------------------------------------------------------------------ the text: the workflow document
+workflow = game.parents[1] / 'docs/yx/new-game-workflow.zh-CN.md'
+WORKFLOW_ANCHOR = '`cocos-touch-smoke.py` 是通用触控驱动，不包含任何游戏逻辑。'
+WORKFLOW = (
+    '提示与报错文字的夹具要取模块真实给出的那一句（《山河起业》048 起用 test/storage-messages.mjs 按存档模块的代码原样拼出全部信息，并按来历挑出玩家遇得到的）：'
+    '夹具里自己编的一句短话，会让“文字被文字框缩小”这类问题在受检画面上永远不出现——047 的存档异常提示条只有一行高，真实信息有15到74个字，被引擎缩到15号，而测试里画的是一句15个字的自编话。\n'
+    '整套检查脚本的退出码要由“读每一步原始输出”的核对脚本给出，不能拿最后一条命令的退出码当结论：048 的第三遍检查在变异第41条崩了，只问了40条，而脚本的最后一条命令是 date，退出码仍是0。'
+    '变异脚本要先查完全部锚点再开跑，并且问对对象——只问页面测试时，“存储读不了却报成取不到编号”这条变异没被发现，它本该交给存档测试。\n\n')
+workflow_text = once(workflow.read_text(encoding='utf-8'), WORKFLOW_ANCHOR, WORKFLOW + WORKFLOW_ANCHOR, workflow.name)
+
+# ------------------------------------------------------------------ what is written must hold together
+ORIGINALS = {path: path.read_bytes() for path in (game / 'ONLINE-ACCEPTANCE.md', game / 'README.md', game / 'PROGRESS.md', workflow)}
+# Every link of the four texts resolves from the folder of its document; no sentence is written twice; no stray word of
+# Latin letters is glued inside a Chinese one.
+NEW_TEXTS = ((game / 'ONLINE-ACCEPTANCE.md', acceptance), (game / 'README.md', readme), (game / 'PROGRESS.md', progress), (workflow, workflow_text))
+assert all(path.is_file() for path, _ in NEW_TEXTS)
+for path, text in NEW_TEXTS:
+    assert not SECRET.search(text), path.name
+    for target in re.findall(r'\]\(([^)\s]+)\)', text):
+        assert re.match(r'^[a-z]+://', target) or (path.parent / target.split('#')[0]).exists() or target.endswith(('touch-receipt-307.json', 'desktop-receipt-308.json', 'online-touch.log', 'online-desktop.log')), (path.name, target)  # the scratch copy
+# Each record is still what it was when its text was read from it.
+assert {path: path.read_bytes() for path, _ in NEW_TEXTS} == ORIGINALS
+for name, text in (('regression', regression), ('window_text', window_text), ('entry', entry), ('README_NOW', README_NOW), ('section', section), ('WORKFLOW', WORKFLOW)):
+    plain = re.sub(r'\]\([^)]*\)', ']', text)
+    sentences = [s.strip() for s in re.split(r'[。\n]', plain) if len(s.strip()) > 14]
+    assert len(sentences) == len(set(sentences)), (name, [s for s in sentences if sentences.count(s) > 1][:2])
+    glued = re.search(r'[\u4e00-\u9fff][A-Za-z]{4,}[\u4e00-\u9fff]', re.sub(r'Arial|Noto|Sans|Windows|Chrome|Edge|Linux|Cocos|http', '', plain))  # names of products aside
+    assert not glued, (name, glued.group(0) if glued else None)
+    assert 'fix-4' not in text and '_driver' not in text, name
+# What the texts say of the machine is true when they are written: the temporary services are down, the previews are up.
+
+
+def listening(port):
+    with socket.socket() as probe_:
+        probe_.settimeout(2)
+        return probe_.connect_ex(('127.0.0.1', port)) == 0
+
+
+assert not any(listening(port) for port in (43150, 43151)), 'a temporary service of the acceptance is still up'  # the scratch copy: 43147 is the online run's
+for port in (43143, 43144, 43145, 43146, 43152):
+    with urllib.request.urlopen(f'http://127.0.0.1:{port}/', timeout=5) as answer:
+        assert answer.status == 200, port
+
+if not WRITE:
+    AFTER.mkdir(exist_ok=True)
+    for path, text in NEW_TEXTS:
+        (AFTER / path.name).write_bytes(text.encode('utf-8'))
+        print(f'kept {path.name}: {len(text)} characters, {len(text.encode("utf-8"))} bytes')
+    print('nothing written in the tree; the four texts as they would be written are under', AFTER)
+    sys.exit(0)
+for path, text in NEW_TEXTS:
+    path.write_text(text, encoding='utf-8')
+shutil.copyfile(Path(__file__).resolve(), EVdir / 'docs-048.py.txt')
+print('048 written into ONLINE-ACCEPTANCE.md, README.md, PROGRESS.md and the workflow document;',
+      f'online {LINES["touch-receipt-307.json"]} + {LINES["desktop-receipt-308.json"]} lines, local pictures {SAME_A_SET} of {PICTURES_A_SET} the same as 047\'s')

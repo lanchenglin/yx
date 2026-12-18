@@ -1,0 +1,54 @@
+"""057 — what the reading of 056 (the stage copy) and the reading of 057 (the development copy) say of the pictures of letters
+made for the self-check. Read only.
+
+    /home/lan/projects/bhsp/.venv/bin/python -I -W ignore what-056-read-on-the-new-pictures.py
+"""
+import ast
+import sys
+from pathlib import Path
+
+CODE = (38, 60, 53)
+
+
+def picture(width, height, paper=(255, 250, 240), blocks=()):
+    rows = [[paper] * width for _ in range(height)]
+    for x, y, w, h, tone in blocks:
+        for row in range(y, y + h):
+            for column in range(x, x + w):
+                rows[row][column] = tone
+    return [tone for row in rows for tone in row]
+
+
+def reading(path):
+    source = Path(path).read_text(encoding='utf-8')
+    tree = ast.parse(source)
+    kept = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('ink_of', 'ink_pixels_of', 'ink_span_of', 'ink_rows_of')]
+    space = {}
+    exec(compile(ast.Module(body=kept, type_ignores=[]), '<ink>', 'exec'), space)
+    return space
+
+
+letters = lambda *others: picture(100, 40, blocks=[(16 + 12 * at, 14, 8, 12, CODE) for at in range(6)] + list(others))
+CASES = [
+    ['six letters', letters()],
+    ['a Q last', letters((78, 26, 2, 6, CODE))],
+    ['a Q first', letters((18, 26, 2, 6, CODE))],
+    ['three with a tail', letters((18, 26, 2, 6, CODE), (30, 26, 2, 6, CODE), (42, 26, 2, 6, CODE))],
+    ['three rising above the line', picture(100, 40, blocks=[(16 + 12 * at, 14 if at > 2 else 6, 8, 12 if at > 2 else 20, CODE) for at in range(6)])],
+    ['one taller', picture(100, 40, blocks=[(16 + 12 * at, 6 if at == 2 else 14, 8, 20 if at == 2 else 12, CODE) for at in range(6)])],
+    ['one shorter', picture(100, 40, blocks=[(16 + 12 * at, 18 if at == 2 else 14, 8, 8 if at == 2 else 12, CODE) for at in range(6)])],
+    ['six with an arm', picture(100, 40, blocks=[block for at in range(6) for block in ((16 + 12 * at, 14, 8, 2, CODE), (19 + 12 * at, 16, 2, 10, CODE))])],
+    ['two tails', letters((18, 26, 2, 6, CODE), (66, 26, 2, 6, CODE))],
+    ['a Q at three of the device', picture(300, 120, blocks=[(48 + 36 * at, 42, 24, 36, CODE) for at in range(6)] + [(234, 78, 6, 18, CODE)]), 300, [0, 0, 100, 40], 3],
+]
+old, new = reading('/tmp/shanhe-space-057/stage/game/test/online-smoke.py'), reading('/tmp/shanhe-space-057/dev/game/test/online-smoke.py')
+for case in CASES:
+    what, pixels = case[0], case[1]
+    width, box, ratio = (case[2], case[3], case[4]) if len(case) > 2 else (100, [0, 0, 100, 40], 1)
+    said = []
+    for name, space in (('056', old), ('057', new)):
+        centre = space['ink_of'](pixels, width, box, ratio)
+        span = space['ink_span_of'](pixels, width, box, ratio)
+        said.append(f'{name} {centre} {span}')
+    print(f'{what:30s} ' + '   |   '.join(said))
+sys.exit(0)

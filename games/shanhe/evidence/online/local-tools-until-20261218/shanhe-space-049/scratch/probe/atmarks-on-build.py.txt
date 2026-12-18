@@ -1,0 +1,20 @@
+"""What became of atMarks on a build: is it on the page's component, what does it give back, and how does it measure."""
+import json, sys
+from playwright.sync_api import sync_playwright
+PROBE = "() => globalThis.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('ShanheGame')"
+origin = f'http://127.0.0.1:{sys.argv[1]}'
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', chromium_sandbox=True, args=['--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, is_mobile=True, has_touch=True, locale='zh-CN', service_workers='block')
+    page = context.new_page()
+    page.goto(origin + '/')
+    page.wait_for_function(f'() => !!(({PROBE})())', timeout=60000)
+    found = page.evaluate(f"""() => {{ const page = ({PROBE})();
+      const own = Object.getOwnPropertyNames(page), proto = Object.getOwnPropertyNames(Object.getPrototypeOf(page));
+      const names = [...own, ...proto].filter(name => /mark|measure|costs|battleReason|text/i.test(name));
+      let given, error = ''; const text = '未能攻克岚口关，战力110对119，损失5。未获得战利品，可休养征兵后再战。';
+      try {{ given = page.atMarks ? page.atMarks(text, 25, 636) : 'no atMarks'; }} catch (e) {{ error = String(e); }}
+      const c = document.createElement('canvas').getContext('2d'); c.font = '25px sans-serif';
+      return {{ names, typeofAtMarks: typeof page.atMarks, given, error, width: c.measureText(text).width, widthHalf: c.measureText('未能攻克岚口关，战力110对119，损失5。').width, font: c.font, ownCount: own.length, protoCount: proto.length }}; }}""")
+    print(json.dumps(found, ensure_ascii=False, indent=1))
+    browser.close()

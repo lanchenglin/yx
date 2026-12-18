@@ -1,0 +1,35 @@
+"""057 — of one picture of the input: the runs of ink of every column that begin among the first quarter of the rows (a candidate
+full stem), with where they begin and end; and what the driver's ink_rows_of says. Read only.
+
+    /home/lan/projects/bhsp/.venv/bin/python -I -W ignore stems-of-a-picture.py <driver> <picture> <w> <h>
+"""
+import ast
+import sys
+from pathlib import Path
+from PIL import Image
+
+space = {'INK_OFF': 2, 'Image': Image}
+tree = ast.parse(Path(sys.argv[1]).read_text(encoding='utf-8'))
+kept = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('ink_pixels_of', 'ink_rows_of')]
+exec(compile(ast.Module(body=kept, type_ignores=[]), '<ink>', 'exec'), space)
+picture, w, h = Path(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4])
+image = Image.open(picture)
+image.load()
+ratio = image.width / w
+dark = space['ink_pixels_of'](list(image.convert('RGB').getdata()), image.width, [0, 0, w, h], ratio)
+rows = {}
+for column, row in dark:
+    rows.setdefault(column, set()).add(row)
+highest, lowest = min(min(r) for r in rows.values()), max(max(r) for r in rows.values())
+print(f'{picture.parent.name}/{picture.name}: {image.width}x{image.height}, ratio {ratio:.4f}, columns {min(rows)}..{max(rows)}, rows {highest}..{lowest} ({lowest - highest + 1} rows)')
+print('the driver says', space['ink_rows_of'](dark), 'the box says', [highest, lowest])
+for column, ink in sorted(rows.items()):
+    begin = None
+    for row in range(highest, lowest + 2):
+        if row in ink:
+            if begin is None:
+                begin = row
+        elif begin is not None:
+            if begin - highest <= (lowest - highest + 1) / 4:
+                print(f'  column {column}: a run {begin}..{row - 1} ({row - begin} rows), {"a full stem" if row - begin >= (lowest - highest + 1) / 2 else "too short"}')
+            begin = None

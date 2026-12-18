@@ -1,0 +1,23 @@
+# compact measurement helpers (design units reported next to pixels)
+from px import *
+def dr(name, vals, base=0.0):
+    """runs of pixel rows/cols -> design strings"""
+    return ' '.join('%d-%d(d%.1f-%.1f)' % (a, b, a / geo(name)[0] - base if base else (a - (geo(name)[1] if base == 0 else 0)) / geo(name)[0], b / geo(name)[0]) for a, b in runs(vals))
+def rowruns(name, im, dx0, dx1, dy0, dy1, bg, thr=30):
+    """ink row runs inside a design window, reported in px and design y"""
+    s, ox, oy = geo(name)
+    x0, x1 = int(round(X(name, dx0))), int(round(X(name, dx1)))
+    y0, y1 = int(round(Y(name, dy0))), int(round(Y(name, dy1)))
+    vals = rows_with_ink(im, x0, x1, y0, y1, bg, thr)
+    return ' '.join('%d-%d[d%.1f-%.1f]' % (a, b, a / s, (b + 1) / s) for a, b in runs(vals))
+def colruns(name, im, dx0, dx1, dy0, dy1, bg, thr=30):
+    s, ox, oy = geo(name)
+    x0, x1 = int(round(X(name, dx0))), int(round(X(name, dx1)))
+    y0, y1 = int(round(Y(name, dy0))), int(round(Y(name, dy1)))
+    vals = cols_with_ink(im, x0, x1, y0, y1, bg, thr)
+    return ' '.join('%d-%d[d%.1f-%.1f]' % (a, b, (a - ox) / s, (b + 1 - ox) / s) for a, b in runs(vals))
+def box(name, im, dx0, dy0, dx1, dy1, bg, thr=30):
+    s, ox, oy = geo(name)
+    b = ink_box(im, int(round(X(name, dx0))), int(round(Y(name, dy0))), int(round(X(name, dx1))), int(round(Y(name, dy1))), bg, thr)
+    if not b: return None
+    return 'px(%d,%d)-(%d,%d) d(x%.1f-%.1f, y%.1f-%.1f)' % (b[0], b[1], b[2], b[3], (b[0] - ox) / s, (b[2] + 1 - ox) / s, b[1] / s, (b[3] + 1) / s)

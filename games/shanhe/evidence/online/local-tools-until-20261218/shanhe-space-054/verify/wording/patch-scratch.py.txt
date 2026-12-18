@@ -1,0 +1,45 @@
+# patch-scratch.py — apply candidate edits to a COPY of the staged game (never the staged copy itself) and list what was replaced.
+# usage: python patch-scratch.py DEST_DIR key [key…]      (DEST_DIR is created from scratch/base)
+import sys, shutil, os
+from pathlib import Path
+BASE = Path('/tmp/shanhe-space-054/verify/wording/scratch/base')
+dest = Path(sys.argv[1]); keys = sys.argv[2:]
+if dest.exists(): shutil.rmtree(dest)
+shutil.copytree(BASE, dest)
+PAGE = dest / 'assets/ShanheGame.ts'; ARCH = dest / 'assets/Archives.ts'
+EDITS = {
+ # F6
+ 'F6a': (PAGE, r"'服务器成长完成42点后，到档案选择兵员和补给并保存。创建或加入6位码房间，双方准备开战。'", r"'服务器成长完成42点后，到档案选择兵员和补给并保存。创建或加入六位码房间，双方准备开战。'"),
+ 'F6b': (PAGE, r"'联机成长与本地练习分开：必须在服务器记录下完成42点，再用自己的远征档案参战。\n\n已有本地档不会上传、扣除或覆盖。当前为本机演示身份，不是公开账号服务。'", r"'联机成长与本地练习分开：必须先在服务器记录下完成42点，再用自己的远征档案参战。\n\n已有本地档不会上传、扣除或覆盖。当前为本机的演示身份，不是公开账号服务。'"),
+ 'F6c': (PAGE, r"this.text(unit.description, x + 20, y + 100, 22, C.muted, 318, 'left', 62);", r"this.text(this.atMarks(unit.description, 22, 318), x + 20, y + 100, 22, C.muted, 318, 'left', 62);"),
+ # F7
+ 'F7':  (PAGE, r"'重试/同步', 508, 1292, 248, 120, () => void this.retryServer(), 'danger', true, 30)", r"'重试/同步', 508, 1292, 248, 120, () => void this.retryServer(), 'primary', true, 30)"),
+ # F8
+ 'F8min': (PAGE, r"this.text(`拥有 ${owned}`, x + 12, y + 87, 20, C.muted, 104, 'left', 28);", r"this.text(`拥有 ${f(owned)}`, x + 12, y + 87, 20, C.muted, 104, 'left', 28);"),
+ 'F8banner': (PAGE, r"this.text(`载重 ${assessment.weight} / ${assessment.weightLimit}`, 44, 548", r"this.text(`载重 ${f(assessment.weight)} / ${f(assessment.weightLimit)}`, 44, 548"),
+ 'F8value': (PAGE, r"this.text(`军力价值 ${assessment.value} / ${assessment.valueLimit}`, 390, 548", r"this.text(`军力价值 ${f(assessment.value)} / ${f(assessment.valueLimit)}`, 390, 548"),
+ 'F8power': (PAGE, r"this.text(`${indexText} · 基础战力 ${assessment.power}\n上限为调试参数，非正式匹配标准`", r"this.text(`${indexText} · 基础战力 ${f(assessment.power)}\n上限为调试参数，非正式匹配标准`"),
+ 'F8reasons': (ARCH, "if (weight > weightLimit) reasons.push(`运输重量${weight}超过上限${weightLimit}。`);\n  if (value > valueLimit) reasons.push(`出征价值${value}超过上限${valueLimit}。`);",
+                        "if (weight > weightLimit) reasons.push(`运输重量${Math.floor(weight).toLocaleString('en-US')}超过上限${weightLimit}。`);\n  if (value > valueLimit) reasons.push(`出征价值${Math.floor(value).toLocaleString('en-US')}超过上限${valueLimit}。`);"),
+ # F11
+ 'F11modal': (PAGE, r"this.text(reminderText, 84, y + 4, 25, C.ink, 406, 'left', 112);", r"this.text(this.atMarks(reminderText, 26, 406), 84, y + 4, 25, C.ink, 406, 'left', 112);"),
+ 'F11archive': (PAGE, r"this.text(reminderText, 36, 1222, 21, C.ink, 708, 'left', 60);", r"this.text(this.atMarks(reminderText, 21, 708), 36, 1222, 21, C.ink, 708, 'left', 60);"),
+ 'F11band': (PAGE, r"this.text(reminderText, 36, 1324, 25, C.ink, 508, 'left', 112);", r"this.text(this.atMarks(reminderText, 26, 508), 36, 1324, 25, C.ink, 508, 'left', 112);"),
+ # F12
+ 'F12note': (PAGE, r"'每点一次 ±50。\n所有携带的物资都计入载重与军力价值。'", r"'每点一次 ±50。\n所有携带的物资都\n计入载重与军力价值。'"),
+ 'F12empty': (PAGE, r"`本次进度 ${Object.keys(this.state.owned).length}/42\n拿下最后一个据点后，自动保存本次资源、军队、建筑和政策。`", r"`本次进度 ${Object.keys(this.state.owned).length}/42\n拿下最后一个据点后，\n自动保存本次资源、军队、建筑和政策。`"),
+ 'F12lobby': (PAGE, r"'双方准备后锁定档案与配置。战损仅作用于远征副本，完成后可再次约战。'", r"'双方准备后锁定档案与配置。\n战损仅作用于远征副本，完成后可再次约战。'"),
+ 'F12netline': (PAGE, r"this.text(this.netError || '需要从同源联机预览地址打开，普通静态预览没有服务器。', 48, 1200, 24, C.muted, 684, 'left', 110);", r"this.text(this.atMarks(this.netError, 25, 684) || '需要从同源联机预览地址打开，普通静态预览没有服务器。', 48, 1200, 24, C.muted, 684, 'left', 110);"),
+ # F13 (optional optical centring: +20 for the 60/61 lines, +18 for the 57 line)
+ 'F13': (PAGE, "this.text('字会小到看不清。', 40, 650, 60, C.paper, 700, 'center', 90);\n    this.text('手机请转回竖屏，\\n或退出分屏；\\n电脑请把窗口拉大。', 40, 770, 60, C.paper, 700, 'center', 252);\n    this.text('游戏不会因此暂停。', 40, 1050, 56, C.mint, 700, 'center', 84);",
+                 "this.text('字会小到看不清。', 60, 650, 60, C.paper, 700, 'center', 90);\n    this.text('手机请转回竖屏，\\n或退出分屏；\\n电脑请把窗口拉大。', 60, 770, 60, C.paper, 700, 'center', 252);\n    this.text('游戏不会因此暂停。', 58, 1050, 56, C.mint, 700, 'center', 84);"),
+}
+for key in keys:
+    file, old, new = EDITS[key]
+    text = file.read_text(encoding='utf-8')
+    count = text.count(old)
+    expected = 2 if key == 'F7' else 1
+    if count != expected:
+        sys.exit(f'{key}: found {count} times, expected {expected}')
+    file.write_text(text.replace(old, new), encoding='utf-8')
+    print(f'{key}: {count} replaced in {file.name}')

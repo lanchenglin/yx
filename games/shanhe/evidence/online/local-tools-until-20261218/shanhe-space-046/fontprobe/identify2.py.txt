@@ -1,0 +1,14 @@
+"""Every candidate's widths against the page font's, closest first. Usage: identify2.py <out-probe2.txt>"""
+import json
+import re
+import sys
+from pathlib import Path
+
+reading = json.loads(re.search(r'<pre id="out">(.*?)</pre>', Path(sys.argv[1]).read_text(encoding='utf-8'), re.S).group(1))
+fonts = reading['fonts']
+sans = fonts['sans-serif']
+sample = ' 0159 /%+A1WmIa·，。中—“'
+rows = sorted(((sum(abs(f['widths'][ch] - sans['widths'][ch]) for ch in sample), name) for name, f in fonts.items() if name != 'sans-serif'))
+print('page font       :', ' '.join(f'{sans["widths"][ch]:>5}' for ch in sample), ' han hash', sans['han'][0], 'latin hash', sans['latin'][0])
+for total, name in rows[:12]:
+    print(f'{name[:18]:18}:', ' '.join(f'{fonts[name]["widths"][ch]:>5}' for ch in sample), f' diff {total:6.1f}')
