@@ -1,0 +1,97 @@
+"""2026-12-18, afternoon — the records brought to say that /tmp/shanhe-* was cleaned (by the user's word: the next development may be
+a long way off), what that leaves, and what a later resumption has to do about it; and the report of that cleaning put beside the
+report of the first one. Each replacement must be found once. The numbers are read from the manifest of the cleaning.
+When it writes, it copies itself into the evidence.
+
+    python3 -I records-after-tmp.py --dry
+    python3 -I records-after-tmp.py
+"""
+import json
+import shutil
+import sys
+from pathlib import Path
+
+WRAP = Path('/tmp/shanhe-wrap-20261218')
+REPO = Path('/home/lan/projects/yx-shanhe-pvp')
+GAME = REPO / 'games/shanhe'
+HK = Path.home() / '.hermes/reports/filesystem-housekeeping/shanhe-cleanup-20261218-011822'
+DRY = sys.argv[1:] == ['--dry']
+assert DRY or not sys.argv[1:], sys.argv
+assert not __import__('subprocess').run(['git', '-C', str(REPO), 'status', '--porcelain'], capture_output=True, text=True).stdout.strip(), 'the tree is not clean'
+M = json.loads((HK / 'manifest-tmp.json').read_text(encoding='utf-8'))
+D = M['deleted']
+assert D['entries'] == 468 and D['files'] == 94219 and round(D['logical_bytes'] / 1073741824, 2) == 3.92 and M['readback']['entrances'] == {'43146': 200, '43152': 200}
+assert sorted(M['readback']['kept_still_there']) == ['shanhe-online-data-001', 'shanhe-online-data-002', 'shanhe-wrap-20261218']
+assert (HK / 'REPORT-tmp.md').is_file()
+HEAD = __import__('subprocess').run(['git', '-C', str(REPO), 'rev-parse', '--short=8', 'HEAD'], capture_output=True, text=True).stdout.strip()
+assert HEAD == '6cb5bf58', HEAD
+
+
+def once(source, old, new):
+    assert source.count(old) == 1, (source.count(old), old[:60])
+    return source.replace(old, new)
+
+
+def after_line(text, prefix, addition):
+    """A new line right after the one line that starts with the prefix."""
+    lines = text.split('\n')
+    found = [i for i, l in enumerate(lines) if l.startswith(prefix)]
+    assert len(found) == 1, (prefix, len(found))
+    lines.insert(found[0] + 1, addition)
+    return '\n'.join(lines)
+
+
+PROGRESS, ACCEPTANCE, README = GAME / 'PROGRESS.md', GAME / 'ONLINE-ACCEPTANCE.md', GAME / 'README.md'
+progress, acceptance, readme = (p.read_text(encoding='utf-8') for p in (PROGRESS, ACCEPTANCE, README))
+
+progress = once(progress, '- 临时服务已全部停止（43147、43149、',
+                '- **2026-12-18 起，这一条里列的故障、探针、试跑数据目录都已删除**（用户要求本地不需要的都清理；名单留作来历）。临时服务已全部停止（43147、43149、')
+progress = once(progress, '- 测试凭据只在 `/tmp` 各次输出的 `private-contexts/`，不进仓库。',
+                '- 测试凭据只在 `/tmp` 各次输出的 `private-contexts/`，不进仓库（2026-12-18 连同各次输出一起删除了）。')
+progress = after_line(progress, '- Windows侧每一版的工程副本（`D:\\YXGames\\Shanhe-…`',
+    f"- 同日下午把 `/tmp` 里这个游戏的其余东西全清了（用户的话：下次开发可能隔很久，本地不需要的都清理）：{D['entries']} 项、{D['files']:,} 个文件、{D['logical_gib']} GiB——历次运行的完整输出、046到067各版的工作目录、故障/探针/试跑服务的数据目录、联机驱动从057起沿用的恢复上下文、53张散落的截图。"
+    "只留下两个入口在用的身份数据目录 `/tmp/shanhe-online-data-001` 和 `-002`。清单在 [pause-20261218/housekeeping](evidence/online/pause-20261218/housekeeping/)。"
+    "**这两个身份数据目录只在 `/tmp` 里，WSL 一重启就没了**（里面是玩家的匿名身份和存档）；要长期保留得挪到持久目录并重建容器，涉及存档，等你定。")
+OLD = '- 从这次提交之后的工作区开始。`/tmp/shanhe-space-067/dev/game` 与它逐文件相同，但停WSL会清空 `/tmp`，别再把它当成唯一的基线。'
+assert progress.count(OLD) == 1, progress.count(OLD)
+progress = progress.replace(OLD, '\n'.join([
+    '- 从这次提交之后的工作区开始（`games/shanhe`）。`/tmp` 里的工作目录都已经清掉，基线只有工作区。',
+    '- 轻流程的脚本集在 [screens-067](evidence/online/screens-067/) 里（14个脚本各一份 `.txt`），量图的小工具也在那里。下一版先把它们拷回一个新的 `/tmp/shanhe-space-068/`，照 `make-shifted-scripts.py` 的做法往后挪一版。',
+    '- 联机驱动的恢复上下文（057那次运行留下的两个测试身份的浏览器状态）已经不在了。下次跑联机驱动前先解决测试身份：不带 `--resume-contexts` 时页面会从头建身份，而43146的匿名身份库是满的、建不了——要么先定主库怎么办（早就留给你定的事），要么让驱动在43152或故障口（43147）的一次性新库上建；动手前先读 `test/online-smoke.py` 里 `--resume-contexts` 那一段。',
+    '- 各版记录里说的“数据目录保留在磁盘”“整份运行留在仓库外的 `/tmp`”从2026-12-18起都不再成立：证据以仓库里的为准；当时没进证据、只在本地的脚本和笔记在 [local-tools-until-20261218](evidence/online/local-tools-until-20261218/)。']))
+acceptance = once(acceptance, '下面各版条目里写的“未提交、未推送”是写那一条的时候的状态。\n\n### 回归测试',
+    '下面各版条目里写的“未提交、未推送”是写那一条的时候的状态。'
+    f'同日下午按用户的话（下次开发可能隔很久，本地不需要的都清理）又做了两件事：把 `/tmp` 里只在本地的工具和笔记入库（445个文件，[local-tools-until-20261218](evidence/online/local-tools-until-20261218/)），然后把 `/tmp/shanhe-*` 清掉（{D["entries"]} 项、{D["logical_gib"]} GiB，只留两个入口在用的身份数据目录，清单在 [pause-20261218/housekeeping](evidence/online/pause-20261218/housekeeping/)）。'
+    '**从那以后，下面各版条目里写的“数据目录保留在磁盘”“整份运行留在仓库外的 `/tmp/shanhe-space-0NN/`”、留在 `/tmp` 里的恢复上下文，都不再成立**；证据以仓库里的为准。\n\n### 回归测试')
+readme = once(readme, '已提交到 `feat/shanhe-pvp` 并推送到origin（用户自己的公开仓库 `lanchenglin/yx`）；没有上传平台。',
+              '已提交到 `feat/shanhe-pvp` 并推送到origin（用户自己的公开仓库 `lanchenglin/yx`）；没有上传平台。2026-12-18另外清了本地：D盘旧工程副本的 Creator 缓存，和 `/tmp` 里这个游戏的临时目录（只留两个入口在用的身份数据目录），细目见[进度快照](PROGRESS.md)。')
+for gone in ('`/tmp/shanhe-space-067/dev/game` 与它逐文件相同，但停WSL会清空 `/tmp`，别再把它当成唯一的基线',):
+    assert gone not in progress, gone
+
+EVIDENCE = GAME / 'evidence/online/pause-20261218/housekeeping'
+HAVE = ('REPORT.md', 'manifest.json', 'deletions.jsonl', 'containers-before.txt', 'containers-after.txt', 'inventory-windows-sizes.txt', 'inventory-tmp-shanhe-sizes.txt', 'plan.json')
+assert sorted(p.name for p in EVIDENCE.iterdir()) == sorted(HAVE), sorted(p.name for p in EVIDENCE.iterdir())
+NEW = (('REPORT-tmp.md', 'REPORT-tmp.md'), ('manifest-tmp.json', 'manifest-tmp.json'), ('tmp-clean.jsonl', 'tmp-clean.jsonl'), ('clean-tmp.py.txt', 'clean-tmp.py.txt'),
+       ('records-after-tmp.py', 'records-after-tmp.py.txt'))
+for source, _ in NEW:
+    assert ((WRAP if source.endswith('.py') else HK) / source).is_file(), source
+print(f'PROGRESS.md {len(PROGRESS.read_text(encoding="utf-8"))} → {len(progress)}; ONLINE-ACCEPTANCE.md {len(ACCEPTANCE.read_text(encoding="utf-8"))} → {len(acceptance)}; README.md {len(README.read_text(encoding="utf-8"))} → {len(readme)}; evidence: {len(NEW)} files')
+if DRY:
+    out = WRAP / 'records-after-tmp-preview'
+    assert not out.exists()
+    out.mkdir()
+    for p, content in ((PROGRESS, progress), (ACCEPTANCE, acceptance), (README, readme)):
+        (out / p.name).write_text(content, encoding='utf-8')
+    print('dry: nothing written; the texts as they would be are in records-after-tmp-preview/')
+    sys.exit(0)
+backup = WRAP / 'records-before-after-tmp'
+assert not backup.exists()
+backup.mkdir()
+for p in (PROGRESS, ACCEPTANCE, README):
+    shutil.copyfile(p, backup / p.name)
+PROGRESS.write_text(progress, encoding='utf-8')
+ACCEPTANCE.write_text(acceptance, encoding='utf-8')
+README.write_text(readme, encoding='utf-8')
+for source, name in NEW:
+    shutil.copyfile((WRAP if source.endswith('.py') else HK) / source, EVIDENCE / name)
+print('written')

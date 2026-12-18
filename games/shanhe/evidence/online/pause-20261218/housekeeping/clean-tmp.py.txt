@@ -1,0 +1,157 @@
+"""2026-12-18, afternoon — /tmp/shanhe-* cleaned, by the user's word: the next development may be a long way off, so what the game
+left under /tmp and does not need goes. What stays: the identity stores the running entrances hold (/tmp/shanhe-online-data-001 and
+-002), and the folder of this day's work (shanhe-wrap-20261218), which goes last by hand once everything of it is committed.
+
+Before anything goes: what the containers hold under /tmp is asked of docker and kept; no process may have a working folder or an open
+file under a target; no target may hold a mount point. Run as root (what the containers wrote under /tmp belongs to root).
+Prints one JSON per line: the plan, then one line per target, then the readback. Nothing is read of what is deleted.
+
+    sudo -n /usr/bin/python3 -I clean-tmp.py --dry
+    sudo -n /usr/bin/python3 -I clean-tmp.py
+"""
+import datetime
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import time
+import urllib.request
+
+DRY = sys.argv[1:] == ['--dry']
+assert DRY or not sys.argv[1:], sys.argv
+TMP = '/tmp'
+NAME = re.compile(r'^shanhe-[A-Za-z0-9._@-]+$')
+ALWAYS_KEEP = {'shanhe-online-data-001', 'shanhe-online-data-002', 'shanhe-wrap-20261218'}
+ENTRANCES = (43146, 43152)
+
+
+def say(**row):
+    print(json.dumps(row, ensure_ascii=False), flush=True)
+
+
+def docker(*args):
+    done = subprocess.run(['docker', *args], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-300:]
+    return done.stdout
+
+
+def measure(path):
+    files = size = links = 0
+    for d, subs, names in os.walk(path, followlinks=False):
+        for n in names:
+            st = os.lstat(os.path.join(d, n))
+            if stat.S_ISREG(st.st_mode):
+                files += 1
+                size += st.st_size
+            elif stat.S_ISLNK(st.st_mode):
+                links += 1
+    return files, size, links
+
+
+def free():
+    s = os.statvfs(TMP)
+    return s.f_bavail * s.f_frsize
+
+
+# What the containers hold under /tmp.
+def mounts_of(cid):
+    done = subprocess.run(['docker', 'inspect', '--format', '{{range .Mounts}}{{.Source}}\n{{end}}', cid], capture_output=True, text=True)
+    return done.stdout.split('\n') if done.returncode == 0 else None      # None: an entry docker lists but cannot look into
+
+
+held, unknown = set(), []
+for cid in docker('ps', '-aq').split():
+    sources = mounts_of(cid)
+    if sources is None:
+        unknown.append(cid[:12])                # an old entry of another project, left alone
+        continue
+    for source in sources:
+        parts = source.split('/')
+        if len(parts) >= 3 and parts[1] == 'tmp' and parts[2].startswith('shanhe-'):      # the folder itself or anything under it
+            held.add(parts[2])
+assert held <= ALWAYS_KEEP, held                              # nothing but the two identity stores
+KEEP = ALWAYS_KEEP | held
+targets = sorted(e for e in os.listdir(TMP) if e.startswith('shanhe-') and e not in KEEP)
+assert all(NAME.match(e) for e in targets) and not (set(targets) & KEEP), targets[:5]
+
+# No mount point inside a target.
+mounts = [l.split()[1] for l in open('/proc/mounts', encoding='utf-8')]
+under_mount = [e for e in targets if any(m == f'{TMP}/{e}' or m.startswith(f'{TMP}/{e}/') for m in mounts)]
+assert not under_mount, under_mount
+
+# No process with a working folder or an open file under a target (this script and its parent left out).
+mine = {os.getpid(), os.getppid()}
+users = {}
+prefixes = tuple(f'{TMP}/{e}' for e in targets)
+for pid in filter(str.isdigit, os.listdir('/proc')):
+    if int(pid) in mine:
+        continue
+    links = [f'/proc/{pid}/cwd', f'/proc/{pid}/exe', f'/proc/{pid}/root']
+    try:
+        links += [f'/proc/{pid}/fd/{f}' for f in os.listdir(f'/proc/{pid}/fd')]
+    except OSError:
+        pass
+    for link in links:
+        try:
+            to = os.readlink(link)
+        except OSError:
+            continue
+        if to.startswith(prefixes):
+            users.setdefault(to[len(TMP) + 1:].split('/')[0], set()).add(pid)
+assert not users, users
+
+# The plan.
+plan = {}
+for e in targets:
+    p = f'{TMP}/{e}'
+    st = os.lstat(p)
+    kind = 'link' if stat.S_ISLNK(st.st_mode) else 'file' if stat.S_ISREG(st.st_mode) else 'folder'
+    files, size, links = measure(p) if kind == 'folder' else (1, st.st_size, 0)
+    plan[e] = {'kind': kind, 'files': files, 'bytes': size, 'links': links}
+free_before = free()
+containers_before = sorted(docker('ps', '-aq').split())
+say(line='plan', at=datetime.datetime.now().astimezone().isoformat(timespec='seconds'), targets=len(targets), kept=sorted(KEEP),
+    files=sum(v['files'] for v in plan.values()), bytes=sum(v['bytes'] for v in plan.values()), links=sum(v['links'] for v in plan.values()),
+    folders=sum(1 for v in plan.values() if v['kind'] == 'folder'), held_by_containers=sorted(held), processes_using=sorted(users), tmp_free_before=free_before, containers_docker_cannot_look_into=unknown)
+if DRY:
+    sys.exit(0)
+
+# Go.
+gone, skipped = [], []
+for e in targets:
+    p = f'{TMP}/{e}'
+    v = plan[e]
+    if e in KEEP or not NAME.match(e) or os.path.realpath(p) != p:
+        skipped.append({'path': p, 'why': 'not a plain entry under /tmp, or one to keep'})
+        continue
+    try:
+        if v['kind'] == 'folder':
+            shutil.rmtree(p, onerror=lambda f, path, e: (_ for _ in ()).throw(RuntimeError(f'{f.__name__} {path}: {e[1]}')))
+        else:
+            os.unlink(p)
+    except Exception as error:
+        say(line='stopped', path=p, why=str(error)[:300])
+        skipped.append({'path': p, 'why': str(error)[:300]})
+        break
+    absent = not os.path.lexists(p)
+    row = {'path': p, 'kind': v['kind'], 'files': v['files'], 'bytes': v['bytes'], 'verified_absent': absent}
+    (gone if absent else skipped).append(row)
+    say(line='deleted' if absent else 'not-gone', **row)
+
+# Read back.
+time.sleep(1)
+entrances = {}
+for port in ENTRANCES:
+    try:
+        with urllib.request.urlopen(f'http://127.0.0.1:{port}/', timeout=5) as answer:
+            entrances[str(port)] = answer.status
+    except Exception as error:
+        entrances[str(port)] = str(error)[:80]
+say(line='readback', at=datetime.datetime.now().astimezone().isoformat(timespec='seconds'), deleted=len(gone), skipped=skipped,
+    files_deleted=sum(r['files'] for r in gone), bytes_deleted=sum(r['bytes'] for r in gone),
+    tmp_free_before=free_before, tmp_free_after=free(), kept_still_there=sorted(e for e in KEEP if os.path.lexists(f'{TMP}/{e}')),
+    left=[e for e in os.listdir(TMP) if e.startswith('shanhe-')], containers_removed_during_the_run=[c[:12] for c in containers_before if c not in set(docker('ps', '-aq').split())], containers_added_during_the_run=[c[:12] for c in docker('ps', '-aq').split() if c not in set(containers_before)],
+    entrances=entrances)
